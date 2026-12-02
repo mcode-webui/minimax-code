@@ -163,21 +163,17 @@ Run these commands from the repository root. Install workspace dependencies firs
 pnpm install --frozen-lockfile
 ```
 
-For browser client development, use two terminals:
+Start the development service and build the client in one command:
 
 ```sh
-# Terminal 1: the runtime service, port 2233.
-pnpm --filter @mavis/webui dev:server
-
-# Terminal 2: the Vite dev server, port 5173.
 pnpm dev:webui
 ```
 
-Open `http://localhost:5173/`. Vite serves `src/client/` and proxies `/ws`, `/session-transfer`
-and `/session-import` to the service. To change the service port, set `WEBUI_SERVER_PORT` to the
-same value in both terminals. `WEBUI_VITE_PORT` changes Vite's own port.
+Open the printed URL on `127.0.0.1:2233`. The client and runtime share this
+listener. Re-run the command after client changes to rebuild the client; this
+entry does not provide hot reload. Set `WEBUI_SERVER_PORT` to change the port.
 
-To serve the built client directly from the runtime service:
+To rebuild separately and then serve the built client:
 
 ```sh
 pnpm build:webui

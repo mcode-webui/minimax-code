@@ -132,7 +132,7 @@ export default defineConfig({
   },
   plugins: [webuiRuntimePlugin()],
   server: {
-    port: Number(process.env.WEBUI_VITE_PORT ?? 5173),
+    middlewareMode: true,
     proxy: {
       "/ws": {
         target: `ws://127.0.0.1:${serverPort}`,

@@ -8,8 +8,8 @@
     "node": ">=22.19 <23 || >=24.2 <27"
   },
   "scripts": {
-    "dev": "vite",
-    "predev": "pnpm build:styles",
+    "dev": "node ../../scripts/run-webui-server.mjs",
+    "predev": "pnpm --dir ../.. build:webui",
     "dev:server": "node ../../scripts/run-webui-server.mjs",
     "gen:host-events": "node scripts/host-event-catalogue.mjs --write",
     "check:host-events": "node scripts/host-event-catalogue.mjs",

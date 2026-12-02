@@ -28,6 +28,7 @@
 
 import { once } from "node:events";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -278,6 +279,8 @@ describe("loopback to harness-port evidence", () => {
         WEBUI_SERVER_PORT: "0",
         WEBUI_MINIAPP_PORT: "0",
         WEBUI_HOST: "127.0.0.1",
+        ...(process.platform === "linux" && existsSync("/usr/bin/zenity")
+          ? { DISPLAY: ":99", SSH_CONNECTION: "", SSH_TTY: "" } : {}),
         TSX_TSCONFIG_PATH: path.resolve("tsconfig.standalone.json"),
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -311,6 +314,18 @@ describe("loopback to harness-port evidence", () => {
     };
     try {
       const { port, token } = await bounded(ready, "Development server did not become ready", 40_000);
+      if (process.platform === "linux" && existsSync("/usr/bin/zenity")) {
+        const origin = `http://127.0.0.1:${port}`;
+        const pairing = await fetch(`${origin}/native-directory-picker/authorize`, {
+          method: "POST",
+          headers: {
+            origin, "sec-fetch-site": "same-origin", "x-webui-native-local": "1",
+            "x-webui-token": token, cookie: `webui_credential=${token}`,
+          },
+        });
+        expect(pairing.status).toBe(200);
+        expect((await pairing.json()).localOrigin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/u);
+      }
       const unauthorized = await fetch(`http://127.0.0.1:${port}/webui-shutdown`, { method: "POST" });
       expect(unauthorized.status).toBe(401);
       expect(child.exitCode).toBeNull();

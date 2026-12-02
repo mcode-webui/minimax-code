@@ -149,13 +149,13 @@ pnpm --filter @mavis/webui dev:server
 
 Open the address printed by the server. It serves the built client on port `2233`. The first build requires network access to download dependencies and build resources.
 
-For client hot reload, keep the runtime service running and start Vite in a second terminal:
+To build and start the development service with one command:
 
 ```bash
 pnpm dev:webui
 ```
 
-Open `http://localhost:5173/`. See [the WebUI development guide](packages/webui/README.md#run-from-source) for port overrides and local npm package builds.
+Open the printed address on port `2233`. Client changes require a rebuild and restart. See [the WebUI development guide](packages/webui/README.md#run-from-source) for port overrides and local npm package builds.
 
 ### Configuration
 

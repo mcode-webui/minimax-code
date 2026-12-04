@@ -23,7 +23,27 @@
 
 import { expect } from "@playwright/test";
 
-import { openApp, test } from "./harness.mjs";
+import { configureFixture, openApp, test } from "./harness.mjs";
+
+test("expanding a project loads sessions beyond the first catalog page", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setProjects([
+      { projectId: 1, projectKind: "workspace", workspaceDir: "/synthetic/other", pinned: false, hidden: false, orderIndex: 0, recentAtMs: 2, latestActivityAtMs: 2, sessionCount: 1 },
+      { projectId: 2, projectKind: "workspace", workspaceDir: "/synthetic/older", pinned: true, hidden: false, orderIndex: 0, recentAtMs: 1, latestActivityAtMs: 1, sessionCount: 1 },
+    ]);
+    window.__fixture.setResponse("listSessions", { sessions: [{ sessionId: "first", agentName: "main", title: "First page", workspaceDir: "/synthetic/other", createdAt: 2, updatedAt: 2 }], hasMore: true, nextCursor: "next" });
+  });
+  await openApp(page);
+  await expect(page.locator('[data-webui-project-link="/synthetic/older"]')).toBeVisible();
+  await page.evaluate(() => window.__fixture.setResponse("listSessions", { sessions: [{ sessionId: "older", agentName: "main", title: "Older session", workspaceDir: "/synthetic/older", createdAt: 1, updatedAt: 1 }], hasMore: false }));
+  const project = page.locator('[data-webui-project-link="/synthetic/older"]');
+  if (await project.getAttribute("aria-expanded") === "true") await project.click();
+  await project.click();
+  await expect(page.locator('[data-webui-session-link="older"]')).toBeVisible();
+  await project.click();
+  await expect(project).toHaveAttribute("aria-expanded", "false");
+  await expect(project.locator("xpath=../..").locator('[data-webui-section-expanded]')).toHaveAttribute("data-webui-section-expanded", "false");
+});
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => console.error("BROWSER_PAGE_ERROR", error.stack ?? error.message));

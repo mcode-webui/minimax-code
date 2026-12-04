@@ -233,8 +233,12 @@ function WebuiProjectListView({
   const [visibleProjectSessionCounts, setVisibleProjectSessionCounts] =
     useState<Readonly<Record<string, number>>>({});
   const [visibleProjectCount, setVisibleProjectCount] = useState(PROJECT_GROUP_BATCH_SIZE);
+  const [requestedProjects, setRequestedProjects] = useState<ReadonlySet<string>>(() => new Set());
+  const requestedCursor = useRef<string | undefined>(undefined);
   const toggleProjectExpansion = useCallback((projectKey: string) => {
     projectExpansionTouched.current = true;
+    requestedCursor.current = undefined;
+    setRequestedProjects((current) => new Set(current).add(projectKey));
     setExpandedProjects((current) => {
       const next = new Set(current);
       if (next.has(projectKey)) next.delete(projectKey);
@@ -500,6 +504,20 @@ function WebuiProjectListView({
     !expandedProjects.has(autoExpandedProjectKey)
       ? new Set(expandedProjects).add(autoExpandedProjectKey)
       : expandedProjects;
+  // Project records cover the whole catalog, while page.sessions is paginated
+  // globally. An explicitly opened project can therefore be empty until later
+  // pages arrive. Continue only until it has its first visible batch; remember
+  // the cursor so a failed request does not cause an automatic retry loop.
+  useEffect(() => {
+    if (loading || !page.hasMore || !page.nextCursor || !onLoadMore || query?.trim()) return;
+    const needsPage = projects.some((project) =>
+      requestedProjects.has(project.key) && expandedProjects.has(project.key) &&
+      project.sessionIds.filter((id) => !pinnedSessions?.[id]).length < PROJECT_SESSION_BATCH_SIZE,
+    );
+    if (!needsPage || requestedCursor.current === page.nextCursor) return;
+    requestedCursor.current = page.nextCursor;
+    onLoadMore();
+  }, [expandedProjects, loading, onLoadMore, page.hasMore, page.nextCursor, pinnedSessions, projects, query, requestedProjects]);
   const selectedChildParentId = selectedSessionId && treePage
     ? treePage.sessions.find((node) =>
         node.childSessions.some((child) => child.sessionId === selectedSessionId),

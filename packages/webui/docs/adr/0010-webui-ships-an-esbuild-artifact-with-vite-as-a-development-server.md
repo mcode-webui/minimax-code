@@ -1,5 +1,15 @@
 # The WebUI ships an esbuild artifact and takes Vite only as a development server
 
+## Current status (2026-12-04)
+
+The esbuild artifact remains the build contract. The current `pnpm dev:webui`
+entry runs `predev` to build it, then serves the client and runtime on the same
+listener (port `2233` by default). Client edits require a rebuild and restart.
+The original Vite/HMR rationale below is historical; it does not describe the
+current development entry. See [Run from source](../../README.md#run-from-source).
+
+## Original decision
+
 The WebUI's published artifact is produced by `scripts/build-webui.mjs` with esbuild, in the
 shape ADR 0005 requires: `dist-webui/` with its own metafile, which
 `scripts/check-webui-boundary.mjs` reads. Vite's role is limited to a development server for the

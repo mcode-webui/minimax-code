@@ -199,7 +199,6 @@ function normalizeNode(input) {
     width: Math.round(clamp(source.width, 160, 2000, fallbackSize.width)),
     height: Math.round(clamp(source.height, 120, 2400, fallbackSize.height)),
     metadata: {
-      templateId: str(metadata.templateId, 64) || 'custom',
       templateVars: metadata.templateVars && typeof metadata.templateVars === 'object'
         ? { ...metadata.templateVars }
         : {},

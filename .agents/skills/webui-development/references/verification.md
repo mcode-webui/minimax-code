@@ -27,8 +27,9 @@ file holds only the traps in running those checks and the boundaries of what the
   `pnpm exec vitest run --config vitest.oss.config.mjs <file>`.
 
 Aggregate gates (`pnpm verify`, `pnpm test:webui`, the full browser suite) are not the default for a local
-change. `pnpm lint` is not a WebUI ESLint gate. Build artifact checks need a current build: Vite
-development behavior is not the shipped esbuild artifact.
+change. `pnpm lint` is not a WebUI ESLint gate. Build artifact checks need a current esbuild build.
+`pnpm dev:webui` builds and serves the client and runtime on one port; rebuild and restart after
+client edits. A running server alone does not prove its assets match the current sources.
 
 ## What each kind of evidence establishes
 

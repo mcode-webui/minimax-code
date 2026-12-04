@@ -37,7 +37,7 @@ nothing from `packages/tui` (ADR 0003) and does not drive the CLI binary (ADR 00
 | ADR 0005 — artifacts build separately | `dist-webui/` has its own two entries and its own metafile; the CLI bundle never contains the server |
 | ADR 0006 — one data directory | `~/.minimax` is shared with the CLI; the harness host is a scripted stand-in where a live `CliSession` would not be deterministic |
 | ADR 0007 — additive changes | `release/public-source.json` lists every file; a new file is a publication decision, and moving a file costs a conflict at the next upstream sync |
-| ADR 0010 — esbuild artifact, Vite as dev server | The shipped artefact is an esbuild build with its own metafile (the input the boundary check reads); Vite serves the dev client only, never the published one |
+| ADR 0010 — esbuild artifact | The shipped artifact is an esbuild build with its own metafile (the input the boundary check reads); the current `pnpm dev:webui` entry rebuilds and serves that client with the runtime on one port |
 | ADR 0011 — shared harness-event corpus | The WebUI may re-implement TUI projection logic locally; each re-implementation pairs with a corpus-backed regression test that the harness protocol change can update in the same cycle |
 | ADR 0013 — editable harness code | `runtimeOwnerKind: "webui"` is a declared identity with its own policy row |
 | ADR 0014 — four internal boundaries | Capability and orchestration are split inside both the client and the runtime; see §3 |

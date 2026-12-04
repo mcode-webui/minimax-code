@@ -66,6 +66,18 @@ describe("B21 catalog query ordering", () => {
     expect(store.getSnapshot().catalog.flat.error).toBeUndefined();
     expect(store.getSnapshot().catalog.flat.loading).toBe(false);
   });
+  it("reports a failed page load instead of dropping it", async () => {
+    const store = createWebuiSessionStore();
+    let reject!: (reason: unknown) => void;
+    const failed = new Promise<never>((_, fail) => { reject = fail; });
+    const workflows = createWebuiSessionWorkflows({ store, composer: purger(), port: {
+      loadSessions: () => failed,
+    } as unknown as Parameters<typeof createWebuiSessionWorkflows>[0]["port"] });
+    const read = workflows.loadMore("next-page");
+    reject(new Error("page failed")); await read;
+    expect(store.getSnapshot().catalog.flat.error).toBe("page failed");
+    expect(store.getSnapshot().catalog.flat.loading).toBe(false);
+  });
   it.each(["renamed", "pinned", "visibility"] as const)("reconciles initial flat/tree membership after an unknown %s fact without a refresh storm", async (kind) => {
     const store = createWebuiSessionStore();
     const flat = pendingPage(); const replacementFlat = pendingPage();

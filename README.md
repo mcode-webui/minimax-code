@@ -43,7 +43,7 @@ mcode-webui
 With **npm 12 or later**, explicitly allow the native dependency install scripts:
 
 ```bash
-npm install --global @minimax-webui/minimax-code --allow-scripts=better-sqlite3,bufferutil,node-pty,utf-8-validate
+npm install --global @minimax-webui/minimax-code --allow-scripts=better-sqlite3,bufferutil,koffi,node-pty,utf-8-validate
 ```
 
 The service listens on `http://127.0.0.1:2233/` and opens your default browser when launched in an interactive terminal. If it does not open, use the address printed in the terminal. Keep the process running while you work; press **Ctrl+C** to stop it.
@@ -149,13 +149,13 @@ pnpm --filter @mavis/webui dev:server
 
 Open the address printed by the server. It serves the built client on port `2233`. The first build requires network access to download dependencies and build resources.
 
-For client hot reload, keep the runtime service running and start Vite in a second terminal:
+To build and start the development service with one command:
 
 ```bash
 pnpm dev:webui
 ```
 
-Open `http://localhost:5173/`. See [the WebUI development guide](packages/webui/README.md#run-from-source) for port overrides and local npm package builds.
+Open the printed address on port `2233`. Client changes require a rebuild and restart. See [the WebUI development guide](packages/webui/README.md#run-from-source) for port overrides and local npm package builds.
 
 ### Configuration
 

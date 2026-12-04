@@ -43,7 +43,7 @@ mcode-webui
 使用 **npm 12 及以上版本**时，需要显式允许原生依赖的安装脚本：
 
 ```bash
-npm install --global @minimax-webui/minimax-code --allow-scripts=better-sqlite3,bufferutil,node-pty,utf-8-validate
+npm install --global @minimax-webui/minimax-code --allow-scripts=better-sqlite3,bufferutil,koffi,node-pty,utf-8-validate
 ```
 
 服务默认监听 `http://127.0.0.1:2233/`，在交互式终端启动时会打开默认浏览器。如果没有自动打开，使用终端打印的地址。使用期间保持服务进程运行，按 **Ctrl+C** 停止。
@@ -149,13 +149,13 @@ pnpm --filter @mavis/webui dev:server
 
 打开服务打印的地址，默认通过 `2233` 端口访问构建后的客户端。首次构建需要联网下载依赖和构建资源。
 
-开发时如需客户端热更新，保持运行时服务在线，并在第二个终端运行：
+开发时也可以使用一条命令构建并启动服务：
 
 ```bash
 pnpm dev:webui
 ```
 
-打开 `http://localhost:5173/`。端口调整与本地 npm 包构建方法见 [WebUI 开发指南](packages/webui/README.md#run-from-source)。
+打开服务打印的 `2233` 端口地址。修改客户端后需要重新构建并启动。端口调整与本地 npm 包构建方法见 [WebUI 开发指南](packages/webui/README.md#run-from-source)。
 
 ### 配置
 

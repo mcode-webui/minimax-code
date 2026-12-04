@@ -1,5 +1,4 @@
-// Development-only WebUI runtime server. Vite serves the browser client; this
-// process owns the loopback WebSocket service on WEBUI_SERVER_PORT.
+// Development-only WebUI runtime server and built client on WEBUI_SERVER_PORT.
 
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -70,6 +69,8 @@ if (!process.env.WEBUI_SERVER_TSX) {
   } = await import("../packages/webui/src/server/index.ts");
   const { BrowserBridgeServer, WebuiBrowserExtensionPackage } =
     await import("../packages/webui/src/server/browser-bridge/index.ts");
+  const { nativeDirectoryPickerEligible, createNativeDirectoryPicker } =
+    await import("../release/webui-npm/bin/native-directory-picker.mjs");
   const dataDir =
     process.env.MINIMAX_DATA_DIR?.trim() || path.join(os.homedir(), ".minimax");
   const tcpPort = Number(process.env.WEBUI_SERVER_PORT ?? 2233);
@@ -81,6 +82,9 @@ if (!process.env.WEBUI_SERVER_TSX) {
   // and gates: a request that did not arrive over loopback presents the
   // per-start credential, so the printed URL carries it.
   const bindHost = process.env.WEBUI_HOST?.trim() || "127.0.0.1";
+  const nativeDirectoryPicker = nativeDirectoryPickerEligible({
+    platform: process.platform, bindHost, fullAccess: false,
+  }) ? createNativeDirectoryPicker() : undefined;
   const clientDir = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     "../dist-webui/client",
@@ -209,6 +213,7 @@ const port = createHarnessPortFromHost(assembled.host, {
     credential,
     dev: true,
     clientDir,
+    ...(nativeDirectoryPicker ? { nativeDirectoryPicker } : {}),
     browserBridge,
     // The person downloads the extension from Settings, and the package has to
     // be the one this host speaks to: the sources are here, so the build is

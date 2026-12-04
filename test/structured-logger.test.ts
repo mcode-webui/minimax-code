@@ -29,7 +29,7 @@ describe("structured logger dependency compatibility", () => {
     const destination = new Writable({
       write(chunk, _encoding, callback) { terminal += chunk.toString(); callback(); },
     });
-    const logger = wrapTraceContextLogger(createStructuredLogger({ destination, disk, colorize }));
+    const logger = wrapTraceContextLogger(createStructuredLogger({ destination, disk, colorize, level: "info" }));
     try {
       logger.info({ ctx: { traceId: "trace-测试" }, count: 2 }, "中文日志");
       logger.error({ ctx: { traceId: "trace-error" }, err: new Error("Synthetic failure") }, "中文错误");
@@ -58,7 +58,7 @@ describe("structured logger dependency compatibility", () => {
       import { createStructuredLogger } from ${JSON.stringify(loggerUrl)};
       import { createDiskLogTransport } from ${JSON.stringify(diskUrl)};
       const disk = createDiskLogTransport({ dir: process.argv[1] });
-      const logger = createStructuredLogger({ disk, colorize: false });
+      const logger = createStructuredLogger({ disk, colorize: false, level: 'info' });
       for (let index = 0; index < 32; index++) logger.info({ traceId: 'exit-' + index }, '退出日志-' + index);
       await new Promise((resolve, reject) => logger.flush((error) => error ? reject(error) : resolve()));
       await disk.close();

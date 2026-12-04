@@ -180,6 +180,8 @@
     "docs/tui-capabilities.md",
     "docs/verification.md",
     "docs/webui-ci.md",
+    "docs/项目维护基线.md",
+    "docs/项目维护指南.md",
     "examples/clamp/README.md",
     "examples/clamp/clamp.mjs",
     "examples/clamp/clamp.test.mjs",

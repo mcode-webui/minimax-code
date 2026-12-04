@@ -21,6 +21,34 @@ async function scratch() {
 }
 
 describe("structured logger dependency compatibility", () => {
+  it.each([
+    ["POSIX", "/repo/node_modules/pino/lib/proto.js", "/repo/test/caller.ts", "/repo/node_modules/@vitest/runner/src/run.ts"],
+    ["Windows", String.raw`D:\repo\node_modules\pino\lib\proto.js`, String.raw`D:\repo\test\caller.ts`, String.raw`D:\repo\node_modules\@vitest\runner\src\run.ts`],
+    ["file URL", "file:///repo/node_modules/pino/lib/proto.js", "file:///repo/test/caller.ts", "file:///repo/node_modules/@vitest/runner/src/run.ts"],
+  ])("identifies the caller beyond dependency frames in %s stacks", async (_platform, pinoPath, callerPath, runnerPath) => {
+    let terminal = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) { terminal += chunk.toString(); callback(); },
+    });
+    const logger = createStructuredLogger({ destination, colorize: false, level: "info" });
+    const prepareStackTrace = Error.prepareStackTrace;
+    try {
+      Error.prepareStackTrace = () => [
+        "Error",
+        `    at Pino.write (${pinoPath}:230:35)`,
+        `    at caller (${callerPath}:42:10)`,
+        `    at runner (${runnerPath}:51:10)`,
+        "    at node:internal/process/task_queues:105:5",
+      ].join("\n");
+      logger.info("Synthetic caller");
+    } finally {
+      Error.prepareStackTrace = prepareStackTrace;
+    }
+    await vi.waitFor(() => expect(terminal).toContain("[caller.ts:42] Synthetic caller"));
+    expect(terminal).not.toContain("[proto.js:");
+    expect(terminal).not.toContain("[run.ts:");
+  });
+
   it.each([false, true])("preserves Chinese, source, trace and error fields with colorize=%s", async (colorize) => {
     const directory = await scratch();
     const errors: unknown[] = [];

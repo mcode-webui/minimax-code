@@ -235,6 +235,7 @@ function WebuiProjectListView({
   const [visibleProjectCount, setVisibleProjectCount] = useState(PROJECT_GROUP_BATCH_SIZE);
   const [requestedProjects, setRequestedProjects] = useState<ReadonlySet<string>>(() => new Set());
   const requestedCursor = useRef<string | undefined>(undefined);
+  const retriedCursor = useRef<string | undefined>(undefined);
   const toggleProjectExpansion = useCallback((projectKey: string) => {
     projectExpansionTouched.current = true;
     requestedCursor.current = undefined;
@@ -514,10 +515,21 @@ function WebuiProjectListView({
       requestedProjects.has(project.key) && expandedProjects.has(project.key) &&
       project.sessionIds.filter((id) => !pinnedSessions?.[id]).length < PROJECT_SESSION_BATCH_SIZE,
     );
-    if (!needsPage || requestedCursor.current === page.nextCursor) return;
-    requestedCursor.current = page.nextCursor;
+    if (!needsPage) return;
+    const cursor = page.nextCursor;
+    if (requestedCursor.current === cursor) {
+      // This cursor was already asked for and the request failed. The failure
+      // is on screen now, so one retry is allowed: a user who opened a
+      // project must not be left with a silently half-loaded list. A second
+      // failure waits for the next expand.
+      if (error === undefined || retriedCursor.current === cursor) return;
+      retriedCursor.current = cursor;
+    } else {
+      retriedCursor.current = undefined;
+    }
+    requestedCursor.current = cursor;
     onLoadMore();
-  }, [expandedProjects, loading, onLoadMore, page.hasMore, page.nextCursor, pinnedSessions, projects, query, requestedProjects]);
+  }, [error, expandedProjects, loading, onLoadMore, page.hasMore, page.nextCursor, pinnedSessions, projects, query, requestedProjects]);
   const selectedChildParentId = selectedSessionId && treePage
     ? treePage.sessions.find((node) =>
         node.childSessions.some((child) => child.sessionId === selectedSessionId),

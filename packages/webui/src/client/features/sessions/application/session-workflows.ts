@@ -760,10 +760,19 @@ export function createWebuiSessionWorkflows(deps: {
       const page = await port.loadSessions(cursor);
       if (!disposed && read === flatRead && mutation !== catalogMutation) return loadMore(cursor);
       if (!isCurrent()) return;
-      commitCatalog((current) => reduceWebuiCatalogFlatAppended(current, page), revision);
+      commitCatalog((current) => {
+        const loaded = reduceWebuiCatalogFlatAppended(current, page);
+        return setWebuiCatalogFlatError(loaded, undefined);
+      }, revision);
     } catch (reason) {
       if (!disposed && read === flatRead && mutation !== catalogMutation) return loadMore(cursor);
-      if (!disposed && read === flatRead) throw reason;
+      if (!disposed && read === flatRead) {
+        // A page that fails to load is a failure the rail has to say out loud.
+        // The catalog carries the message so the rail shows it as a toast, and
+        // the read settles instead of rejecting: the caller asked for a page,
+        // not for an exception it cannot route anywhere.
+        commitCatalog((current) => setWebuiCatalogFlatError(current, message(reason)));
+      }
     } finally {
       if (flatPending === read) flatPending = undefined;
       if (isCurrent()) commitCatalog((current) => setWebuiCatalogFlatLoading(current, false));

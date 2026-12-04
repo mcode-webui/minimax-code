@@ -83,7 +83,7 @@ highest number is the newest. ADR 0014 fixes the four internal boundaries; ADR 0
 modules, application-owned lifetimes) and ADR 0017 (temporal ownership) describe the client as it
 stands; ADR 0018 records the last ownership programme and the observation decision (whose evidence is
 [`adr/observation-architecture.md`](adr/observation-architecture.md)). ADR 0010 sets the build
-(esbuild artifact, Vite as dev server only); ADR 0011 lets the WebUI re-implement TUI projection
+(esbuild artifact; its current-status note describes the single-port development entry); ADR 0011 lets the WebUI re-implement TUI projection
 logic against a shared harness-event corpus. ADR 0019 records the accepted Browser Use surfaces and
 the decisions and remaining design questions for Browser Use. ADR 0022 records the workspace panel as
 a browser tab strip and the two selections it separates, and amends ADR 0019 with **A8**; between

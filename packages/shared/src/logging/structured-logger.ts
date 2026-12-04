@@ -53,7 +53,7 @@ function getCallerLocation(): string | undefined {
     const match = line.match(/at\s+(?:.+\s+\()?(.+):(\d+):(\d+)\)?$/);
     if (!match) continue;
 
-    const rawPath = match[1]?.replace(/^file:\/\//, '');
+    const rawPath = match[1]?.replace(/^file:\/\//, '').replace(/\\/g, '/');
     const lineNumber = match[2];
     if (!rawPath || !lineNumber) continue;
     if (rawPath.includes('/node_modules/') || rawPath.includes('/pino/')) continue;

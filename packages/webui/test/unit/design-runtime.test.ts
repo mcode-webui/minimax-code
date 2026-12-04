@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWebuiDesignService, type WebuiDesignService } from "../../src/runtime/design/design-service.js";
 import type { NativeDesignExecution } from "@mavis/local-runtime-v2/process-local";
+import * as atomicFile from "../../src/runtime/design/atomic-file.mjs";
 
 const scratch = process.env.WEBUI_DESIGN_TEST_ROOT ?? path.join(homedir(), ".cache/minimax-code-test-artifacts/design");
 const services: WebuiDesignService[] = [];
@@ -310,12 +311,37 @@ describe("native Design persistence and execution", () => {
     state = await service.apply({ documentId: id, action: { type: "add_node", nodeType: "text", prompt: "write something" } });
     const nodeId = state.document!.nodes[0].id;
     await service.apply({ documentId: id, action: { type: "update_node", nodeId, patch: { output: { status: "success", text: "previous product", media: [], error: "" } } } });
-    await service.apply({ documentId: id, action: { type: "run", nodeId } });
-    await eventually(async () => expect((await service.getState({ documentId: id })).document!.nodes[0].metadata.output.status).toBe("error"));
-    const output = (await service.getState({ documentId: id })).document!.nodes[0].metadata.output;
-    expect(output.text).toBe("previous product");
-    expect(output.error).toContain("Synthetic provider is offline");
-    expect((await service.getState({ documentId: id })).tasks[0]?.errorCode).toBe("MODEL_UNAVAILABLE");
+    // Hold the terminal journal write after the node result is durable. The
+    // two stores settle separately, so a node error alone is not a task receipt.
+    const replaceFile = atomicFile.replaceFile;
+    let journalPending = false;
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const replacement = vi.spyOn(atomicFile, "replaceFile").mockImplementation(async (source, target) => {
+      if (path.basename(target) === "state.json" && (await readFile(source, "utf8")).includes('"errorCode":"MODEL_UNAVAILABLE"')) {
+        journalPending = true;
+        await released;
+      }
+      return replaceFile(source, target);
+    });
+    try {
+      await service.apply({ documentId: id, action: { type: "run", nodeId } });
+      await eventually(async () => expect(journalPending).toBe(true));
+      const output = (await service.getState({ documentId: id })).document!.nodes[0].metadata.output;
+      expect(output.status).toBe("error");
+      expect(output.text).toBe("previous product");
+      expect(output.error).toContain("Synthetic provider is offline");
+      release();
+      await eventually(async () => {
+        const settled = await service.getState({ documentId: id });
+        expect(settled.tasks.find((task) => task.nodeId === nodeId)).toMatchObject({
+          status: "error", errorCode: "MODEL_UNAVAILABLE",
+        });
+      });
+    } finally {
+      release();
+      replacement.mockRestore();
+    }
   });
 
   it("rejects a blank text result and keeps the previous product", async () => {

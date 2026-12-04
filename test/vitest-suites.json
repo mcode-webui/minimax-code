@@ -317,6 +317,7 @@
       "test/executable-resolution.test.ts"
     ],
     "webui": [
+      "test/structured-logger.test.ts",
       "packages/webui/test/unit/models-provider-intent.test.ts",
       "packages/webui/test/unit/models-catalogue-retention.test.ts",
       "packages/webui/test/unit/observation-scheduler.test.ts",

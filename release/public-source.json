@@ -5377,6 +5377,7 @@
     "test/smoke.test.mjs",
     "test/source-sync.test.mjs",
     "test/sqlite-message-contention.test.ts",
+    "test/structured-logger.test.ts",
     "test/vitest-suites.json",
     "test/windows-contract.test.mjs",
     "third_party/pi-mono/.minimax-vendor.json",

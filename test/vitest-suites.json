@@ -5,6 +5,7 @@
       "test/windows-contract.test.mjs"
     ],
     "capability": [
+      "test/structured-logger.test.ts",
       "packages/local-runtime-v2/test/integration/compaction-openai-transport.integration.test.ts",
       "packages/local-runtime-v2/test/integration/cron-two-hosts-slot.integration.test.ts",
       "packages/local-runtime-v2/test/integration/cli-service-cron.integration.test.ts",

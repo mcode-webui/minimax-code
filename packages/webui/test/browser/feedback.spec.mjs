@@ -132,11 +132,25 @@ test("the usage model-source menu uses the shared dropdown entrance and exit", a
     .toBe("webui-dropdown-in");
   await expect(menu.getByRole("menuitem")).toHaveCount(2);
 
+  // Record the 120ms exit in the page before dismissing. A busy test runner
+  // can resume after the popup has unmounted, when computed style is empty.
+  await menu.evaluate((element) => {
+    window.__webuiUsageSourceExit = null;
+    const observer = new MutationObserver(() => {
+      if (!element.classList.contains("is-leaving")) return;
+      window.__webuiUsageSourceExit = {
+        connected: element.isConnected,
+        animationName: getComputedStyle(element).animationName,
+      };
+      observer.disconnect();
+    });
+    observer.observe(element, { attributes: true, attributeFilter: ["class"] });
+  });
   await page.keyboard.press("Escape");
-  await expect(menu).toHaveClass(/is-leaving/u);
-  await expect.poll(() => menu.evaluate((element) => getComputedStyle(element).animationName))
-    .toBe("webui-dropdown-out");
   await expect(menu).toHaveCount(0);
+  // Read after removal deliberately: the evidence must outlive the surface.
+  await expect.poll(() => page.evaluate(() => window.__webuiUsageSourceExit))
+    .toEqual({ connected: true, animationName: "webui-dropdown-out" });
 
   await page.getByRole("button", { name: "选择模型来源" }).click();
   const reopenedMenu = page.getByRole("menu", { name: "选择模型来源" });

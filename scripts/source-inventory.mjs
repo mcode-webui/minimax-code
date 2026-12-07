@@ -43,6 +43,12 @@ const skipped = new Set([
   // fails `check:source` over files they never wrote — and the published
   // inventory would record them as if they were part of the projection.
   ".temp",
+  // A git worktree beside the checkout, in the same category: `.git/info/exclude`
+  // hides it from `git status` but not from this scan, so a worktree created under
+  // the repository would record a second copy of every published path and differ
+  // between developers. `scripts/check-doc-links.mjs` skips the same directory for
+  // the same reason.
+  ".worktrees",
 ]);
 /**
  * The unpacked store builds, by name.

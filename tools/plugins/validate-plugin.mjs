@@ -9,7 +9,7 @@
 // It deliberately does not reimplement the internal Publisher or the official
 // Marketplace validator. Those remain authoritative for catalog membership and
 // for the checks that need the full marketplace tree (cross-file capability
-// closure, archive limits, content_digest). See docs/plugins/package-format-v1.md.
+// closure, archive limits, content_digest). See docs/product/plugins/package-format-v1.md.
 
 import { readFileSync, existsSync, statSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -26,7 +26,7 @@ const SCHEMA_FILES = {
   "host-binding-v1": "host-binding-v1.schema.json",
 };
 
-// V1 portable path limits, from docs/plugins/package-format-v1.md section 3.
+// V1 portable path limits, from docs/product/plugins/package-format-v1.md section 3.
 const MAX_PATH_BYTES = 512;
 const MAX_SEGMENT_BYTES = 128;
 const MAX_PATH_SEGMENTS = 16;
@@ -534,15 +534,19 @@ export function validatePluginContract(repoRoot = REPO_ROOT) {
   }
 
   // Every schema referenced from the published docs must exist in the repo.
-  const docsDir = join(repoRoot, "docs", "plugins");
+  // The plugin reference lives at docs/product/plugins/, three levels below the
+  // repository root, so a link that escapes the documentation tree starts with
+  // three ".." segments. Keep this in step with the docs layout: the link check
+  // here is the only thing that ties these pages to the schemas they describe.
+  const docsDir = join(repoRoot, "docs", "product", "plugins");
   if (existsSync(docsDir)) {
     for (const file of readdirSync(docsDir)) {
       if (!file.endsWith(".md")) continue;
       const text = readFileSync(join(docsDir, file), "utf8");
-      for (const match of text.matchAll(/\]\((\.\.\/\.\.\/[^)#]+)\)/gu)) {
+      for (const match of text.matchAll(/\]\((\.\.\/\.\.\/\.\.\/[^)#]+)\)/gu)) {
         const target = join(docsDir, match[1]);
         if (!existsSync(target))
-          problems.push(`docs/plugins/${file}: broken link to ${match[1]}`);
+          problems.push(`docs/product/plugins/${file}: broken link to ${match[1]}`);
       }
     }
   }

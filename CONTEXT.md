@@ -33,88 +33,15 @@ The fourth client: a browser interface served by `packages/webui`, running as a
 peer of the TUI against the same harness layer.
 _Avoid_: web CLI, web front end for the CLI, web version
 
-### WebUI internal layers
 
-Four layers inside `packages/webui`. The client/server split says where code runs;
-these say who owns a responsibility.
-
-**WebUI runtime**:
-The Node-side module group that adapts public harness capabilities and owns every
-process resource the service holds — OAuth core, leases and refresh timers,
-quota, check-in, account login, the mcode-tools broker, the browser provider,
-profile files and session transfer. It knows nothing about which session a browser
-has selected.
-_Avoid_: harness runtime, runtime host, backend — those name the harness side
-
-**WebUI application**:
-The browser-side owner of business orchestration and of the single write authority
-for session and interaction records: recovery policy, request ownership, query
-invalidation and progress derivation. Not a second execution runtime.
-_Avoid_: client runtime, controller, store — the store is only one part of it
-
-**Loopback server**:
-The network ingress: authentication, envelope validation, dispatch, wire
-projection, socket lifecycle and static assets. It holds no browser state.
-_Avoid_: API server, backend, gateway
-
-**Binding**:
-A statically declared mapping from one wire operation to one runtime capability
-method, replacing a hand-written forwarding closure. It is never discovered by
-enumerating runtime methods, and no request body selects an arbitrary runtime
-member.
-_Avoid_: reflection, dispatch table, adapter — those name the behaviour it forbids
-
-Not to be confused with the client's `bindings/` layer, which is a **React
-binding**. One is a static wire mapping; the other is a React subscription layer.
-
-**Event channel**:
-The single long-lived `watchEvents` subscription a WebUI application instance
-owns, shared by every consumer in that instance. Distinct from a stream frame
-channel, which `send`/`resume` and terminal keep separately.
-_Avoid_: socket, connection, subscription
-
-**Stream loop**:
-The browser mechanism that reads a session's stream frames and manages resume and
-cancellation. It performs the history, context and stream-state transforms it needs through
-injected bundles rather than reaching into projection modules.
-_Avoid_: stream handler, reader
-
-### WebUI client layers
-
-The browser's responsibility roles, from the surface inwards. A business groups
-the roles that serve it; application-wide coordination and shared presentation
-remain distinct from the business they compose.
-
-**Component**:
-The React shell and the panels it renders. Owns rendering and interaction state;
-submits named commands and holds no writer.
-
-**React binding**:
-React subscriptions, application context, browser navigation and DOM effects. The
-bridge that reads application snapshots and invokes published commands. It does
-not create business owners or acquire write authority.
-_Avoid_: provider, hook layer
-
-**Projection**:
-A pure module that turns wire payloads and owned state into the shapes a component
-renders. No React, no transport, no browser global.
-
-**Mechanism**:
-An algorithm with no application policy — the stream loop and the stream lease.
-
-**Infrastructure**:
-Browser IO: the transport, the event channel, storage, downloads. It decides no
-business rule.
-_Avoid_: utils, helpers
-
-**Contract**:
-The client-facing declarations: the capability ports, the browser-local view types
-and the leaf readers. It imports nothing but `shared/`.
-
-**Composition root**:
-The one module that constructs the application, the store and the capability
-bindings, and publishes them to every business. It is the only place that knows
-which capability is wired.
+The WebUI's internal layers and its client roles are named in the WebUI's own
+package documentation, next to the code they describe:
+[`packages/webui/docs/architecture/layered-model.md`](packages/webui/docs/architecture/layered-model.md)
+for the WebUI runtime, the WebUI application, the loopback server, a binding, the
+event channel and the stream loop, and
+[`packages/webui/docs/client/ownership.md`](packages/webui/docs/client/ownership.md)
+for the component, React binding, projection, mechanism, infrastructure, contract
+and composition root. They are not restated here: a term defined twice drifts.
 
 ### Sessions
 

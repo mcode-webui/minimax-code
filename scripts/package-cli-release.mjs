@@ -93,7 +93,7 @@ Install this tar.gz with npm. Node.js must satisfy the package engines requireme
 Keep optional dependencies enabled and allow better-sqlite3 installation scripts.
 Update by installing a newer GitHub release archive; the built-in updater follows npm.
 The archive uses the same package name, mcode command and user data as the official npm CLI.
-See https://github.com/MiniMax-AI/minimax-code/blob/${revision}/docs/installation.md.
+See https://github.com/MiniMax-AI/minimax-code/blob/${revision}/docs/product/installation.md.
 `);
     mkdirSync(out, { recursive: true });
     const archive = path.join(out, `minimax-code-${version}.tar.gz`);

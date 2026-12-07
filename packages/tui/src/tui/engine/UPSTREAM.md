@@ -24,9 +24,19 @@ implementation files are forbidden. MCode product composition lives outside this
 not change the upstream baseline digest. Validate the exact imported baseline independently with:
 
 ```bash
+# Offline: checks the working tree against BASELINE.json and LOCAL_CHANGES.json.
+node packages/tui/scripts/verify-tui-engine-baseline.mjs
+# Also compares every imported file against its recorded upstream content.
 node packages/tui/scripts/verify-tui-engine-baseline.mjs --upstream-root /path/to/pi/packages/tui/src
 pnpm --filter @minimax/code exec tsc --noEmit --pretty false
 ```
+
+The first command is the one `pnpm check:tui-baseline`, and therefore `pnpm verify`, runs.
+It needs nothing but this repository: a file with a ledger entry is compared with the
+`currentSha256` that entry records, every other imported file with its `adaptedSha256`,
+and the directory is additionally checked for `.ts` files that neither file names. The
+second command additionally hashes each recorded file under `--upstream-root` and compares
+it with `upstreamSha256`; that only passes on the upstream commit named above.
 
 For future syncs, compare:
 

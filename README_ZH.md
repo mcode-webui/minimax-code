@@ -171,10 +171,19 @@ pnpm dev:webui
 
 ## 文档与贡献
 
+先按你要做的事进入——下面每一份文档都能从这两页之一找到。
+
+- [文档索引](docs/README.md)：本仓库的全部文档，按你要问的问题分组——使用产品、改动代码、
+  发布产物，或回看某段时间内成立的记录。
+- [仓库地图](docs/repository-map.md)：入口页——从哪开始、六层文档分层、三条问题流，以及每份文档
+  落在哪里；各包规模、依赖方向与不能破的规则在[全貌页](docs/repository-map-detail.md)。
+
+然后按读者分：
+
 - [WebUI 安装、配置和运行](packages/webui/README.md)
 - [WebUI 架构与技术文档](packages/webui/docs/README.md)
 - [贡献指南](CONTRIBUTING.md) · [WebUI 开发规范](packages/webui/AGENTS.md)
-- [上游 CLI 与共享运行时文档](docs/README.md)
+- [CLI、TUI 与共享运行时文档](docs/product/installation.md) · [能力覆盖](docs/product/tui-capabilities.md)
 
 英文是主要文档语言，本页与 [英文 README](README.md) 对应。贡献和审阅要求见贡献指南。
 

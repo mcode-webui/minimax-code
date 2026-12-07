@@ -11,7 +11,7 @@ The npm publishing workflow is archived at
 `.github/legacy-workflows/webui-npm-preview.yml` and disabled in the public
 repository. The description below records its behavior if explicitly restored;
 there is currently no automatic or manual npm publishing workflow. See
-[`WebUI-only CI`](../../../docs/webui-ci.md) for the active verification scope.
+[`WebUI-only CI`](../../../docs/contribute/webui-ci.md) for the active verification scope.
 
 The archived workflow was configured to run on `push` to `webui` and on
 `workflow_dispatch`. It:

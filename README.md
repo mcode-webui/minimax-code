@@ -27,7 +27,7 @@ Choose a project folder, describe a task, and follow the agent's work in one bro
 
 <p align="center"><a href="#quick-start">Run it locally →</a> · <a href="packages/webui/README.md">Configuration and deployment →</a></p>
 
-**A browser interface with a local runtime.** The server runs on your computer or a machine you manage; the browser connects to that server. Model calls use your MiniMax account or configured provider and may incur charges. This repository is the WebUI fork of [MiniMax Code](https://github.com/MiniMax-AI/minimax-code), retaining its TUI, headless CLI, and ACP sources.
+**A browser interface with a local runtime.** The server runs on your computer or a machine you manage; the browser connects to that server. Model calls use your MiniMax account or configured provider and may incur charges. This repository is the WebUI fork of [MiniMax Code](https://github.com/MiniMax-AI/minimax-code), retaining its TUI, headless CLI, and ACP sources. [Repository map](docs/repository-map-detail.md#what-this-repository-is) is the one description of what that includes, which repository it is, and what may be published.
 
 ## Quick start
 
@@ -171,10 +171,21 @@ The packaged launcher also supports `--full-access`, which disables WebUI token 
 
 ## Documentation and contributing
 
+Start from what you came to do; every document below is reachable from one of these two pages.
+
+- [Documentation index](docs/README.md) — every document in this repository, grouped by the
+  question you are asking: using the product, changing the code, shipping it, or reading up on
+  what was once true.
+- [Repository map](docs/repository-map.md) — the entry point: where to start, the six altitudes a
+  document can sit at, the three flows that answer a question, and where each document sits. The
+  packages, their size and the dependency direction are in [the full picture](docs/repository-map-detail.md).
+
+Then, by audience:
+
 - [Install, configure, and run the WebUI](packages/webui/README.md)
 - [WebUI architecture and technical documentation](packages/webui/docs/README.md)
 - [Contributor guide](CONTRIBUTING.md) · [WebUI development rules](packages/webui/AGENTS.md)
-- [Upstream CLI and shared runtime documentation](docs/README.md)
+- [CLI, TUI and shared runtime documentation](docs/product/installation.md) · [capability coverage](docs/product/tui-capabilities.md)
 
 English is the primary documentation language. The [Chinese README](README_ZH.md) mirrors this page. See the contributor guide for contribution and review requirements.
 

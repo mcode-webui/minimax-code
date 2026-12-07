@@ -11,7 +11,7 @@ The service validates Host and Origin, requires a per-start credential, exposes 
 operation allowlist with runtime validation of every request body, and bounds
 message size and backpressure. It reads files and runs tools, so "a single local
 user" is not the same thing as "no access control". It binds loopback by default;
-[0031](0031-the-webui-may-bind-beyond-loopback-and-a-non-loopback-request-presents-the-credential)
+[0031](0031-the-webui-may-bind-beyond-loopback-and-a-non-loopback-request-presents-the-credential.md)
 lets the bind address be configured and keeps the credential requirement for
 every request that did not arrive over loopback.
 

@@ -60,6 +60,43 @@ Selection detail reads have their own freshness revision: authorization reacquis
 cannot discard a pending config/filter answer for the same selection. A newer detail reload or
 selection still supersedes it, and disposal prevents publication.
 
+## The roles, named
+
+The browser's responsibility roles, from the surface inwards, each with the near-synonyms this
+repository rejects. A business groups the roles that serve it; application-wide coordination and shared
+presentation remain distinct from the business they compose.
+
+**Component**:
+The React shell and the panels it renders. Owns rendering and interaction state;
+submits named commands and holds no writer.
+
+**React binding**:
+React subscriptions, application context, browser navigation and DOM effects. The
+bridge that reads application snapshots and invokes published commands. It does
+not create business owners or acquire write authority.
+_Avoid_: provider, hook layer
+
+**Projection**:
+A pure module that turns wire payloads and owned state into the shapes a component
+renders. No React, no transport, no browser global.
+
+**Mechanism**:
+An algorithm with no application policy — the stream loop and the stream lease.
+
+**Infrastructure**:
+Browser IO: the transport, the event channel, storage, downloads. It decides no
+business rule.
+_Avoid_: utils, helpers
+
+**Contract**:
+The client-facing declarations: the capability ports, the browser-local view types
+and the leaf readers. It imports nothing but `shared/`.
+
+**Composition root**:
+The one module that constructs the application, the store and the capability
+bindings, and publishes them to every business. It is the only place that knows
+which capability is wired.
+
 ## Lifetime: one application, explicitly started
 
 - The composition root (`client/application/create-application.ts`) constructs **dormant** owners,

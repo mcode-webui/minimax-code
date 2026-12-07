@@ -43,6 +43,12 @@ const skipped = new Set([
   // fails `check:source` over files they never wrote — and the published
   // inventory would record them as if they were part of the projection.
   ".temp",
+  // A git worktree beside the checkout, in the same category: `.git/info/exclude`
+  // hides it from `git status` but not from this scan, so a worktree created under
+  // the repository would record a second copy of every published path and differ
+  // between developers. `scripts/check-doc-links.mjs` skips the same directory for
+  // the same reason.
+  ".worktrees",
 ]);
 /**
  * The unpacked store builds, by name.
@@ -83,10 +89,8 @@ function filesIn(directory, prefix = "") {
     )
       return [];
     const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
-    // Codex's AOCI launcher contains machine-specific absolute paths.
+    // The Codex launcher contains machine-specific absolute paths.
     if (relative === ".codex/config.toml") return [];
-    // Keep the formal AOCI assets in the inventory and omit runtime state.
-    if (prefix === ".aoci" && !AOCI_SOURCE_FILES.has(entry.name)) return [];
     if (entry.isSymbolicLink())
       throw new Error(`Source symlink requires explicit review: ${relative}`);
     return entry.isDirectory()
@@ -94,13 +98,6 @@ function filesIn(directory, prefix = "") {
       : [relative];
   });
 }
-const AOCI_SOURCE_FILES = new Set([
-  ".gitignore",
-  "baseline.json",
-  "config.json",
-  "curation.json",
-  "database-baseline.json",
-]);
 const files = filesIn(root).sort();
 const violations = suiteInventoryViolations(files, readSuites(root));
 // Standard MIT text with the reviewed first-party attribution.

@@ -1039,7 +1039,7 @@ test('documentation and archive profiles preserve their required validation gate
   const full = f.run(['--list']).stdout.trim().split('\n');
   const docs = f.run(['--profile', 'docs', '--list']);
   assert.equal(docs.status, 0, docs.stderr);
-  assert.deepEqual(docs.stdout.trim().split('\n'), ['check:source', 'check:tsconfig', 'export source preview', 'test:release-tools']);
+  assert.deepEqual(docs.stdout.trim().split('\n'), ['check:source', 'check:tsconfig', 'check:doc-links', 'check:module-map', 'export source preview', 'test:release-tools']);
   const archive = f.run(['--profile', 'archive', '--list']);
   assert.equal(archive.status, 0, archive.stderr);
   assert.deepEqual(archive.stdout.trim().split('\n'), full.filter(g => g !== 'export source preview'));
@@ -1054,10 +1054,10 @@ test('documentation and archive profiles preserve their required validation gate
 });
 
 test('change classification is conservative for mixed changes, metadata and missing diffs', () => {
-  assert.deepEqual(classifyChanges(['README.md', 'docs/installation.md']), { docsOnly: true });
+  assert.deepEqual(classifyChanges(['README.md', 'docs/product/installation.md']), { docsOnly: true });
   for (const files of [[], ['README.md', 'packages/tui/src/main.ts'], ['docs/run.mjs'], ['release/public-source.json'], ['.github/workflows/ci.yml'], ['scripts/export-source-preview.mjs']])
     assert.equal(classifyChanges(files).docsOnly, false);
-  assert.deepEqual(classifyChanges(['.github/PULL_REQUEST_TEMPLATE.md', 'docs/source-sync.md']), { docsOnly: true });
+  assert.deepEqual(classifyChanges(['.github/PULL_REQUEST_TEMPLATE.md', 'docs/release/source-sync.md']), { docsOnly: true });
   for (const file of ['.github/actions/setup-gitleaks/action.yml', '.github/ISSUE_TEMPLATE/config.yml', '.github/unknown.md', '.github/PULL_REQUEST_TEMPLATE.md/run.js'])
     assert.equal(classifyChanges([file]).docsOnly, false, file);
 });
@@ -1273,6 +1273,9 @@ test('Windows contract profile selects focused gates', () => {
     assert.deepEqual(result.stdout.trim().split('\n'), [
       'check:source',
       'check:tsconfig',
+      'check:doc-links',
+      'check:module-map',
+      'check:tui-baseline',
       'export source preview',
       'test:release-tools',
       'lint:tui',
@@ -1854,4 +1857,34 @@ test('native folder termination watchdog permanently fails closed if the worker 
   controller.abort(); await rejected;
   assert.equal(kills, 1);
   await assert.rejects(picker.choose(new AbortController().signal), /unavailable/);
+});
+
+test('the doc-link gate skips a worktree beside the tree it was asked to check', () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), 'doc-links-skip-'));
+  const gate = fileURLToPath(new URL('../scripts/check-doc-links.mjs', import.meta.url));
+  try {
+    mkdirSync(path.join(fixture, 'docs'), { recursive: true });
+    mkdirSync(path.join(fixture, '.worktrees', 'other', 'docs'), { recursive: true });
+    writeFileSync(path.join(fixture, 'docs', 'index.md'), '# index\n\n[page](page.md)\n');
+    writeFileSync(path.join(fixture, 'docs', 'page.md'), '# page\n');
+    writeFileSync(path.join(fixture, '.worktrees', 'other', 'docs', 'stale.md'), '# stale\n\n[gone](nowhere.md)\n');
+    const result = spawnSync(process.execPath, [gate, fixture], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('the doc-link gate still fails a broken link in the tree it was asked to check', () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), 'doc-links-fail-'));
+  const gate = fileURLToPath(new URL('../scripts/check-doc-links.mjs', import.meta.url));
+  try {
+    mkdirSync(path.join(fixture, 'docs'), { recursive: true });
+    writeFileSync(path.join(fixture, 'docs', 'index.md'), '# index\n\n[gone](missing.md)\n');
+    const result = spawnSync(process.execPath, [gate, fixture], { encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /docs[/\\]index\.md/u);
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
 });

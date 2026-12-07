@@ -42,6 +42,21 @@ const preview = path.join(temporary ?? tmpdir(), "minimax-code-source.tar.gz");
 const steps = [
   { name: "check:source", script: "check:source", docs: true, windows: true },
   { name: "check:tsconfig", script: "check:tsconfig", docs: true, windows: true },
+  // The two documentation gates are filesystem-only and deterministic: no network, no build output,
+  // no platform behaviour. `check:doc-links` proves every relative link in a Markdown file resolves;
+  // `check:module-map` proves every path a module map names exists and, in the other direction, that
+  // every source directory under the declared roots is named by the map that owns it. They run early
+  // because a broken link or a map that no longer matches the tree is a cheap thing to learn first.
+  { name: "check:doc-links", script: "check:doc-links", docs: true, windows: true },
+  { name: "check:module-map", script: "check:module-map", docs: true, windows: true },
+  // The TUI engine is a fork with a recorded baseline: BASELINE.json carries the
+  // upstream and adapted hash of every imported file, LOCAL_CHANGES.json carries
+  // the current hash of every file the fork has since changed. This gate re-reads
+  // both against the working tree, so a silent edit to the engine -- the one part
+  // of the terminal product whose provenance is a hashed snapshot -- is caught
+  // here instead of in a future selective sync. It is offline and needs no build
+  // output, so it runs with the other source-level checks rather than after build.
+  { name: "check:tui-baseline", script: "check:tui-baseline", windows: true },
   {
     name: "export source preview",
     docs: true,

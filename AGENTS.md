@@ -2,6 +2,7 @@
 
 This repository is the reviewed public projection of an internal monorepo, not an ordinary workspace. Every published file is listed in `release/public-source.json`, and upstream changes arrive through a three-way merge described in `docs/release/source-sync.md`. Moving or renaming files therefore has a cost that a normal repository does not have: it shows up as a conflict or an unreviewed new file at the next synchronization. Prefer changing content over changing layout.
 
+
 ## Layout
 
 - `packages/` — first-party workspace packages. `packages/agent-modules/*` is a second level of packages, not a package itself.
@@ -19,6 +20,7 @@ Do not edit these by hand; regenerate them and commit the result.
 | --- | --- | --- |
 | `release/public-source.json` | `node scripts/source-inventory.mjs --write` | `pnpm check:source` |
 | `tsconfig.standalone.json` (the `paths` block) | `pnpm gen:tsconfig` | `pnpm check:tsconfig` |
+| `packages/webui/docs/verification/coverage-review.md` | `pnpm coverage:review` | `pnpm test:release-tools` (`scripts/coverage-review.mjs --check`) |
 
 Review added, removed, and renamed files before regenerating the inventory: recording a file does not make it suitable for publication. Content-only edits to existing files do not require inventory regeneration. Keep private review material, verification reports, and temporary artifacts outside the repository; the inventory scans the working tree, including untracked files outside its explicit exclusions.
 
@@ -40,6 +42,7 @@ Never merge internal Git history or cherry-pick internal commits into this repos
 | Retired source paths | `scripts/lib/retired-sources.mjs` | `check:source` (must not exist), `check:standalone` (must not be bundled) |
 | Documentation-only classification | `scripts/ci-changes.mjs` | source verification, release audit |
 | Source archive validation/extraction | `scripts/lib/source-archive.mjs` | source export, candidate validation |
+| Module map roots and per-map aggregates | `scripts/lib/module-map-scopes.mjs` | `check:module-map` — every source directory under a declared root must be named by its map or covered by a declared aggregate |
 
 ## Common changes
 
@@ -50,6 +53,8 @@ Changing package exports: run `pnpm gen:tsconfig` after adding or changing an ex
 Adding a Vitest file: add its path to the appropriate group in `test/vitest-suites.json`. Do not hard-code Vitest file paths in `package.json` scripts or the Vitest config. Repository-level `node:test` suites remain in their existing gates; add workflow safety and release-tool regressions to `test/source-sync.test.mjs`.
 
 Adding a verification gate: add a step to `scripts/verify.mjs`, with `platforms` when it cannot run everywhere. Do not add steps to the workflow file.
+
+Adding a package architecture map: declare its root and its aggregates in `scripts/lib/module-map-scopes.mjs`, add `docs/architecture/{design,boundaries,module-map}.md` with an `AGENTS.md` beside them, and link the map from that `AGENTS.md`. `pnpm check:module-map` then holds the map to the tree in both directions. The layering these documents follow is described in `docs/repository-map.md`.
 
 ## Boundaries
 

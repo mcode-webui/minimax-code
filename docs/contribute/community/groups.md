@@ -64,7 +64,7 @@ Acknowledged by every Insider member before receiving a test build.
 
 ## Showcase wall
 
-Showcases are collected in `docs/showcase/` and mirrored to a GitHub Discussions category.
+Showcases are collected in a GitHub Discussions category of the repository.
 
 - **Threshold:** a showcase must be runnable — a repository, or a prompt that reproduces it, plus the
   verification command. Screenshots alone are not accepted.

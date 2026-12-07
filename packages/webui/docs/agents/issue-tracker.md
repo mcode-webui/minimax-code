@@ -8,7 +8,7 @@ operations.
 > checkout to `MiniMax-AI/minimax-code` — the public upstream — and an issue created from this
 > working directory lands there. Nothing in this repository may be published to upstream: upstream
 > synchronization runs by three-way merge, so anything pushed or filed there shows up as unreviewed
-> content in the public projection. See `docs/source-sync.md` and
+> content in the public projection. See `docs/release/source-sync.md` and
 > [ADR 0007](../adr/0007-additive-changes-that-keep-upstream-synchronization-viable.md).
 
 ## Conventions

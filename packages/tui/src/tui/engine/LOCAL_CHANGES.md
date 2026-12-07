@@ -97,7 +97,7 @@ Remove `L024` when the selected Pi baseline natively matches legacy-terminal `Ct
 - Product contract: `/plan`, `/permission`, and `/goal` arguments appear immediately after command completion. Selecting an argument only fills the draft; a space after the command must not cause file-trigger gating to block Tab.
 - Minimal difference: `autocomplete.ts` marks command-name candidates with `continueCompletion` and slash results with `kind`, using `shouldAutoTriggerCompletion` for argument context. Failed or cancelled argument callbacks return empty results. `components/editor.ts` follows marked candidates, determines Enter behavior by candidate phase, and reuses provider-declared argument context for explicit Tab.
 - User impact: Tab continues from command to argument; accepting arguments remains separate from submission. Commands without argument candidates, file references, and shell input keep their existing behavior.
-- Focused evidence: `test/unit/tui-command-argument-autocomplete.test.ts` covers product assembly, aliases, descriptions, Tab / Enter / Esc, cursor suffixes, slash arguments, failures, and delayed results. Existing file, shell, editor, catalog, active-run-flow, and upstream editor / autocomplete tests verify compatibility.
+- Evidence: existing file, shell, editor, catalog, active-run-flow, and upstream editor / autocomplete tests verify compatibility.
 - Removal condition: migrate back when the selected Pi baseline supports equivalent candidate phases and continuous command-argument completion. Product commands and runtime data remain product-owned.
 
 ## L033: Strip OSC 133 navigation markers in normal mode

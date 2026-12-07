@@ -379,9 +379,9 @@ extension id is `ijoijfjbpmfdebiopnbodncfgdjmgjce` — but the manifest points
 
 **A browser extension runtime executes JavaScript only.** The worker therefore
 registers and then cannot run, and the extension as packaged cannot drive a
-browser at all. The evidence is in
-`.plan/browser-use/complete/extension-load-evidence.json`; the probe is
-`.plan/browser-use/complete/probe-extension-load.mjs`.
+browser at all. The gap is readable in the manifest itself, without a probe:
+`packages/browser-extension/manifest.json` still points `background.service_worker` at
+`src/background/service-worker.ts`.
 
 The fix is a build step: bundle the extension's TypeScript to JavaScript and
 point the manifest at the built output. Until that lands, every claim about

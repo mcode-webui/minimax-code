@@ -114,22 +114,26 @@ Finding F7 was exactly this failure in these documents, and it is recorded in
 
 ## Evidence provenance
 
-The measurements below come from two probes written for this work and run against the Chrome on the
-validation host, and from the acceptance suites that write a record as they run:
+The measurements below come from two probes written for this work and run by hand against the Chrome on
+the validation host, and from the acceptance suites that write a record as they run:
 
 | Probe | Result | What it establishes |
 | --- | --- | --- |
-| `.plan/browser-use/complete/probe-cdp.mjs` | `.plan/browser-use/complete/cdp-evidence.json` | Which CDP commands a real Chrome accepted, whether real input and image capture work, and whether a renderer-attachment race exists |
-| `.plan/browser-use/complete/probe-credential-store.mjs` | `.plan/browser-use/complete/credential-store-evidence.json` | Which OS secure credential store **the one Linux host it ran on** actually offers. Nothing about any other platform |
+| the CDP probe, run by hand on the validation host | a record under the name the sections below cite | Which CDP commands a real Chrome accepted, whether real input and image capture work, and whether a renderer-attachment race exists |
+| the credential-store probe, run by hand on the validation host | a record under the name the sections below cite | Which OS secure credential store **the one Linux host it ran on** actually offers. Nothing about any other platform |
 | `packages/webui/test/browser/*` (Playwright) and `packages/webui/test/integration/browser-use-real-input.test.ts` (Vitest) | `.plan/browser-use/complete/*.acceptance.json` | The acceptance matrix: the browser version, the operating system, the settings and the observed result, for every surface. See [`09-acceptance-record.md`](09-acceptance-record.md) |
 
-`.plan/` holds the development plans, the boards and the raw probe records. It is **tracked in the
-repository**, so a ticket and the plan behind it are both readable from a worktree, and it is
-part of the public-source projection like any other tracked file. The raw probe records therefore
-travel with the published checkout; each measurement is still quoted inline below, so the derived
-value can be checked against the probe output without leaving the document.
-The probe scripts are reproducible: re-running them regenerates the evidence for the host they run on,
-and **produces a different artifact on a different host**.
+`.plan/` holds the development plans, the boards and the acceptance records the suites write. It is
+**tracked in the repository**, so a ticket and the plan behind it are both readable from a worktree, and
+it is part of the public-source projection like any other tracked file. Those records therefore travel
+with the published checkout.
+
+The two hand-run probes are not part of that projection, and neither are the records they wrote: they
+were run against the validation host and were never committed to this repository. What the repository
+can show is the field each value came from, and every value below names that field, so a derived number
+can be traced to the record's own key even though the record itself is not here. Re-running a probe
+regenerates its record for the host it runs on, and **produces a different artifact on a different
+host** — which is why each result is scoped to the machine it names rather than to a platform.
 
 ## The contracts these documents pin
 

@@ -5,7 +5,7 @@ is:
 
 | Label | Means | Backed by |
 | --- | --- | --- |
-| `measured` | A probe observed this on the machine named in the section heading. | `.plan/browser-use/complete/cdp-evidence.json`, `.plan/browser-use/complete/credential-store-evidence.json` or `.plan/workspace-browser-tab/complete/two-page-spike.json` |
+| `measured` | A probe observed this on the machine named in the section heading. | The record of that hand-run probe — named in the section, and **not** in this repository, see [Evidence provenance](README.md#evidence-provenance) — or `.plan/workspace-browser-tab/complete/two-page-spike.json` |
 | `implemented` | The source does this today. The row names the file. | The cited file in this repository |
 | `not yet measured` | An open question. Not a denial and not a promise. | Nothing — see the section that collects them |
 
@@ -44,9 +44,11 @@ declaration rather than a probe result. This document is the measurement half.
 | Which tab of the group a call lands on | the tab the run last opened or selected | **implemented** — the tab the run last opened in that browser: opening a page moves the run's selection to it, and a call acts on that selection | **implemented**, the same |
 | Extension permission gate | not applicable — no extension is involved | The extension's own browser permission, independent of the WebUI switch | The extension's own browser permission, independent of the WebUI switch |
 
-## Measured on the validation machine — `.plan/browser-use/complete/cdp-evidence.json`
+## Measured on the validation machine
 
 Everything in this section is `measured`, and every value is quoted with the JSON field it came from.
+The record was written by a CDP probe run by hand on that machine. It is not part of this repository,
+so the field names below are what a re-run of the probe has to reproduce.
 
 **Browser measured.** `/usr/bin/google-chrome`, `Chrome/152.0.7977.82`
 (`cdp-evidence.json` → `chromePath`, `version.product`), revision
@@ -240,8 +242,8 @@ nothing asserts that the bridge refuses it.
 **The probe's `restrictedActionCount: 28` matches the WebUI list exactly** — the same 28 names, in the
 same set. That number is therefore not an arbitrary enumeration: it is the restricted vocabulary the
 programme settled on, observed by the probe. It is still a *count from a hardcoded list in the probe*
-(`probe-cdp.mjs:376` computes `restricted.length`), so it is **not** evidence about what a browser can
-do; it only tells you which vocabulary was being enumerated.
+(the probe computes `restricted.length` over its own list), so it is **not** evidence about what a
+browser can do; it only tells you which vocabulary was being enumerated.
 
 ### Full CDP access
 
@@ -266,7 +268,8 @@ reading the source.
 ### OS secure credential store
 
 **`measured` — on the validation host, and on that host only.**
-`.plan/browser-use/complete/credential-store-evidence.json`, `platform: "linux"`:
+The record of that hand-run probe, `platform: "linux"` (not in this repository, see
+[Evidence provenance](README.md#evidence-provenance)):
 
 | Provider | Field | Value |
 | --- | --- | --- |
@@ -548,7 +551,7 @@ mechanics:
 | What | Where | What it costs |
 | --- | --- | --- |
 | The frozen path metadata fixture | `packages/webui/test/gates/fixtures/path-metadata-f00.json` | a new source path needs an entry, classified by the **frozen** baseline classifier. The fixture's own README says not to regenerate expectations from the current classifier: strip only `.public` before the TypeScript suffix, then run the frozen classifier against the path and review any mismatch separately |
-| The declared Vitest suite groups | `packages/webui/test/vitest-suites.json` | a new Vitest file is appended to `suites.webui`. This JSON is the single source — no `package.json` script and no Vitest config change |
+| The declared Vitest suite groups | `test/vitest-suites.json` at the repository root | a new Vitest file is appended to `suites.webui`. This JSON is the single source — no `package.json` script and no Vitest config change |
 | The source inventory | `release/public-source.json` | regenerate with `node scripts/source-inventory.mjs --write`; `pnpm check:source` reads it. The inventory scans the working tree, including untracked files, so a scratch file left in the repository becomes a publication problem |
 | The Playwright spec directory | `packages/webui/test/browser/` | a real-browser spec lands here. A test that drives the **isolated Chromium runtime** is not a Playwright spec: it belongs in `packages/webui/test/integration/`, beside `browser-use-real-input.test.ts`, and is a Vitest suite |
 

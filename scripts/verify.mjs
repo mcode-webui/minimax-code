@@ -43,7 +43,8 @@ const steps = [
   { name: "check:source", script: "check:source", docs: true, windows: true },
   { name: "check:tsconfig", script: "check:tsconfig", docs: true, windows: true },
   // The two documentation gates are filesystem-only and deterministic: no network, no build output,
-  // no platform behaviour. `check:doc-links` proves every relative link in a Markdown file resolves;
+  // no platform behaviour. `check:doc-links` proves every relative link in a Markdown file resolves and
+  // that a `#fragment` on one names a heading in the file it points at;
   // `check:module-map` proves every path a module map names exists and, in the other direction, that
   // every source directory under the declared roots is named by the map that owns it. They run early
   // because a broken link or a map that no longer matches the tree is a cheap thing to learn first.

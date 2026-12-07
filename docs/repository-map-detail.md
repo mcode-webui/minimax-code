@@ -141,7 +141,7 @@ search that ends in an empty file.
 | Claim | Kept true by |
 | --- | --- |
 | A package map's paths exist, and every source directory is named | `pnpm check:module-map` |
-| A relative link in a document resolves | `pnpm check:doc-links` |
+| A relative link in a document resolves, and its `#fragment` names a heading there | `pnpm check:doc-links` |
 | The published file list matches the tree | `node scripts/source-inventory.mjs --write`, then `pnpm check:source` |
 | The dependency direction above | `pnpm check:standalone` and `pnpm typecheck` — an import of an undeclared package fails |
 | The prose on these two pages | Review. A package map has a trigger: `pnpm check:module-map` fails when it stops matching the tree. These pages and `docs/contribute/source-boundaries.md` have none, so a structural change that only adds a directory can leave them behind. |

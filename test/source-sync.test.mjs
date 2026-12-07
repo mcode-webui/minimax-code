@@ -1888,3 +1888,61 @@ test('the doc-link gate still fails a broken link in the tree it was asked to ch
     rmSync(fixture, { recursive: true, force: true });
   }
 });
+
+test('the doc-link gate resolves every fragment the headings of a target offer', () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), 'doc-links-anchor-pass-'));
+  const gate = fileURLToPath(new URL('../scripts/check-doc-links.mjs', import.meta.url));
+  try {
+    mkdirSync(path.join(fixture, 'docs'), { recursive: true });
+    writeFileSync(
+      path.join(fixture, 'docs', 'index.md'),
+      [
+        '# Index',
+        '',
+        '[path and fragment](page.md#the-reporting-layer-how-it-works)',
+        '[repeated heading, numbered](page.md#the-reporting-layer-how-it-works-1)',
+        '[fragment only](#local-section)',
+        '',
+        '## Local section',
+        '',
+        'The href above owns this heading.',
+        '',
+      ].join('\n'),
+    );
+    writeFileSync(
+      path.join(fixture, 'docs', 'page.md'),
+      [
+        '# Page',
+        '',
+        '## The \'reporting\' layer: how it works',
+        '',
+        '## The \'reporting\' layer: how it works',
+        '',
+      ].join('\n'),
+    );
+    const result = spawnSync(process.execPath, [gate, fixture], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /3 fragment\(s\) matched a heading/u);
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('the doc-link gate fails a link whose fragment names no heading', () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), 'doc-links-anchor-fail-'));
+  const gate = fileURLToPath(new URL('../scripts/check-doc-links.mjs', import.meta.url));
+  try {
+    mkdirSync(path.join(fixture, 'docs'), { recursive: true });
+    writeFileSync(
+      path.join(fixture, 'docs', 'index.md'),
+      ['# Index', '', '[moved](page.md#a-heading-that-was-split-out)', ''].join('\n'),
+    );
+    writeFileSync(path.join(fixture, 'docs', 'page.md'), '# Page\n\n## A heading that stayed\n');
+    const result = spawnSync(process.execPath, [gate, fixture], { encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /docs[/\\]index\.md/u);
+    assert.match(result.stderr, /page\.md#a-heading-that-was-split-out - fragment names no heading/u);
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});

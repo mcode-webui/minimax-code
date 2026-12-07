@@ -121,16 +121,20 @@ contains it, so a page that moves to another directory breaks its own paths and 
 URLs are for targets outside this repository. Site-root paths (`/docs/...`) are not repository paths: the
 gate skips them, so a link written that way passes the check and opens nothing in the tree.
 
-**Anchors are a manual duty, because the gate does not check them.**
-[../../scripts/check-doc-links.mjs](../../scripts/check-doc-links.mjs) resolves the path and stops at `#`. A
-link to `repository-map.md#what-this-repository-is` still passes after that heading has moved to another
-page, which is how a section gets split and every inbound anchor is left pointing at nothing. When you
-rename, move or delete a heading, find its inbound links yourself:
+**An anchor is a heading, and the gate checks that a link's `#fragment` names one.**
+[../../scripts/check-doc-links.mjs](../../scripts/check-doc-links.mjs) resolves the path, then matches the
+`#fragment` against the headings in the file it points at, by GitHub's rule: lowercase, punctuation
+dropped, spaces to hyphens, a repeated heading numbered `-1`, `-2`, and a comparison that ignores case. A
+link to `repository-map.md#what-this-repository-is` therefore fails as soon as that heading moves to
+another page, and the failure names every inbound link the move broke. When you want that list before the
+rename instead of after it, the same links are one command away:
 
 ```bash
 grep -rn --include='*.md' -F 'repository-map.md#' . | grep -v node_modules
 ```
 
+An anchor written by hand (`id="..."`) is not a heading and the gate does not see it. No page here has
+one, so a heading is the only anchor form in this distribution and there is no second form to keep in step.
 Link into a page's top when the section is not the point; link into a heading only when you are prepared to
 keep that heading where it is.
 
@@ -195,7 +199,7 @@ fails on every page that linked to it.
 
 | Command | Proves | Does not prove |
 | --- | --- | --- |
-| `node scripts/check-doc-links.mjs` | Every relative path in every Markdown file resolves | That an anchor exists, or that a sentence is true |
+| `node scripts/check-doc-links.mjs` | Every relative path in every Markdown file resolves, and every `#fragment` names a heading in the file it points at | That the heading is the right place to link to, or that a sentence is true |
 | `node scripts/check-module-map.mjs` | Every path a module map names exists, and every source directory under a declared root is named or covered by an aggregate declared in [../../scripts/lib/module-map-scopes.mjs](../../scripts/lib/module-map-scopes.mjs) | That a row's prose still describes what it names |
 | `pnpm check:source` | The inventory matches the tree and the publication rules | That a recorded file is suitable for publication |
 | `node --test test/source-sync.test.mjs` | The release tooling, including both documentation gates, behaves as declared | Anything about a page's content |
@@ -205,5 +209,4 @@ fails on every page that linked to it.
 `scripts/ci-changes.mjs` decides whether a change counts as documentation-only, and it does so only when
 *every* changed path is one it names. A page edited beside a source change is still a source change: run the
 gates that change needs rather than the `docs` profile. When the change really is documentation-only, the
-`docs` profile is the whole requirement — and it does not include the anchor check this page asks for by
-hand.
+`docs` profile is the whole requirement, the anchor check included: it runs inside `check:doc-links`.

@@ -1,9 +1,19 @@
 // Documentation link gate.
 //
 // Every relative link in a Markdown file must resolve to a file in this
-// repository. Absolute URLs, in-page anchors and site-root paths are not
-// repository paths and are skipped; the rules below are the whole skip list, so
-// a reviewer can see what the gate does not cover.
+// repository, and a `#fragment` on it must name a heading in the file it
+// resolves to. The fragment is compared against GitHub's heading anchors: the
+// heading text is lowercased, punctuation is dropped, spaces become hyphens, a
+// repeated heading gains `-1`, `-2` and so on, and the comparison ignores case.
+// A fragment-only link (`#section`) is checked against the file that contains
+// it, because that fragment also names a heading. A heading is the only anchor
+// form this gate can see: no Markdown page here writes an `id="..."` anchor by
+// hand, and one that did would be invisible to this check.
+//
+// Absolute URLs and site-root paths are not repository paths and are skipped; a
+// fragment on a target that is not Markdown is left alone, since a heading
+// anchor has no meaning in a `.ts` or `.json` file. The rules below are the
+// whole skip list, so a reviewer can see what the gate does not cover.
 //
 // Bundled runtime resources under `packages/*/assets/` are product content, not
 // contributor documentation. They ship as-is, some quote upstream skill packages
@@ -88,7 +98,6 @@ function skippedPrefix(relativePath) {
 
 /** Why a target is not a repository path, or null when it must be checked. */
 function skippedTargetReason(target) {
-  if (target.startsWith("#")) return "in-page anchor";
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/u.test(target)) return "absolute URL or URI scheme";
   if (target.startsWith("//")) return "protocol-relative URL";
   if (target.startsWith("/")) return "site-root path, not a repository path";
@@ -96,10 +105,59 @@ function skippedTargetReason(target) {
   return null;
 }
 
+// A heading anchor keeps letters, digits, combining marks, underscores and hyphens; every other
+// punctuation character is dropped, and a space becomes a hyphen. That is GitHub's rule, including
+// the double hyphen a removed dash leaves behind (" — " becomes "--").
+const headingAnchorPunctuation = /[^\p{L}\p{N}\p{M}_\- ]/gu;
+
+/** The text a heading contributes to its anchor, before punctuation is removed. */
+function headingAnchorText(heading) {
+  return heading
+    .replace(/<[^>]*>/gu, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/gu, "$1")
+    .replace(/`([^`]*)`/gu, "$1")
+    .trim();
+}
+
+const anchorCache = new Map();
+
+/** Every heading anchor a file offers, with repeated headings numbered as GitHub numbers them. */
+function anchorsFor(file) {
+  const cached = anchorCache.get(file);
+  if (cached) return cached;
+
+  const anchors = new Set();
+  const occurrences = new Map();
+  let openFence = null;
+  for (const rawLine of readFileSync(file, "utf8").split("\n")) {
+    const fence = rawLine.match(fencePattern);
+    if (fence) {
+      if (openFence === null) openFence = fence[1];
+      else if (rawLine.trim().startsWith(openFence)) openFence = null;
+      continue;
+    }
+    if (openFence !== null) continue;
+
+    const heading = rawLine.match(/^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/u);
+    if (!heading) continue;
+    const anchor = headingAnchorText(heading[1])
+      .toLowerCase()
+      .replace(headingAnchorPunctuation, "")
+      .replace(/ /gu, "-");
+    const repeat = occurrences.get(anchor) ?? 0;
+    occurrences.set(anchor, repeat + 1);
+    anchors.add(repeat === 0 ? anchor : `${anchor}-${repeat}`);
+  }
+
+  anchorCache.set(file, anchors);
+  return anchors;
+}
+
 const files = listMarkdownFiles();
 const failures = [];
 let linksChecked = 0;
 let linksSkipped = 0;
+let fragmentsChecked = 0;
 let filesScanned = 0;
 
 for (const file of files) {
@@ -131,11 +189,15 @@ for (const file of files) {
         continue;
       }
       linksChecked += 1;
-      const withoutFragment = rawTarget.split("#")[0].split("?")[0];
-      if (!withoutFragment) continue;
-      let decoded;
+
+      const hashIndex = rawTarget.indexOf("#");
+      const pathPart = (hashIndex === -1 ? rawTarget : rawTarget.slice(0, hashIndex)).split("?")[0];
+      const fragmentPart = hashIndex === -1 ? "" : rawTarget.slice(hashIndex + 1);
+      let decodedPath;
+      let decodedFragment;
       try {
-        decoded = decodeURIComponent(withoutFragment);
+        decodedPath = decodeURIComponent(pathPart);
+        decodedFragment = decodeURIComponent(fragmentPart);
       } catch {
         failures.push({
           file: relativeFile,
@@ -145,12 +207,27 @@ for (const file of files) {
         });
         continue;
       }
-      if (!existsSync(path.resolve(path.dirname(file), decoded))) {
+
+      // An empty path means the link points into the file that holds it.
+      const targetFile = decodedPath ? path.resolve(path.dirname(file), decodedPath) : file;
+      if (!existsSync(targetFile)) {
         failures.push({
           file: relativeFile,
           line: index + 1,
           target: rawTarget,
           problem: "target does not exist",
+        });
+        continue;
+      }
+      if (!decodedFragment || !targetFile.toLowerCase().endsWith(".md")) continue;
+
+      fragmentsChecked += 1;
+      if (!anchorsFor(targetFile).has(decodedFragment.toLowerCase())) {
+        failures.push({
+          file: relativeFile,
+          line: index + 1,
+          target: rawTarget,
+          problem: "fragment names no heading in the target",
         });
       }
     }
@@ -173,11 +250,11 @@ if (failures.length > 0) {
     console.error("");
   }
   console.error(
-    "Fix the target, or use an absolute URL when the link intentionally leaves this repository.",
+    "Fix the target, point the fragment at a heading the target has, or use an absolute URL when the link intentionally leaves this repository.",
   );
   process.exitCode = 1;
 } else {
   console.log(
-    `Documentation link check passed: ${linksChecked} relative link(s) in ${filesScanned} Markdown file(s); ${linksSkipped} non-repository link(s) skipped.`,
+    `Documentation link check passed: ${linksChecked} relative link(s) in ${filesScanned} Markdown file(s); ${fragmentsChecked} fragment(s) matched a heading; ${linksSkipped} non-repository link(s) skipped.`,
   );
 }

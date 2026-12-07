@@ -15,6 +15,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+  WEBUI_DIST_DIRECTORY,
+  WEBUI_PACKAGE_DIST_DIRECTORY,
+} from "./lib/webui-boundary-constants.mjs";
+
 // A path argument points the gate at another tree. The release-tool test uses it to prove that a
 // skipped directory is really skipped, without planting a broken link in this one.
 const root = process.argv[2]
@@ -29,8 +34,12 @@ const skippedDirectoryNames = new Set([
   ".worktrees",
   "node_modules",
   "dist",
-  "dist-webui",
-  "dist-webui-package",
+  // Build outputs, by the names the shared boundary constants define. The packaged
+  // artifact is written to `dist-webui-npm`, which a hand-written list here had
+  // recorded as `dist-webui-package`; deriving both names keeps this gate scanning
+  // the directories the build actually creates, on any machine that has built them.
+  WEBUI_DIST_DIRECTORY,
+  WEBUI_PACKAGE_DIST_DIRECTORY,
   ".pnpm-store",
   ".turbo",
   ".cache",

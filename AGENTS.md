@@ -82,9 +82,7 @@ Do not reference internal hosts, generated IDL, or private services; `check:sour
 
 ### 本项目的后续维护入口
 
-开始维护或收到“继续维护”时，先读取 [项目维护指南](docs/项目维护指南.md) 和
-[项目维护基线](docs/项目维护基线.md)。默认按“官方桌面版功能对齐 → Bug 排查、测试与修复 → PR / Issue 维护”推进，以 WebUI 为主体；先刷新基线，再选择具体任务。
-这两份中文文档是维护者指定的项目记录，其中指南承载长期规则，基线承载带日期和提交号的现状；源码与实际验证优先于旧快照。遵守指南中的当次授权和默认不推送规则。
+开始维护或收到“继续维护”时，默认按“官方桌面版功能对齐 → Bug 排查、测试与修复 → PR / Issue 维护”推进，以 WebUI 为主体；先确认代码基线，再选择具体任务。遵守当次授权，默认不推送。源码与实际验证优先于旧快照。
 
 `packages/webui` is a browser client with its own operating guide. Before changing anything under it,
 read `packages/webui/AGENTS.md` — the layering rules, the gates each kind of change needs, the test

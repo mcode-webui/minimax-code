@@ -2,10 +2,11 @@
 
 `packages/webui` is a browser client for the process-local harness layer, plus the loopback service
 that serves it and forwards to the harness in process. `docs/README.md` indexes what the system is;
-this file is how to change it. Read `docs/architecture/design.md` for the design as a whole, with
-`docs/architecture/layered-model.md` (the boundaries and how a request travels), `module-map.md`
-(where code lives) and `boundaries.md` (the enforced import rules) as its facets. Read them before a
-structural change.
+this file is how to change it. The repository-wide map, and how documents are layered across packages,
+is [`docs/repository-map.md`](../../docs/repository-map.md). Read `docs/architecture/design.md` for the
+design as a whole, with `docs/architecture/layered-model.md` (the boundaries and how a request
+travels), `module-map.md` (where code lives) and `boundaries.md` (the enforced import rules) as its
+facets. Read them before a structural change.
 
 ## Where a change goes
 
@@ -197,8 +198,11 @@ carry what a linter would otherwise catch.
 
 A behaviour change updates the document that owns it; `docs/README.md` says which document owns what.
 A decision someone would otherwise re-litigate becomes an ADR in `docs/adr/` under the next free
-number, and a decision that is no longer in force is deleted rather than kept as "superseded" — a
-retired record reads as current. A new domain term goes into `CONTEXT.md` at the repository root,
+number. A decision no longer in force is marked in place, directly under its title: which clause stopped
+applying, what it stopped applying to, what still stands, and the decision that replaced it when
+there is one. It is not deleted — the reasoning is the part that cannot be reconstructed — and it is
+not left unmarked, because a retired record that still reads as current is worse than no record.
+`packages/webui/docs/adr/0007-*` is the shape to copy. A new domain term goes into `CONTEXT.md` at the repository root,
 which is the glossary every client shares. Documentation and commit messages are English.
 
 This package's documents are the WebUI half of the repository's single-context documentation;

@@ -171,11 +171,13 @@ The packaged launcher also supports `--full-access`, which disables WebUI token 
 
 ## Documentation and contributing
 
-Start from what you came to do; every document below is reachable from the index.
+Start from what you came to do; every document below is reachable from one of these two pages.
 
 - [Documentation index](docs/README.md) — every document in this repository, grouped by the
   question you are asking: using the product, changing the code, shipping it, or reading up on
   what was once true.
+- [Repository map](docs/repository-map.md) — the entry point: where to start, the six altitudes a
+  document can sit at, the three flows that answer a question, and where each document sits.
 
 Then, by audience:
 

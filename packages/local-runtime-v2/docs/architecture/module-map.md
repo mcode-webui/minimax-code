@@ -1,0 +1,88 @@
+# Module map
+
+One facet of the architecture design: [`design.md`](design.md) is the whole. This document is only
+where code lives: a directory, the role it owns, and the rule a change there has to respect. It is not
+a symbol index — a function's signature comes from the source or the language server.
+
+Paths are relative to `packages/local-runtime-v2/src/`. Every source directory is either a row here or
+a child of one of the aggregate directories declared in `scripts/lib/module-map-scopes.mjs`, and
+`pnpm check:module-map` proves both directions: a row that names a directory the tree no longer has
+fails, and so does a source directory on disk that no row names.
+
+## Facade and composition
+
+| Directory | Role | Rule of use |
+| --- | --- | --- |
+| `index.ts` | The package facade: `createLocalRuntimeHost`, `createLocalRuntimeHostV2`, `switchRootlessV2Generation`, plus the config and transport helpers re-exported from `@mavis/local-runtime`. | Import the facade from another package. A deep import exists only where `package.json` publishes the subpath. |
+| `runtime.ts` | The host factory. Creates the database, the background runtime and the service set, composes the agent runtime, wraps the V1 host, and runs the V2 layout migration before anything else touches data. | The only place that decides start order. A new service is added here **and** in `services.ts`; one without the other leaves an owner that nothing closes. |
+| `services.ts` | The service assembly contract (`prepareRuntimeServices`, `createRuntimeServices`) and the test/parity overrides used to build a partial host. | Keeps assembly out of the lifecycle file. Do not read runtime state from it. |
+| `background-runtime.ts` | Process-wide clients that outlive a request: the event bus, the scheduler when this host owns one, runtime-owner identity, the fork worktree adapter, transient-storage pruning. | Long-lived clients are created once, here. A service that needs one receives it; it does not build a second. |
+
+## Product entry
+
+| Directory | Role | Rule of use |
+| --- | --- | --- |
+| `local/` | The in-process product entry: `CliService`, the process-local host contract (`host-contract.ts`) and the app assembly the clients drive. This is the seam the terminal client, the WebUI runtime adapter, `mcode exec` and `mcode acp` all sit on. | Runtime DTOs belong in `host-contract.ts`. Business logic belongs in `application/` or `service/`; a client-shaped workflow here is misplaced. |
+| `compat/v1/` | The V1 compatibility layer: the deferred V1 runtime port, its telemetry, the storage lock and the cleanup path for a failed V1 start. | Exists so V2 can be adopted without a flag day. Nothing new belongs here; it shrinks as V1 facilities are replaced. |
+
+## Application
+
+Application workflows sit above the service shelf and below the product entry: they sequence service
+calls for one use case and own no storage of their own.
+
+| Directory | Role | Rule of use |
+| --- | --- | --- |
+| `application/` | The composition point for the four families below, plus the queue application wiring. | No SQL, no drizzle, no direct table access: those are the service layer's. |
+| `application/session/` | Session-facing workflows: session queries and paging, pins, fork, archive, media and asset handling. | The largest application family. A new session-facing use case joins it rather than opening a fifth root. |
+| `application/conversation/` | The conversation application: message delivery, steering, queue-turn collapse, runtime message delivery. | Delivery and steering semantics live here, once. A client that re-implements them drifts. |
+| `application/agent/` | Agent application: prompt snapshot reads, the goal budget guard and summary, native Design control, source references. | Agent extensions are registered here; they do not reach into `service/turn-system/` internals. |
+| `application/queue/` | The queued-turn application shared by session and conversation workflows. | One queue authority. Do not add a second in a service. |
+
+## Services
+
+Each `service/<system>/` owns one bounded capability and publishes it through its `index.ts`. The
+row names what the system owns and the one rule that keeps it a system.
+
+| Directory | Role | Rule of use |
+| --- | --- | --- |
+| `service/agent/` | The agent composition gate: prompt snapshots, builtin agents, agent storage, diagnostics, and the runtime agent composition. `public.ts` is the package's `./agent` export. | Other systems reach the agent through this export. The internal `index.ts` is wider than the public one on purpose. |
+| `service/agent-turn/` | The agent-facing projection of one session turn: model selection, session frames, session turn state. | Projection only. A rule that changes recorded state belongs in `service/turn-system/`. |
+| `service/background-bash/` | The background bash executor and its contracts. | Process spawning stays here; callers receive a handle, not a child process. |
+| `service/browser-use/` | The Browser Use service: policy, session state, screenshot pre-processing, reminders, workspace assets. | Decides **whether** a browser action may run. What an action means lives in `@mavis/browser-core`, not here. |
+| `service/canvas/` | The canvas service and its contracts. | Owns canvas documents. Do not read canvas rows from another system's repository. |
+| `service/channel-system/` | IM channel delivery and the legacy credential migration receipt. | Delivery only; the platform adapters live in `@mavis/local-runtime` so both hosts share them. |
+| `service/content-safety/` | Content safety checks and their contracts. | A check returns a verdict; it does not block by writing state. |
+| `service/cron/` | Scheduled tasks: definitions, orchestration, platform adapters, runtime delivery and session ports. | A firing is claimed once across hosts. Do not arm a timer outside this system. |
+| `service/host-connector-system/` | The host connector gateway: argument validation, errors, connector contracts, internal contracts. | The connector boundary is validated here; a caller does not pre-validate and skip it. |
+| `service/llm-context-inspector/` | Capture and inspection of LLM context: the history store, prefix comparison, provider-response reassembly. | Read-only observation. It must never rewrite a request on its way out. |
+| `service/mcp/` | MCP servers: the runtime service and the public tool facade. | Connection lifecycle is owned here. Project `.mcp.json` loading is a runtime capability, not a client feature. |
+| `service/miniapp/` | Mini Apps: the supervisor, the process hosts (node runtime, host connector) and the agent bridge. | The process owns the page; this system owns the process. Do not render Mini App content here. |
+| `service/model-system/` | The model system: catalog, resolution, management and connectivity. | One resolution path. A caller that picks a provider by hand bypasses the catalog's rules. |
+| `service/native-design/` | The agent ports for native Design execution. | Adapter only; the Design service itself is the document owner. |
+| `service/pin/` | Pinned items and the imported-session callback. | Pinning is per data directory, not per client. |
+| `service/plan/` | Plan mode: entry policy, questionnaire admission, lifecycle reconciliation, tool guard, queue recovery. | Plan state changes go through this system's guard; a tool must not write plan state directly. |
+| `service/plugin-system/` | Plugins: package import and validation, the runtime, the Mini App runtime, MCP and skill integration, cloud transport. | One plugin registry. An installation path that skips package validation is a defect, not a shortcut. |
+| `service/prompt-config/` | Prompt configuration: managed desktop prompts, cloud client, storage and runtime support. | Prompt files are read through this system so the builtin fallback applies. |
+| `service/sandbox/` | The sandbox service: backend, observability, the deferred bash-operations factory. | Sandbox failure stays an explicit error; never silently fall back to unsandboxed execution. |
+| `service/session-system/` | Sessions: queue, stream, messages (history, query, rewind), sessions (lifecycle, repository, recovery), projects, files, usage, diffs, fork, mutation and legacy migration. | The single owner of session records. Another system reads through this one's exported repositories. |
+| `service/turn-system/` | Turns: the agent host (assembly, preparation, execution, tools, history, compaction), turn execution, compaction, lifecycle and persistence. | The only system that starts a model call. Every turn stage is a directory under the agent host. |
+| `service/v1-conversation-compat/` | The V1 conversation submission shim and its attachment converter. | Compatibility only. New submission behaviour goes to `application/conversation/`. |
+| `service/workspace/` | Workspace: snapshots, git operations, HTML preview. | Workspace reads are snapshots; a mutation goes through the git service so the snapshot invalidates. |
+
+## Infrastructure
+
+| Directory | Role | Rule of use |
+| --- | --- | --- |
+| `infra/shutdown-diagnostics.ts` | Phase tracing for shutdown, so a close that hangs names the phase. | Diagnostics only; it decides no close order. |
+| `infra/db/` | The SQLite client, initialization and the migration runner. | The only place that opens the database. A service receives a client. |
+| `infra/db/schema/` | Drizzle table declarations. | Table shape is declared once, here. A service does not create a table at runtime. |
+| `infra/db/migrations/` | One directory per migration family: `session`, `cron`, `agent`, `miniapp`, `runtime`, `plugin`, `canvas`. | A migration is append-only. Editing a shipped migration breaks every existing data directory. |
+| `infra/runtime-owner/` | Runtime-owner identity and the rootless V2 generation switch. | Identity is resolved once per host. |
+| `infra/file/` | File helpers, including the canonical history reader. | Filesystem detail stays here; a service asks for content, not for a path convention. |
+| `infra/git/` | Git access, including the fork worktree adapter. | One git invocation path. |
+| `infra/sse/` | Server-sent-event plumbing for the local API. | Transport only. |
+| `infra/event-bus/` | The in-process event bus. | One bus per host. A service that needs fan-out subscribes; it does not hold a listener registry of its own. |
+| `infra/scheduler/` | The scheduler client used by a host that owns scheduled tasks. | The scheduler is an owner capability: absent means the host does not arm anything. |
+| `infra/logging/` | The package's logging facade. | Import the facade, never a concrete logger. |
+| `infra/legacy-db/` | Read-only access to the V1 database, used only by migration. | Read-only. Nothing writes here; the V2 layout is the live one. |
+| `infra/storage-retention/` | Pruning of transient storage (logs, temporary entries). | Deletion is bounded by an entry budget and a retention window, both explicit. |

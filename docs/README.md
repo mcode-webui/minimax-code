@@ -13,12 +13,13 @@ the fact that you came here to *use* the product, to *change* the code, or to *s
 | [`release/`](release/) | How an artifact is published, authorized, synchronized and maintained | a release owner or maintainer |
 | [`history/`](history/) | What was true at a date, frozen and dated | anyone reconstructing why |
 
-The root holds entry points rather than subject matter: this index. A subject does not get a directory until it has a second document.
+The root holds entry points rather than subject matter: this index and the repository map. A subject does not get a directory until it has a second document.
 
 ## Start here
 
 | Document | What it is for |
 | --- | --- |
+| [Repository map](repository-map.md) | The entry point for the repository: where to start, the six altitudes a document can sit at, the three flows that answer a question, and where every document sits. Read it before anything else. |
 | [Contributing](../CONTRIBUTING.md) | What is accepted, the documentation language rule, local gates, labels |
 | [Glossary](../CONTEXT.md) | The one place a term is defined. Add a term here rather than defining it twice |
 | [README](../README.md) · [简体中文](../README_ZH.md) | The product front page, in both maintained languages |

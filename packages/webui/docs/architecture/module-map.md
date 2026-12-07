@@ -51,14 +51,17 @@ host management, the projects rooted on a host and the remote terminal.
 | `runtime/terminal.ts` | The terminal process manager. One per WebUI service, not a host-wide singleton. |
 | `runtime/native-pty.ts` | Shared native PTY loading for local and SSH terminals. Restores the macOS spawn-helper execute bits missing from node-pty 1.1.0 prebuilds; a missing helper or failed permission change remains an explicit error. |
 | `runtime/remote-control/` | The phone pairing link: the vendored bridge, the pairing client and its credential source, the owner, the command router and the global-event source. See [`runtime/remote-control.md`](../runtime/remote-control.md). |
+| `runtime/remote-control/bridge/` | The remote-control bridge as vendored: the device identity and the pairing session, the credential source and the permission upstream, the data plane (sockets, command scopes, stream pumps and upstream subscriptions), the frame codec with its event mapper, the command router, the session-history bounds and the audit redaction. `index.ts` is the composition; a browser frame never reaches it directly. |
 | `runtime/mcode-tools.ts`, `runtime/mcode-tools-environment.ts`, `runtime/mcode-tools-entry.ts` | The mcode-tools broker, the child-process environment projection and the embedded entry loader. |
-| `runtime/workspace-archive.ts` + `runtime/workspace-archive/` | Archive listing and extraction: `zip-adapter.ts` and `tar-adapter.ts` over `archive-policy.ts`, `archive-listing.ts`, `archive-filesystem.ts`, `archive-types.ts`. |
+| `runtime/workspace-archive/` | Archive listing and extraction: `zip-adapter.ts` and `tar-adapter.ts` over `archive-policy.ts`, `archive-listing.ts`, `archive-filesystem.ts`, `archive-types.ts`. `runtime/workspace-archive.ts` is the entry the harness adapter calls. |
 | `runtime/session-transfer.ts`, `runtime/profile-files.ts` | Session import/export and profile file reads. |
 | `runtime/commands/` | The six WebUI slash commands: `descriptors.ts` (help, new, compact, status, usage, model) and `runner.ts`. |
 | `runtime/runtime-environment.ts` | Reflects the installed client's region/build scope into the process environment before the host is built. |
 | `runtime/browser-provider.ts` | The browser (Browser Use) provider and its adoption rule. |
 | `runtime/browser/` | The browser runtime: `browser-service.ts` (authorization, providers, the target registry, the per-run frame streams and the web-tab snapshot), `tool-adapter.ts` (the Agent's tool path over the service), `authorization.ts` (the four switches and the restricted-command gate), `target-registry.ts` (the target identity and its generation), `input.ts` (input-command validation), `errors.ts` (the stable browser error codes). |
 | `runtime/browser/isolated-chromium/` | The browser this process launches and owns: `provider.ts` (the pages, their generations and their image streams), `cdp-connection.ts` (the DevTools connection), `core-transport.ts` (the Browser Core transport over that connection). |
+| `runtime/design/` | The Design document runtime behind the native node graph: `design-service.ts` (the journal, task admission and node execution), `store.mjs` (the on-disk canvas store) and `store.d.mts`, `drafts.ts`, `templates.ts`, `node-patch.ts`, `products.ts`, `events.ts`, `export.ts`, `posters.ts`, `voices.ts`, the three runners (`agent-runner.mjs`, `media-runner.mjs`, `connector-runner.mjs`) and their media plumbing (`media-store.mjs`, `media-tools.mjs`, `media-outcome.mjs`, `ffmpeg.mjs`, `image-size.mjs`, `http-range.mjs`, `provider-upload.mjs`, `provider-audio.mjs`, `understand-media.mjs`, `video-request.mjs`, `prompt.mjs`, `atomic-file.mjs`). Node semantics are `shared/design/`; the client half is [`../client/design.md`](../client/design.md). |
+| `runtime/ssh/` | The SSH runtime as one vertical: the saved hosts and their connections (`connection-repository.ts`, `connection-service.ts`), the projects rooted on a host (`project-repository.ts`, `project-service.ts`), host discovery, the remote terminal, the transport, the credential and askpass handling, the validators and the error vocabulary. `runtime/harness/ssh.ts` is its only caller and converts the records into wire DTOs; no SSH credential ever reaches a browser. |
 
 ## Server
 
@@ -70,6 +73,7 @@ host management, the projects rooted on a host and the remote terminal.
 | `server/http/` | `router.ts`, `client-assets.ts`, `workspace-file.ts`, `session-transfer.ts`, `responses.ts`. |
 | `server/credentials.ts`, `server/envelope.ts` | The loopback credential and runtime envelope validation (`isWebuiFrame`). The frame shape, protocol version and error codes live in `shared/envelope.ts`. |
 | `server/projections/` | Server-side projections shared by handlers: `context-snapshot.ts`, `model-provider.ts`, `usage.ts`, `index.ts`. |
+| `server/miniapp/` | An installed Mini App as a served surface: `proxy-registry.ts` and `proxy.ts` behind the resolved route, `route-shim.ts`, the presentation lease and presenter, and the agent bridge (`agent-connections.ts`, `agent-panels.ts`, `agent-runs.ts`, `bridge.ts`). |
 
 ## Server — browser bridge
 
@@ -99,6 +103,7 @@ The binding roster and the compiler enforcement that keeps it in step with the p
 | Module | Role |
 | --- | --- |
 | `shared/contracts/<domain>.ts` | The request/result DTOs both sides of the boundary share — account, account-billing (the credit fallback and the reset cards), account-usage, browser, browser-bridge, canvas, commands, cron (a scheduled task, its schedule and its runs), delivery, goal, interactions, messages, miniapp, miniapp-agent, models, observations, personalization, queue, review, session, session-facts, stream, terminal, usage-quota, version, workspace. `host-event-types.generated.ts` is generated by `gen:host-events`. |
+| `shared/design/` | The native node graph both sides agree on, as plain `.mjs` with `.d.mts` declarations: `actions.mjs` (apply one action to a document), `capabilities.mjs` (the palette, node sizes, prompt templates, tool lookup), `tools.mjs` (parameter fan-out and the tool prompt), `forms.mjs`, `node-ui.mjs`, `clip-place.mjs`, `run-watch.mjs`, `builtin-templates.mjs`. Pure — it reads no file and holds no state. |
 | `shared/envelope.ts` | Frame shape, protocol version, error codes. |
 | `shared/operation-names.ts` | Every `*_OPERATION_NAME` constant and the `OperationSpec` map that unary request types are derived from. |
 | `shared/plugin-management.ts` | `WebuiPluginManagementAction` and the plugin wire shapes. |

@@ -6,7 +6,11 @@ document: [`browser-suite.md`](browser-suite.md).
 
 ## Gates
 
-`pnpm verify` runs these in this order (`scripts/verify.mjs`); it is the same set CI runs.
+`pnpm verify` runs these in this order (`scripts/verify.mjs`). It is the local gate list, not a mirror
+of what runs automatically: this repository's active CI is `webui-ci.yml` and
+`update-visual-baselines.yml` only, and several gates below no longer run in any automatic job. See
+[docs/contribute/webui-ci.md](../../../../docs/contribute/webui-ci.md#active-and-archived-workflows) for
+which workflows are active, which are archived, and what a green WebUI run therefore does not prove.
 
 | Gate | Proves | Fails on |
 | --- | --- | --- |

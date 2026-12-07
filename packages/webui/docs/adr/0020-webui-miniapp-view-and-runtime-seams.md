@@ -33,7 +33,7 @@ opposite of the workspace file preview, which deliberately renders an untrusted 
 sandboxed, opaque-origin iframe.
 
 The proxy's origin is the loopback interface by default. When the WebUI service is bound beyond
-loopback ([0031](0031-the-webui-may-bind-beyond-loopback-and-a-non-loopback-request-presents-the-credential)),
+loopback ([0031](0031-the-webui-may-bind-beyond-loopback-and-a-non-loopback-request-presents-the-credential.md)),
 the proxy follows that bind address so the framed document is reachable from the reader's machine
 too, and it asks for the same per-start credential: the framed URL carries it once, the frame
 response turns it into a cookie and redirects the document to a URL without it, and the Mini App's

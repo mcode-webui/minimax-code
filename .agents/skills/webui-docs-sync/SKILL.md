@@ -24,15 +24,20 @@ Treat `.agents/skills/webui-development/` as part of the maintained guidance, no
 | Changed fact or decision | Development skill references to inspect | Evidence to read |
 | --- | --- | --- |
 | How to modify business code, place components, coordinate owners or maintain runtime resources | `references/business-maintenance.md`, relevant `SKILL.md` routing | Current owner/caller paths, operating rules, lifecycle implementations and approved decisions |
-| Business homes, dependency direction, public surfaces | `references/architecture.md`, relevant `SKILL.md` guidance | Real importers, owner modules and dependency-rule implementation |
-| State ownership, submission, resource identity or lifetime | `references/ownership.md` | Commands, producers/consumers, leaf-owner implementations and corresponding tests |
-| Wire contracts, capability availability or runtime resources | `references/runtime.md` | Operation declarations/registration, bindings, adapters and close paths |
-| Tokens, typography, spacing, radii, shared controls or interaction states | `references/component-design-system.md` | `src/client/styles/tokens.css`, `tailwind.config.cjs`, reused TSX primitives and effective component CSS |
+| Business homes, dependency direction, public surfaces | `references/guardrails.md`, `../../packages/webui/docs/architecture/module-map.md` | Real importers, owner modules and dependency-rule implementation |
+| State ownership, submission, resource identity or lifetime | `references/business-maintenance.md`, `../../packages/webui/docs/client/ownership.md` | Commands, producers/consumers, leaf-owner implementations and corresponding tests |
+| Wire contracts, capability availability or runtime resources | `references/rendering-surfaces.md`, `../../packages/webui/docs/runtime/` | Operation declarations/registration, bindings, adapters and close paths |
+| Tokens, typography, spacing, radii, shared controls or interaction states | `../../packages/webui/docs/design/design-language.md`, `references/visual-design.md` | `src/client/styles/tokens.css`, `tailwind.config.cjs`, reused TSX primitives and effective component CSS |
 | Theme application, layout, CSS compilation, assets or visual acceptance | `references/visual-design.md` | Theme effects, stylesheet imports, compiler configuration, affected surfaces and available rendered evidence |
 | Verification commands, test conventions or delivery requirements | `references/verification.md` | Package scripts, suite declarations, gate scripts and current operating instructions |
 | Source anchors, baseline limitations or reference-refresh instructions | `references/source-evidence.md` | The particular claim's current evidence; preserve dated execution records as dated records |
 
-Paths in the evidence column beginning with `src/` are relative to `packages/webui/`.
+Paths in the evidence column beginning with `src/` are relative to `packages/webui/`, and a path
+beginning with `../../packages/` is relative to this skill directory. This skill has no `references/`
+directory of its own. Four files an earlier version of this table named were never created —
+`references/architecture.md`, `references/ownership.md`, `references/runtime.md` and
+`references/component-design-system.md` — and the material each was meant to hold lives in the package
+documents now named beside it.
 
 Keep component standards immediately actionable: an agent adding or restyling a component should find semantic token choices, type/spacing/radius scales, reusable controls and state treatments without reconstructing them from page screenshots. Update a recipe when its underlying implementation changes; distinguish observed implementation, recommended defaults and approved future requirements. Do not generalize a legacy declaration or one component's dimensions into a universal rule.
 

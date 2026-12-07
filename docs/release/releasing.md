@@ -1,5 +1,21 @@
 # Releasing MiniMax Code
 
+> **Status of each channel (2026-12-04).** The automatic parts of this page are archived. The
+> `CLI release` and `Source candidate` workflows are in `.github/legacy-workflows/`, where GitHub
+> does not discover them, so no tag, push or dispatch runs them today. What still works is what runs
+> locally: `pnpm release:cli`, `pnpm package:webui-npm`, and the archive validation and packaging
+> commands below, which are ordinary scripts and do not depend on a workflow. Read every section here
+> as "how to do this deliberately", not "what happens automatically".
+
+## Release channels
+
+| Artifact | How it is produced now | Where the rules are |
+| --- | --- | --- |
+| WebUI npm package, `@minimax-webui/minimax-code` | Manual: `pnpm package:webui-npm` from a reviewed revision, then the checklist | [Manual WebUI npm release checklist](../contribute/webui-ci.md#manual-webui-npm-release-checklist), [packages/webui/docs/releasing.md](../../packages/webui/docs/releasing.md) |
+| CLI GitHub release archive | Manual: `pnpm release:cli`, once the `CLI release` workflow is deliberately restored | the rest of this page |
+| Source candidate for review | Manual: dispatch the archived `Source candidate` workflow only after restoring it | this page, [Source synchronization](source-sync.md) |
+| npm registry and the official installer | Retired here. This repository does not publish either; the npm package it once published is not part of the current scope | [WebUI-only GitHub CI](../contribute/webui-ci.md#active-and-archived-workflows) |
+
 ## Tag-triggered CLI installation packages
 
 Run the release command from a clean checkout of the latest reviewed `origin/main`.
@@ -65,12 +81,12 @@ The `package` profile validates installation of an existing archive; it does not
 replace full source verification. The archive includes the compiled CLI, runtime
 assets, licenses and a `release.json` source receipt. npm installs external runtime
 dependencies, including native dependencies, for the user's platform. It does not
-include Node.js and is not an offline bundle. See [installation](installation.md#install-a-github-release-archive).
+include Node.js and is not an offline bundle. See [installation](../product/installation.md#install-a-github-release-archive).
 This workflow does not publish to the npm registry or change the official installer.
 
 ## Source previews
 
-The current source target is MiniMax Code 0.6.3. Workspace and local-build manifests remain `private: true` to prevent accidental npm publication. A source release, npm package, and installer are separate artifacts with separate verification.
+The current source target is MiniMax Code 0.6.3; [Source status](open-source-status.md#version-and-evidence-baseline) is the single place that states the version and evidence baseline, and this page does not carry a second copy of it. Workspace and local-build manifests remain `private: true` to prevent accidental npm publication. A source release, npm package, and installer are separate artifacts with separate verification.
 
 ## Prepare a release
 

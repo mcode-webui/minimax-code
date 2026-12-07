@@ -171,10 +171,18 @@ The packaged launcher also supports `--full-access`, which disables WebUI token 
 
 ## Documentation and contributing
 
+Start from what you came to do; every document below is reachable from the index.
+
+- [Documentation index](docs/README.md) — every document in this repository, grouped by the
+  question you are asking: using the product, changing the code, shipping it, or reading up on
+  what was once true.
+
+Then, by audience:
+
 - [Install, configure, and run the WebUI](packages/webui/README.md)
 - [WebUI architecture and technical documentation](packages/webui/docs/README.md)
 - [Contributor guide](CONTRIBUTING.md) · [WebUI development rules](packages/webui/AGENTS.md)
-- [Upstream CLI and shared runtime documentation](docs/README.md)
+- [CLI, TUI and shared runtime documentation](docs/product/installation.md) · [capability coverage](docs/product/tui-capabilities.md)
 
 English is the primary documentation language. The [Chinese README](README_ZH.md) mirrors this page. See the contributor guide for contribution and review requirements.
 

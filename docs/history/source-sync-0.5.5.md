@@ -1,5 +1,7 @@
 # Reviewed source update for 0.5.5
 
+> Archived 2026-12-04. This is the record of one reviewed source update, written when 0.5.5 was the incoming revision. The process it ran under is [Source synchronization](../release/source-sync.md); the page is that one update's own log, not the process.
+
 This update ports the public-compatible 0.5.5 behavior from source revision
 `d28ae33c08a907f5e1ef17d70725eea0d0c667a0` onto the existing public distribution.
 It preserves public fixes and distribution adaptations rather than replacing the

@@ -6,4 +6,4 @@ Ask MiniMax Code to read the function and tests, reproduce the failure, fix the 
 
 Expected behavior: `clamp(5, 0, 10)` returns `5`, `clamp(-3, 0, 10)` returns `0`, and `clamp(14, 0, 10)` returns `10`.
 
-See the [demo and recording notes](../../docs/demo.md).
+See the [demo and recording notes](../../docs/product/demo.md).

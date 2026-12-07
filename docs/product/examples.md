@@ -1,6 +1,6 @@
 # Examples
 
-Try the [Pocket Pet walkthrough](../examples/pocket-pet) for a visual example with two real requests: add a focus timer, then change pause to a long press. It includes a starter, finished implementation, and tests. No hardware is required.
+Try the [Pocket Pet walkthrough](../../examples/pocket-pet) for a visual example with two real requests: add a focus timer, then change pause to a long press. It includes a starter, finished implementation, and tests. No hardware is required.
 
 
 Build the project using the [installation guide](installation.md). Run the `pnpm mcode` commands below from the source root. For interactive tasks, open the target project directory and launch the built CLI by absolute path.
@@ -106,7 +106,7 @@ custom_provider:
 
 `api` can be omitted and defaults to `anthropic-messages`. Configured headers are sent on both connection tests and conversation requests, and they are part of the connection-test fingerprint, so editing them retires a cached test verdict. The default `x-api-key` header is still sent alongside; the relay must tolerate rather than reject it. Header values are stored in plaintext like `apiKey` and are reported by name only in provider views. After editing the file, verify with `mcode provider list` and `mcode provider test <provider-id>`.
 
-[Live acceptance](verification.md) separately verified MiniMax Token Plan and one configured BYOK provider. This is not a guarantee for every compatible service.
+[Live acceptance](../history/verification.md) separately verified MiniMax Token Plan and one configured BYOK provider. This is not a guarantee for every compatible service.
 
 ### Prompt-cache session affinity
 
@@ -186,7 +186,7 @@ After signing in to MiniMax, try a task that explicitly requires search:
 
 > Use web_search to find the official Node.js test runner documentation. Summarize how to run tests and include the source URL. If the tool is unavailable, say so.
 
-Acceptance observed an actual `web_search` call and returned results; see the [verification record](verification.md). A model returning a URL alone does not prove it used search.
+Acceptance observed an actual `web_search` call and returned results; see the [verification record](../history/verification.md). A model returning a URL alone does not prove it used search.
 
 Paste your own image into the TUI, or attach a file explicitly:
 
@@ -312,4 +312,4 @@ To troubleshoot or change the configuration:
   `error` does not by itself identify an authentication failure.
 
 For transport options, environment defaults and configuration precedence, see
-the [detailed project MCP reference (Chinese)](../packages/local-runtime-v2/docs/project-mcp.md).
+the [detailed project MCP reference (Chinese)](../../packages/local-runtime-v2/docs/project-mcp.md).

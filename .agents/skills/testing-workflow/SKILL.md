@@ -77,7 +77,7 @@ change. Add `perf:full` for performance optimizations, changes to history/token
 processing, storage, streaming or tool execution, and large runtime refactors.
 The label automatically selects the full suite and keeps it selected for later
 commits. Before merge, link a passing `performance` run with `Suite: full` for the
-latest head and intended base. Read [Performance CI](../../../docs/performance-ci.md)
+latest head and intended base. Read [Performance CI](../../../docs/contribute/performance-ci.md)
 for evidence, limits and manual dispatch.
 
 ## Manual evidence and reporting

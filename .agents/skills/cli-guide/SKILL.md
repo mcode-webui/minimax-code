@@ -5,7 +5,7 @@ description: Navigate and change the MiniMax Code command tree, interactive TUI,
 
 # CLI Architecture Guide
 
-Read `docs/architecture.md` and the current command registration before proposing
+Read `docs/contribute/source-boundaries.md` and the current command registration before proposing
 a change. The standalone entry point lives in `packages/tui`.
 
 ## Entry points

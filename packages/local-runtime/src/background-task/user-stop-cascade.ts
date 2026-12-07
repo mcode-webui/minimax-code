@@ -161,7 +161,7 @@ function createCascadeHandle(
       // be targets. Nothing newer can exist yet: the Session lock keeps
       // the next Turn from starting until this point.
       const boundaryMs = host.nowMs();
-      // Known limit (documented in docs/tui-capabilities.md): on
+      // Known limit (documented in docs/product/tui-capabilities.md): on
       // `abort-timeout` the stopped Turn has NOT released yet, so the boundary
       // above can precede the end of its wind-down. Anything it creates after
       // this point is neither stopped nor suppressed — it runs and is delivered

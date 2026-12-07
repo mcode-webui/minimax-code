@@ -1,5 +1,7 @@
 # TUI Follow-Tail Preservation Design
 
+> Archived 2026-12-04. The design record for a change that has since landed; the behaviour it argues for is ordinary now. Kept for the reasoning, not as a specification — current terminal behaviour is [TUI capability coverage](../product/tui-capabilities.md).
+
 Date: 2026-09-23
 Issue: https://github.com/MiniMax-AI/minimax-code/issues/320
 

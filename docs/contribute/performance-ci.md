@@ -1,6 +1,12 @@
 # Performance CI
 
-Every PR runs the `performance` check: the original 100-round scenario by default.
+> Archived as an automatic workflow on 2026-12-04. The `performance` workflow lives in
+> `.github/legacy-workflows/` and GitHub does not discover workflows there, so no pull request runs
+> this check today. [WebUI-only GitHub CI](webui-ci.md#active-and-archived-workflows) is the list of
+> what is active. This page is kept because the rules below are what a reviewer applies when the check
+> is deliberately dispatched or restored, and because they were the contract while it ran.
+
+When active, every PR ran the `performance` check: the original 100-round scenario by default.
 Adding `perf:full` automatically runs the full suite. While the label remains,
 new commits and reopened PRs run the full suite too. Removing it starts a basic
 run and cancels any previous automatic run for that PR. Unrelated label changes
@@ -66,7 +72,7 @@ so persistent hosted-runner noise cannot block unrelated pull requests. The
 full suite keeps exit 2 as a failed check because labeled performance work must
 produce a real `PASS`. The annotation, job summary and report all state that
 the run is inconclusive. An inconclusive run is neither a confirmed regression
-nor a pass and does not satisfy the [full-coverage requirement](../CONTRIBUTING.md#performance-checks)
+nor a pass and does not satisfy the [full-coverage requirement](../../CONTRIBUTING.md#performance-checks)
 for labeled performance PRs; rerun for a clean measurement before relying on
 the result.
 Tune budgets from repeated same-revision measurements. Review changes to
@@ -74,7 +80,7 @@ scenarios, comparison logic or limits as changes to the performance contract.
 The workflow does not change branch protection; maintainers can add
 `performance` as a required check after runner calibration; its name stays the
 same for basic and full runs. The summary and artifact identify the selected
-suite. Follow the [label and review requirements](../CONTRIBUTING.md#performance-checks)
+suite. Follow the [label and review requirements](../../CONTRIBUTING.md#performance-checks)
 when deciding which PRs need full coverage.
 
 The Job Summary contains machine/method and comparison tables. The 14-day

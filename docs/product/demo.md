@@ -1,14 +1,14 @@
 # Turn a prompt into something that works
 
-[![Pocket Pet browser demo](assets/pocket-pet-demo.png)](assets/pocket-pet-demo.mp4)
+[![Pocket Pet browser demo](../assets/pocket-pet-demo.png)](assets/pocket-pet-demo.mp4)
 
-[Watch or download the 36-second video](assets/pocket-pet-demo.mp4) · [Build it yourself](../examples/pocket-pet) · [View the finished source](../examples/pocket-pet/finished)
+[Watch or download the 36-second video](../assets/pocket-pet-demo.mp4) · [Build it yourself](../../examples/pocket-pet) · [View the finished source](../../examples/pocket-pet/finished)
 
 ## A new feature, then a new requirement
 
 The starter is a small, predesigned browser pet that blinks and says hello. The first request asks MiniMax Code to add a Pomodoro timer. The follow-up changes pause to an 800 ms hold and adds a completion celebration. The finished example runs locally without hardware or frontend dependencies.
 
-The video pairs actual browser recordings with clearly labeled prompt excerpts, generated source, and excerpts of real headless output. The interface shown in the final demonstration includes subsequent maintainer design work. It is an edited demonstration, not a recording of the interactive TUI. See the [full prompts](../examples/pocket-pet) and try the same changes in your own copy.
+The video pairs actual browser recordings with clearly labeled prompt excerpts, generated source, and excerpts of real headless output. The interface shown in the final demonstration includes subsequent maintainer design work. It is an edited demonstration, not a recording of the interactive TUI. See the [full prompts](../../examples/pocket-pet) and try the same changes in your own copy.
 
 ## Recording and verification
 
@@ -27,9 +27,9 @@ To edit the starter, install and configure MCode with a MiniMax account with ava
 
 ## Earlier demo: a small code repair
 
-![Real MiniMax Code terminal replay: request, failing tests, a code fix, and passing tests](assets/tui-demo.gif)
+![Real MiniMax Code terminal replay: request, failing tests, a code fix, and passing tests](../assets/tui-demo.gif)
 
-[Play or download the MP4](assets/tui-demo.mp4) · [View the full-size still](assets/tui-demo.png) · [Example source](../examples/clamp)
+[Play or download the MP4](../assets/tui-demo.mp4) · [View the full-size still](../assets/tui-demo.png) · [Example source](../../examples/clamp)
 
 ## What was recorded
 
@@ -50,7 +50,7 @@ Full access was used only for this isolated synthetic project. Use `/permission`
 - `@xterm/headless` interpreted terminal cells, which were rendered as SVG / PNG. FFmpeg encoded the GIF and silent H.264 MP4. A border keeps the dark terminal frame visible on both light and dark GitHub backgrounds.
 - No private project, account page, or key was recorded, and no user test image was used. Raw recordings and runtime logs remain local and are not committed as release assets.
 
-This demonstrates one small code repair, not acceptance of every project, provider, or tool. See the [verification records](verification.md) for broader evidence.
+This demonstrates one small code repair, not acceptance of every project, provider, or tool. See the [verification records](../history/verification.md) for broader evidence.
 
 ## Brand assets
 

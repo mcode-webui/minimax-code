@@ -1,5 +1,7 @@
 # Verification records
 
+> Archived 2026-12-04. This is a dated log of verification runs with the evidence each one produced, kept because the evidence is the only record of what was exercised against what; it is not a statement that anything passes today. The current version and evidence baseline is [Source status](../release/open-source-status.md#version-and-evidence-baseline), and the gates that exist now are listed in [WebUI-only GitHub CI](../contribute/webui-ci.md).
+
 ## Initial repository import, 2026-09-18
 
 The reviewed 0.4.12 CLI snapshot was imported at `c59cf5377045aa1a3e699c242d089b73b7cdc2ad` on top of the existing MiniMax Code Desktop support history. Commit `4e2e7bb5f771e9c42b2edefb1046483819b9032f` restored the Desktop image above the download links. The resulting tree ID, `327eb838c8bdc3da70d9e5f165ca6162a1d15545`, matched the reviewed source tree, and internal Git history was not imported.
@@ -20,7 +22,7 @@ The unused Team cycle engine and two unreferenced adapters are removed. Legacy q
 
 ## Current source verification status
 
-The current source target is TUI **0.6.3**, with the separate versions described in [Source status](open-source-status.md#version-and-evidence-baseline). The import results above are the current repository baseline. The 0.3.11 results below remain a historical record and have not been relabeled as current acceptance.
+The current source target is TUI **0.6.3**, with the separate versions described in [Source status](../release/open-source-status.md#version-and-evidence-baseline). The import results above are the current repository baseline. The 0.3.11 results below remain a historical record and have not been relabeled as current acceptance.
 
 Fresh login/logout, cross-platform interactive acceptance, and a validated three-platform source candidate remain **NOT RUN / unavailable** for the imported revision. Add later results with their revision, environment, and scope instead of replacing the historical record.
 
@@ -125,7 +127,7 @@ Actual service responses, credentials, and local account paths were not committe
 - Actual update installation / upgrade; the development machine's global installation was not changed.
 - Real task quality for each bundled skill, and Desktop features outside the original TUI's defaults.
 
-This historical acceptance did not publish the GitHub source repository or an npm package. The official npm product has a separate release history; its currently verified version is listed in [Source status](open-source-status.md). TypeScript remains strict; `noUncheckedIndexedAccess` and `noImplicitOverride` retain the vendored libraries' existing compatibility settings.
+This historical acceptance did not publish the GitHub source repository or an npm package. The official npm product has a separate release history; its currently verified version is listed in [Source status](../release/open-source-status.md). TypeScript remains strict; `noUncheckedIndexedAccess` and `noImplicitOverride` retain the vendored libraries' existing compatibility settings.
 
 ## Windows timeout investigation, 2026-09-12
 

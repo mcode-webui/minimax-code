@@ -1,5 +1,7 @@
 # TUI Follow-Tail Preservation Implementation Plan
 
+> Archived 2026-12-04. The plan for a change that has since landed, kept because it records the ordering and the checkpoints a reviewer would otherwise have to reconstruct. Do not execute it as a task list. The behaviour it describes is covered today by [TUI capability coverage](../product/tui-capabilities.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Preserve a detached TUI transcript position during streaming while re-arming follow-tail for explicit submission and Session navigation.

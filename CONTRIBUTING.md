@@ -1,6 +1,6 @@
 # Contributing
 
-This repository is the WebUI fork of MiniMax Code that also retains the TUI, headless CLI, ACP and shared runtime sources. [Source boundaries](docs/contribute/source-boundaries.md) covers the layers in prose, [capability coverage](docs/product/tui-capabilities.md) what the product does, and the [installation guide](docs/product/installation.md) how to run it.
+This repository is the WebUI fork of MiniMax Code that also retains the TUI, headless CLI, ACP and shared runtime sources. [What this repository is](docs/repository-map-detail.md#what-this-repository-is) is the one description of what belongs here and where the publication boundary falls; [source boundaries](docs/contribute/source-boundaries.md) covers the layers in prose, [capability coverage](docs/product/tui-capabilities.md) what the product does, and the [installation guide](docs/product/installation.md) how to run it.
 
 Thanks for your interest in contributing. For now, we only accept code and documentation contributions from repository collaborators. If you are not a collaborator but have an idea or proposal, open an issue so we can discuss it — [Maintainers](docs/release/maintainers.md#issue-triage) names the repository that receives reports and is the only page that decides it.
 

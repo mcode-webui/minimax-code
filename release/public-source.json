@@ -180,6 +180,7 @@
     "docs/release/publication-authorization.md",
     "docs/release/releasing.md",
     "docs/release/source-sync.md",
+    "docs/repository-map-detail.md",
     "docs/repository-map.md",
     "examples/clamp/README.md",
     "examples/clamp/clamp.mjs",

@@ -13,13 +13,15 @@ the fact that you came here to *use* the product, to *change* the code, or to *s
 | [`release/`](release/) | How an artifact is published, authorized, synchronized and maintained | a release owner or maintainer |
 | [`history/`](history/) | What was true at a date, frozen and dated | anyone reconstructing why |
 
-The root holds entry points rather than subject matter: this index and the repository map. A subject does not get a directory until it has a second document.
+The root holds entry points rather than subject matter: this index, the repository map, and the page
+the map expands into. A subject does not get a directory until it has a second document.
 
 ## Start here
 
 | Document | What it is for |
 | --- | --- |
 | [Repository map](repository-map.md) | The entry point for the repository: where to start, the six altitudes a document can sit at, the three flows that answer a question, and where every document sits. Read it before anything else. |
+| [The full picture](repository-map-detail.md) | What the map expands into: every package and its measured size, which way the dependencies run, the vendored source, what must not break, and how the numbers were measured. Read it when you need the system rather than the entry point. |
 | [Contributing](../CONTRIBUTING.md) | What is accepted, the documentation language rule, local gates, labels |
 | [Glossary](../CONTEXT.md) | The one place a term is defined. Add a term here rather than defining it twice |
 | [README](../README.md) · [简体中文](../README_ZH.md) | The product front page, in both maintained languages |
@@ -88,6 +90,9 @@ cross-linked from the tables above when a reader arrives here already looking fo
 | [`AGENTS.md`](../AGENTS.md) | The rules for changing this repository: layout, branches, generated files, gates, boundaries |
 | [`packages/webui/docs/README.md`](../packages/webui/docs/README.md) | The largest documentation set here: architecture, client, runtime, verification, ADRs |
 | [`packages/webui/AGENTS.md`](../packages/webui/AGENTS.md) | The WebUI layering rules, the gates each kind of change needs, and the fork workflow |
+| [`packages/tui/AGENTS.md`](../packages/tui/AGENTS.md) | The CLI and terminal rules, including the retained engine fork |
+| [`packages/local-runtime-v2/AGENTS.md`](../packages/local-runtime-v2/AGENTS.md) | The harness host: service set, client contract, V2 data layout |
+| [`packages/local-runtime/AGENTS.md`](../packages/local-runtime/AGENTS.md) | The V1 host that V2 wraps |
 | `packages/{tui,local-runtime,local-runtime-v2}/docs/architecture/` | `design.md` (what it is), `module-map.md` (where the code lives), `boundaries.md` (which edges are legal) |
 | `packages/*/docs/adr/` | Decisions with a date and a reason, numbered per package |
 | [`packages/webui/docs/verification/coverage-review.md`](../packages/webui/docs/verification/coverage-review.md) | The one generated document in the repository: regenerated with `pnpm coverage:review`, checked by `pnpm test:release-tools`. Never hand-edited |

@@ -1,6 +1,6 @@
 # Source status
 
-The current source target is **TUI 0.6.3**. This repository contains the terminal TUI, headless CLI, ACP implementation, and the public distribution tooling around them.
+The current source target is **TUI 0.6.3**. This page owns the version and evidence baseline below. What the repository contains and which repository this is belongs to one place only, [What this repository is](../repository-map-detail.md#what-this-repository-is); it is not restated here.
 
 ## Version and evidence baseline
 

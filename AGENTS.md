@@ -2,6 +2,24 @@
 
 This repository is the reviewed public projection of an internal monorepo, not an ordinary workspace. Every published file is listed in `release/public-source.json`, and upstream changes arrive through a three-way merge described in `docs/release/source-sync.md`. Moving or renaming files therefore has a cost that a normal repository does not have: it shows up as a conflict or an unreviewed new file at the next synchronization. Prefer changing content over changing layout.
 
+Documents load in layers, smallest first. Read the row you need and follow it; nothing here asks you to
+read `docs/` before a change. Two entries cut across the six: [`docs/README.md`](docs/README.md) when you
+know the question and not the page, and [`CONTEXT.md`](CONTEXT.md) before you name a concept that may
+already have a definition.
+
+## How to load the documentation
+
+| Altitude | Entry point | Read it when |
+| --- | --- | --- |
+| Principles | [`AGENTS.md`](AGENTS.md) — *Boundaries* | a change could publish, log, remove, or route around something this distribution supports |
+| Decisions | `packages/<package>/docs/adr/`, and [`docs/history/`](docs/history/) for retired reasoning | the question starts with *why*, or you are about to re-litigate a settled choice |
+| Behaviour | [`docs/product/`](docs/product/), [`packages/webui/docs/README.md`](packages/webui/docs/README.md) | the question is what a product does, for whom, and where it stops — not where the code is |
+| Structure | [`docs/repository-map.md`](docs/repository-map.md), then `packages/<package>/docs/architecture/{design,module-map,boundaries}.md` | you need where code lives, or which import and which edge are legal |
+| Convention | this file, `packages/*/AGENTS.md`, [`docs/contribute/`](docs/contribute/), [`docs/release/`](docs/release/), `.agents/skills/` | before your first commit here, and before changing generated files, gates, package scope, or the release boundary |
+| Code | the source itself | a document and the tree disagree — then the document is what gets fixed |
+
+A new document goes into one of those levels rather than beside them; [`docs/repository-map.md`](docs/repository-map.md)
+says which level owns a question.
 
 ## Layout
 

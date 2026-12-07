@@ -15,7 +15,7 @@ already have a definition.
 | Decisions | `packages/<package>/docs/adr/`, and [`docs/history/`](docs/history/) for retired reasoning | the question starts with *why*, or you are about to re-litigate a settled choice |
 | Behaviour | [`docs/product/`](docs/product/), [`packages/webui/docs/README.md`](packages/webui/docs/README.md) | the question is what a product does, for whom, and where it stops — not where the code is |
 | Structure | [`docs/repository-map.md`](docs/repository-map.md), then `packages/<package>/docs/architecture/{design,module-map,boundaries}.md` | you need where code lives, or which import and which edge are legal |
-| Convention | this file, `packages/*/AGENTS.md`, [`docs/contribute/`](docs/contribute/), [`docs/release/`](docs/release/), `.agents/skills/` | before your first commit here, and before changing generated files, gates, package scope, or the release boundary |
+| Convention | this file, `packages/*/AGENTS.md`, [`docs/contribute/`](docs/contribute/), [`docs/release/`](docs/release/), `.agents/skills/` — and [`docs/contribute/documentation-maintenance.md`](docs/contribute/documentation-maintenance.md) when the change is to a page rather than to code | before your first commit here, and before changing generated files, gates, package scope, or the release boundary |
 | Code | the source itself | a document and the tree disagree — then the document is what gets fixed |
 
 A new document goes into one of those levels rather than beside them; [`docs/repository-map.md`](docs/repository-map.md)

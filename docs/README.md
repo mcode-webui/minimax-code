@@ -48,6 +48,7 @@ the map expands into. A subject does not get a directory until it has a second d
 | Document | Covers |
 | --- | --- |
 | [Source boundaries](contribute/source-boundaries.md) | The source boundaries in prose: what each layer may reach |
+| [Maintaining the documentation](contribute/documentation-maintenance.md) | The loop for these pages rather than for the code: when a change needs a page, a new page or the one that owns the fact, which directory holds it, what is registered after it exists, and how it retires. Read it when the change you are making is to a page |
 | [WebUI-only GitHub CI](contribute/webui-ci.md) | Which workflows are active, which are archived, and what a green run proves. The authority on CI status |
 | [Performance CI](contribute/performance-ci.md) | The benchmark contract and its review rule. The workflow itself is archived |
 | [Community groups](contribute/community/groups.md) | The three community layers, what each is for, and how to move between them |

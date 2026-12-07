@@ -3290,6 +3290,7 @@
     "packages/tui/native/win32/prebuilds/win32-arm64/win32-console-mode.node",
     "packages/tui/native/win32/prebuilds/win32-x64/win32-console-mode.node",
     "packages/tui/package.json",
+    "packages/tui/scripts/verify-tui-engine-baseline.mjs",
     "packages/tui/src/account/matrix-account-client.ts",
     "packages/tui/src/acp/agent.ts",
     "packages/tui/src/acp/commands.ts",

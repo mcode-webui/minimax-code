@@ -809,7 +809,21 @@ it.each(["transcript", "cross-client", "external-active-mutation", "external-act
         await writeFile(path.join(process.env.WEBUI_TRANSCRIPT_RECEIPTS, "runtime-rewind-gap.json"), JSON.stringify(runtimeQueue, null, 2));
       expect(modelRequests.some((request) => JSON.stringify(JSON.parse(request.body).messages?.filter((message: { role?: string }) => message.role === "user").at(-1)).includes("Immediate media delivery."))).toBe(false);
       if (!lostConfirmation) {
-        await browserExpect(page.getByText("Immediate media delivery.", { exact: true })).toHaveCount(0);
+        // The queue acknowledgement is not the delivery. The runtime commits the
+        // admitted input with the turn's teardown, so an external rewind can be
+        // seen by the client before that delivery. Both endings are the client's
+        // documented behaviour — a confirmed send leaves no bubble, an unseen
+        // delivery leaves the explicit uncertainty bubble — and neither may
+        // promise processing after the rewind. The gap case below covers the
+        // dropped frame; this case forbids the promise in both branches.
+        await browserExpect.poll(async () =>
+          page.locator('[data-webui-queue-send-phase="accepted"], [data-webui-queue-send-phase="pending"]').count(),
+          { timeout: 20_000 }).toBe(0);
+        const remaining = await page.getByText("Immediate media delivery.", { exact: true }).count();
+        if (remaining > 0) {
+          await browserExpect(page.locator('[data-webui-queue-send-phase="unknown"]')
+            .filter({ hasText: "Immediate media delivery." })).toBeVisible();
+        }
         releaseCrossClientHold();
         return;
       }

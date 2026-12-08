@@ -9,13 +9,13 @@
       "surface": "chrome",
       "build": "store",
       "allowlist": "store",
-      "extensionId": "ljbbjnefopohpfbhglimgkcanacelkhe",
+      "extensionId": "fionookieklfpmlamemdjpkeaflebkld",
       "installationKeyProved": true
     },
-    "observed": "the browser assigned the extension the id the public key determines (ljbbjnefopohpfbhglimgkcanacelkhe)",
+    "observed": "the browser assigned the extension the id the public key determines (fionookieklfpmlamemdjpkeaflebkld)",
     "result": "pass",
-    "at": "2026-11-19T19:06:59.830Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:35.280Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-packaged"
   },
   {
@@ -28,13 +28,13 @@
       "surface": "chrome",
       "build": "store",
       "allowlist": "store",
-      "extensionId": "ljbbjnefopohpfbhglimgkcanacelkhe",
+      "extensionId": "fionookieklfpmlamemdjpkeaflebkld",
       "installationKeyProved": true
     },
     "observed": "the packaged manifest carries the store's public key and differs from the development manifest in nothing else",
     "result": "pass",
-    "at": "2026-11-19T19:06:59.831Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:35.284Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-packaged"
   },
   {
@@ -51,13 +51,13 @@
       "fullCdp": "enforced in the runtime service, not in the bridge",
       "allowlist": "store",
       "build": "store",
-      "extensionId": "ljbbjnefopohpfbhglimgkcanacelkhe",
+      "extensionId": "fionookieklfpmlamemdjpkeaflebkld",
       "installationKeyProved": true
     },
     "observed": "the packaged host completed the handshake and reported the surface connected",
     "result": "pass",
-    "at": "2026-11-19T19:06:59.911Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:35.369Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-packaged"
   },
   {
@@ -74,13 +74,13 @@
       "fullCdp": "enforced in the runtime service, not in the bridge",
       "allowlist": "development",
       "build": "store",
-      "extensionId": "ljbbjnefopohpfbhglimgkcanacelkhe",
+      "extensionId": "fionookieklfpmlamemdjpkeaflebkld",
       "installationKeyProved": true
     },
     "observed": "the packaged host refused the extension and reported no connected surface",
     "result": "pass",
-    "at": "2026-11-19T19:06:59.954Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:35.434Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-packaged"
   },
   {
@@ -93,13 +93,13 @@
       "surface": "edge",
       "build": "store",
       "allowlist": "store",
-      "extensionId": "ebhenfblcbngiamibfhlochmighaampe",
+      "extensionId": "lanhmmnanoaghhlhddpclmgnhiedepim",
       "installationKeyProved": true
     },
-    "observed": "the browser assigned the extension the id the public key determines (ebhenfblcbngiamibfhlochmighaampe)",
+    "observed": "the browser assigned the extension the id the public key determines (lanhmmnanoaghhlhddpclmgnhiedepim)",
     "result": "pass",
-    "at": "2026-11-19T19:07:00.320Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:35.847Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-packaged"
   },
   {
@@ -112,13 +112,13 @@
       "surface": "edge",
       "build": "store",
       "allowlist": "store",
-      "extensionId": "ebhenfblcbngiamibfhlochmighaampe",
+      "extensionId": "lanhmmnanoaghhlhddpclmgnhiedepim",
       "installationKeyProved": true
     },
     "observed": "the packaged manifest carries the store's public key and differs from the development manifest in nothing else",
     "result": "pass",
-    "at": "2026-11-19T19:07:00.324Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:35.849Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-packaged"
   },
   {
@@ -135,13 +135,13 @@
       "fullCdp": "enforced in the runtime service, not in the bridge",
       "allowlist": "store",
       "build": "store",
-      "extensionId": "ebhenfblcbngiamibfhlochmighaampe",
+      "extensionId": "lanhmmnanoaghhlhddpclmgnhiedepim",
       "installationKeyProved": true
     },
     "observed": "the packaged host completed the handshake and reported the surface connected",
     "result": "pass",
-    "at": "2026-11-19T19:07:00.411Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:35.950Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-packaged"
   },
   {
@@ -158,13 +158,13 @@
       "fullCdp": "enforced in the runtime service, not in the bridge",
       "allowlist": "development",
       "build": "store",
-      "extensionId": "ebhenfblcbngiamibfhlochmighaampe",
+      "extensionId": "lanhmmnanoaghhlhddpclmgnhiedepim",
       "installationKeyProved": true
     },
     "observed": "the packaged host refused the extension and reported no connected surface",
     "result": "pass",
-    "at": "2026-11-19T19:07:00.475Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:36.035Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-packaged"
   }
 ]

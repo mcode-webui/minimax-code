@@ -1263,16 +1263,8 @@ export function decideAttemptRetry(input: {
       classifiedDecision.reason === 'usage_limit' ||
       classifiedDecision.reason === 'credits_exhausted' ||
       classifiedDecision.reason === 'content_filter');
-  // A bare 4xx client rejection is deterministic too: re-sending the same
-  // request cannot change the provider's answer, so retrying it only delays the
-  // actionable error (and may re-bill the rejection). The parser below only
-  // recognizes well-known invalid-request shapes, so a plain HTTP 400 needs its
-  // own terminal reason here.
   const deterministic =
-    terminalDecision ||
-    isLLMDeterministicRequestRejection(normalized) ||
-    classifiedDecision.reason === 'bad_request' ||
-    input.isOverflow;
+    terminalDecision || isLLMDeterministicRequestRejection(normalized) || input.isOverflow;
   if (input.vetoDeterministicRejections && isLLMDeterministicStreamRefusal(normalized)) {
     return { retryable: false, reason: toLLMMetricErrorKind(normalized.facts) };
   }

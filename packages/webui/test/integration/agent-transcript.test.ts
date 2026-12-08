@@ -395,7 +395,15 @@ it.each(["transcript", "cross-client", "external-active-mutation", "external-act
         retryModelAttempts += 1;
         if (!allowModelRetryRecovery) {
           response.writeHead(400, { "content-type": "application/json" });
-          response.end(JSON.stringify({ error: { message: "Synthetic model refusal for retry journey." } }));
+          response.end(JSON.stringify({
+            error: {
+              type: "invalid_request_error",
+              // The classifier reads the raw envelope: an 400 that names
+              // `invalid_request_error` is the deterministic shape a provider
+              // uses for a request it will never accept.
+              message: "400 invalid_request_error: Synthetic model refusal for retry journey.",
+            },
+          }));
           return;
         }
       }

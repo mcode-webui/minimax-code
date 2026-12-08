@@ -18,8 +18,8 @@
     },
     "observed": "the handshake completed and the host reported the surface connected",
     "result": "pass",
-    "at": "2026-11-19T19:06:51.990Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:27.245Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
   {
@@ -41,8 +41,8 @@
     },
     "observed": "the host refused the extension and reported no connected surface",
     "result": "pass",
-    "at": "2026-11-19T19:06:52.310Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:27.544Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
   {
@@ -64,8 +64,8 @@
     },
     "observed": "the extension completed the handshake with no configured identity, and the host reported the surface connected",
     "result": "pass",
-    "at": "2026-11-19T19:06:52.607Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:27.863Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
   {
@@ -87,8 +87,8 @@
     },
     "observed": "the handshake completed and the host reported the surface connected",
     "result": "pass",
-    "at": "2026-11-19T19:06:53.516Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:28.236Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
   {
@@ -110,8 +110,8 @@
     },
     "observed": "the host refused the extension and reported no connected surface",
     "result": "pass",
-    "at": "2026-11-19T19:06:53.906Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:28.643Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
   {
@@ -133,8 +133,8 @@
     },
     "observed": "the extension completed the handshake with no configured identity, and the host reported the surface connected",
     "result": "pass",
-    "at": "2026-11-19T19:06:54.256Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:29.050Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
   {
@@ -156,8 +156,8 @@
     },
     "observed": "both browsers were connected, each on its own surface, and each surface's provider belonged to that surface",
     "result": "pass",
-    "at": "2026-11-19T19:06:54.857Z",
-    "os": "linux 7.0.0-43-generic",
+    "at": "2026-12-08T14:23:29.665Z",
+    "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   }
 ]

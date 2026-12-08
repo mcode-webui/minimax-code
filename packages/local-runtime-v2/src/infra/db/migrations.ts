@@ -15,6 +15,7 @@ import { migration as m0050 } from './migrations/plugin/migration-0050-create-pl
 import { migration as m0068 } from './migrations/plugin/migration-0068-create-extension-preview-consents.js';
 import { migration as m0076 } from './migrations/plugin/migration-0076-create-plugin-miniapp-grant.js';
 import { migration as m0077 } from './migrations/session/migration-0077-repair-message-search-version-collision.js';
+import { migration as m0078 } from './migrations/runtime/migration-0078-repair-ppt-preview-version-collision.js';
 import { migration as m0051 } from './migrations/goal/migration-0051-add-goal-cache-write-unreported.js';
 import { migration as m0075 } from './migrations/share/migration-0075-create-share-installation.js';
 import { migration as m0023 } from './migrations/miniapp/migration-0023-create-miniapp-state.js';
@@ -144,4 +145,5 @@ export const ALL_MIGRATIONS: readonly MigrationEntry[] = [
   m0075,
   m0076,
   m0077,
+  m0078,
 ];

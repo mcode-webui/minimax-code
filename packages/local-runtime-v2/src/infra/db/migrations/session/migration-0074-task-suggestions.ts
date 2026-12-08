@@ -1,5 +1,5 @@
 import type { MigrationDatabase, MigrationEntry } from '../../migrate.js';
-import { migration as pptPreview } from '../runtime/migration-0054-create-ppt-preview.js';
+import { migration as pptPreview } from '../runtime/migration-0078-repair-ppt-preview-version-collision.js';
 
 // Word for word as in migration 66 rather than shared: a merged migration is frozen, and a helper
 // shared from outside it could later change it without touching its file.

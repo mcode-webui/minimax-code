@@ -3,9 +3,17 @@ import { migration as pluginMiniAppPermission } from '../plugin/migration-0050-c
 import { migration as goalLimits } from '../goal/migration-0052-add-goal-request-and-time-limits.js';
 import { migration as backgroundTasks } from '../background-task/migration-0049-adopt-background-tasks.js';
 
+/**
+ * Repair for the version 54 collision between this distribution's cron-run
+ * claim-owner migration and the PPT preview tables. A database that recorded 54
+ * for the cron migration skips `create_ppt_preview`, so the same tables are
+ * created under a version history cannot have claimed. Every statement is
+ * idempotent (`IF NOT EXISTS`), so a database that already ran 54 re-runs it
+ * harmlessly.
+ */
 export const migration: MigrationEntry = {
-  version: 54,
-  name: 'create_ppt_preview',
+  version: 78,
+  name: 'repair_ppt_preview_version_collision',
   up(database) {
     // An unpublished PPT build recorded its own migration as 52. The ledger is
     // version-only, so those profiles skip the train's Goal 52. Its frozen

@@ -18,7 +18,7 @@
     },
     "observed": "the handshake completed and the host reported the surface connected",
     "result": "pass",
-    "at": "2026-12-08T14:23:27.245Z",
+    "at": "2026-12-08T16:54:12.172Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
@@ -41,7 +41,7 @@
     },
     "observed": "the host refused the extension and reported no connected surface",
     "result": "pass",
-    "at": "2026-12-08T14:23:27.544Z",
+    "at": "2026-12-08T16:54:12.432Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
@@ -64,7 +64,7 @@
     },
     "observed": "the extension completed the handshake with no configured identity, and the host reported the surface connected",
     "result": "pass",
-    "at": "2026-12-08T14:23:27.863Z",
+    "at": "2026-12-08T16:54:12.675Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
@@ -87,7 +87,7 @@
     },
     "observed": "the handshake completed and the host reported the surface connected",
     "result": "pass",
-    "at": "2026-12-08T14:23:28.236Z",
+    "at": "2026-12-08T16:54:12.971Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
@@ -110,7 +110,7 @@
     },
     "observed": "the host refused the extension and reported no connected surface",
     "result": "pass",
-    "at": "2026-12-08T14:23:28.643Z",
+    "at": "2026-12-08T16:54:13.321Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
@@ -133,7 +133,7 @@
     },
     "observed": "the extension completed the handshake with no configured identity, and the host reported the surface connected",
     "result": "pass",
-    "at": "2026-12-08T14:23:29.050Z",
+    "at": "2026-12-08T16:54:13.670Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   },
@@ -156,7 +156,7 @@
     },
     "observed": "both browsers were connected, each on its own surface, and each surface's provider belonged to that surface",
     "result": "pass",
-    "at": "2026-12-08T14:23:29.665Z",
+    "at": "2026-12-08T16:54:14.225Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-browser"
   }

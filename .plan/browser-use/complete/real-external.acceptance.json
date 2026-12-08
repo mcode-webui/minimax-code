@@ -18,7 +18,7 @@
     },
     "observed": "the host noticed the terminated worker, the surface went down and came back, and a command against the live tab answered again",
     "result": "pass",
-    "at": "2026-12-08T14:23:30.800Z",
+    "at": "2026-12-08T16:54:16.042Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-external"
   },
@@ -41,7 +41,7 @@
     },
     "observed": "the text the host sent appeared in the page's field, and a non-empty image frame for that page arrived at the host",
     "result": "pass",
-    "at": "2026-12-08T14:23:31.819Z",
+    "at": "2026-12-08T16:54:16.556Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-external"
   },
@@ -64,7 +64,7 @@
     },
     "observed": "the command in the allowed subset answered with the page's title, and a command outside it was refused as unsupported",
     "result": "pass",
-    "at": "2026-12-08T14:23:32.190Z",
+    "at": "2026-12-08T16:54:16.838Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-external"
   },
@@ -87,7 +87,7 @@
     },
     "observed": "the host noticed the terminated worker, the surface went down and came back, and a command against the live tab answered again",
     "result": "pass",
-    "at": "2026-12-08T14:23:33.272Z",
+    "at": "2026-12-08T16:54:17.784Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-external"
   },
@@ -110,7 +110,7 @@
     },
     "observed": "the text the host sent appeared in the page's field, and a non-empty image frame for that page arrived at the host",
     "result": "pass",
-    "at": "2026-12-08T14:23:34.331Z",
+    "at": "2026-12-08T16:54:18.367Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-external"
   },
@@ -133,7 +133,7 @@
     },
     "observed": "the command in the allowed subset answered with the page's title, and a command outside it was refused as unsupported",
     "result": "pass",
-    "at": "2026-12-08T14:23:34.790Z",
+    "at": "2026-12-08T16:54:18.738Z",
     "os": "linux 7.0.0-44-generic",
     "suite": "real-external"
   }

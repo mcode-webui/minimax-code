@@ -18,7 +18,13 @@
 //                           at 800 ms, the tool is absent, and the model request
 //                           arrives before the handshake would have finished.
 //
-// The external model service is a local stub; every MCP connection is real.
+// One loopback HTTP server carries the model stub, the content-review verdicts
+// and the slow MCP endpoint, so the process has exactly one allowed origin. The
+// script then loads the repository's own network deny (`test/network-deny.mjs`)
+// with that origin allowlisted: every other connect or fetch is refused locally
+// and appended to an audit file, which is asserted empty at the end. The build
+// environment is pinned to test/cn so the runtime's content-review gateway uses
+// the loopback stub (`contentReview.testBaseURL`) instead of a cloud endpoint.
 // The data directory is a fresh mkdtemp under the system temp dir and is
 // removed afterwards. Nothing reads or writes the user's ~/.minimax.
 //
@@ -29,6 +35,7 @@
 //
 // Exit code 0 means both scenarios matched; 1 prints which expectation failed.
 
+import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -45,10 +52,45 @@ const ROOT = new URL("../", import.meta.url).pathname;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A legal MCP Streamable-HTTP server that answers slowly on purpose. */
-async function startSlowMcpServer(delayMs) {
+const isContentReviewRequest = (url) =>
+  url.startsWith("/mavis/api/v1/content") || url.startsWith("/mavis/api/v2/content");
+
+/**
+ * One loopback origin for everything this acceptance needs: the slow MCP
+ * endpoint, the OpenAI-completions model stub and the content-review verdicts.
+ * A single origin is what the repository's network deny can allowlist, so the
+ * process cannot reach anything else.
+ */
+async function startCombinedServer({ handshakeDelayMs }) {
+  const modelRequests = [];
+  const modelRequestAt = [];
   const httpServer = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname.startsWith("/v1") && request.method === "POST") {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      modelRequests.push(JSON.parse(body));
+      modelRequestAt.push(Date.now());
+      response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      const frame = (delta, finishReason) =>
+        `data: ${JSON.stringify({
+          id: "chatcmpl-stub",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: MODEL_ID,
+          choices: [{ index: 0, delta, finish_reason: finishReason }],
+        })}\n\n`;
+      response.write(frame({ role: "assistant", content: "stub answer" }, null));
+      response.write(frame({}, "stop"));
+      response.write("data: [DONE]\n\n");
+      response.end();
+      return;
+    }
+    if (request.method === "POST" && isContentReviewRequest(url.pathname)) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end('{"pass":true,"safe":true,"action":1,"errorCode":0}');
+      return;
+    }
     if (url.pathname !== "/mcp") {
       response.writeHead(404, { "content-type": "text/plain" });
       response.end("not found");
@@ -70,7 +112,7 @@ async function startSlowMcpServer(delayMs) {
       return;
     }
     const method = Array.isArray(body) ? body[0]?.method : body?.method;
-    if (method === "initialize" || method === "tools/list") await wait(delayMs);
+    if (method === "initialize" || method === "tools/list") await wait(handshakeDelayMs);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -90,59 +132,20 @@ async function startSlowMcpServer(delayMs) {
   await new Promise((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
   const address = httpServer.address();
   if (address === null || typeof address === "string")
-    throw new Error("the slow MCP server did not bind a TCP port");
-  return { url: `http://127.0.0.1:${address.port}/mcp`, close: () => new Promise((resolve) => httpServer.close(resolve)) };
-}
-
-function isContentReviewRequest(url) {
-  return (url ?? "").startsWith("/mavis/api/v1/content") || (url ?? "").startsWith("/mavis/api/v2/content");
-}
-
-/** An OpenAI-completions endpoint that records the request and answers one turn. */
-async function startModelStub() {
-  const requests = [];
-  const requestAt = [];
-  const server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => (body += chunk.toString("utf8")));
-    request.on("end", () => {
-      if (isContentReviewRequest(request.url)) {
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end('{"pass":true,"safe":true,"action":1,"errorCode":0}');
-        return;
-      }
-      requests.push(JSON.parse(body));
-      requestAt.push(Date.now());
-      response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-      const frame = (delta, finishReason) =>
-        `data: ${JSON.stringify({
-          id: "chatcmpl-stub",
-          object: "chat.completion.chunk",
-          created: 1,
-          model: MODEL_ID,
-          choices: [{ index: 0, delta, finish_reason: finishReason }],
-        })}\n\n`;
-      response.write(frame({ role: "assistant", content: "stub answer" }, null));
-      response.write(frame({}, "stop"));
-      response.write("data: [DONE]\n\n");
-      response.end();
-    });
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (address === null || typeof address === "string")
-    throw new Error("the model stub did not bind a TCP port");
+    throw new Error("the acceptance server did not bind a TCP port");
+  const origin = `http://127.0.0.1:${address.port}`;
   return {
-    url: `http://127.0.0.1:${address.port}/v1`,
-    requests,
-    requestAt,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    origin,
+    mcpUrl: `${origin}/mcp`,
+    modelUrl: `${origin}/v1`,
+    modelRequests,
+    modelRequestAt,
+    close: () => new Promise((resolve) => httpServer.close(resolve)),
   };
 }
 
-async function runScenario({ name, slowMcp, timeoutMs, expectMcpTool }) {
-  const stub = await startModelStub();
-  const reviewBaseUrl = stub.url.replace(/\/v1$/u, "");
+async function runScenario({ name, server, timeoutMs, expectMcpTool }) {
+  const requestStart = server.modelRequests.length;
   const dataDir = await mkdtemp(join(tmpdir(), "mcp-http-discovery-"));
   let assembled;
   try {
@@ -154,7 +157,7 @@ async function runScenario({ name, slowMcp, timeoutMs, expectMcpTool }) {
         `defaultModel: ${PROVIDER_ID}/${MODEL_ID}`,
         "permissionMode: bypassPermissions",
         "contentReview:",
-        `  testBaseURL: ${reviewBaseUrl}`,
+        `  testBaseURL: ${server.origin}`,
         "skills:",
         "  external:",
         "    enabled: false",
@@ -165,7 +168,7 @@ async function runScenario({ name, slowMcp, timeoutMs, expectMcpTool }) {
         "    name: Stub",
         "    api: openai-completions",
         "    options:",
-        `      baseURL: ${stub.url}`,
+        `      baseURL: ${server.modelUrl}`,
         "      apiKey: stub-key",
         "    models:",
         `      ${MODEL_ID}:`,
@@ -187,7 +190,7 @@ async function runScenario({ name, slowMcp, timeoutMs, expectMcpTool }) {
       `${JSON.stringify(
         {
           mcpServers: {
-            "slow-http": { url: slowMcp.url, ...(timeoutMs ? { timeout: timeoutMs } : {}) },
+            "slow-http": { url: server.mcpUrl, ...(timeoutMs ? { timeout: timeoutMs } : {}) },
           },
         },
         null,
@@ -212,10 +215,11 @@ async function runScenario({ name, slowMcp, timeoutMs, expectMcpTool }) {
     if (!sent.ok) throw new Error(`sendMessage was refused: ${JSON.stringify(sent)}`);
     for await (const _frame of sent.source) void _frame;
 
-    const firstRequestAt = stub.requestAt[0] ?? Date.now();
+    const firstRequestAt = server.modelRequestAt[requestStart] ?? Date.now();
+    const scenarioRequests = server.modelRequests.slice(requestStart);
     const toolNames = [
       ...new Set(
-        stub.requests
+        scenarioRequests
           .flatMap((request) => (request.tools ?? []).map((tool) => tool.function?.name))
           .filter(Boolean),
       ),
@@ -225,7 +229,7 @@ async function runScenario({ name, slowMcp, timeoutMs, expectMcpTool }) {
       scenario: name,
       mcpHandshakeDelayMs: HANDSHAKE_DELAY_MS,
       configuredTimeoutMs: timeoutMs ?? null,
-      modelRequests: stub.requests.length,
+      modelRequests: scenarioRequests.length,
       sendToModelRequestMs: firstRequestAt - startedAt,
       mcpTools,
       toolCount: toolNames.length,
@@ -242,27 +246,100 @@ async function runScenario({ name, slowMcp, timeoutMs, expectMcpTool }) {
     return problems.length === 0;
   } finally {
     await assembled?.host.apiHost.close().catch(() => undefined);
-    await stub.close();
     await rm(dataDir, { recursive: true, force: true });
   }
 }
 
-const slowMcp = await startSlowMcpServer(HANDSHAKE_DELAY_MS);
+// Pin the runtime scope before anything imports the runtime: in a test build
+// the content-review gateway uses `contentReview.testBaseURL` (our loopback
+// stub); cn keeps the rest of the runtime's defaults.
+process.env.MAVIS_BUILD_ENV = "test";
+process.env.MAVIS_REGION = "cn";
+// Background network checks (the models.dev catalog refresh at startup) are the
+// repository's documented offline opt-out; the network deny below is the hard
+// guarantee if anything else still tries.
+process.env.MCODE_OFFLINE = "1";
+
+const server = await startCombinedServer({ handshakeDelayMs: HANDSHAKE_DELAY_MS });
+const auditDir = await mkdtemp(join(tmpdir(), "mcp-http-discovery-audit-"));
+const auditPath = join(auditDir, "network.log");
+process.env.MCODE_TEST_ALLOWED_ORIGIN = server.origin;
+process.env.MCODE_TEST_NETWORK_AUDIT = auditPath;
+// The repository's own network deny: every connect or fetch outside the one
+// allowed loopback origin is refused locally and recorded in the audit file.
+await import("../test/network-deny.mjs");
+
+let failed = false;
 try {
-  const results = [];
-  results.push(
-    await runScenario({ name: "default-budget", slowMcp, timeoutMs: undefined, expectMcpTool: true }),
+  for (const scenario of [
+    { name: "default-budget", timeoutMs: undefined, expectMcpTool: true },
+    { name: "short-explicit-timeout", timeoutMs: SHORT_TIMEOUT_MS, expectMcpTool: false },
+  ]) {
+    const passed = await runScenario({ server, ...scenario });
+    failed = failed || !passed;
+  }
+  const { readFileSync } = await import("node:fs");
+  let attempts = "";
+  try {
+    attempts = readFileSync(auditPath, "utf8").trim();
+  } catch {
+    attempts = "";
+  }
+  if (attempts) {
+    failed = true;
+    console.error(`NETWORK DENY FAIL: ${attempts.split("\n").length} attempt(s) outside ${server.origin}`);
+    console.error(attempts);
+  } else {
+    console.log(`NETWORK DENY PASS: no connect or fetch outside ${server.origin}`);
+  }
+  // Negative control: with the same deny loaded, a child that reaches for a
+  // real external URL must be refused and recorded. Without this, an empty
+  // acceptance audit would also pass when the deny never installed.
+  const controlAudit = join(auditDir, "network-control.log");
+  const control = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      'try {' +
+        ' fetch("https://agent.minimax.cn/mavis/api/v1/content", { method: "POST" })' +
+        '.then(() => console.log("reached"), (error) => console.log("blocked:" + error.message));' +
+        ' } catch (error) { console.log("blocked:" + error.message); }',
+    ],
+    {
+      env: {
+        ...process.env,
+        NODE_OPTIONS: `--import=${new URL("../test/network-deny.mjs", import.meta.url).href}`,
+        MCODE_TEST_ALLOWED_ORIGIN: server.origin,
+        MCODE_TEST_NETWORK_AUDIT: controlAudit,
+      },
+      encoding: "utf8",
+      timeout: 30_000,
+    },
   );
-  results.push(
-    await runScenario({
-      name: "short-explicit-timeout",
-      slowMcp,
-      timeoutMs: SHORT_TIMEOUT_MS,
-      expectMcpTool: false,
-    }),
-  );
-  if (results.every(Boolean)) console.log("MCP HTTP discovery acceptance PASS");
-  else process.exitCode = 1;
+  const controlBlocked =
+    /blocked:/u.test(control.stdout ?? "") ||
+    // The deny throws inside fetch itself; an uncaught throw with a recorded
+    // attempt is the same refusal.
+    ((control.status ?? 0) !== 0 && (control.stderr ?? "").includes("Unexpected network access"));
+  const controlRecorded = (() => {
+    try {
+      return readFileSync(controlAudit, "utf8").trim().length > 0;
+    } catch {
+      return false;
+    }
+  })();
+  if (controlBlocked && controlRecorded) {
+    console.log("NETWORK DENY CONTROL PASS: an external fetch was refused and recorded");
+  } else {
+    failed = true;
+    console.error(
+      `NETWORK DENY CONTROL FAIL: blocked=${controlBlocked} recorded=${controlRecorded} ` +
+        `stdout=${JSON.stringify(control.stdout)} stderr=${JSON.stringify(control.stderr)}`,
+    );
+  }
 } finally {
-  await slowMcp.close();
+  await server.close();
+  await rm(auditDir, { recursive: true, force: true });
 }
+if (failed) process.exitCode = 1;
+else console.log("MCP HTTP discovery acceptance PASS");

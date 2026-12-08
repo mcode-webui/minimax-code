@@ -39,6 +39,15 @@ export const retiredSourceRoots = [
   // model it belongs to is on screen: a second control for the same state is
   // a second thing to disagree with the first.
   "packages/webui/src/client/features/composer/ui/ThinkingTrigger.tsx",
+  "packages/local-runtime-v2/src/service/prompt-config/desktop-key.ts",
+  "packages/local-runtime-v2/src/service/prompt-config/initialize.ts",
+  "packages/local-runtime-v2/src/service/prompt-config/prompt-config-cloud-client.ts",
+  "packages/local-runtime-v2/src/service/prompt-config/prompt-config.service.ts",
+  "packages/local-runtime-v2/src/service/prompt-config/runtime/runtime-auth.ts",
+  "packages/local-runtime-v2/src/service/prompt-config/storage/encrypted-prompt-storage.ts",
+  "packages/local-runtime-v2/src/service/prompt-config/storage/prompt-crypto.ts",
+  "packages/local-runtime-v2/src/service/prompt-config/storage/read-context.ts",
+  "packages/tui/src/update/service.ts",
 ];
 
 // May exist as public source, but must never be reachable from the standalone

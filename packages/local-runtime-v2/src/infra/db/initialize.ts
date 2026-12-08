@@ -5,6 +5,10 @@ import {
   type DatabaseBackupResult,
   type DatabaseBackupRetentionResult,
 } from './backup.js';
+import {
+  repairTurnIngressAllocatorHighWater,
+  type TurnIngressAllocatorRepair,
+} from './turn-ingress-allocator-recovery.js';
 import { runMigrations } from './migrate.js';
 import { ALL_MIGRATIONS } from './migrations.js';
 import {
@@ -59,6 +63,8 @@ export interface DatabaseInitializationResult {
   readonly degradedLegacySessionCount: number;
   readonly recoveredProjectPreferenceCount: number;
   readonly skippedSessionProjectRepairCount: number;
+  readonly repairedTurnIngressAllocator?: TurnIngressAllocatorRepair;
+  readonly turnIngressAllocatorRepairError?: string;
 }
 
 export async function initializeDatabase(options: {
@@ -80,10 +86,14 @@ export async function initializeDatabase(options: {
   reportDatabaseMigration(options.onMigration, 'started', startedAtEpochMs, pendingMigrationCount);
   try {
     const backupStartedAtMs = Date.now();
+    const appliedMaxVersion = applied.size > 0 ? Math.max(...applied) : 0;
     const backup = await createDatabaseBackupIfPending({
       database: options.database,
       dataDir: options.dataDir,
       pending: pendingVersions.length > 0 || claimOwnerRepairPending,
+      ...(pendingVersions.length > 0
+        ? { campaign: { appliedMaxVersion, pendingVersions } }
+        : {}),
     });
     const backupMs = Math.max(0, Date.now() - backupStartedAtMs);
     const migrationsStartedAtMs = Date.now();
@@ -126,6 +136,7 @@ export async function initializeDatabase(options: {
         })
         .immediate();
     }
+    const turnIngressAllocator = repairTurnIngressAllocatorWithoutBlockingStartup(options.database);
     const migrationsMs = Math.max(0, Date.now() - migrationsStartedAtMs);
     const schemaCheckStartedAtMs = Date.now();
     assertDatabaseSchemaConsistent(options.database.rawDb);
@@ -156,6 +167,7 @@ export async function initializeDatabase(options: {
       degradedLegacySessionCount: sessionRecovery.degradedCount,
       recoveredProjectPreferenceCount,
       skippedSessionProjectRepairCount,
+      ...turnIngressAllocator,
     };
   } catch (error) {
     reportDatabaseMigration(options.onMigration, 'failed', startedAtEpochMs, pendingMigrationCount);
@@ -270,5 +282,21 @@ function reportDatabaseMigration(
     );
   } catch {
     // Synchronous notification only: never wait for delivery or replace a DB error.
+  }
+}
+
+function repairTurnIngressAllocatorWithoutBlockingStartup(
+  database: DatabaseClient,
+): Pick<
+  DatabaseInitializationResult,
+  'repairedTurnIngressAllocator' | 'turnIngressAllocatorRepairError'
+> {
+  try {
+    const repaired = repairTurnIngressAllocatorHighWater(database);
+    return repaired ? { repairedTurnIngressAllocator: repaired } : {};
+  } catch (error) {
+    return {
+      turnIngressAllocatorRepairError: error instanceof Error ? error.message : String(error),
+    };
   }
 }

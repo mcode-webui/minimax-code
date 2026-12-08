@@ -8,9 +8,10 @@ import type {
   AskQuestionnaireRequest,
 } from "@mavis/shared/questionnaire";
 import type { LocalSkillService } from "@mavis/local-runtime";
-import type { LocalMcpPublicFacade } from "../../service/mcp/index.js";
 import type { MiniAppToolApprovalPending } from "../../service/miniapp/tool-approvals.js";
 import type { MiniAppToolAnswer } from "../../service/miniapp/tool-sessions.js";
+import type { LocalMcpPublicFacade, McpAuthFacade } from "../../service/mcp/index.js";
+import type { AdvisorSelectionView, SelectAdvisorInput } from "./model-provider-contracts.js";
 import type {
   ListInstalledPluginsInput as ListInstalledPluginsReq,
   ListInstalledPluginsResult as ListInstalledPluginsResp,
@@ -54,6 +55,19 @@ export interface ProcessLocalMiniAppAgentCaller {
   readonly runId: string;
   readonly hostSessionId?: string;
 }
+export type {
+  McpAuthStartResult,
+  McpAuthState,
+  McpAuthStateView,
+  McpAuthTarget,
+  McpAuthTestResult,
+} from "../../service/mcp/index.js";
+
+export type {
+  LocalRuntimeBackgroundTaskQuery,
+  LocalRuntimeBackgroundTaskStatus,
+  LocalRuntimeBackgroundTaskView,
+};
 
 export type ProcessLocalModelInput = Omit<UserModelInputView, "modalities"> & {
   modalities?: { input?: readonly string[]; output?: readonly string[] };
@@ -109,6 +123,21 @@ interface LocalRuntimeBackgroundTaskView {
   readonly endedAt?: number;
   readonly deliveredAt?: number;
   readonly lastError?: { readonly message: string };
+  /**
+   * Terminal Tasks only: whether the root conversation still owes this Task's notification.
+   * Absent when the Runtime cannot read it; readers then treat the notification as settled.
+   */
+  readonly notification?: LocalRuntimeBackgroundTaskNotification;
+}
+
+/**
+ * `pending`: terminal, and no Turn has taken the notification yet. `settled`: it was steered into
+ * a running Turn or admitted as a new one (`turnId`), the result was read, or the user stopped
+ * the Task. Settlement does not wait for the receiving Turn to finish.
+ */
+interface LocalRuntimeBackgroundTaskNotification {
+  readonly state: 'pending' | 'settled';
+  readonly turnId?: string;
 }
 
 interface LocalRuntimeBackgroundTaskQuery {
@@ -116,7 +145,13 @@ interface LocalRuntimeBackgroundTaskQuery {
   readonly statuses?: readonly LocalRuntimeBackgroundTaskStatus[];
   readonly kinds?: readonly LocalRuntimeBackgroundTaskView["kind"][];
   readonly undeliveredOnly?: boolean;
+  readonly excludeDeliveryDeferred?: boolean;
   readonly limit?: number;
+  /**
+   * Read each terminal Task's root notification receipt and project `notification`. Off by
+   * default: only machine-status consumers need it, and other callers skip the ledger read.
+   */
+  readonly includeNotification?: boolean;
 }
 
 /**
@@ -346,6 +381,11 @@ export interface LocalRuntimeApplication {
     ): Promise<GlobalThreadGoal & { readonly objectiveResources?: readonly ThreadGoalAttachment[] }>;
     clear(sessionId: string): Promise<boolean>;
   };
+  readonly pluginHookSessions?: {
+    markNextSessionStart(sessionId: string, source: "clear" | "fork"): void;
+    abortSessionTurn(sessionId: string): Promise<void>;
+    endSession(sessionId: string, reason: "clear" | "archive" | "resume_other"): Promise<void>;
+  };
   readonly mcp?: Pick<
     LocalMcpPublicFacade,
     | "listLocalMcpServers"
@@ -354,6 +394,7 @@ export interface LocalRuntimeApplication {
     | "clearSessionServers"
     | "inspectProjectMcp"
   >;
+  readonly mcpAuth?: McpAuthFacade;
   readonly questionnaires?: {
     getPending(input: {
       agentName: string;
@@ -527,6 +568,18 @@ export interface LocalRuntimeApplication {
       chrome: boolean;
       fullCdp: boolean;
     }>;
+    /** Effective next-message suggestion switch, as this host's config projection sees it. */
+    getPromptSuggestionEnabled?(): Promise<boolean>;
+    /** Persists `promptSuggestion.enabled` in config.yaml and returns the effective value. */
+    setPromptSuggestionEnabled?(input: { enabled: boolean }): Promise<boolean>;
+    /** Effective `beta.ptc` for Sessions created (or compacted) from now on. */
+    getPtcEnabled?(): Promise<boolean>;
+    /** Persists `beta.ptc` in config.yaml and returns the effective value. */
+    setPtcEnabled?(input: { enabled: boolean }): Promise<boolean>;
+    /** Effective global advisor switch, as this host's config projection sees it. */
+    getAdvisorEnabled?(): Promise<boolean>;
+    /** Persists `advisor.enabled` in config.yaml and returns the effective value. */
+    setAdvisorEnabled?(input: { enabled: boolean }): Promise<boolean>;
   };
   readonly models?: {
     list(input?: { sessionId?: string }): Promise<readonly unknown[]>;
@@ -540,6 +593,8 @@ export interface LocalRuntimeApplication {
       contextLimit?: number;
       sessionId?: string;
     }): Promise<boolean>;
+    getAdvisor(input?: { sessionId?: string }): Promise<AdvisorSelectionView>;
+    selectAdvisor(input: SelectAdvisorInput): Promise<AdvisorSelectionView>;
     /** Adds or removes a model favorite; absent when the host has no preference store. */
     setFavorite?(input: {
       providerId: string;

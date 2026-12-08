@@ -7,11 +7,13 @@ import { inventoryPath, readExtraction } from "./lib/release-metadata.mjs";
 import { retiredSourceRoots } from "./lib/retired-sources.mjs";
 import { readSuites, suiteInventoryViolations } from "./lib/vitest-suites.mjs";
 import {
-  INTERNAL_HOST_RE,
-  CREDENTIAL_RE,
   WEBUI_DIST_DIRECTORY,
   WEBUI_PACKAGE_DIST_DIRECTORY,
 } from "./lib/webui-boundary-constants.mjs";
+import {
+  embeddedCredential as credential,
+  internalSourceReference as internalText,
+} from "./lib/public-text-policy.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const skipped = new Set([
@@ -49,6 +51,12 @@ const skipped = new Set([
   // between developers. `scripts/check-doc-links.mjs` skips the same directory for
   // the same reason.
   ".worktrees",
+  // Local Python SDK environment and tool caches (packages/code-sdk-python).
+  ".venv",
+  "__pycache__",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".ruff_cache",
 ]);
 /**
  * The unpacked store builds, by name.
@@ -117,13 +125,12 @@ for (const file of files) {
     violations.push(`${file}: retired source`);
   if (/^(?:.*\/)?\.env(?:\.|$)/u.test(file) && !file.endsWith(".env.example"))
     violations.push(`${file}: environment file`);
-  if (file === "scripts/source-inventory.mjs") continue;
   let content = readFileSync(path.join(root, file));
   if (file.endsWith(".gz")) content = gunzipSync(content);
   const text = content.toString("utf8");
-  if (INTERNAL_HOST_RE.test(text))
+  if (internalText.test(text))
     violations.push(`${file}: internal source reference`);
-  if (CREDENTIAL_RE.test(text))
+  if (credential.test(text))
     violations.push(`${file}: possible embedded credential`);
 }
 const { packageRoots } = readExtraction(root);

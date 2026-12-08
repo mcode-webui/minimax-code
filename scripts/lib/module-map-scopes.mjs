@@ -45,6 +45,37 @@ export const moduleMaps = [
     root: "packages/local-runtime-v2/src",
     aggregates: [
       {
+        path: "service/assignment",
+        reason:
+          "orchestration, permission, review checks, state, text review and verdict are the parts of one assignment system; its row names each",
+      },
+      {
+        path: "service/bunny",
+        reason:
+          "conversation search, memory, orchestration, reactions, read state, reset and telemetry are the parts of the coordinator's one space",
+      },
+      {
+        path: "service/memory-system",
+        reason:
+          "adapters, contracts, execution, model calls, orchestration, consolidation and policies are the parts of one memory system",
+      },
+      {
+        path: "service/permission",
+        reason: "approval, decision, protected roots and rules are the parts of one permission system",
+      },
+      {
+        path: "service/content-safety",
+        reason: "the api and transport halves belong to the one content-safety service",
+      },
+      {
+        path: "service/browser-use",
+        reason: "assets and program are the browser service's own subdirectories",
+      },
+      {
+        path: "service/background-bash",
+        reason: "the shared task helpers belong to the background bash executor",
+      },
+      {
         path: "service/plugin-system",
         reason:
           "one directory per plugin concern (package, runtime, mcp, skill, app); the subsystem row names each",

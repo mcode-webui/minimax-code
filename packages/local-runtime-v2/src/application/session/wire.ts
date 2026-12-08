@@ -21,6 +21,7 @@ import {
   type SessionKind,
   type SessionRecord,
 } from "../../service/session-system/index.js";
+import { advisorSelectionToView } from "./model-provider-advisor.js";
 import {
   CURRENT_SESSION_DATA_VERSION,
   effectiveSessionMemoryPolicy,
@@ -74,6 +75,7 @@ export function toSessionInfoView(session: SessionRecord): SessionInfoView {
       : {}),
     interactionMode: toSessionInteractionModeView(session.interactionMode),
     memoryPolicy: toSessionMemoryPolicyView(session),
+    ...(session.advisor ? { advisor: advisorSelectionToView(session.advisor) } : {}),
   };
 }
 
@@ -316,3 +318,5 @@ function toRunLocationView(
     createdAt: location.createdAt,
   };
 }
+
+export function toAssignmentStateView<T>(status: T): T { return status; }

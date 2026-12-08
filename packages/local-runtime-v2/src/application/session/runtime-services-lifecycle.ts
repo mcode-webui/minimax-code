@@ -9,8 +9,6 @@ import {
 } from "../../service/plugin-system/index.js";
 import type { SessionSystemOwner } from "../../service/session-system/index.js";
 import {
-  abortLocalPluginHookSessionTurn,
-  endLocalPluginHookSession,
   type TurnSystemOwner,
 } from "../../service/turn-system/index.js";
 import type {
@@ -70,19 +68,21 @@ export function createRuntimePluginSessionLifecycle(
 } {
   return {
     runPluginHookSessionEndFence: turnSystem.sessionLifecycle.runExclusive,
-    preparePluginHookSessionEnd: (sessionId) =>
-      abortLocalPluginHookSessionTurn(sessionId, (executionSessionId) =>
+    preparePluginHookSessionEnd: async (sessionId) => {
+      await turnSystem.pluginHooks?.abortSessionTurn(sessionId, (executionSessionId) =>
         turnSystem.turns.abort({
           sessionId: executionSessionId,
           reason: "session-archive",
         }),
-      ),
-    endPluginHookSession: (sessionId) =>
-      endLocalPluginHookSession(
+      );
+    },
+    endPluginHookSession: async (sessionId) => {
+      await turnSystem.pluginHooks?.endSession(
         sessionId,
         "archive",
         plugin.enabledHookPluginNames(),
-      ),
+      );
+    },
   };
 }
 
@@ -460,4 +460,21 @@ async function recoverPendingForksFailSoft(
       `owner=session;stage=pending-fork-recovery;error=${describeError(error)}`,
     );
   }
+}
+
+export type RuntimePluginAuthContextNotifier = (authState?: "pending" | "authenticated" | "logged_out") => Promise<void>;
+
+export function startupRecoveryControls(
+  lifecycle: { close?: () => Promise<void> },
+  close: () => Promise<void>,
+  beginClose?: () => void,
+) {
+  return {
+    close: async () => {
+      beginClose?.();
+      await close();
+      await lifecycle.close?.();
+    },
+    startStartupRecovery: () => Promise.resolve(),
+  };
 }

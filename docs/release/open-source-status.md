@@ -6,14 +6,14 @@ The current source target is **TUI 0.6.3**. This page owns the version and evide
 
 | Concern | Current value | Source of truth |
 | --- | --- | --- |
-| TUI capability version | 0.6.3 | `packages/tui/package.json` |
-| Root workspace version | 0.6.3, aligned with the TUI | Root `package.json` |
+| TUI capability version | 0.7.2 | `packages/tui/package.json` |
+| Root workspace version | 0.7.2, aligned with the TUI | Root `package.json` |
 | Published npm observation | `@minimax-ai/code@0.6.9`; npm `latest` was 0.6.9 on 2026-10-13 | Public npm registry |
 | Shared-source baseline | `9b9885e42a3cf1a3df1cfa52a46e4fdb034cfcee` | `release/extraction.json` |
 | Embedded mcode-tools | 0.0.4, extracted from public `@minimax-ai/code@0.3.11` | `scripts/lib/mcode-tools-artifact.mjs` |
 | Historical live-service acceptance and demo | TUI 0.3.11, recorded 2026-09-11 | `docs/history/verification.md`, `docs/history/release-audit.md`, `docs/product/demo.md` |
 
-The product, TUI, and root workspace use the same 0.6.3 version. The embedded tool has its own version. Workspace and local-build manifests remain `private: true` to prevent accidental npm publication. Matching version strings do not prove that this source tree reproduces the published npm tarball.
+The product, TUI, and root workspace use the same 0.7.2 version. The embedded tool has its own version. Workspace and local-build manifests remain `private: true` to prevent accidental npm publication, except `@minimax-ai/code-sdk`, the TypeScript SDK. It is published separately, only from a tarball checked by `release:check`, and `prepublishOnly` rejects `npm publish` in that package directory (see `packages/code-sdk/RELEASING.md`). Matching version strings do not prove that this source tree reproduces the published npm tarball.
 
 ## Source boundary
 

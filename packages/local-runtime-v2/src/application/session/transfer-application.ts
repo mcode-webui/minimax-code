@@ -32,6 +32,7 @@ import type {
   SessionHistorySnapshot,
   SessionRepository,
 } from "../../service/session-system/index.js";
+import { canonicalHistoryRecordEntry } from "../../service/session-system/messages/history/mutation/canonical-history-scanner.js";
 
 export const SESSION_TRANSFER_FORMAT = "mcode-webui-session-transfer@1";
 
@@ -149,7 +150,7 @@ export class SessionTransferApplication {
           generation: snapshot.generation,
           fileName: snapshot.fileName,
           revision: snapshot.revision,
-          records: snapshot.records.map(toTransferEnvelope),
+          records: (snapshot.records ?? []).map(toTransferEnvelope),
         })),
         generation: history.activeGeneration,
         revision: history.revision,
@@ -388,6 +389,7 @@ function toCanonicalSnapshot(snapshot: SessionTransferSnapshot): SessionHistoryS
     fileName: snapshot.fileName,
     revision: snapshot.revision,
     records: snapshot.records.map(toCanonicalEnvelope),
+    entries: snapshot.records.map((record) => canonicalHistoryRecordEntry(toCanonicalEnvelope(record))),
   };
 }
 

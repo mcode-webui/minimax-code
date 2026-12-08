@@ -1,12 +1,59 @@
+import { lstatSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+import {
+  createPtcScriptHost,
+  readPtcScriptCatalog,
+  renderPtcScriptCatalog,
+  type PtcScriptHost,
+  type PtcScriptRoots,
+  type PtcSkillRootInput,
+} from "@mavis/agent-tools";
+import { readConfiguredSkillRoots, type LocalRuntimeConfig } from "@mavis/local-runtime";
+import { logger as runtimeLogger } from "@mavis/shared/local-runtime-logging";
+import {
+  ManagedSkillReceipts,
+  type ManagedSkillReceiptStore,
+} from "@mavis/shared/local-runtime-managed-skills";
+import { resolveBunnyHomeDir } from "@mavis/shared/local-runtime-paths";
+import { composeBunnyUnlessUnavailable } from "./application/session/bunny-availability.js";
+import {
+  bindLateBunnyOwners,
+  type LateBunnyPorts,
+} from "./application/session/bunny-composition.js";
+import { scopeCoordinatorTurnExtensions } from "./application/session/coordinator-turn-scope.js";
+import { createRuntimeAssignmentExecutionExtension } from "./application/session/assignment-snapshot-product.js";
+import { withAssignmentTurnSettlement } from "./application/session/assignment-turn-settlement.js";
+import { createTurnAgentKindResolver } from "./application/session/turn-agent-kind.js";
+import { agentHomeDirectories } from "./application/session/agent-homes.js";
+import {
+  bunnyMemoryRoot,
+  createBunnyFirstLookupDispatchCheck,
+  type BunnyFirstLookupDispatchCheck,
+  createBunnyMediaDescriptionRepository,
+  createBunnyRoundBudgetExtension,
+} from "./service/bunny/index.js";
+import { createAssignmentPermissionDecisions } from "./service/assignment/index.js";
+import {
+  createProtectedRootDecisions,
+  readLocalPermissionMode,
+  runtimeStateProtectedRoots,
+} from "./service/permission/index.js";
+import type { BunnyDb } from "./infra/db/bunny-store.js";
 import { createMiniAppControlExtension } from "@mavis/agent-extension";
 import type {
   AgentExtension,
   InternalTurnPromptReadRegistry,
 } from "@mavis/agent-runtime";
-import type { RunawayGuardOverride } from "@mavis/config";
+import type {
+  PromptSuggestionRemotePolicy,
+  RunawayGuardOverride,
+} from "@mavis/config";
 import {
+  currentBetaResolutionContext,
   getRuntimeRegion,
   isLocalSourceProvenanceEnabled,
+  resolveBetaFeature,
 } from "@mavis/config";
 import type { RuntimeConversation } from "@mavis/conversation-contract";
 import {
@@ -43,7 +90,8 @@ import {
   AppError,
   closeRuntimeServiceOwnersAfterFailure,
   composeRuntimeGlobalEventWriter,
-  configureRuntimePluginHooks,
+  createRuntimePluginHookAuthNotifier,
+  createRuntimePluginHookConfig,
   createAgentSessionPorts,
   createGoalEvaluatorVerifier,
   createGoalSubagentVerifierRuntime,
@@ -68,6 +116,10 @@ import {
 import { createMemoryRecallAdmissionPolicy } from "./application/session/memory-recall-admission.js";
 import { createHostSessionMiniAppLifecycle } from "./application/session/miniapp-host.js";
 import { resolvePluginServiceLogger } from "./application/session/plugin-service-logger.js";
+import {
+  sessionActivityFor,
+  type SessionActivityApplication,
+} from "./application/session/activity-application.js";
 import type { LocalRuntimeApplication } from "./application/session/process-local-application-contract.js";
 import { composeProcessLocalApplication } from "./application/session/process-local-composition.js";
 import { initializeRuntimeServicePromptSupport } from "./application/session/runtime-prompt-support.js";
@@ -139,8 +191,10 @@ import {
   type ComposedInspector,
 } from "./service/llm-context-inspector/index.js";
 import {
-  initializeMcpService,
+  initializeMcpServiceWithOAuth,
+  pluginMcpAuthDependencies,
   type InitializedMcpService,
+  type McpAuthFacade,
   type McpSettingsService,
 } from "./service/mcp/index.js";
 import { createMiniAppToolRulePort } from "./service/miniapp/tool-rules.js";
@@ -188,8 +242,13 @@ import {
   type LocalSandboxService,
 } from "./service/sandbox/index.js";
 import {
+  BUNNY_DATABASE_DIR,
+  BUNNY_TRASH_DIR,
   ComposerSendBehaviorPreference,
+  createCoordinatorRoster,
   initializeSessionApplicationSystem,
+  sessionIsCoordinator,
+  type CoordinatorRoster,
   type InitializedSessionApplicationSystem,
   type SessionLifecycleService,
   type SessionSystemOwner,
@@ -203,15 +262,22 @@ import {
   createGoalTurnSubmissionPreparation,
   createLocalAgentHost,
   createSessionLLMRetryEventObserver,
-  deactivateLocalPluginHooks,
-  disposeLocalPluginHookSessions,
+  contextResetSessions,
+  normalizePtcScriptSpecifier,
+  report,
+  requireHarnessHistory,
+  type HarnessPluginHookConfig,
+  type LocalAgentHostComposition,
+  type PtcScriptCatalogInjection,
+  type PtcScriptCatalogLoader,
+  type PtcSessionStore,
+  type PtcSessionStoreLogger,
   GlobalInstructions,
   hasPriorityUserQueueItem,
   initializeTurnSystem,
   readLocalInstructionSources,
   requireAgentRuntime,
   requireTurnSystem,
-  type AgentHostRuntimeLifecycle,
   type LocalTurnMiniAppApprovalRouter,
   type ToolResultCompactionConfig,
   type TurnSystemOwner,
@@ -233,6 +299,9 @@ export {
 } from "./service/sandbox/index.js";
 export interface RuntimeServices extends RuntimeMiniAppServices {
   readonly designExecution?: NativeDesignExecution;
+  readonly bunny?: any;
+  readonly worklines?: any;
+  readonly assignments?: any;
   /** V2 Agent owner and cross-capability Agent workflows. */
   readonly agent: AgentApplication;
   readonly safety: ContentSafetyService;
@@ -261,9 +330,11 @@ export interface RuntimeServices extends RuntimeMiniAppServices {
   readonly applications: RuntimeApplications;
   /** Process-local product surface implemented by the v2 owner. */
   readonly application: LocalRuntimeApplication;
+  readonly sessionActivity?: SessionActivityApplication;
   readonly plugin: InitializedPluginService["plugin"];
   readonly mcp: McpSettingsService;
   readonly mcpRuntime: InitializedMcpService["runtime"];
+  readonly mcpAuth?: McpAuthFacade;
   readonly modelSystem: ModelSystemOwner;
   readonly modelProviderApplication: ModelProviderApplication;
   readonly skill: RuntimeSkillApplication;
@@ -339,6 +410,12 @@ export interface CreateRuntimeServicesOptions
   readonly greetingEnabled?: boolean;
   /** Live optional Runaway Guard override injected by the owning product. */
   readonly getRunawayGuardConfig?: () => RunawayGuardOverride | undefined;
+  /** Live remote rollout policy for the next-message suggestion. */
+  readonly getPromptSuggestionPolicy?: () => PromptSuggestionRemotePolicy | undefined;
+  /** See `CreateLocalRuntimeHostOptions.promptSuggestionSurface`. */
+  readonly promptSuggestionSurface?: boolean;
+  /** True when the owning surface renders mid-stream recovery as two assistant messages. */
+  readonly partialStreamRecoverySurface?: boolean;
   /** Live ToolResult compaction thresholds injected by the owning product. */
   readonly getToolResultCompactionConfig?: () =>
     | ToolResultCompactionConfig
@@ -359,7 +436,21 @@ type ResolvedCreateRuntimeServicesOptions = Omit<
   readonly ownerPolicy: RuntimeOwnerPolicy;
 };
 
+export interface RuntimePtcStoreBinding {
+  bind(store: PtcSessionStore | undefined): void;
+  notifyContextReset(sessionId: string): void;
+  readonly forkState: {
+    copySession(input: {
+      readonly sourceSessionId: string;
+      readonly targetSessionId: string;
+      readonly throughAssistantMessageId?: string;
+    }): Promise<void>;
+    deleteSession(sessionId: string): Promise<void>;
+  };
+}
+
 export interface PreparedRuntimeServices {
+  readonly ptcStoreBinding: RuntimePtcStoreBinding;
   readonly skillEnabledState: SkillEnabledState;
   readonly legacyCredentialMigrationReceipt: LegacyCredentialMigrationReceipt;
   readonly cliSunsetNotice: CliSunsetNotice;
@@ -373,13 +464,16 @@ export interface PreparedRuntimeServices {
 export function prepareRuntimeServices(options: {
   readonly db: AppDb;
   readonly runtimeOwnerKind?: string;
+  readonly logger?: { warn(fields: Record<string, unknown>, message: string): void };
 }): PreparedRuntimeServices {
+  const ptcStoreBinding = createRuntimePtcStoreBinding(options.logger);
   const skillEnabledState = new SkillEnabledState(options.db);
   const legacyCredentialMigrationReceipt = new LegacyCredentialMigrationReceipt(
     options.db,
   );
   const cliSunsetNotice = new CliSunsetNotice(options.db);
   return {
+    ptcStoreBinding,
     skillEnabledState,
     legacyCredentialMigrationReceipt,
     cliSunsetNotice,
@@ -446,15 +540,20 @@ export async function createRuntimeServices(
     ownerPolicy: options.ownerPolicy,
   });
   const prepared = options.prepared ?? prepareRuntimeServices(options);
+  const optionsWithPrepared: ResolvedCreateRuntimeServicesOptions = {
+    ...options,
+    prepared,
+  };
   const nowMs = options.nowMs ?? Date.now;
   const processStartedAtMs = nowMs();
   const ownerLifecycle = createDeferredRuntimeOwnersLifecycle();
+  const skillReceipts = new ManagedSkillReceipts();
   const state: RuntimeServiceState = { closed: false };
   const sandbox = initializeRuntimeSandbox(options);
   const { bindSessionSystem, inspector } =
     await createRuntimeInspector(options);
   const writeGlobalEvent = createServiceGlobalEventWriter(
-    options,
+    { ...options, ptcStoreBinding: prepared.ptcStoreBinding },
     state,
     browserUseComposition.service,
     sandbox,
@@ -477,36 +576,49 @@ export async function createRuntimeServices(
   const serviceLogger = resolvePluginServiceLogger(options.logger);
   const readAgentHostConfig =
     options.compatibility.agentHost.preparation.configBuilder.config;
-  const productionSessionComposition = createProductionSessionComposition({
-    ...options,
-    baseProduct: options.compatibility.agentHost,
-    compatibility: options.compatibility.sessionV2,
-    refreshOfficialModels:
-      options.compatibility.modelProvider?.refreshOfficialModels,
-    safety,
-    logger: serviceLogger,
-    nowMs,
-    publishGlobalEvent: writeGlobalEvent,
-    agentSessionPorts,
-    modelConfig: createLocalModelSystemConfigPort(readAgentHostConfig),
-    agentReferenceProjection: createRuntimeAgentReferenceProjection(
-      options.compatibility,
-      options.agentService,
-      serviceLogger,
-    ),
-    inspector,
-    internalTurnPromptReads,
-    miniappAvailable:
-      resolveRuntimeMiniAppOptions({
-        ...options,
-        miniAppService: options.ownerPolicy?.wiring.miniAppService,
-      }) !== undefined,
-    browserUse: browserUseComposition.service,
-    promptSnapshots,
-    globalInstructions,
-  });
+  const coordinatorRoster = await readRuntimeCoordinatorRoster(
+    options.agentService,
+    serviceLogger,
+  );
+  let productionSessionComposition: ProductionSessionComposition;
+  try {
+    productionSessionComposition = createProductionSessionComposition({
+      ...options,
+      baseProduct: options.compatibility.agentHost,
+      compatibility: options.compatibility.sessionV2,
+      refreshOfficialModels:
+        options.compatibility.modelProvider?.refreshOfficialModels,
+      safety,
+      logger: serviceLogger,
+      nowMs,
+      publishGlobalEvent: writeGlobalEvent,
+      agentSessionPorts,
+      coordinatorRoster,
+      modelConfig: createLocalModelSystemConfigPort(readAgentHostConfig),
+      agentReferenceProjection: createRuntimeAgentReferenceProjection(
+        options.compatibility,
+        options.agentService,
+        serviceLogger,
+      ),
+      inspector,
+      internalTurnPromptReads,
+      miniappAvailable:
+        resolveRuntimeMiniAppOptions({
+          ...options,
+          miniAppService: options.ownerPolicy?.wiring.miniAppService,
+        }) !== undefined,
+      browserUse: browserUseComposition.service,
+      promptSnapshots,
+      globalInstructions,
+    });
+  } catch (error) {
+    coordinatorRoster.close?.();
+    throw error;
+  }
   bindSessionSystem(productionSessionComposition.sessionSystem);
   const {
+    bunnyStore,
+    bunnyDb,
     product,
     preparation,
     modelSystem,
@@ -516,12 +628,20 @@ export async function createRuntimeServices(
     archiveTitleModel,
     facts,
   } = productionSessionComposition;
+  const lateBunny = bindLateBunnyOwners(sessionSystem.coordinatorOwnership, {
+    metrics: options.metrics,
+    nowMs,
+    trajectory: product.runner?.evalReporterFactory,
+  });
   const { planEntryEnabled, agentPlanEntryEnabled } = createPlanEntryReaders(
     product.preparation.configBuilder.config,
   );
   const canvas = initializeRuntimeCanvas(options, sessionSystem);
   const promptBoundOwners = await initializePromptBoundRuntimeServiceOwners({
-    options,
+    ...lateBunny.ports,
+    bunnyDb,
+    skillReceipts,
+    options: optionsWithPrepared,
     processStartedAtMs,
     product,
     preparation,
@@ -579,6 +699,19 @@ export async function createRuntimeServices(
         readLocalInstructionSources({ ...input, dataDir: options.dataDir }),
     },
     mcp: owners.mcp.public,
+    ...(owners.mcp.auth ? { mcpAuth: owners.mcp.auth } : {}),
+    pluginHookSessions: {
+      markNextSessionStart: (sessionId, source) =>
+        owners.turnSystem.pluginHooks?.markNextSessionStart(sessionId, source),
+      abortSessionTurn: async (sessionId) => {
+        await owners.turnSystem.pluginHooks?.abortSessionTurn(sessionId, (targetSessionId: string) =>
+          owners.turnSystem.turns.abort({ sessionId: targetSessionId, reason: "user" }),
+        );
+      },
+      endSession: async (sessionId, reason) => {
+        await owners.turnSystem.pluginHooks?.endSession(sessionId, reason, owners.plugin.enabledHookPluginNames());
+      },
+    },
     modelProvider: {
       application: modelProviderApplication,
       providers: modelSystem.providers,
@@ -610,7 +743,7 @@ export async function createRuntimeServices(
         .createService()
         .recoverOnStartup()),
     shutdownConversation: () => options.compatibility.conversation.shutdown(),
-    disposePluginHookSessions: disposeLocalPluginHookSessions,
+    disposePluginHookSessions: async () => { await owners.turnSystem.closeHarness?.(); },
     sessionSystem,
     workspaceGit: workspace.git,
     workspaceHtmlPreview: workspace.htmlPreview,
@@ -618,17 +751,46 @@ export async function createRuntimeServices(
     closeBrowserUse: browserUseComposition.close,
     ...owners,
   });
-  const notifyAuthContextChanged = configureRuntimePluginHooks({
-    ...options,
+  const notifyAuthContextChanged = createRuntimePluginHookAuthNotifier({
     plugin: owners.plugin,
     turnSystem: owners.turnSystem,
   });
+  const bunny = composeBunnyUnlessUnavailable(
+    {
+      options: {
+        ...options,
+        bunnyStore,
+        bunnyDb,
+        userInputTurns: lateBunny.userInputTurns,
+        mayCoordinate: lateBunny.mayCoordinate,
+        backgroundTasks: undefined as any,
+        bindClosedTaskBackgroundRoute: () => {},
+      } as any,
+      sessionSystem,
+      owners: owners as any,
+      product,
+      preparation,
+      nowMs,
+      bunnyState: lateBunny.state,
+      safety,
+      listModels: () => modelProviderApplication.list(),
+    },
+    { bindSaveInterceptor: () => {} },
+    async () => {
+      await owners.miniAppComposition.close();
+      bunnyStore.close();
+    },
+    lateBunny.bind,
+  );
+  const recovery = bunny.recovery(lifecycle);
   const promptLifecycle = bindRuntimeServicePromptLifecycle({
     compatibility: options.compatibility,
     support: promptSupport,
     lifecycle,
   });
   ownerLifecycle.bind(promptLifecycle);
+  let readyPromise: Promise<void> | undefined;
+  let closePromise: Promise<void> | undefined;
   return {
     agent: owners.agentApplication,
     ...(owners.designExecution ? { designExecution: owners.designExecution } : {}),
@@ -650,9 +812,17 @@ export async function createRuntimeServices(
     conversation,
     applications: owners.applications,
     application,
+    ...sessionActivityFor({
+      sessionSystem,
+      owners,
+      application,
+      goalPort: options.compatibility.sessionV2.goals,
+      nowMs,
+    }),
     plugin: owners.plugin.plugin,
     mcp: owners.mcp.service,
     mcpRuntime: owners.mcp.runtime,
+    ...(owners.mcp.auth ? { mcpAuth: owners.mcp.auth } : {}),
     modelSystem,
     modelProviderApplication,
     skill,
@@ -664,8 +834,25 @@ export async function createRuntimeServices(
       promptConfig,
     ),
     builtinAgentDefinitionsReady: lifecycle.builtinAgentDefinitionsReady,
-    ready: owners.miniAppComposition.ready,
-    close: owners.miniAppComposition.close,
+    ...(bunny.services as any),
+    ready: () => {
+      readyPromise ??= (async () => {
+        await lifecycle.ready();
+        await bunny.ready();
+        await recovery.startStartupRecovery();
+        if (options.recoverPersistedState !== false) {
+          await bunny.recoverAssignments(new AbortController().signal);
+        }
+      })();
+      return readyPromise;
+    },
+    close: () => {
+      closePromise ??= (async () => {
+        await recovery.close();
+        bunnyStore.close();
+      })();
+      return closePromise;
+    },
   };
 }
 
@@ -676,7 +863,9 @@ function createRuntimeGlobalEventSubscription(
 }
 
 function createServiceGlobalEventWriter(
-  options: CreateRuntimeServicesOptions,
+  options: CreateRuntimeServicesOptions & {
+    readonly ptcStoreBinding?: RuntimePtcStoreBinding;
+  },
   state: RuntimeServiceState,
   browserUse: BrowserUseService,
   sandbox: LocalSandboxService,
@@ -684,13 +873,28 @@ function createServiceGlobalEventWriter(
   return composeRuntimeGlobalEventWriter({
     isClosed: () => state.closed,
     nowMs: options.nowMs ?? Date.now,
-    notifyContextReset: (sessionId) => browserUse.notifyContextReset(sessionId),
+    notifyContextReset: (sessionId) => {
+      browserUse.notifyContextReset(sessionId);
+      options.ptcStoreBinding?.notifyContextReset(sessionId);
+    },
     notifySessionDeleted: (sessionId) => browserUse.clearSession(sessionId),
     notifyGreetingTurnTerminal: (turnId, status) =>
       state.agentApplication?.notifyGreetingTurnTerminal?.(turnId, status),
     observeTurn: (input) => sandbox.observeTurn(input),
     write: (event) => options.eventBus.write(event),
   });
+}
+
+function planFailureReporter(
+  product: ProductionSessionComposition['product'],
+  stage: 'lifecycle-reconcile' | 'review-fallback',
+): (error: unknown) => void {
+  return (error) => {
+    product.executor.reportFailure?.(
+      'plan-lifecycle',
+      `owner=plan;stage=${stage};error=${describeError(error)}`,
+    );
+  };
 }
 
 async function initializeRuntimeServiceOwners(
@@ -710,7 +914,7 @@ async function initializeRuntimeServiceOwners(
   let miniAppComposition: RuntimeMiniAppComposition | undefined;
   let resumeSessionDeletion: ((sessionId: string) => Promise<void>) | undefined;
   try {
-    mcp = initializeMcpService({
+    mcp = initializeMcpServiceWithOAuth({
       ...input.options.compatibility.mcp,
       dataDir: input.options.dataDir,
       nowMs: input.nowMs,
@@ -720,6 +924,7 @@ async function initializeRuntimeServiceOwners(
     plugin = initializePluginService(
       {
         ...input.options.compatibility.plugin,
+        ...pluginMcpAuthDependencies(mcp),
         mcp: mcpRuntime,
         listReservations: createPluginNameReservations(
           input.options.compatibility.plugin.skill,
@@ -729,9 +934,11 @@ async function initializeRuntimeServiceOwners(
         logger: pluginLogger,
       },
       input.turnCapabilities,
-      deactivateLocalPluginHooks,
+      (pluginName) => turnSystem?.pluginHooks?.deactivatePlugin(pluginName),
     );
-    bindTaskAgentBindingCapture(input, { plugin, mcp }, pluginLogger);
+    const pluginHooks = createRuntimePluginHookConfig(input, plugin, () => turnSystem);
+    if (plugin.mcpAuthPort) mcp.bindPluginAuthPort(plugin.mcpAuthPort);
+    bindTaskAgentBindingCapture(input as any, { plugin, mcp }, pluginLogger);
     // The Agent gateway is assembled before this service, so this is where the switches start
     // existing for it: a stored change from here on is read by the next request.
     if (miniAppAgent && plugin.miniAppPermissionSwitches) {
@@ -796,12 +1003,8 @@ async function initializeRuntimeServiceOwners(
         requireTurnSystem(turnSystem).turns.dispatchQueue(sessionId),
       entryEnabled: input.planEntryEnabled,
       agentEntryEnabled: input.agentPlanEntryEnabled,
-      reportFailure: (error) => {
-        input.product.executor.reportFailure?.(
-          "plan-lifecycle",
-          `owner=plan;stage=lifecycle-reconcile;error=${describeError(error)}`,
-        );
-      },
+      reportFailure: planFailureReporter(input.product, 'lifecycle-reconcile'),
+      reportReviewFallbackFailure: planFailureReporter(input.product, 'review-fallback'),
       nowMs: input.nowMs,
     });
     bindConversationMutationPlanState({
@@ -818,6 +1021,7 @@ async function initializeRuntimeServiceOwners(
       nowMs: input.nowMs,
     });
     turnSystem = await initializeRuntimeTurnSystem(input, {
+      pluginHooks: pluginHooks.harness,
       plan,
       planEntryEnabled: input.planEntryEnabled,
       normalExtensions: [...miniAppExtensions, ...(input.options.designTool ? [createNativeDesignControlExtension(input.options.designTool)] : [])],
@@ -1006,11 +1210,17 @@ async function initializePromptBoundRuntimeServiceOwners(
       channelSystem,
       queryCollapseKeys,
     );
-    const turnLifecycleEvents = createSessionTurnLifecycleEvents(
-      input.sessionSystem.sessions.repository,
-      input.writeGlobalEvent,
-      input.product.terminalMemory,
-    );
+    const turnLifecycleEvents = createSessionTurnLifecycleEvents({
+      sessions: input.sessionSystem.sessions.repository,
+      publish: input.writeGlobalEvent,
+      terminalMemory: input.product.terminalMemory,
+      captureAfterTurn: async () => undefined,
+      goals: {
+        goalIdForTurn: () => undefined,
+        takeDetachedTurn: () => false,
+      },
+      terminals: [input.bunnyTurnSilence],
+    });
     const owners = await initializeRuntimeServiceOwners({
       ...input,
       channelSystem,
@@ -1022,7 +1232,9 @@ async function initializePromptBoundRuntimeServiceOwners(
 }
 
 interface RuntimeServiceOwnerInitializationInput
-  extends Pick<RuntimeServices, "canvas"> {
+  extends Pick<RuntimeServices, "canvas">,
+    LateBunnyPorts {
+  readonly bunnyDb: BunnyDb;
   readonly options: ResolvedCreateRuntimeServicesOptions;
   readonly processStartedAtMs: number;
   readonly product: ProductionSessionComposition["product"];
@@ -1048,12 +1260,14 @@ interface RuntimeServiceOwnerInitializationInput
   readonly runtimeOwnerIdentity: RuntimeOwnerIdentity;
   readonly planEntryEnabled: () => boolean;
   readonly agentPlanEntryEnabled: () => boolean;
+  readonly skillReceipts: ManagedSkillReceiptStore;
   readonly inspector: ComposedInspector | undefined;
   readonly readyOwners: () => Promise<void>;
   readonly closeOwners: () => Promise<void>;
 }
 
 interface RuntimeTurnSystemInitializationDeps {
+  readonly pluginHooks: HarnessPluginHookConfig;
   readonly plan: PlanService;
   readonly planEntryEnabled: () => boolean;
   readonly normalExtensions: readonly AgentExtension[];
@@ -1064,6 +1278,81 @@ interface RuntimeTurnSystemInitializationDeps {
   readonly goalVerifierOutputTokenCap: GoalSubagentVerifierRuntime["outputTokenCap"];
   /** Mini App approval routing; absent when this runtime has no Mini App service. */
   readonly miniAppApprovals?: LocalTurnMiniAppApprovalRouter;
+}
+
+function withCoordinatorCapabilities(
+  input: RuntimeServiceOwnerInitializationInput,
+): RuntimeServiceOwnerInitializationInput["product"] {
+  const { roster } = input.sessionSystem.coordinatorOwnership;
+  return {
+    ...input.product,
+    inputPreparation: {
+      ...input.product.inputPreparation,
+      resolveAgentKind: createTurnAgentKindResolver(
+        input.sessionSystem.coordinatorOwnership,
+      ),
+    },
+    agentHomeDirectories: (agentName) =>
+      agentHomeDirectories(roster, input.options.dataDir, agentName),
+    ...(input.product.permission
+      ? {
+          permission: {
+            ...input.product.permission,
+            decisions: createProtectedRootDecisions(
+              {
+                sessions: input.sessionSystem.repositories.sessions,
+                roots: runtimeStateProtectedRoots(input.options.dataDir),
+              },
+              createAssignmentPermissionDecisions(
+                {
+                  sessions: input.sessionSystem.repositories.sessions,
+                  tasks: input.sessionSystem.repositories.assignmentTasks,
+                  ownership: input.sessionSystem.coordinatorOwnership,
+                  resolveAssignmentProject: input.resolveAssignmentProject,
+                  localPermissionMode: async () =>
+                    readLocalPermissionMode(
+                      input.product.preparation.configBuilder.config().permissionMode,
+                    ),
+                },
+                input.product.permission.decisions,
+                input.bunnyPermissionMode,
+                {
+                  memory: bunnyMemoryRoot(input.options.dataDir),
+                  spaces: path.join(resolveBunnyHomeDir(input.options.dataDir), "spaces"),
+                  runtime: [
+                    path.join(resolveBunnyHomeDir(input.options.dataDir), BUNNY_DATABASE_DIR),
+                    path.join(resolveBunnyHomeDir(input.options.dataDir), BUNNY_TRASH_DIR),
+                  ],
+                },
+              ),
+            ),
+          },
+        }
+      : {}),
+  };
+}
+
+function createCoordinatorTurnExtensions(
+  input: RuntimeServiceOwnerInitializationInput,
+): AgentExtension[] {
+  const firstLookup = createBunnyFirstLookupDispatchCheck();
+  const roundBudget = createBunnyRoundBudgetExtension({
+    refuseFirstCall: (ctx: Parameters<BunnyFirstLookupDispatchCheck["refuse"]>[0], call: Parameters<BunnyFirstLookupDispatchCheck["refuse"]>[1]) =>
+      firstLookup.refuse(ctx, call),
+    isBlockEnabled: () =>
+      input.product.preparation.configBuilder.config().runawayGuard?.bunnyRoundBudgetBlock === true,
+    ...(input.bunnyRoundBudgetSummary ? { onTurnSummary: input.bunnyRoundBudgetSummary } : {}),
+    ...(input.bunnyReviewRound ? { reviewRound: input.bunnyReviewRound } : {}),
+  });
+  return scopeCoordinatorTurnExtensions(input.sessionSystem.coordinatorOwnership, {
+    executionReminder: createRuntimeAssignmentExecutionExtension({
+      sessionSystem: input.sessionSystem,
+      options: { bunnyDb: input.bunnyDb, dataDir: input.options.dataDir },
+      nowMs: input.nowMs,
+    }),
+    roundBudget,
+    firstLookupDispatchCheck: firstLookup.extension,
+  });
 }
 
 async function initializeRuntimeTurnSystem(
@@ -1082,14 +1371,34 @@ async function initializeRuntimeTurnSystem(
   const llmRetryObserver = createSessionLLMRetryEventObserver(
     input.writeGlobalEvent,
   );
-  let agentRuntime: AgentHostRuntimeLifecycle | undefined;
+  const recoverPartialStream =
+    input.options.partialStreamRecoverySurface !== undefined
+      ? input.options.partialStreamRecoverySurface
+      : input.options.runtimeOwnerKind === "electron";
+  const ptcScriptsEnabled = resolveBetaFeature(
+    "ptcScripts",
+    input.product.preparation.configBuilder.config().beta?.ptcScripts,
+    currentBetaResolutionContext(),
+  );
+  let agentHost: LocalAgentHostComposition | undefined;
   input.options.compatibility.backgroundTasks.bindRuntimeOwner({
     ownerId: input.runtimeOwnerIdentity.createOwnerId("background-task"),
     isOwnerAlive: input.runtimeOwnerIdentity.isOwnerAlive,
   });
-  return initializeTurnSystem({
+  const baseTurnSystem = await initializeTurnSystem({
     db: input.options.db,
+    steeringObserver: {
+      admitted: (steer) => input.bunnyTurnTiming?.steeringAdmitted?.(steer),
+      discarded: (batch) => input.bunnyTurnTiming?.steeringDiscarded?.(batch),
+    },
     userStop: input.options.compatibility.backgroundTasks.userStop,
+    contextReset: contextResetSessions(input.sessionSystem),
+    harnessHistory: {
+      inspectContinuation: (req) => requireHarnessHistory(agentHost?.history).inspectContinuation(req),
+      rewind: (req) => requireHarnessHistory(agentHost?.history).rewind(req),
+      fork: (req) => requireHarnessHistory(agentHost?.history).fork(req),
+      inspectForkBoundary: (req) => requireHarnessHistory(agentHost?.history).inspectForkBoundary(req),
+    },
     ...(input.options.logger ? { logger: input.options.logger } : {}),
     sessions: input.sessionSystem,
     processStartedAtMs: input.processStartedAtMs,
@@ -1113,21 +1422,26 @@ async function initializeRuntimeTurnSystem(
     // `session.start` no ended Turn should emit.
     commitSteeringTeardownProjection: (steer) =>
       input.messageDelivery.consumeSteering(steer),
-    createHost: async ({
-      turnControl,
-      turnFacts,
-      pluginHookSessionOwnership,
-    }) => {
+    receiverIsCoordinator: (sessionId) =>
+      sessionIsCoordinator(input.sessionSystem, sessionId),
+    createHost: async (capabilities) => {
       const goalFinalReply = createGoalFinalReply();
+      const consumeSteering = createConsumedSteeringHandler(
+        input.messageDelivery,
+        input.sessionSystem,
+        input.writeGlobalEvent,
+        input.product.executor.reportFailure,
+      );
       const production = await createLocalAgentHost({
-        product: input.product,
+        pluginHooks: dependencies.pluginHooks,
+        skillReceipts: input.skillReceipts,
+        product: withCoordinatorCapabilities(input),
         db: input.options.db,
         preparation: input.preparation,
         sessions: input.sessionSystem,
         safety: input.safety,
-        turnControl,
-        turnFacts,
-        pluginHookSessionOwnership,
+        ...capabilities,
+        ...(await ptcScriptHostOptions(input, ptcScriptsEnabled)),
         turnCapabilities: input.turnCapabilities,
         ...(miniAppApprovals ? { miniAppApprovals } : {}),
         // `sessionTitle.enabled: false` disables title generation: wire a
@@ -1141,20 +1455,24 @@ async function initializeRuntimeTurnSystem(
                 input.product.executor.reportFailure,
               )
             : () => {},
-        onSteeringConsumed: createConsumedSteeringHandler(
-          input.messageDelivery,
-          input.sessionSystem,
-          input.writeGlobalEvent,
-          input.product.executor.reportFailure,
-        ),
+        onSteeringConsumed: async (steer) => {
+          input.bunnyTurnSilence?.recordConsumedSteering(steer);
+          input.bunnyTurnTiming?.steeringConsumed?.(steer);
+          await consumeSteering(steer);
+        },
         toolPolicyGuard: combineLocalTurnToolPolicyGuards(
           goalFinalReply.toolPolicyGuard,
           plan.toolGuard,
           createGoalBudgetToolPolicyGuard(),
         ),
         outputTokenCap: goalVerifierOutputTokenCap,
-        resolveLlmRetry: () => ({ observer: llmRetryObserver }),
+        resolveLlmRetry: () => ({
+          observer: llmRetryObserver,
+          ...(recoverPartialStream ? { recoverPartialStream: true } : {}),
+        }),
+        compactionLlmRetry: { observer: llmRetryObserver },
         normalExtensions: [
+          ...createCoordinatorTurnExtensions(input),
           ...(!isLocalSourceProvenanceEnabled(input.options.runtimeOwnerKind)
             ? []
             : [
@@ -1170,8 +1488,20 @@ async function initializeRuntimeTurnSystem(
         ],
         eventObserver: combineAgentEventObservers(
           ...(input.channelSystem ? [input.channelSystem.terminalReplies] : []),
+          input.bunnyTurnSilence,
           input.turnLifecycleEvents,
+          input.bunnyStateObserver,
+          input.bunnyTurnTiming,
         ),
+        turnTiming: input.bunnyTurnTiming,
+        segmentMediaDescriptions: createBunnyMediaDescriptionRepository({
+          db: input.bunnyDb,
+          messages: {
+            get: (sessionId, id) =>
+              input.sessionSystem.repositories.messages.get(sessionId, id),
+          },
+          nowMs: input.nowMs,
+        }),
         nowMs: input.nowMs,
         ...((input.options.ownerPolicy.execution.reviewPolicy === "cli" ||
           input.options.ownerPolicy.execution.reviewPolicy === "tui")
@@ -1200,12 +1530,13 @@ async function initializeRuntimeTurnSystem(
             }
           : {}),
       });
-      agentRuntime = production.lifecycle;
+      input.options.prepared?.ptcStoreBinding?.bind(production.ptcSessionStore);
+      agentHost = production;
       return production.host;
     },
     disposeRuntimeSession: async (sessionId) => {
       try {
-        await requireAgentRuntime(agentRuntime).disposeSession(sessionId);
+        await requireAgentRuntime(agentHost?.lifecycle).disposeSession(sessionId);
       } finally {
         await dependencies.disposeMcpSession(sessionId);
       }
@@ -1269,9 +1600,19 @@ async function initializeRuntimeTurnSystem(
     createMessageDelivery: createTurnSystemMessageDelivery(
       input.messageDelivery,
     ),
-    ...(input.product.turnSettlement
-      ? { turnSettlement: input.product.turnSettlement }
-      : {}),
+    turnSettlement: withAssignmentTurnSettlement(
+      {
+        owns: async (sessionId) => {
+          const session = await input.sessionSystem.repositories.sessions.get(sessionId);
+          return (
+            session !== undefined &&
+            input.sessionSystem.coordinatorOwnership.standing(session) !== undefined
+          );
+        },
+        settled: input.assignmentTurnSettled,
+      },
+      input.product.turnSettlement,
+    ),
     onQueueWakeFailure: createQueueWakeFailureReporter(
       input.product.executor.reportFailure,
       "turn_submit_queue_wake_failed",
@@ -1282,6 +1623,31 @@ async function initializeRuntimeTurnSystem(
     ),
     nowMs: input.nowMs,
   });
+  const harness = requireAgentRuntime(agentHost?.lifecycle);
+  let harnessClosing: Promise<void> | undefined;
+  const closeHarness = (): Promise<void> => {
+    harnessClosing ??= harness.close ? harness.close() : Promise.resolve();
+    return harnessClosing;
+  };
+  return {
+    ...baseTurnSystem,
+    pluginHooks: harness.pluginHooks,
+    closeHarness,
+    close: async () => {
+      let failure: unknown;
+      try {
+        await baseTurnSystem.close();
+      } catch (error) {
+        failure = error;
+      }
+      try {
+        await closeHarness();
+      } catch (error) {
+        failure ??= error;
+      }
+      if (failure !== undefined) throw failure;
+    },
+  };
 }
 
 function initializeRuntimeCron(
@@ -1382,6 +1748,7 @@ async function initializeSessionApplications(
       sessionFork: input.sessionSystem.fork,
       forkState: createForkState({
         ...input.options.compatibility.sessionV2,
+        ptcStore: input.options.prepared?.ptcStoreBinding?.forkState,
         plan: {
           documents: input.sessionSystem.planDocuments,
           modes: input.sessionSystem.sessions.interactionMode,
@@ -1391,6 +1758,7 @@ async function initializeSessionApplications(
       rewindPreview: input.options.compatibility.sessionV2.diff.rewind,
       operations: input.sessionSystem.sessions.operationIntents,
       mutationPlanState: input.sessionSystem.conversationMutationState,
+      ...rewindEditActiveTurn(turnSystem),
       stream: input.sessionSystem.stream,
       turn: turnSystem.turns,
       trustedEditSubmission: turnSystem.trustedEditSubmission,
@@ -1432,6 +1800,14 @@ async function initializeSessionApplications(
     runtimeConversation,
   };
 }
+
+/** Lets Rewind/Edit refuse a Turn that another live Runtime owns. */
+function rewindEditActiveTurn(turnSystem: TurnSystemOwner) {
+  const inspection = turnSystem.inspection;
+  return inspection
+    ? { activeTurn: (sessionId: string) => inspection.activeTurn(sessionId) }
+    : {};
+}
 function createOptionalCronDelivery(
   cron: InitializedCronService | undefined,
   options: CreateRuntimeServicesOptions,
@@ -1454,4 +1830,309 @@ function initializeRuntimeSandbox(
     evalReporter: options.compatibility.sandbox.eval,
     sandboxDescriptors: options.overrides?.sandbox?.descriptors,
   });
+}
+
+const PTC_SCRIPT_RESOLUTION_ONLY_ROOTS: PtcScriptRoots = {
+  user: "/nonexistent/user/ptc",
+  skills: [],
+  homeDir: "/nonexistent/home",
+  workspaceDir: "/nonexistent/workspace",
+};
+const PTC_PROGRAM_BASE = "run_code.js";
+type EsmLexerParse = typeof import("es-module-lexer")["parse"];
+
+function createPtcScriptRefusedImport(
+  initSync: () => void,
+  parse: EsmLexerParse,
+): (content: string) => string | undefined {
+  let lexerReady = false;
+  return (content: string): string | undefined => {
+    if (!lexerReady) {
+      initSync();
+      lexerReady = true;
+    }
+    let imports: ReturnType<EsmLexerParse>[0];
+    try {
+      [imports] = parse(content);
+    } catch {
+      return undefined;
+    }
+  for (const item of imports) {
+    if (item.d === -2 || item.n === undefined) continue;
+    if (!item.n.trim()) continue;
+    try {
+      normalizePtcScriptSpecifier(
+        PTC_PROGRAM_BASE,
+        item.n,
+        PTC_SCRIPT_RESOLUTION_ONLY_ROOTS,
+      );
+    } catch {
+      return item.n;
+    }
+  }
+    return undefined;
+  };
+}
+
+function matchesAgentResourceInstanceSync(
+  dataDir: string,
+  agentName: string | undefined,
+  expectedInstanceId: string,
+): boolean {
+  if (
+    !agentName ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
+      expectedInstanceId,
+    )
+  ) {
+    return false;
+  }
+  const agentsDir = path.resolve(dataDir, "agents");
+  const agentDir = path.resolve(agentsDir, agentName);
+  if (path.dirname(agentDir) !== agentsDir) return false;
+  const marker = path.join(agentDir, ".agent-instance-id");
+  try {
+    const directory = lstatSync(agentDir);
+    if (!directory.isDirectory() || directory.isSymbolicLink()) return false;
+    const before = lstatSync(marker);
+    if (!before.isFile() || before.isSymbolicLink() || before.size > 128)
+      return false;
+    const value = readFileSync(marker, "utf8").trim();
+    const after = lstatSync(marker);
+    return (
+      value === expectedInstanceId &&
+      after.isFile() &&
+      !after.isSymbolicLink() &&
+      after.ino === before.ino &&
+      after.dev === before.dev &&
+      after.mtimeMs === before.mtimeMs
+    );
+  } catch {
+    return false;
+  }
+}
+
+function ptcScriptSkillRoots(
+  config: LocalRuntimeConfig,
+  scope: {
+    readonly agentName: string;
+    readonly workspaceDir: string;
+    readonly expectedAgentInstanceId?: string;
+    readonly excludeAgentResources?: boolean;
+  },
+): readonly PtcSkillRootInput[] {
+  const exclude =
+    scope.excludeAgentResources === true ||
+    (Boolean(scope.expectedAgentInstanceId) &&
+      !matchesAgentResourceInstanceSync(
+        config.dataDir,
+        scope.agentName,
+        scope.expectedAgentInstanceId!,
+      ));
+  return readConfiguredSkillRoots(
+    config,
+    scope.agentName,
+    scope.workspaceDir,
+    undefined,
+    exclude,
+  ).map((root) => ({
+    rootPath: root.rootPath,
+    ...(root.kind === "workspace"
+      ? { workspaceBoundary: path.dirname(path.dirname(root.rootPath)) }
+      : {}),
+  }));
+}
+
+async function ptcScriptHostOptions(
+  input: RuntimeServiceOwnerInitializationInput,
+  scriptsEnabled: boolean,
+): Promise<{
+  readonly ptcScripts?: PtcScriptHost;
+  readonly ptcScriptCatalog?: PtcScriptCatalogLoader;
+  readonly ptcScriptCatalogInjected?: PtcScriptCatalogInjection;
+}> {
+  if (!scriptsEnabled) return {};
+  const { initSync, parse } = await import("es-module-lexer");
+  const config = () =>
+    input.product.preparation.configBuilder.config() as LocalRuntimeConfig;
+  const host = createPtcScriptHost({
+    dataDir: () => config().dataDir,
+    homeDir: () => homedir(),
+    skillRoots: (scope) => ptcScriptSkillRoots(config(), scope),
+    refusedImport: createPtcScriptRefusedImport(initSync, parse),
+  });
+  return {
+    ptcScripts: host,
+    ptcScriptCatalog: async (sessionId) => {
+      const session =
+        await input.sessionSystem.sessions.repository.get(sessionId);
+      if (!session || session.toolCallMode !== "ptc")
+        return { status: "disabled" };
+      return {
+        status: "enabled",
+        load: async () => {
+          const catalog = readPtcScriptCatalog(
+            host.importable({
+              workspaceDir: session.workspaceDir,
+              agentName: session.agentName,
+              ...(session.isDefaultWorkspace
+                ? { isDefaultWorkspace: true }
+                : {}),
+            }),
+          );
+          const content = renderPtcScriptCatalog(catalog);
+          return content
+            ? {
+                content,
+                entries: catalog.entries.length,
+                truncated: catalog.hidden > 0,
+              }
+            : undefined;
+        },
+      };
+    },
+    ptcScriptCatalogInjected: (injected) =>
+      report(() =>
+        input.product.runner?.metricsClient?.histogram(
+          "ptc_script_catalog_entries",
+          injected.entries,
+          { truncated: injected.truncated ? "true" : "false" },
+        ),
+      ),
+  };
+}
+
+function createRuntimePtcStoreBinding(
+  logger?: PtcSessionStoreLogger,
+): RuntimePtcStoreBinding {
+  const sink = logger ?? runtimeLogger;
+  let store: PtcSessionStore | undefined;
+  let disabled = false;
+  const pending = new Set<string>();
+  return {
+    bind(bound) {
+      if (bound === undefined) {
+        store = undefined;
+        disabled = true;
+        pending.clear();
+        return;
+      }
+      store = bound;
+      for (const sessionId of pending) bound.markContextReset(sessionId);
+      pending.clear();
+    },
+    notifyContextReset(sessionId) {
+      if (store) store.markContextReset(sessionId);
+      else if (!disabled) pending.add(sessionId);
+    },
+    forkState: {
+      copySession: async ({
+        sourceSessionId,
+        targetSessionId,
+        throughAssistantMessageId,
+      }) => {
+        try {
+          await store?.copySession(
+            sourceSessionId,
+            targetSessionId,
+            throughAssistantMessageId
+              ? { throughAssistantMessageId }
+              : undefined,
+          );
+        } catch (error) {
+          try {
+            sink?.warn?.(
+              {
+                source_session_id: sourceSessionId,
+                target_session_id: targetSessionId,
+                error: describeError(error),
+              },
+              "ptc session store copy failed during fork",
+            );
+          } catch {
+            // Best-effort diagnostic only.
+          }
+        }
+      },
+      deleteSession: async (sessionId) => {
+        try {
+          await store?.deleteSession(sessionId);
+        } catch (error) {
+          try {
+            sink?.warn?.(
+              { session_id: sessionId, error: describeError(error) },
+              "ptc session store cleanup failed during fork compensation",
+            );
+          } catch {
+            // Best-effort diagnostic only.
+          }
+        }
+      },
+    },
+  };
+}
+
+const COORDINATOR_ROSTER_RETRY_DELAYS_MS: readonly number[] = [
+  5_000, 30_000, 120_000, 600_000,
+];
+
+async function readRuntimeCoordinatorRoster(
+  agents: Pick<LocalAgentService, "listBuiltinDefinitions">,
+  logger: Pick<PluginServiceLogger, "error" | "info">,
+): Promise<CoordinatorRoster> {
+  if (typeof agents.listBuiltinDefinitions !== "function") {
+    return createCoordinatorRoster([]);
+  }
+  try {
+    return createCoordinatorRoster(await agents.listBuiltinDefinitions());
+  } catch (error) {
+    logger.error(
+      { error: describeError(error) },
+      "Built-in coordinator Agents could not be read; every Session is ordinary",
+    );
+    let read: CoordinatorRoster | undefined;
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (index: number) => {
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (closed) return;
+        void agents
+          .listBuiltinDefinitions()
+          .then((definitions) => {
+            if (closed) return;
+            read = createCoordinatorRoster(definitions);
+            logger.info(
+              { retry: index + 1 },
+              "Built-in coordinator Agents were read on retry",
+            );
+          })
+          .catch((retryError) => {
+            if (closed) return;
+            if (index + 1 < COORDINATOR_ROSTER_RETRY_DELAYS_MS.length) {
+              schedule(index + 1);
+              return;
+            }
+            logger.error(
+              {
+                error: describeError(retryError),
+                retries: COORDINATOR_ROSTER_RETRY_DELAYS_MS.length,
+              },
+              "Built-in coordinator Agents could not be read after retries; every Session stays ordinary",
+            );
+          });
+      }, COORDINATOR_ROSTER_RETRY_DELAYS_MS[index] ?? 0);
+      timer.unref?.();
+    };
+    schedule(0);
+    return {
+      coordinationOf: (agentName) => read?.coordinationOf(agentName),
+      available: () => read !== undefined,
+      close: () => {
+        closed = true;
+        if (timer) clearTimeout(timer);
+        timer = undefined;
+      },
+    };
+  }
 }

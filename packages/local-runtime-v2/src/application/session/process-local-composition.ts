@@ -46,6 +46,10 @@ export function composeProcessLocalApplication(input: {
   readonly sessionReports?: ProcessLocalApplicationOptions['sessionReports'];
   readonly instructions?: ProcessLocalApplicationOptions['instructions'];
   readonly mcp: ProcessLocalApplicationOptions['peripherals']['mcp'];
+  readonly mcpAuth?: ReturnType<typeof createProcessLocalApplication>['mcpAuth'];
+  readonly pluginHookSessions?: ReturnType<
+    typeof createProcessLocalApplication
+  >['pluginHookSessions'];
   readonly modelProvider: ProcessLocalApplicationOptions['modelProvider'];
 }): ReturnType<typeof createProcessLocalApplication> {
   const application = createProcessLocalApplication({
@@ -103,10 +107,12 @@ export function composeProcessLocalApplication(input: {
     modelProvider: input.modelProvider,
   });
   // The gateway is the runtime's private admission layer; only this projection reaches a client.
-  return input.miniAppAgent
-    ? {
-        ...application,
-        miniAppAgent: createProcessLocalMiniAppAgentApplication(input.miniAppAgent),
-      }
-    : application;
+  return {
+    ...application,
+    ...(input.miniAppAgent
+      ? { miniAppAgent: createProcessLocalMiniAppAgentApplication(input.miniAppAgent) }
+      : {}),
+    ...(input.mcpAuth ? { mcpAuth: input.mcpAuth } : {}),
+    ...(input.pluginHookSessions ? { pluginHookSessions: input.pluginHookSessions } : {}),
+  };
 }

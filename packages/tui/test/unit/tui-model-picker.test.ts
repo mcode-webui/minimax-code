@@ -146,7 +146,7 @@ describe("TuiModelPicker", () => {
     const picker = new TuiModelPicker([], vi.fn(), vi.fn(), { onAddProvider });
 
     expect(stripAnsi(picker.render(90).join("\n"))).toContain(
-      "Add 3rd-party provider",
+      "Add provider…",
     );
     expect(stripAnsi(picker.render(90).join("\n"))).toContain(
       "No matching models",
@@ -201,125 +201,6 @@ describe("TuiModelPicker", () => {
         modelId: "deepseek-v4-pro",
       }),
     );
-  });
-
-  it("confirms before deleting the focused custom provider and keeps plain d for search", async () => {
-    const onDeleteProvider = vi.fn(async () => undefined);
-    const onSelect = vi.fn();
-    const picker = new TuiModelPicker(
-      [
-        {
-          providerId: "custom_provider:openai",
-          providerName: "OpenAI",
-          providerSource: "custom_provider",
-          providerKind: "custom",
-          modelId: "gpt-4o",
-          displayName: "GPT-4o",
-        },
-        {
-          providerId: "custom_provider:openai",
-          providerName: "OpenAI",
-          providerSource: "custom_provider",
-          providerKind: "custom",
-          modelId: "gpt-4o-mini",
-          displayName: "GPT-4o mini",
-        },
-      ],
-      onSelect,
-      vi.fn(),
-      { onDeleteProvider, requestRender: vi.fn() },
-    );
-
-    expect(stripAnsi(picker.render(90).join("\n"))).toContain(
-      "ctrl+d delete provider",
-    );
-    picker.handleInput("d");
-    expect(stripAnsi(picker.render(90).join("\n"))).toContain("Search: d");
-    expect(onDeleteProvider).not.toHaveBeenCalled();
-
-    picker.handleInput("\x7f");
-    picker.handleInput("\x04");
-    const confirmation = stripAnsi(picker.render(90).join("\n"));
-    expect(confirmation).toContain("Delete provider?");
-    expect(confirmation).toContain("OpenAI");
-    expect(confirmation).toContain("all 2 configured models");
-    expect(onDeleteProvider).not.toHaveBeenCalled();
-
-    picker.handleInput("\x1b");
-    expect(stripAnsi(picker.render(90).join("\n"))).toContain("GPT-4o");
-    picker.handleInput("\x04");
-    picker.handleInput("\r");
-
-    await vi.waitFor(() =>
-      expect(onDeleteProvider).toHaveBeenCalledWith("custom_provider:openai"),
-    );
-    expect(onSelect).not.toHaveBeenCalled();
-  });
-
-  it("does not offer provider deletion for built-in models", () => {
-    const onDeleteProvider = vi.fn(async () => undefined);
-    const picker = new TuiModelPicker(
-      [
-        {
-          providerId: "minimax",
-          providerName: "MiniMax",
-          providerSource: "provider",
-          providerKind: "minimax-managed",
-          modelId: "MiniMax-M3",
-          displayName: "MiniMax-M3",
-        },
-      ],
-      vi.fn(),
-      vi.fn(),
-      { onDeleteProvider, requestRender: vi.fn() },
-    );
-
-    expect(stripAnsi(picker.render(90).join("\n"))).not.toContain(
-      "delete provider",
-    );
-    picker.handleInput("\x04");
-
-    expect(stripAnsi(picker.render(90).join("\n"))).not.toContain(
-      "Delete provider?",
-    );
-    expect(onDeleteProvider).not.toHaveBeenCalled();
-  });
-
-  it("keeps the provider and confirmation available when deletion fails", async () => {
-    const picker = new TuiModelPicker(
-      [
-        {
-          providerId: "custom_provider:openai",
-          providerName: "OpenAI",
-          providerSource: "custom_provider",
-          providerKind: "custom",
-          modelId: "gpt-4o",
-          displayName: "GPT-4o",
-        },
-      ],
-      vi.fn(),
-      vi.fn(),
-      {
-        onDeleteProvider: vi.fn(async () => {
-          throw new Error("storage unavailable");
-        }),
-        requestRender: vi.fn(),
-      },
-    );
-
-    picker.handleInput("\x04");
-    picker.handleInput("\r");
-
-    await vi.waitFor(() =>
-      expect(stripAnsi(picker.render(180).join("\n"))).toContain(
-        "Couldn't delete provider",
-      ),
-    );
-    expect(stripAnsi(picker.render(180).join("\n"))).toContain(
-      "The provider and its models are unchanged.",
-    );
-    picker.handleInput("\x1b");
-    expect(stripAnsi(picker.render(90).join("\n"))).toContain("GPT-4o");
   });
 
   it("searches Provider display names and restores the grouped list after an empty result", () => {
@@ -389,7 +270,7 @@ describe("TuiModelPicker", () => {
     );
   });
 
-  it("keeps Think effort unchanged while left and right move the search cursor", () => {
+  it("toggles switchable thinking with left and right while a search query is active", () => {
     const onSelect = vi.fn();
     const picker = new TuiModelPicker(
       [
@@ -398,25 +279,32 @@ describe("TuiModelPicker", () => {
           modelId: "model-a",
           displayName: "Model A",
           selected: true,
-          effortOptions: ["low", "medium", "high"],
+          thinkingConfig: { mode: "switchable", defaultValue: "false" },
         },
       ],
       onSelect,
       vi.fn(),
-      {},
-      "low",
     );
 
     picker.handleInput("model");
-    expect(stripAnsi(picker.render(90).join("\n"))).toContain("[ low ]");
+    expect(stripAnsi(picker.render(90).join("\n"))).toContain("[ Off ]");
     picker.handleInput("\u001b[C");
-    expect(stripAnsi(picker.render(90).join("\n"))).toContain("[ low ]");
+    expect(stripAnsi(picker.render(90).join("\n"))).toContain("[ On ]");
+  });
 
-    picker.handleInput("\r");
-    expect(onSelect).toHaveBeenCalledWith(
-      expect.objectContaining({ modelId: "model-a" }),
-      "low",
+  it("keeps left and right as search cursor keys for models without reasoning controls", () => {
+    const picker = new TuiModelPicker(
+      [{ providerId: "provider", modelId: "model-a", displayName: "Model A", selected: true }],
+      vi.fn(),
+      vi.fn(),
     );
+
+    picker.handleInput("mdel");
+    picker.handleInput("\u001b[D");
+    picker.handleInput("\u001b[D");
+    picker.handleInput("\u001b[D");
+    picker.handleInput("o");
+    expect(stripAnsi(picker.render(90).join("\n"))).toContain("Search: model");
   });
 
   it("renders Desktop-owned models and returns the selected model", () => {
@@ -682,33 +570,6 @@ describe("TuiModelPicker", () => {
       true,
     );
     expect(empty.render(24).every((line) => visibleWidth(line) <= 24)).toBe(
-      true,
-    );
-  });
-
-  it("keeps provider deletion confirmation inside a narrow interaction card", () => {
-    const picker = new TuiModelPicker(
-      [
-        {
-          providerId: "custom_provider:provider-with-a-long-name",
-          providerName: "Provider with a deliberately long display name",
-          providerSource: "custom_provider",
-          providerKind: "custom",
-          modelId: "model-a",
-          displayName: "Model A",
-        },
-      ],
-      vi.fn(),
-      vi.fn(),
-      {
-        onDeleteProvider: vi.fn(async () => undefined),
-        requestRender: vi.fn(),
-      },
-    );
-
-    picker.handleInput("\x04");
-
-    expect(picker.render(24).every((line) => visibleWidth(line) <= 24)).toBe(
       true,
     );
   });

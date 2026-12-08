@@ -1,7 +1,8 @@
+import type { McpAuthRequiredError } from '@mavis/mcp';
+import { LOCAL_PLUGIN_MARKETPLACE } from '@mavis/shared';
 import path from 'node:path';
 
 import type {
-  AgentHostTurnCapabilityPreparation,
   AgentHostTurnCapabilityProvider,
   AgentHostTurnCapabilityView,
   AgentHostTurnPublicationPort,
@@ -28,6 +29,7 @@ import {
   ignoreFailure,
   normalizedPluginName,
   preparePluginSystemTurnCapabilities,
+  type AgentHostTurnCapabilityPreparation,
   runAfter,
   scopeKey,
   settleInBackground,
@@ -107,7 +109,7 @@ export type {
   PluginSystemOptions,
 } from './contracts.js';
 export class PluginSystem implements AgentHostTurnCapabilityProvider {
-  private readonly builder = new PluginSnapshotBuilder();
+  private builder = new PluginSnapshotBuilder();
   private readonly initialization = deferred<void>();
   private initializeStarted = false;
   private initializationTask: Promise<void> | undefined;
@@ -158,9 +160,18 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
   private readonly connectorRuntime: ConnectorRuntimePort;
   private readonly packageStorage: PluginPackageStorage;
   private readonly localDirectoryWatcher: LocalPluginDirectoryWatcherPort;
+  readonly forbiddenPluginNames: ReadonlySet<string>;
 
   constructor(private readonly options: PluginSystemOptions) {
-    this.builder = new PluginSnapshotBuilder(options.mcpNames, options.appVersion);
+    this.forbiddenPluginNames = new Set(
+      (options.forbiddenPluginNames ?? []).map((name) =>
+        name.trim().normalize('NFKC').toLocaleLowerCase('en-US'),
+      ),
+    );
+    this.builder = new PluginSnapshotBuilder(options.mcpNames, options.appVersion, {
+      forbiddenPluginNames: this.forbiddenPluginNames,
+      ...(options.onlyOfficialPlugins ? { onlyOfficialPlugins: true } : {}),
+    });
     this.metrics = new PluginSystemMetrics(options.metrics);
     this.packageStorage = new PluginPackageStorage({
       dataDir: options.dataDir,
@@ -337,9 +348,9 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
   }
 
   captureTurnCapabilities(
-    preparation?: AgentHostTurnCapabilityPreparation,
+    preparation?: AgentHostTurnCapabilityPreparation | { readonly sessionId: string },
   ): AgentHostTurnCapabilityView {
-    return capturePluginSystemTurnCapabilities(this.snapshot.turnCapabilities, preparation);
+    return capturePluginSystemTurnCapabilities(this.snapshot.turnCapabilities, preparation && 'runtimeTools' in preparation ? preparation : undefined);
   }
 
   retainTurnCapabilities(capabilities: AgentHostTurnCapabilityView): void {
@@ -362,6 +373,22 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
   markReservationsDirty(): void {
     this.marketplacePreview.invalidate();
     if (this.initializeStarted) this.scheduleCachedRebuild();
+  }
+
+  async probeMcpServer(serverName: string): Promise<'connected' | McpAuthRequiredError | Error> {
+    this.assertUsable();
+    return (
+      (await this.mcpRuntime.probe?.(serverName)) ?? new Error('Plugin MCP probe is unavailable')
+    );
+  }
+
+  async rediscoverMcpServers(serverNames: readonly string[]): Promise<void> {
+    await this.initialization.promise;
+    this.assertUsable();
+    await this.runExclusive(async () => {
+      this.mcpRuntime.forgetInventories?.(serverNames);
+      await this.rebuildForCurrentScope(false);
+    });
   }
 
   async refresh(): Promise<void> {
@@ -562,7 +589,13 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
             await staged?.restore();
           }
         },
-        finalize: async () => staged?.discard(),
+        finalize: async () => {
+          await staged?.discard();
+          await this.options.mcpCredentials?.deleteLocalPlugin({
+            name: target.name,
+            marketplace: LOCAL_PLUGIN_MARKETPLACE,
+          });
+        },
       });
       this.localStateRevision += 1;
       this.options.onPluginDeactivated?.(target.name);

@@ -1,8 +1,8 @@
 import { defineRuntimeTool, type AgentExtension } from "@mavis/agent-runtime";
 import { Type } from "@sinclair/typebox";
 import type { NativeDesignToolAdapter } from "../../local/design-host-contract.js";
-import { createLocalTurnToolCatalogInput } from "../../service/turn-system/agent-host/assembly/local-turn-tool-catalog-source.js";
-import { filterLocalTurnCapabilityInventory } from "../../service/turn-system/agent-host/assembly/local-turn-tool-catalog.js";
+import { createLocalTurnToolCatalogInput } from "@mavis/harness";
+import { filterLocalTurnCapabilityInventory } from "@mavis/harness";
 
 const actions = ["open", "list", "read", "create", "save", "remove", "add_node", "update_node", "remove_node", "connect", "disconnect", "list_templates", "apply_template", "save_template", "remove_template", "run", "cancel", "media_tool", "understand", "transform", "upload", "publish", "set_media_poster", "export", "refresh_media", "remove_media", "permission", "answer", "gc_library", "list_voices", "places", "export_file", "save_draft", "save_draft_edits", "restore_draft", "remove_draft"] as const;
 

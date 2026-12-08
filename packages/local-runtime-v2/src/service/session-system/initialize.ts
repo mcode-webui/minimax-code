@@ -188,6 +188,8 @@ export function initializeSessionApplicationSystem(
     ...(options.locale ? { locale: options.locale } : {}),
   });
   const cleanup = {
+    deleteAssignment: async (sessionId: string) => { await owner.repositories.assignmentCleanup?.deleteForSession(sessionId); },
+    deletePptPreview: async () => undefined,
     deleteCanvas: (sessionId: string) => options.canvas.deleteSession(sessionId),
     deleteArtifacts: (sessionId: string, artifactOptions?: { readonly preserveUsage?: boolean }) =>
       owner.artifacts.deleteSession(sessionId, artifactOptions),

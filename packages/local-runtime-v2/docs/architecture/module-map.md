@@ -68,6 +68,21 @@ row names what the system owns and the one rule that keeps it a system.
 | `service/turn-system/` | Turns: the agent host (assembly, preparation, execution, tools, history, compaction), turn execution, compaction, lifecycle and persistence. | The only system that starts a model call. Every turn stage is a directory under the agent host. |
 | `service/v1-conversation-compat/` | The V1 conversation submission shim and its attachment converter. | Compatibility only. New submission behaviour goes to `application/conversation/`. |
 | `service/workspace/` | Workspace: snapshots, git operations, HTML preview. | Workspace reads are snapshots; a mutation goes through the git service so the snapshot invalidates. |
+| `service/agent-shell/` | The Agent-Shell service: the trusted executor shell a Session's Bash runs in, its contracts and its probe. | One binding per Session. A tool reads the shell through this service, never from config. |
+| `service/assignment/` | Task assignment: dispatched tasks, the closed-task background worker, review checks, verdicts, text review and the assignment permission gate. | Assignment state is written here; a tool call is admitted through this gate. |
+| `service/bunny/` | Bunny: the coordinator agent's space, conversation search, memory, reactions, read state, reset and telemetry. | The coordinator's state lives here; other systems read it through this system's exports. |
+| `service/bunny-shadow/` | The shadow copy of Bunny's state, used to compare a rebuild without touching the live store. | Read-only for product code; only the rebuild publishes it. |
+| `service/computer-use/` | Computer Use: the tool-name set and capability gate shared by the turn catalog and the host. | Capability decisions live here; execution belongs to the desktop adapters. |
+| `service/coordinator-text/` | Coordinator text: the emergency rebuild of the coordinator's text blocks and its event facts. | Rebuild only; the live text is owned by the memory and turn paths. |
+| `service/hook-config/` | Plugin-hook configuration: the document model, validation and errors for hook declarations. | Configuration only; the runner belongs to `@mavis/plugin-hooks`. |
+| `service/memory-system/` | Long-term memory: adapters, contracts, execution, the model-call boundary, orchestration, consolidation and policies. | Memory model calls are admitted here; a caller does not reach a provider directly for them. |
+| `service/permission/` | Permission: approval, decision (including Git Bash and Windows), protected roots and rules. | One decision path. A caller that hand-checks a tool bypasses the rules this system owns. |
+| `service/questionnaire/` | Questionnaire replies, including the channel-origin lifecycle. | The reply is delivered here; a client does not answer its own questionnaire. |
+| `service/session-clio/` | Session recording export (CLIO) for a Session. | Export only: it reads the canonical history and writes no session state. |
+| `service/subscription-quota/` | Subscription quota state for the account, and its initialization. | Quota reads are cached per host; a request does not mint a second client. |
+| `service/working-state/` | The working-state compactor: entries, contracts and compactor deltas. | Derived from the canonical history; it is never a second history. |
+| `service/write-review/` | Write review: the gate that asks for approval before a file mutation is committed. | The gate decides; writing stays with the tool that owns the file. |
+
 
 ## Infrastructure
 
@@ -86,3 +101,13 @@ row names what the system owns and the one rule that keeps it a system.
 | `infra/logging/` | The package's logging facade. | Import the facade, never a concrete logger. |
 | `infra/legacy-db/` | Read-only access to the V1 database, used only by migration. | Read-only. Nothing writes here; the V2 layout is the live one. |
 | `infra/storage-retention/` | Pruning of transient storage (logs, temporary entries). | Deletion is bounded by an entry budget and a retention window, both explicit. |
+| `infra/async/` | Async helpers shared by the runtime's callers. | Generic utilities only; no service state. |
+| `infra/config/` | Readers for the package's own config slices. | Reading only; writing config goes through `@mavis/config`. |
+| `infra/conversation/` | Conversation helpers shared by the session and turn paths. | Pure functions over messages; no storage. |
+| `infra/diagnostics/` | Diagnostic record shapes and their writers. | A diagnostic failure must not fail the caller. |
+| `infra/events/` | Event projections shared by the turn and session systems. | Projection only; the event bus owns delivery. |
+| `infra/observability/` | Metrics and tracing helpers for the runtime. | Best effort; a metrics failure must not change behaviour. |
+| `infra/process/` | Process and launcher helpers: spawn, exit, signals. | Process lifecycle stays here; a caller receives a handle. |
+| `infra/transport/` | Transport helpers for the local API and loopback channels. | Transport only; no product decisions. |
+| `infra/util/` | Small shared utilities. | Generic; do not grow a business rule here. |
+

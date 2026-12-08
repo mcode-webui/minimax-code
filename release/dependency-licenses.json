@@ -307,6 +307,14 @@
       "homepage": "https://github.com/clauderic/dnd-kit#readme"
     },
     {
+      "name": "@esbuild/darwin-arm64",
+      "versions": [
+        "0.28.2"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/evanw/esbuild#readme"
+    },
+    {
       "name": "@esbuild/linux-x64",
       "versions": [
         "0.28.2"
@@ -349,7 +357,8 @@
     {
       "name": "@google/genai",
       "versions": [
-        "1.52.0"
+        "1.52.0",
+        "2.32.0"
       ],
       "license": "Apache-2.0",
       "homepage": "https://github.com/googleapis/js-genai#readme"
@@ -395,6 +404,46 @@
       "homepage": "https://github.com/npm/fs-minipass#readme"
     },
     {
+      "name": "@jitl/quickjs-ffi-types",
+      "versions": [
+        "0.31.0"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/justjake/quickjs-emscripten#readme"
+    },
+    {
+      "name": "@jitl/quickjs-wasmfile-debug-asyncify",
+      "versions": [
+        "0.31.0"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/justjake/quickjs-emscripten#readme"
+    },
+    {
+      "name": "@jitl/quickjs-wasmfile-debug-sync",
+      "versions": [
+        "0.31.0"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/justjake/quickjs-emscripten#readme"
+    },
+    {
+      "name": "@jitl/quickjs-wasmfile-release-asyncify",
+      "versions": [
+        "0.31.0"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/justjake/quickjs-emscripten#readme"
+    },
+    {
+      "name": "@jitl/quickjs-wasmfile-release-sync",
+      "versions": [
+        "0.31.0"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/justjake/quickjs-emscripten#readme"
+    },
+    {
       "name": "@jridgewell/gen-mapping",
       "versions": [
         "0.3.13"
@@ -436,6 +485,22 @@
     },
     {
       "name": "@mariozechner/clipboard",
+      "versions": [
+        "0.3.9"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/badlogic/clipboard#readme"
+    },
+    {
+      "name": "@mariozechner/clipboard-darwin-arm64",
+      "versions": [
+        "0.3.9"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/badlogic/clipboard#readme"
+    },
+    {
+      "name": "@mariozechner/clipboard-darwin-universal",
       "versions": [
         "0.3.9"
       ],
@@ -523,6 +588,14 @@
       "homepage": "https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions"
     },
     {
+      "name": "@oxc-parser/binding-darwin-arm64",
+      "versions": [
+        "0.150.0"
+      ],
+      "license": "MIT",
+      "homepage": "https://oxc.rs/docs/guide/usage/parser"
+    },
+    {
       "name": "@oxc-parser/binding-linux-x64-gnu",
       "versions": [
         "0.148.0"
@@ -541,7 +614,16 @@
     {
       "name": "@oxc-project/types",
       "versions": [
-        "0.148.0"
+        "0.148.0",
+        "0.150.0"
+      ],
+      "license": "MIT",
+      "homepage": "https://oxc.rs"
+    },
+    {
+      "name": "@oxc-resolver/binding-darwin-arm64",
+      "versions": [
+        "11.24.2"
       ],
       "license": "MIT",
       "homepage": "https://oxc.rs"
@@ -657,6 +739,14 @@
       ],
       "license": "BSD-3-Clause",
       "homepage": "https://github.com/protobufjs/protobuf.js#readme"
+    },
+    {
+      "name": "@rollup/rollup-darwin-arm64",
+      "versions": [
+        "4.63.1"
+      ],
+      "license": "MIT",
+      "homepage": "https://rollupjs.org/"
     },
     {
       "name": "@rollup/rollup-linux-x64-gnu",
@@ -826,6 +916,22 @@
       ],
       "license": "MIT",
       "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/diff"
+    },
+    {
+      "name": "@types/dom-mediacapture-transform",
+      "versions": [
+        "0.1.12"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/dom-mediacapture-transform"
+    },
+    {
+      "name": "@types/dom-webcodecs",
+      "versions": [
+        "0.1.13"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/dom-webcodecs"
     },
     {
       "name": "@types/estree",
@@ -1038,6 +1144,14 @@
       "homepage": "https://www.typescriptlang.org/"
     },
     {
+      "name": "@typescript/native-preview-darwin-arm64",
+      "versions": [
+        "7.0.0-dev.20260707.2"
+      ],
+      "license": "Apache-2.0",
+      "homepage": "https://www.typescriptlang.org/"
+    },
+    {
       "name": "@typescript/native-preview-linux-x64",
       "versions": [
         "7.0.0-dev.20260707.2"
@@ -1119,6 +1233,14 @@
     },
     {
       "name": "@vscode/ripgrep",
+      "versions": [
+        "1.18.0"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/microsoft/vscode-ripgrep#readme"
+    },
+    {
+      "name": "@vscode/ripgrep-darwin-arm64",
       "versions": [
         "1.18.0"
       ],
@@ -1639,15 +1761,8 @@
     {
       "name": "chownr",
       "versions": [
+        "1.1.4",
         "3.0.0"
-      ],
-      "license": "BlueOak-1.0.0",
-      "homepage": "https://github.com/isaacs/chownr#readme"
-    },
-    {
-      "name": "chownr",
-      "versions": [
-        "1.1.4"
       ],
       "license": "ISC",
       "homepage": "https://github.com/isaacs/chownr#readme"
@@ -1924,7 +2039,8 @@
     {
       "name": "dependency-cruiser",
       "versions": [
-        "18.3.1"
+        "18.3.1",
+        "18.4.0"
       ],
       "license": "MIT",
       "homepage": "https://github.com/sverweij/dependency-cruiser"
@@ -2085,6 +2201,7 @@
     {
       "name": "es-module-lexer",
       "versions": [
+        "1.7.0",
         "2.3.2"
       ],
       "license": "MIT",
@@ -2205,7 +2322,8 @@
     {
       "name": "eslint-plugin-prettier",
       "versions": [
-        "5.5.5"
+        "5.5.5",
+        "5.5.6"
       ],
       "license": "MIT",
       "homepage": "https://github.com/prettier/eslint-plugin-prettier#readme"
@@ -2541,7 +2659,8 @@
     {
       "name": "formatly",
       "versions": [
-        "0.7.0"
+        "0.7.0",
+        "0.7.1"
       ],
       "license": "MIT",
       "homepage": "https://github.com/JoshuaKGoldberg/formatly#readme"
@@ -2593,6 +2712,14 @@
       ],
       "license": "ISC",
       "homepage": "https://github.com/isaacs/fs.realpath#readme"
+    },
+    {
+      "name": "fsevents",
+      "versions": [
+        "2.3.3"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/fsevents/fsevents"
     },
     {
       "name": "function-bind",
@@ -2717,14 +2844,7 @@
     {
       "name": "glob",
       "versions": [
-        "13.0.6"
-      ],
-      "license": "BlueOak-1.0.0",
-      "homepage": "https://github.com/isaacs/node-glob#readme"
-    },
-    {
-      "name": "glob",
-      "versions": [
+        "13.0.6",
         "7.2.3"
       ],
       "license": "ISC",
@@ -3407,10 +3527,19 @@
     {
       "name": "jscpd",
       "versions": [
-        "5.2.1"
+        "5.2.1",
+        "5.3.3"
       ],
       "license": "MIT",
       "homepage": "https://jscpd.dev"
+    },
+    {
+      "name": "jscpd-darwin-arm64",
+      "versions": [
+        "5.3.3"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/kucherenko/jscpd#readme"
     },
     {
       "name": "jscpd-linux-x64-gnu",
@@ -3537,7 +3666,8 @@
     {
       "name": "knip",
       "versions": [
-        "6.35.1"
+        "6.35.1",
+        "6.38.0"
       ],
       "license": "ISC",
       "homepage": "https://knip.dev"
@@ -3695,6 +3825,14 @@
       "homepage": "https://github.com/jshttp/media-typer#readme"
     },
     {
+      "name": "mediabunny",
+      "versions": [
+        "1.64.0"
+      ],
+      "license": "MPL-2.0",
+      "homepage": "https://mediabunny.dev/"
+    },
+    {
       "name": "merge-descriptors",
       "versions": [
         "2.0.0"
@@ -3747,14 +3885,7 @@
     {
       "name": "minimatch",
       "versions": [
-        "10.2.6"
-      ],
-      "license": "BlueOak-1.0.0",
-      "homepage": "https://github.com/isaacs/minimatch#readme"
-    },
-    {
-      "name": "minimatch",
-      "versions": [
+        "10.2.6",
         "3.1.5",
         "9.0.9"
       ],
@@ -4076,7 +4207,8 @@
     {
       "name": "oxc-parser",
       "versions": [
-        "0.148.0"
+        "0.148.0",
+        "0.150.0"
       ],
       "license": "MIT",
       "homepage": "https://oxc.rs/docs/guide/usage/parser"
@@ -4400,7 +4532,8 @@
     {
       "name": "prettier",
       "versions": [
-        "3.9.6"
+        "3.9.6",
+        "3.9.9"
       ],
       "license": "MIT",
       "homepage": "https://prettier.io"
@@ -4524,6 +4657,22 @@
       ],
       "license": "MIT",
       "homepage": "https://github.com/davidmarkclements/quick-format#readme"
+    },
+    {
+      "name": "quickjs-emscripten",
+      "versions": [
+        "0.31.0"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/justjake/quickjs-emscripten#readme"
+    },
+    {
+      "name": "quickjs-emscripten-core",
+      "versions": [
+        "0.31.0"
+      ],
+      "license": "MIT",
+      "homepage": "https://github.com/justjake/quickjs-emscripten#readme"
     },
     {
       "name": "range-parser",
@@ -4996,7 +5145,8 @@
       "name": "smol-toml",
       "versions": [
         "1.7.1",
-        "1.8.0"
+        "1.8.0",
+        "1.9.0"
       ],
       "license": "BSD-3-Clause",
       "homepage": "https://github.com/squirrelchat/smol-toml#readme"
@@ -5344,7 +5494,8 @@
     {
       "name": "tsx",
       "versions": [
-        "4.23.13"
+        "4.23.13",
+        "4.23.15"
       ],
       "license": "MIT",
       "homepage": "https://tsx.hirok.io"
@@ -5440,7 +5591,8 @@
     {
       "name": "unbash",
       "versions": [
-        "4.0.11"
+        "4.0.11",
+        "4.0.12"
       ],
       "license": "ISC",
       "homepage": "https://github.com/webpro-nl/unbash#readme"
@@ -5674,7 +5826,8 @@
     {
       "name": "yaml",
       "versions": [
-        "2.9.0"
+        "2.9.0",
+        "2.9.1"
       ],
       "license": "ISC",
       "homepage": "https://eemeli.org/yaml/"
@@ -5715,7 +5868,8 @@
       "name": "zod",
       "versions": [
         "3.25.76",
-        "4.6.2"
+        "4.6.2",
+        "4.6.5"
       ],
       "license": "MIT",
       "homepage": "https://zod.dev"

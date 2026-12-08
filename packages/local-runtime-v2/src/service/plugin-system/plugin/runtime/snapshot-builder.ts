@@ -1,14 +1,17 @@
+import { LOCAL_PLUGIN_MARKETPLACE, OFFICIAL_PLUGIN_MARKETPLACE, type PluginId } from '@mavis/shared';
 import path from 'node:path';
 
 import type {
   AgentHostTurnCapabilityView as DesktopTurnCapabilityView,
+  AgentHostTurnPluginAgent as DesktopTurnPluginAgent,
   AgentHostTurnRuntimeToolBinding as DesktopTurnRuntimeToolBinding,
 } from '../../../turn-system/index.js';
-import type { AgentHostTurnHostBinding as DesktopTurnHostBinding } from '../../../turn-system/agent-host/assembly/turn-capability-lifecycle.js';
+import type { AgentHostTurnHostBinding as DesktopTurnHostBinding } from '@mavis/harness';
 import { McpNameRegistry, configuredMcpNameKey, pluginMcpNameKey } from '@mavis/mcp';
 import { buildPluginSkillRuntimeName } from '@mavis/shared';
 
 import type {
+  PluginAgent,
   PluginMcpServer,
   PluginSkill,
   ReadPluginPackage,
@@ -46,8 +49,15 @@ interface PluginSnapshotPackageIdentity {
   readonly plugin?: RuntimeEligibleScannedReadPluginPackage;
 }
 
+export interface PluginSnapshotBuilderOptions {
+  readonly forbiddenPluginNames?: ReadonlySet<string>;
+  readonly onlyOfficialPlugins?: boolean;
+}
+
 interface PluginSnapshotLocalProjection {
+  readonly id: PluginId;
   readonly name: string;
+  readonly unavailableReason?: 'SOURCE_MISSING' | 'FORBIDDEN_BY_CONFIG';
   readonly displayName?: string;
   readonly version?: string;
   readonly description?: string;
@@ -73,6 +83,8 @@ interface PluginSnapshotEnabledProjection {
 
 export interface PluginSnapshotMcpServer {
   readonly pluginName: string;
+  readonly pluginId: PluginId;
+  readonly pluginDisplayName?: string;
   readonly source: ReadPluginPackage['source'];
   readonly packageContentDigest: string;
   readonly server: PluginMcpServer;
@@ -114,6 +126,7 @@ interface SnapshotBuildState {
   mcpServers: PluginSnapshotMcpServer[];
   readonly hooks: NonNullable<ReadPluginPackage['hooks']>[number][];
   readonly hostBindings: DesktopTurnHostBinding[];
+  readonly agents: DesktopTurnPluginAgent[];
   readonly pluginNames: Set<string>;
   readonly skillNames: Set<string>;
 }
@@ -127,11 +140,14 @@ export class PluginSnapshotBuilder {
      * would publish is one this build can actually run.
      */
     private readonly hostVersion?: string,
+    private readonly options: PluginSnapshotBuilderOptions = {},
   ) {}
   build(input: BuildPluginSnapshotInput): PluginSnapshot {
     const state = createSnapshotBuildState(input.reservations);
-    appendOfficialPackages(input.officialPackages, state, this.hostVersion);
-    appendLocalPackages(input, state, this.hostVersion);
+    appendOfficialPackages(input.officialPackages, state, this.hostVersion, this.options);
+    if (!this.options.onlyOfficialPlugins) {
+      appendLocalPackages(input, state, this.hostVersion, this.options);
+    }
     const allocated = this.names.assignServers([
       ...input.reservations.mcpServerNames.map((name) => ({
         key: configuredMcpNameKey(name),
@@ -190,6 +206,9 @@ export class PluginSnapshotBuilder {
       runtimeToolBindings: freeze([]),
       hostBindings: freeze(state.hostBindings),
       hooks: freeze([...state.hooks]),
+      agents: freeze(
+        [...state.agents].sort((left, right) => left.scopedName.localeCompare(right.scopedName)),
+      ),
     });
 
     return freeze({
@@ -244,6 +263,7 @@ function createSnapshotBuildState(reservations: PluginCapabilityReservations): S
     mcpServers: [],
     hooks: [],
     hostBindings: [],
+    agents: [],
     pluginNames: new Set(),
     skillNames: new Set(reservations.skillNames.map(normalizedSkillKey)),
   };
@@ -282,6 +302,7 @@ function appendOfficialPackages(
   packages: readonly OfficialSnapshotPackageInput[],
   state: SnapshotBuildState,
   hostVersion: string | undefined,
+  options: PluginSnapshotBuilderOptions,
 ): void {
   const sorted = [...packages].sort(
     (left, right) =>
@@ -290,6 +311,10 @@ function appendOfficialPackages(
   );
   for (const entry of sorted) {
     const plugin = gateMiniAppEngines(entry.plugin, hostVersion, state.diagnostics);
+    if (options.forbiddenPluginNames?.has(normalizedSkillKey(entry.plugin.name))) {
+      state.diagnostics.push(freeze({ code: 'FORBIDDEN_BY_CONFIG', pluginName: entry.plugin.name }));
+      continue;
+    }
     const accepted = acceptPackageCapabilities({
       plugin,
       packageContentDigest: entry.contentDigest,
@@ -313,6 +338,7 @@ function appendOfficialPackages(
     state.mcpServers.push(...accepted.mcpServers);
     state.hooks.push(...accepted.hooks);
     state.hostBindings.push(...accepted.hostBindings);
+    state.agents.push(...accepted.agents);
   }
 }
 
@@ -320,11 +346,12 @@ function appendLocalPackages(
   input: BuildPluginSnapshotInput,
   state: SnapshotBuildState,
   hostVersion: string | undefined,
+  options: PluginSnapshotBuilderOptions,
 ): void {
   const sorted = [...input.localPackages].sort((left, right) =>
     normalizedPath(left.plugin.rootPath).localeCompare(normalizedPath(right.plugin.rootPath)),
   );
-  for (const entry of sorted) appendLocalPlugin(entry, input.isLocalEnabled, state, hostVersion);
+  for (const entry of sorted) appendLocalPlugin(entry, input.isLocalEnabled, state, hostVersion, options);
 }
 
 function appendLocalPlugin(
@@ -332,10 +359,21 @@ function appendLocalPlugin(
   isLocalEnabled: (canonicalRoot: string) => boolean,
   state: SnapshotBuildState,
   hostVersion: string | undefined,
+  options: PluginSnapshotBuilderOptions,
 ): void {
   const { plugin: scanned } = entry;
   const plugin = gateMiniAppEngines(scanned, hostVersion, state.diagnostics);
   const enabled = isLocalEnabled(plugin.rootPath);
+  if (options.forbiddenPluginNames?.has(normalizedSkillKey(plugin.name))) {
+    state.localPlugins.push(
+      freeze({
+        ...localProjection(plugin, entry.contentDigest, enabled),
+        unavailableReason: 'FORBIDDEN_BY_CONFIG',
+      }),
+    );
+    state.diagnostics.push(freeze({ code: 'FORBIDDEN_BY_CONFIG', pluginName: plugin.name }));
+    return;
+  }
   if (state.pluginNames.has(collisionKey(plugin.name))) {
     state.diagnostics.push(freeze({ code: 'LOCAL_PLUGIN_NAME_CONFLICT', pluginName: plugin.name }));
     return;
@@ -348,12 +386,7 @@ function appendLocalPlugin(
     ...capabilityCollisionState(state),
   });
   if (!accepted) return;
-  if (
-    plugin.skills.length === 0 &&
-    plugin.mcpServers.length === 0 &&
-    (plugin.hooks?.length ?? 0) === 0 &&
-    !plugin.miniapp
-  ) {
+  if (!hasSupportedLocalCapability(plugin)) {
     state.diagnostics.push(
       freeze({ code: 'LOCAL_PLUGIN_NO_SUPPORTED_CAPABILITY', pluginName: plugin.name }),
     );
@@ -367,6 +400,18 @@ function appendLocalPlugin(
   state.mcpServers.push(...accepted.mcpServers);
   state.hooks.push(...accepted.hooks);
   state.hostBindings.push(...accepted.hostBindings);
+  state.agents.push(...accepted.agents);
+}
+
+function hasSupportedLocalCapability(plugin: RuntimeEligibleScannedReadPluginPackage): boolean {
+  return (
+    plugin.apps.length > 0 ||
+    plugin.skills.length > 0 ||
+    plugin.mcpServers.length > 0 ||
+    (plugin.hooks?.length ?? 0) > 0 ||
+    (plugin.agents?.length ?? 0) > 0 ||
+    Boolean(plugin.miniapp)
+  );
 }
 
 function localProjection(
@@ -375,6 +420,7 @@ function localProjection(
   enabled: boolean,
 ): PluginSnapshotLocalProjection {
   return freeze({
+    id: freeze({ name: plugin.name, marketplace: LOCAL_PLUGIN_MARKETPLACE }),
     name: plugin.name,
     ...(plugin.displayName ? { displayName: plugin.displayName } : {}),
     ...(plugin.version ? { version: plugin.version } : {}),
@@ -414,6 +460,7 @@ function acceptPackageCapabilities(input: PackageCapabilityAcceptanceInput):
       mcpServers: PluginSnapshotMcpServer[];
       hooks: NonNullable<ReadPluginPackage['hooks']>[number][];
       hostBindings: DesktopTurnHostBinding[];
+      agents: DesktopTurnPluginAgent[];
     }
   | undefined {
   const { plugin } = input;
@@ -430,7 +477,7 @@ function acceptPackageCapabilities(input: PackageCapabilityAcceptanceInput):
   const pluginKey = collisionKey(plugin.name);
   input.pluginNames.add(pluginKey);
   if (!input.includeRuntimeCapabilities) {
-    return { skills: [], mcpServers: [], hooks: [], hostBindings: [] };
+    return { skills: [], mcpServers: [], hooks: [], hostBindings: [], agents: [] };
   }
   const skills = acceptPackageSkills(input);
   return {
@@ -438,6 +485,48 @@ function acceptPackageCapabilities(input: PackageCapabilityAcceptanceInput):
     mcpServers: acceptPackageServers(input),
     hooks: [...(plugin.hooks ?? [])],
     hostBindings: acceptHostBindings(input, skills),
+    agents: (input.plugin.agents ?? []).map((agent) => turnPluginAgent(input, agent)),
+  };
+}
+
+function turnPluginAgent(
+  input: PackageCapabilityAcceptanceInput,
+  agent: PluginAgent,
+): DesktopTurnPluginAgent {
+  const { plugin } = input;
+  return freeze({
+    scopedName: agent.scopedName,
+    pluginName: plugin.name,
+    agentName: agent.name,
+    sourceFormat:
+      agent.sourceFormat === 'MINIMAX' ? 'minimax' : '\u0063\u006c\u0061\u0075\u0064\u0065',
+    origin: input.sourceKind,
+    packageDigest: input.packageContentDigest,
+    pluginRoot: plugin.rootPath,
+    description: agent.description,
+    ...(agent.displayName ? { displayName: agent.displayName } : {}),
+    systemPrompt: agent.systemPrompt,
+    ...(agent.model ? { model: agent.model } : {}),
+    ...(agent.effort ? { effort: agent.effort } : {}),
+    ...(agent.contextWindow === undefined ? {} : { contextWindow: agent.contextWindow }),
+    ...(agent.maxOutputTokens === undefined ? {} : { maxOutputTokens: agent.maxOutputTokens }),
+    ...turnPluginAgentSelectors(agent),
+    declaredMcpServers: freeze(plugin.mcpServers.map((server) => server.name)),
+  } satisfies DesktopTurnPluginAgent);
+}
+
+function turnPluginAgentSelectors(
+  agent: PluginAgent,
+): Pick<
+  DesktopTurnPluginAgent,
+  'tools' | 'disallowedTools' | 'mcpServers' | 'skills' | 'extensionSkills'
+> {
+  return {
+    ...(agent.tools === undefined ? {} : { tools: agent.tools }),
+    ...(agent.disallowedTools === undefined ? {} : { disallowedTools: agent.disallowedTools }),
+    ...(agent.mcpServers === undefined ? {} : { mcpServers: agent.mcpServers }),
+    ...(agent.skills === undefined ? {} : { skills: agent.skills }),
+    ...(agent.extensionSkills === undefined ? {} : { extensionSkills: agent.extensionSkills }),
   };
 }
 
@@ -517,9 +606,15 @@ function acceptPackageSkills(input: PackageCapabilityAcceptanceInput): PluginSki
 }
 
 function acceptPackageServers(input: PackageCapabilityAcceptanceInput): PluginSnapshotMcpServer[] {
+  const pluginId: PluginId =
+    input.sourceKind === 'official'
+      ? { name: input.plugin.name, marketplace: OFFICIAL_PLUGIN_MARKETPLACE }
+      : { name: input.plugin.name, marketplace: LOCAL_PLUGIN_MARKETPLACE };
   return input.plugin.mcpServers.map((server) =>
     freeze({
       pluginName: input.plugin.name,
+      pluginId: freeze({ ...pluginId }),
+      ...(input.plugin.displayName ? { pluginDisplayName: input.plugin.displayName } : {}),
       source: input.plugin.source,
       packageContentDigest: input.packageContentDigest,
       server,
@@ -539,10 +634,7 @@ function enabledProjection(plugin: ReadPluginPackage): PluginSnapshotEnabledProj
     ...(plugin.iconPath ? { iconPath: plugin.iconPath } : {}),
     ...(plugin.darkIconPath ? { darkIconPath: plugin.darkIconPath } : {}),
     source: plugin.source,
-    appProviders:
-      plugin.source === 'OFFICIAL'
-        ? freeze([...new Set(plugin.apps.map((app) => app.provider))])
-        : freeze([]),
+    appProviders: freeze([...new Set(plugin.apps.map((app) => app.provider))]),
   });
 }
 

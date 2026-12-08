@@ -38,7 +38,6 @@ export interface RouteContextHostHandle {
   emitBusEvent(type: string, payload: Record<string, unknown>): void;
   publishGlobalEvent: GlobalEventPublisher;
   getSessionById(sessionId: string): Promise<unknown>;
-  getRuntimeOwnerKind?(): string;
 
   agentRuntimePort: LocalAgentRuntimePort;
 
@@ -173,9 +172,10 @@ export function buildQuestionnaireServiceDeps(
     enumerable: true,
     get: () => questionnaireRequestAdmissionBindings.get(host),
   });
-  // Process-local questionnaire facades can be created before the Plan owner
-  // initializes and binds its handler. Keep both callbacks late-bound so every
-  // runtime owner observes the same binding regardless of startup order.
+  // Long-lived facades (Electron/TUI/CLI/app-server peripheral questionnaires)
+  // are assembled before Plan registers its owner. Resolve both the handler and
+  // its recovery hook at use time so a live reply reaches the owning workflow
+  // instead of waiting for startup reconciliation.
   Object.defineProperties(deps, {
     ownedActionHandler: {
       enumerable: true,

@@ -1680,7 +1680,7 @@
     "packages/local-runtime-v2/src/infra/db/migrations/runtime/migration-0001-runtime-v2-baseline.ts",
     "packages/local-runtime-v2/src/infra/db/migrations/runtime/migration-0003-add-scheduler-generation.ts",
     "packages/local-runtime-v2/src/infra/db/migrations/runtime/migration-0026-add-cron-execution-fields.ts",
-    "packages/local-runtime-v2/src/infra/db/migrations/runtime/migration-0054-create-ppt-preview.ts",
+    "packages/local-runtime-v2/src/infra/db/migrations/runtime/migration-0078-repair-ppt-preview-version-collision.ts",
     "packages/local-runtime-v2/src/infra/db/migrations/session/migration-0006-create-session-storage.ts",
     "packages/local-runtime-v2/src/infra/db/migrations/session/migration-0006-frozen-sql-contract-v1.ts",
     "packages/local-runtime-v2/src/infra/db/migrations/session/migration-0006-session-storage-ddl.ts",

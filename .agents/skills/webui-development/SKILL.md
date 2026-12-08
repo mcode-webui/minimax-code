@@ -63,9 +63,11 @@ and [Guardrails](references/guardrails.md) state those rules and their escape ha
 ## What you may change, and what you may not
 
 - **Vendored source stays vendored.** `third_party/pi-mono` and `third_party/sandbox-runtime` carry their
-  own licenses; do not modify them to make a check pass, and do not add their test suites to this
-  distribution's verification (`pnpm verify` does not run them). [`AGENTS.md`](../../../AGENTS.md#boundaries)
-  states the boundary.
+  own licenses. Their test suites are not part of this distribution's verification today; adding them is a
+  verification change of its own through `scripts/verify.mjs`, not a side effect of a product change. As
+  [Vendored source](../../../docs/repository-map-detail.md#vendored-source) states, `third_party/` is not
+  ours to reshape: a change there is a change to a vendored dependency, which does not belong in a product
+  change.
 - **Generated files are never hand-edited.** [`AGENTS.md`](../../../AGENTS.md#generated-files) names the
   generated files, their regeneration commands and the check that catches drift; regenerate and commit the
   result.

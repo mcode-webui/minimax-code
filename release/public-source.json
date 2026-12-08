@@ -6746,6 +6746,7 @@
     "scripts/source-candidate.mjs",
     "scripts/source-inventory.mjs",
     "scripts/verify-cli-release.mjs",
+    "scripts/verify-mcp-http-discovery.mjs",
     "scripts/verify-webui-package.mjs",
     "scripts/verify.mjs",
     "test-vectors/plugins/content-digest-v1.expected.json",

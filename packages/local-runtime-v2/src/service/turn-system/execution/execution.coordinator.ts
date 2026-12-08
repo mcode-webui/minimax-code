@@ -236,9 +236,6 @@ async function runHost(
 }
 
 async function settleAgentTurn(
-  ...args: Parameters<typeof settleAgentTurnOriginal>
-) { return settleAgentTurnOriginal(...args); }
-async function settleAgentTurnOriginal(
   options: ExecutionCoordinatorOptions,
   turn: AcceptedAgentTurn,
   request: Parameters<AgentHost['run']>[0]['request'],

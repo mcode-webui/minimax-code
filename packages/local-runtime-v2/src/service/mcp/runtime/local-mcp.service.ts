@@ -82,8 +82,12 @@ import { LocalMcpSettingsError } from '../errors.js';
 
 /**
  * The turn's tool-discovery budget for a remote (non-stdio) server.
+ *
+ * A cold remote handshake (connect + initialize + tools/list) routinely takes
+ * 1–3.5 s and can be slower behind proxies or OAuth, so the default matches the
+ * stdio budget. `MCODE_MCP_REMOTE_DISCOVERY_TIMEOUT_MS` overrides it.
  */
-export const TURN_DISCOVERY_TIMEOUT_MS = 2_000;
+export const TURN_DISCOVERY_TIMEOUT_MS = 30_000;
 
 /**
  * The turn's tool-discovery budget for a stdio server.
@@ -106,12 +110,16 @@ export function resolveTurnDiscoveryTimeoutMs(input: {
   readonly turnStdioDiscoveryTimeoutMs?: number;
   readonly turnDiscoveryTimeoutMs?: number;
 }): number {
-  const turnDiscoveryTimeoutMs = input.turnDiscoveryTimeoutMs ?? TURN_DISCOVERY_TIMEOUT_MS;
-  if (input.transportType !== 'stdio') return turnDiscoveryTimeoutMs;
+  // A host-configured budget wins over the environment, and the environment
+  // wins over the build default. The stdio server's own budget wins over the
+  // shared one, because starting a process is the slow part.
+  if (input.transportType !== 'stdio') {
+    return input.turnDiscoveryTimeoutMs ?? remoteDiscoveryTimeoutFromEnv();
+  }
   return (
     input.turnStdioDiscoveryTimeoutMs ??
     input.turnDiscoveryTimeoutMs ??
-    TURN_STDIO_DISCOVERY_TIMEOUT_MS
+    stdioDiscoveryTimeoutFromEnv()
   );
 }
 

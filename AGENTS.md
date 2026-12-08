@@ -7,6 +7,9 @@ read `docs/` before a change. Two entries cut across the six: [`docs/README.md`]
 know the question and not the page, and [`CONTEXT.md`](CONTEXT.md) before you name a concept that may
 already have a definition.
 
+For any development change, open [`.agents/skills/webui-development/SKILL.md`](.agents/skills/webui-development/SKILL.md)
+first: it routes to the owning package guide and the document that owns the question.
+
 ## How to load the documentation
 
 | Altitude | Entry point | Read it when |

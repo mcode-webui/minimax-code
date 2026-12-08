@@ -7,11 +7,11 @@ description: Develop and change code across the MiniMax Code repository — WebU
 
 This repository is the reviewed public source projection of an internal monorepo, not an ordinary
 workspace: every published file is listed in `release/public-source.json`, and upstream changes arrive
-through a three-way merge (`docs/release/source-sync.md`), so moving or renaming a file is a cost at the
-next synchronization. This skill is a map, not a specification — the repository documents below are the
-authority, and its scope is the whole repository. The directory keeps the historical name
-`webui-development` so the inventory and tree do not move; the description above, not the directory,
-defines what it covers.
+through a three-way merge ([`docs/release/source-sync.md`](../../../docs/release/source-sync.md)), so
+moving or renaming a file is a cost at the next synchronization. This skill is a map, not a
+specification — the repository documents below are the authority, and its scope is the whole repository.
+The directory keeps the historical name `webui-development` so the inventory and tree do not move; the
+description above, not the directory, defines what it covers.
 
 Locate the repository from the working directory; paths are repository-relative, except a short
 `src/...` in a table row or bullet that has just named its package. Inspect HEAD and dirty files before
@@ -26,34 +26,34 @@ not prove ownership.
 
 | Question | Document |
 | --- | --- |
-| What this repository refuses to do; the principle boundaries | root `AGENTS.md` (`## Boundaries`) |
-| Whether a term already has a definition | `CONTEXT.md` |
-| Where code lives, which edges are legal, which module owns a directory | `docs/repository-map.md`, then `docs/repository-map-detail.md`, then `packages/<package>/docs/architecture/{design,module-map,boundaries}.md` |
-| How a page is written, placed, linked and registered | `docs/contribute/documentation-maintenance.md` |
-| What may be published, and how upstream changes arrive | `docs/release/publication-authorization.md`, `docs/release/source-sync.md`, `CONTRIBUTING.md` |
-| WebUI ownership, loopback service and architecture | `packages/webui/AGENTS.md`, `packages/webui/docs/README.md` |
-| TUI, headless exec and ACP | `packages/tui/AGENTS.md` |
-| The V2 harness host and the in-process product entry | `packages/local-runtime-v2/AGENTS.md` |
-| V1 host facilities below the harness | `packages/local-runtime/AGENTS.md` |
+| What this repository refuses to do; the principle boundaries | [`AGENTS.md`](../../../AGENTS.md#boundaries) (`## Boundaries`) |
+| Whether a term already has a definition | [`CONTEXT.md`](../../../CONTEXT.md) |
+| Where code lives, which edges are legal, which module owns a directory | [`docs/repository-map.md`](../../../docs/repository-map.md), then [`docs/repository-map-detail.md`](../../../docs/repository-map-detail.md), then the package's `docs/architecture/` (`design.md`, `module-map.md`, `boundaries.md`) |
+| How a page is written, placed, linked and registered | [`docs/contribute/documentation-maintenance.md`](../../../docs/contribute/documentation-maintenance.md) |
+| What may be published, and how upstream changes arrive | [`docs/release/publication-authorization.md`](../../../docs/release/publication-authorization.md), [`docs/release/source-sync.md`](../../../docs/release/source-sync.md), [`CONTRIBUTING.md`](../../../CONTRIBUTING.md) |
+| WebUI ownership, loopback service and architecture | [`packages/webui/AGENTS.md`](../../../packages/webui/AGENTS.md), [`packages/webui/docs/README.md`](../../../packages/webui/docs/README.md) |
+| TUI, headless exec and ACP | [`packages/tui/AGENTS.md`](../../../packages/tui/AGENTS.md) |
+| The V2 harness host and the in-process product entry | [`packages/local-runtime-v2/AGENTS.md`](../../../packages/local-runtime-v2/AGENTS.md) |
+| V1 host facilities below the harness | [`packages/local-runtime/AGENTS.md`](../../../packages/local-runtime/AGENTS.md) |
 
 ## Which package owns the change, and how to change it
 
 | Area | Where a change goes | Read |
 | --- | --- | --- |
-| `packages/webui` | Browser client and loopback service: `src/client/` (features, ui, projection, application, bindings), `src/server/`, `src/runtime/`, `src/shared/` | `packages/webui/AGENTS.md`, `packages/webui/docs/README.md` |
-| `packages/tui` | Terminal, headless exec and ACP: `src/cli/`, `src/tui/`, `src/headless/`, `src/acp/`, `src/runtime/` | `packages/tui/AGENTS.md` |
-| `packages/local-runtime` | V1 host facilities — sessions, stores, turns, tools, permissions, skills, channels, schedules: `src/api/`, `src/<domain>/`, `src/persistence/` | `packages/local-runtime/AGENTS.md` |
-| `packages/local-runtime-v2` | In-process product entry: `src/local/`, `src/application/`, `src/service/`, `src/infra/` | `packages/local-runtime-v2/AGENTS.md` |
-| `packages/agent-modules/*` | background-task, context-manager, conversation-contract, cron, goal, mcp, permission, plugin-hooks, runaway-guard, session-report, skills, system-reminder: `packages/agent-modules/<module>/src/` | root `AGENTS.md` |
-| Shared and support packages | `packages/{protocol,config,shared,oauth-core,oauth-lease-protocol,browser-core,browser-extension,mcode-tools-host,agent-core,agent-runtime,agent-tools,agent-extension}/`: change `src/`, and the `exports` too when the package declares them | root `AGENTS.md` |
-| `packages/code-acp` | Standalone `npx` launcher (`acp.js`); it is not a workspace package, so it is not built, type-checked or bundled here | `packages/code-acp/README.md`, `docs/repository-map-detail.md` |
-| `release/` | Machine-read contracts: `extraction.json` (source baseline and package scope), `public-source.json` (published files), `dependency-licenses.json`; change the declaration, then regenerate what reads it | root `AGENTS.md`, `docs/release/source-sync.md` |
-| `schemas/`, `test-vectors/`, `tools/` | Plugin format: JSON Schemas in `schemas/plugins/`, digest and path vectors in `test-vectors/plugins/`, validator in `tools/plugins/validate-plugin.mjs`; change them together | `docs/product/plugins/package-format-v1.md` |
-| `examples/` | Runnable example projects, each with its own `README.md` and, where present, tests | that example's `README.md` |
-| `scripts/` | Build and verification tooling: `scripts/*.mjs`; shared constants in `scripts/lib/` | root `AGENTS.md` |
-| `test/` | Repository-level `node:test` suites and `test/vitest-suites.json` | root `AGENTS.md` |
-| `docs/` | Contributor and product documentation: `docs/**/*.md` | `docs/contribute/documentation-maintenance.md` |
-| `.agents/skills/` | Contributor workflows: `SKILL.md` and `references/` | `CONTRIBUTING.md` |
+| `packages/webui` | Browser client and loopback service: `src/client/` (features, ui, projection, application, bindings), `src/server/`, `src/runtime/`, `src/shared/` | [`packages/webui/AGENTS.md`](../../../packages/webui/AGENTS.md), [`packages/webui/docs/README.md`](../../../packages/webui/docs/README.md) |
+| `packages/tui` | Terminal, headless exec and ACP: `src/cli/`, `src/tui/`, `src/headless/`, `src/acp/`, `src/runtime/` | [`packages/tui/AGENTS.md`](../../../packages/tui/AGENTS.md) |
+| `packages/local-runtime` | V1 host facilities — sessions, stores, turns, tools, permissions, skills, channels, schedules: `src/api/`, `src/<domain>/`, `src/persistence/` | [`packages/local-runtime/AGENTS.md`](../../../packages/local-runtime/AGENTS.md) |
+| `packages/local-runtime-v2` | In-process product entry: `src/local/`, `src/application/`, `src/service/`, `src/infra/` | [`packages/local-runtime-v2/AGENTS.md`](../../../packages/local-runtime-v2/AGENTS.md) |
+| `packages/agent-modules/*` | background-task, context-manager, conversation-contract, cron, goal, mcp, permission, plugin-hooks, runaway-guard, session-report, skills, system-reminder: `packages/agent-modules/<module>/src/` | [`AGENTS.md`](../../../AGENTS.md) |
+| Shared and support packages | `packages/{protocol,config,shared,oauth-core,oauth-lease-protocol,browser-core,browser-extension,mcode-tools-host,agent-core,agent-runtime,agent-tools,agent-extension}/`: change `src/`, and the `exports` too when the package declares them | [`AGENTS.md`](../../../AGENTS.md) |
+| `packages/code-acp` | Standalone `npx` launcher (`acp.js`); it is not a workspace package, so it is not built, type-checked or bundled here | [`packages/code-acp/README.md`](../../../packages/code-acp/README.md), [`docs/repository-map-detail.md`](../../../docs/repository-map-detail.md) |
+| `release/` | Machine-read contracts: `extraction.json` (source baseline and package scope), `public-source.json` (published files), `dependency-licenses.json`; change the declaration, then regenerate what reads it | [`AGENTS.md`](../../../AGENTS.md), [`docs/release/source-sync.md`](../../../docs/release/source-sync.md) |
+| `schemas/`, `test-vectors/`, `tools/` | Plugin format: JSON Schemas in `schemas/plugins/`, digest and path vectors in `test-vectors/plugins/`, validator in `tools/plugins/validate-plugin.mjs`; change them together | [`docs/product/plugins/package-format-v1.md`](../../../docs/product/plugins/package-format-v1.md) |
+| `examples/` | Runnable example projects, each with its own `README.md` and, where present, tests | [`examples/`](../../../examples/) (each project's `README.md`) |
+| `scripts/` | Build and verification tooling: `scripts/*.mjs`; shared constants in `scripts/lib/` | [`AGENTS.md`](../../../AGENTS.md) |
+| `test/` | Repository-level `node:test` suites and `test/vitest-suites.json` | [`AGENTS.md`](../../../AGENTS.md) |
+| `docs/` | Contributor and product documentation: `docs/**/*.md` | [`docs/contribute/documentation-maintenance.md`](../../../docs/contribute/documentation-maintenance.md) |
+| `.agents/skills/` | Contributor workflows: `SKILL.md` and `references/` | [`CONTRIBUTING.md`](../../../CONTRIBUTING.md#local-validation) |
 
 Implement through the owner and the seam that already exists. For WebUI, keep business state with its
 application owner, treat `.public` modules as visibility rather than authority, and render the shared
@@ -63,52 +63,46 @@ and [Guardrails](references/guardrails.md) state those rules and their escape ha
 ## What you may change, and what you may not
 
 - **Vendored source stays vendored.** `third_party/pi-mono` and `third_party/sandbox-runtime` carry their
-  own licenses. Their test suites are not part of this distribution's verification (`pnpm verify` does not
-  run them); do not modify them to make a check pass.
-- **Generated files are never hand-edited.** `release/public-source.json` (`node scripts/source-inventory.mjs
-  --write`, checked by `pnpm check:source`); the `tsconfig.standalone.json` `paths` block (`pnpm
-  gen:tsconfig`, checked by `pnpm check:tsconfig`); `packages/webui/docs/verification/coverage-review.md`
-  (`pnpm coverage:review`, checked by `pnpm test:release-tools`).
-- **Register, do not restate, the single sources of truth.** `release/extraction.json` (package scope),
-  `release/public-source.json` (published files), `scripts/lib/retired-sources.mjs` (retired paths),
-  `scripts/lib/module-map-scopes.mjs` (module maps), `test/vitest-suites.json` (test grouping) and
-  `scripts/lib/package-exports.mjs` (package exports) are enforced by `check:source`, `check:module-map`
-  and `check:tsconfig`. Add the entry there instead of writing a second list.
+  own licenses; do not modify them to make a check pass, and do not add their test suites to this
+  distribution's verification (`pnpm verify` does not run them). [`AGENTS.md`](../../../AGENTS.md#boundaries)
+  states the boundary.
+- **Generated files are never hand-edited.** [`AGENTS.md`](../../../AGENTS.md#generated-files) names the
+  generated files, their regeneration commands and the check that catches drift; regenerate and commit the
+  result.
+- **Register, do not restate, the single sources of truth.** [`AGENTS.md`](../../../AGENTS.md#single-sources-of-truth)
+  names each declaration, what consumes it and the check that enforces it; add the entry there instead of
+  writing a second list.
 - **Respect the publication boundary.** Do not reference internal hosts, generated IDL or private
   services; do not restore a retired source path; do not commit account data, sessions, logs, credentials
-  or real user content. `check:source` catches known patterns only and does not replace publication review.
-- **Branches and history.** Do not push to the default branch; use a feature branch and pull request
-  (`CONTRIBUTING.md`). Never merge internal Git history or cherry-pick internal commits
-  (`docs/release/source-sync.md`).
+  or real user content. [`AGENTS.md`](../../../AGENTS.md#boundaries) owns the rule; `check:source` catches
+  known patterns only and does not replace publication review.
+- **Branches and history.** Use a feature branch and pull request; do not push to the default branch and
+  never merge internal Git history or cherry-pick internal commits.
+  [`CONTRIBUTING.md`](../../../CONTRIBUTING.md) and
+  [`docs/release/source-sync.md`](../../../docs/release/source-sync.md) own the process.
 - **Language.** Documentation and commit messages are English; localized product strings and bundled
-  runtime prompts keep the language their behavior requires (`CONTRIBUTING.md`).
+  runtime prompts keep the language their behavior requires
+  ([`CONTRIBUTING.md`](../../../CONTRIBUTING.md#documentation-language)).
 
 ## How to change each kind
 
-- **A WebUI feature or surface** — add the role directories under `packages/webui/src/client/features/<business>/` and wire them in the client; a wire operation edits `packages/webui/src/shared/operation-names.ts`, its server descriptor under `packages/webui/src/server/operation/` with the binding in `bind-handlers.ts`, and `packages/webui/src/runtime/port.ts` (`packages/webui/AGENTS.md`).
-- **A TUI/CLI/ACP behavior** — a subcommand goes in `packages/tui/src/cli/program.ts` with its options in `packages/tui/src/cli/contract.ts`; a runtime call is a method on `packages/tui/src/runtime/port.ts` implemented in `packages/tui/src/runtime/adapter.ts`.
-- **A host facility or session/store change** — add the service in `packages/local-runtime/src/<domain>/`, record durable facts on the session ledger through `packages/local-runtime/src/sessions/writer/`, and put a new table or migration in `packages/local-runtime/src/persistence/` with its role in `sqlite-table-roles.ts`.
-- **A V2 local application change** — change the client DTO in `packages/local-runtime-v2/src/local/host-contract.ts`, the use case in `packages/local-runtime-v2/src/application/`, or the service in `packages/local-runtime-v2/src/service/<system>/`, and register it in `packages/local-runtime-v2/src/services.ts`.
-- **A new agent module** — add `packages/agent-modules/<module>/` and register it like a new workspace package.
-- **A new workspace package** — add it to `pnpm-workspace.yaml` and to `packageRoots` in `release/extraction.json`, then run `pnpm gen:tsconfig` and `node scripts/source-inventory.mjs --write`.
-- **A new or changed package export** — edit `package.json` `exports`, then run `pnpm gen:tsconfig` and commit the mapping.
-- **A new Vitest file** — add its path to the appropriate group in `test/vitest-suites.json`; never hard-code a Vitest path in `package.json` or the config.
-- **A new verification gate** — add a step to `scripts/verify.mjs`, with `platforms` when it cannot run everywhere; do not add steps to the workflow file.
-- **A new package architecture map** — declare its root and aggregates in `scripts/lib/module-map-scopes.mjs`, add `docs/architecture/{design,boundaries,module-map}.md` with an `AGENTS.md` beside them, and link the map from that guide.
-- **A plugin format change** — update `schemas/plugins/`, `test-vectors/plugins/` and `tools/plugins/validate-plugin.mjs` together; `pnpm check:source` re-validates the published contract, and `node tools/plugins/validate-plugin.mjs <plugin-dir>` checks a manifest against it (`docs/product/plugins/`).
-- **An example change** — edit `examples/<name>/`; each example is a standalone walkthrough with its own `README.md` and is not part of the workspace build.
-- **A new documentation page** — follow `docs/contribute/documentation-maintenance.md`: place it at its altitude, link relatively, register it in the owning index, then run `pnpm check:doc-links`.
-- **A contributor workflow or skill change** — edit `.agents/skills/<name>/SKILL.md`, update the table in `CONTRIBUTING.md`, and change the source of truth it acts on in the same change.
+- **A WebUI feature or surface** — add the role directories under `packages/webui/src/client/features/<business>/` and wire them in the client; a wire operation edits `packages/webui/src/shared/operation-names.ts`, its server descriptor under `packages/webui/src/server/operation/` with the binding in `bind-handlers.ts`, and `packages/webui/src/runtime/port.ts`. Start at the [WebUI guide](../../../packages/webui/AGENTS.md).
+- **A TUI/CLI/ACP behavior** — a subcommand goes in `packages/tui/src/cli/program.ts` with its options in `packages/tui/src/cli/contract.ts`; a runtime call is a method on `packages/tui/src/runtime/port.ts` implemented in `packages/tui/src/runtime/adapter.ts`. Start at the [TUI guide](../../../packages/tui/AGENTS.md).
+- **A host facility or session/store change** — start from the entry the change touches: the service under `packages/local-runtime/src/<domain>/`, the session writer under `packages/local-runtime/src/sessions/writer/`, or the persistence layer under `packages/local-runtime/src/persistence/`. A new table or migration, if the change needs one, declares its role in `sqlite-table-roles.ts`; do not add a service, ledger write or table the change does not require. Start at the [V1 host guide](../../../packages/local-runtime/AGENTS.md).
+- **A V2 local application change** — change the client DTO in `packages/local-runtime-v2/src/local/host-contract.ts`, the use case in `packages/local-runtime-v2/src/application/`, or the service in `packages/local-runtime-v2/src/service/<system>/`; a new service also registers in `packages/local-runtime-v2/src/services.ts`. Start at the [V2 harness guide](../../../packages/local-runtime-v2/AGENTS.md).
+- **A new agent module** — add `packages/agent-modules/<module>/` and register it through the workspace-package steps in [`AGENTS.md`](../../../AGENTS.md#common-changes).
+- **A plugin format change** — update `schemas/plugins/`, `test-vectors/plugins/` and `tools/plugins/validate-plugin.mjs` together; `pnpm check:source` re-validates the published contract, and `node tools/plugins/validate-plugin.mjs <plugin-dir>` checks a manifest ([plugin format](../../../docs/product/plugins/package-format-v1.md)).
+- **A workspace package, package export, Vitest file, verification gate, architecture map, documentation page or contributor skill** — follow the owning steps in [`AGENTS.md`](../../../AGENTS.md#common-changes), [`CONTRIBUTING.md`](../../../CONTRIBUTING.md#local-validation) and [`docs/contribute/documentation-maintenance.md`](../../../docs/contribute/documentation-maintenance.md); this skill routes to those steps rather than restating them.
 
 ## Run only relevant verification
 
 Select the smallest checks that cover the changed files and behavior. The gate map is
-`packages/webui/docs/verification/gates.md` for WebUI and the package `AGENTS.md` *Verification* sections
-for the rest; the repository-wide selection and reporting rules are
-[testing-workflow](../testing-workflow/SKILL.md), and `pnpm verify --list` prints every profile.
-`scripts/ci-changes.mjs` defines the docs-only profile — Markdown under `docs/`, `README.md`,
-`README_ZH.md`, `CONTRIBUTING.md`, the PR template, and PNG, JPEG, SVG, GIF or MP4 directly under
-`docs/assets/` — and anything outside that list gets the full profile.
+[`packages/webui/docs/verification/gates.md`](../../../packages/webui/docs/verification/gates.md) for
+WebUI and the package guides' *Verification* sections for the rest; the repository-wide selection and
+reporting rules are [testing-workflow](../testing-workflow/SKILL.md), and `pnpm verify --list` prints
+every profile. [`scripts/ci-changes.mjs`](../../../scripts/ci-changes.mjs) decides which profile a change
+gets: read its list there, and assume the full profile for anything it does not classify as
+documentation-only.
 
 Do not default to `pnpm verify` or full suites, do not repeat a passing check for unchanged inputs, and
 never weaken or skip a gate. The latest direct user instruction overrides older repository or skill

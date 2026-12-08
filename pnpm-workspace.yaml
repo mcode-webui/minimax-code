@@ -49,6 +49,10 @@ allowBuilds:
   protobufjs: false
 
 overrides:
+  # The reviewed WebUI visual baselines were captured with Playwright 1.63's
+  # Chromium; keep the browser revision the snapshots were taken with.
+  '@playwright/test': 1.63.0
+  playwright: 1.63.0
   react: 18.3.1
   react-dom: 18.3.1
   '@modelcontextprotocol/sdk>@hono/node-server': 2.0.12

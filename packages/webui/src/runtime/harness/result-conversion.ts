@@ -57,7 +57,7 @@ import type {
 } from "../../shared/contracts/session.js";
 
 type RuntimeResult<K extends keyof CliService> = Awaited<
-  ReturnType<CliService[K]>
+  ReturnType<Extract<NonNullable<CliService[K]>, (...args: never[]) => unknown>>
 >;
 type RuntimeSession = RuntimeResult<"listSessions">["sessions"][number];
 type RuntimeChildSession =

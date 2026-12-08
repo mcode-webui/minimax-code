@@ -49,6 +49,17 @@ export const WEBUI_SESSION_FACT_TYPES = [
   "agent.updated",
   "rotation.completed",
   "content.retry.exceeded",
+  // Upstream host facts that the WebUI receives and deliberately leaves to the
+  // client route named in the session-fact decoder's unapplied list.
+  "permission.ask",
+  "permission.resolved",
+  "questionnaire.ask",
+  "questionnaire.dismiss",
+  "questionnaire.state",
+  "questionnaire.superseded",
+  "content.review.slow",
+  "turn.prompt_suggestion.generated",
+  "turn.prompt_suggestion.status",
 ] as const satisfies readonly WebuiSessionFactType[];
 
 export type WebuiSessionFactType = Exclude<HostPublishedEventType,

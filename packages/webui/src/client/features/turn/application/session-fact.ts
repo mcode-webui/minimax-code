@@ -77,6 +77,15 @@ export const WEBUI_SESSION_FACTS_NOT_APPLIED = [
   { type: "agent.updated", why: "same: the name a session shows is patched by the session's own fact" },
   { type: "rotation.completed", why: "credential rotation is the account owner's concern and invalidates its own reads" },
   { type: "content.retry.exceeded", why: "a content retry limit is turn progress; the turn's failure path settles it" },
+  { type: "permission.ask", why: "a permission prompt is an RPC the WebUI answers on its own channel; the event is the TUI/desktop projection" },
+  { type: "permission.resolved", why: "same decision arrives through the permission RPC result the WebUI already applies" },
+  { type: "questionnaire.ask", why: "the WebUI answers questionnaires through the questionnaire RPC, and the ask event has no session fact to render" },
+  { type: "questionnaire.dismiss", why: "dismissal is the RPC's own settlement; no session fact changes" },
+  { type: "questionnaire.state", why: "questionnaire state is read on demand by the panel, not patched into a session fact" },
+  { type: "questionnaire.superseded", why: "a superseded ask is replaced by the next RPC reply; the rail renders no questionnaire fact" },
+  { type: "content.review.slow", why: "a slow review is turn progress, owned by the turn's own event stream" },
+  { type: "turn.prompt_suggestion.generated", why: "the suggestion is read with the composer on demand; it is not a session fact" },
+  { type: "turn.prompt_suggestion.status", why: "same: suggestion status is composer state, not session lifecycle" },
 ] as const satisfies readonly WebuiUnappliedSessionFact[];
 
 /** One catalogue fact this client receives and deliberately does not apply. */

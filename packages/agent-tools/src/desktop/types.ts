@@ -353,6 +353,8 @@ export type LocalBrowserToolAction =
   | 'mark_tab'
   | 'show_tab'
   | 'release_tab'
+  /** Leave a tab this turn opened and return to the one that opened it. */
+  | 'return_to_previous_tab'
   | 'back'
   | 'forward'
   | 'reload'

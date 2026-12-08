@@ -5,7 +5,15 @@ export const HOST_PUBLISHED_EVENT_TYPES = [
   "agent.created",
   "agent.updated",
   "content.retry.exceeded",
+  "content.review.slow",
   "message.rewind",
+  "permission.ask",
+  "permission.resolved",
+  "questionnaire.ask",
+  "questionnaire.dismiss",
+  "questionnaire.state",
+  "questionnaire.superseded",
+  "rotation.completed",
   "session.abort",
   "session.compaction.completed",
   "session.compaction.failed",
@@ -23,6 +31,8 @@ export const HOST_PUBLISHED_EVENT_TYPES = [
   "session.start",
   "session.title_updated",
   "session.visibility_updated",
+  "turn.prompt_suggestion.generated",
+  "turn.prompt_suggestion.status",
 ] as const;
 
 export type HostPublishedEventType = (typeof HOST_PUBLISHED_EVENT_TYPES)[number];

@@ -21,7 +21,10 @@ import type { NativeDesignExecution } from "@mavis/local-runtime-v2/process-loca
  * shapes, and a copy of them here is a copy that drifts. The four provider mutations all
  * use it, on the declaration the adapter forwards to.
  */
-export type WebuiHostRequest<M extends keyof CliService> = Parameters<CliService[M]>[0];
+export type WebuiHostRequest<M extends keyof CliService> = Parameters<
+  Extract<NotNull<CliService[M]>, (...args: never[]) => unknown>
+>[0];
+type NotNull<T> = T extends null | undefined ? never : T;
 
 import type {
   WebuiSessionListRequest,

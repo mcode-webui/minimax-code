@@ -92,10 +92,16 @@ export const EXPECTED_TABLES = {
     'status',
     'created_at_ms',
     'execution_claimed_at_ms',
+    // ADR 0027 R4: the runtime-owner identity that claimed the run.
+    'owner_instance_id',
     'delivered_at_ms',
     'failed_at_ms',
     'error_code',
     'error',
+    'delivery_input_json',
+    'retry_at_ms',
+    'retry_attempt',
+    'scheduled_for_ms',
   ],
   local_runtime_plugin_official_state: [
     'principal_id',

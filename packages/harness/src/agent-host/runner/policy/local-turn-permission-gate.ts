@@ -687,8 +687,6 @@ export class LocalTurnPermissionGate {
       });
       return undefined;
     }
-    const miniAppBlock = await this.resolveMiniAppApproval(input, request);
-    if (miniAppBlock) return miniAppBlock;
     const approval = await this.requestApproval(input, request, decision);
     if (approval === CONFIRMATION_UNAVAILABLE) return this.confirmationUnavailable(input, request);
     if (approval === 'deny') {

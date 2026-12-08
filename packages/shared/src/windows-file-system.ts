@@ -57,7 +57,7 @@ export async function retryWindowsFileSystemOperationAsync<T>(
     try {
       return await operation();
     } catch (error) {
-      if (platform !== 'win32' || attempt >= retries || !isRetryableWindowsFileError(error)) {
+      if (platform !== 'win32' || attempt >= retries || !isRetryableWindowsFileError(error, platform)) {
         throw error;
       }
       await wait(retryDelayMs * (attempt + 1));

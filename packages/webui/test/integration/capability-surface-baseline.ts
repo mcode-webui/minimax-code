@@ -26,6 +26,15 @@
  *
  * A different configuration has a different surface; this one is the contract.
  *
+ * BUILTIN TOOLS NOW ARRIVE THROUGH `tool_search`
+ * ----------------------------------------------
+ * Upstream 0.8.x moved several builtin tools into namespaces behind the
+ * `tool_search` catalog. `mavis` and `memory` are no longer table-level tools;
+ * the model reaches them through `tool_search`, and the surface shows
+ * `tool_search` itself. `self_reminder` joined the table with the Cron
+ * namespace. This snapshot records that reviewed surface: a tool that moves
+ * into or out of the catalog shows up here as a diff.
+ *
  * THREE BUILT-IN SKILLS ARE DELIBERATELY ABSENT
  * ---------------------------------------------
  * They are gated by conditions this configuration does not meet, so they are
@@ -77,13 +86,12 @@ export const CAPABILITY_SURFACE_BASELINE: CapabilitySurfaceBaseline = {
     "get_goal",
     "glob",
     "grep",
-    "mavis",
     "mcp__capability-fixture__capability_probe",
     "mcp_invoke",
-    "memory",
     "miniapp",
     "read",
     "request_feature_enable",
+    "self_reminder",
     "skill",
     "task",
     "task_append",
@@ -91,6 +99,7 @@ export const CAPABILITY_SURFACE_BASELINE: CapabilitySurfaceBaseline = {
     "task_query",
     "task_stop",
     "todowrite",
+    "tool_search",
     "update_goal",
     "web_fetch",
     "web_search",

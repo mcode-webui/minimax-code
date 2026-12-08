@@ -16,7 +16,7 @@ import type { SessionFrame } from '../../../src/service/session-system/index.js'
 import {
   LocalTurnPermissionGate,
   type LocalTurnPermissionApprovalOwner,
-} from '../../../src/service/turn-system/agent-host/runner/policy/local-turn-permission-gate.js';
+} from '@mavis/harness';
 import {
   MiniAppAgentError,
   type MiniAppAgentGateway,

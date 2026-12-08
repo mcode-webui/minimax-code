@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   LocalTurnPermissionGate,
   type LocalTurnPermissionDecisionSource,
-} from '../../../src/service/turn-system/agent-host/runner/policy/local-turn-permission-gate.js';
+} from '@mavis/harness';
 
 const SESSION_LINEAGE_MINIAPP = { miniApp: true } as const;
 const SESSION_LINEAGE_ORDINARY = { miniApp: false, parentSessionId: null } as const;

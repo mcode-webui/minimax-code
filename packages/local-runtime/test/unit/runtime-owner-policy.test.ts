@@ -463,7 +463,7 @@ describe('resolveRuntimeOwnerPolicy', () => {
 describe('review-found defects', () => {
   it('resolveAgentPromptSurface honours the resolved cell for a webui owner', async () => {
     const { resolveAgentPromptSurface } = await import(
-      '../../../local-runtime-v2/src/service/turn-system/agent-host/preparation/agent-prompt-surface.js'
+      '@mavis/harness'
     );
     const policy = policyFor({
       kind: 'webui',

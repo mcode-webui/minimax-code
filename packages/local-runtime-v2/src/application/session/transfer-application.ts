@@ -389,7 +389,9 @@ function toCanonicalSnapshot(snapshot: SessionTransferSnapshot): SessionHistoryS
     fileName: snapshot.fileName,
     revision: snapshot.revision,
     records: snapshot.records.map(toCanonicalEnvelope),
-    entries: snapshot.records.map((record) => canonicalHistoryRecordEntry(toCanonicalEnvelope(record))),
+    entries: snapshot.records.map((record) =>
+      canonicalHistoryRecordEntry(toCanonicalEnvelope(record)),
+    ),
   };
 }
 

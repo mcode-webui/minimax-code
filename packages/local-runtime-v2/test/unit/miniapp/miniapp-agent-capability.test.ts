@@ -6,8 +6,8 @@ import type { ExtensionAPI, ModelContextAssemblyCtx } from '@mavis/agent-runtime
 import type { RuntimeTool } from '@mavis/agent-core/tools';
 
 import { resolveRuntimeMiniAppOptions } from '../../../src/service/miniapp/composition.js';
-import { resolveAgentPromptSurface } from '../../../src/service/turn-system/agent-host/preparation/agent-prompt-surface.js';
-import { resolveMiniAppTurnAvailable } from '../../../src/service/turn-system/agent-host/preparation/config/local-agent-config-builder.js';
+import { resolveAgentPromptSurface } from '@mavis/harness';
+import { resolveMiniAppTurnAvailable } from '../../../src/service/turn-system/agent-host/preparation/local-agent-config-builder.js';
 
 /**
  * The Mini App tool reaches the model through the host extension, so whether

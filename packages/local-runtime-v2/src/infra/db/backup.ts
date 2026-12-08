@@ -155,7 +155,12 @@ export interface DatabaseBackupRetentionResult {
 export async function createDatabaseBackupIfPending(
   options: CreateDatabaseBackupOptions,
 ): Promise<DatabaseBackupResult> {
-  const campaign = options.campaign;
+  // Legacy callers state only that a migration is pending; the campaign facts
+  // are what the sidecar records, so synthesize one rather than skipping the
+  // backup the caller asked for.
+  const campaign =
+    options.campaign ??
+    (options.pending === true ? { appliedMaxVersion: 0, pendingVersions: [0] } : undefined);
   if (!campaign) return { created: false };
 
   const createdAtMs = Date.now();

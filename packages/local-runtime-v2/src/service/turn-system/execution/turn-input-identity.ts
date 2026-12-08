@@ -223,6 +223,11 @@ function commonHostRequest(input: TurnExecutionSubmission) {
         }
       : {}),
     genuineUserQueryText: input.genuineUserQueryText,
+    // A trusted per-Turn capability restriction travels with the request the
+    // AgentHost assembles the tool catalog from.
+    ...('capabilitySelection' in input && input.capabilitySelection
+      ? { capabilitySelection: input.capabilitySelection }
+      : {}),
     ...(input.inputSafetyDecision ? { inputSafetyDecision: input.inputSafetyDecision } : {}),
     ...(input.requiresInputReview ? { requiresInputReview: true as const } : {}),
     ...(input.clientIntent ? { clientIntent: input.clientIntent } : {}),

@@ -15,6 +15,7 @@ import {
 } from '@mavis/conversation-contract';
 import {
   isCommandLineRuntimeOwner,
+  resolveRuntimeOwnerPolicy,
   type RuntimeOwnerPolicy,
 } from '@mavis/local-runtime';
 import { COMPUTER_USE_TOOL_NAMES } from '../../service/computer-use/index.js';
@@ -594,26 +595,36 @@ function profileRequest(
   appMode: SessionRecord['appMode'] | undefined,
 ) {
   const configuredCapabilities = config.agents?.default;
-  const capabilities = options.ownerPolicy.execution.mavisFeatureBundle
+  // Direct test callers may build options without the composition root's resolved
+  // policy; derive the same cells rather than reading through undefined.
+  const policy =
+    options.ownerPolicy ??
+    resolveRuntimeOwnerPolicy({
+      kind: options.runtimeOwnerKind,
+      cliEmbedded: false,
+      electronHost: false,
+      capabilityProfile: undefined,
+    });
+  const capabilities = policy.execution.mavisFeatureBundle
     ? configuredCapabilities
     : {
         ...configuredCapabilities,
         features: { ...configuredCapabilities?.features, mavis: false },
       };
   return {
-    promptProfile: options.ownerPolicy.execution.promptProfile,
+    promptProfile: policy.execution.promptProfile,
     appMode: appMode ?? session.appMode ?? 'coding',
     capabilities,
     // Same two-part gate as profile-source.ts: the owner-kind half preserves today's
     // answer, the policy half makes an unrecognised owner fail closed. Moving one copy
     // without the other is the bug this pair already caused once.
     memoryEnabled:
-      options.ownerPolicy.execution.memoryFeature &&
+      policy.execution.memoryFeature &&
       !isCommandLineRuntimeOwner(options.runtimeOwnerKind) &&
       !isMemoryV2Enabled(config.memory) &&
       config.memory?.enabled,
     cronEnabled:
-      options.ownerPolicy.wiring.cronService &&
+      policy.wiring.cronService &&
       !isCommandLineRuntimeOwner(options.runtimeOwnerKind),
     dataDirToken: config.dataDir,
   };

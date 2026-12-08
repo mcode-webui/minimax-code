@@ -87,12 +87,19 @@ export async function initializeDatabase(options: {
   try {
     const backupStartedAtMs = Date.now();
     const appliedMaxVersion = applied.size > 0 ? Math.max(...applied) : 0;
+    // The cron claim-owner repair is a pending migration of its own (version 54):
+    // it changes the schema, so the campaign backup has to cover it even when no
+    // versioned migration is pending.
+    const campaignPendingVersions =
+      claimOwnerRepairPending && !pendingVersions.includes(54)
+        ? [...pendingVersions, 54].sort((left, right) => left - right)
+        : pendingVersions;
     const backup = await createDatabaseBackupIfPending({
       database: options.database,
       dataDir: options.dataDir,
-      pending: pendingVersions.length > 0 || claimOwnerRepairPending,
-      ...(pendingVersions.length > 0
-        ? { campaign: { appliedMaxVersion, pendingVersions } }
+      pending: campaignPendingVersions.length > 0,
+      ...(campaignPendingVersions.length > 0
+        ? { campaign: { appliedMaxVersion, pendingVersions: campaignPendingVersions } }
         : {}),
     });
     const backupMs = Math.max(0, Date.now() - backupStartedAtMs);

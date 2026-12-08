@@ -250,7 +250,14 @@ describe("SessionTransferApplication.write", () => {
 
     await app.write({ targetSessionId: "mvs_dst", file: exported });
     const staged = stageFork.mock.calls[0]?.[0] as { snapshots: unknown[] };
-    expect(staged.snapshots).toEqual([SNAPSHOT]);
+    // The transfer file keeps the wire shape; the history writer additionally
+    // receives the record identities the staged snapshot holds.
+    expect(staged.snapshots).toEqual([
+      {
+        ...SNAPSHOT,
+        entries: [{ messageId: "msg-0", turnId: "turn-0", role: "user" }],
+      },
+    ]);
   });
 
   it("keeps a snapshot file name to its last segment", async () => {

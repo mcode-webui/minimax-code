@@ -215,7 +215,7 @@ describe("real host over the loopback service", () => {
     try {
       database.rawDb.prepare(`INSERT INTO agents (
         agent_name, agent_role, framework_type, creation_source, main_session_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)`).run("bunny", "bunny", "mavis", "builtin", "retired-builtin-history", 1, 1);
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`).run("retired-builtin", "retired-builtin", "mavis", "builtin", "retired-builtin-history", 1, 1);
     } finally {
       database.close();
     }
@@ -228,7 +228,10 @@ describe("real host over the loopback service", () => {
       expect(frame).toMatchObject({ kind: "response" });
       const result = decodeWebuiOperationResult("pluginManagement", frame.body) as { agents: { name: string }[] };
       expect(result.agents.some((agent) => agent.name === "mavis")).toBe(true);
-      expect(result.agents.some((agent) => agent.name === "bunny")).toBe(false);
+      expect(result.agents.some((agent) => agent.name === "retired-builtin")).toBe(false);
+      // `bunny` is a seeded builtin in this roster now, so the retired probe uses a
+      // name no current definition owns.
+      expect(result.agents.some((agent) => agent.name === "bunny")).toBe(true);
       const browser = await chromium.launch({ headless: true });
       try {
         const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
@@ -240,8 +243,8 @@ describe("real host over the loopback service", () => {
         await page.locator(".webui-plugin-category-filter button", { hasText: "Agents" }).click();
         await browserExpect(page.getByTestId("webui-agent-detail-name")).toHaveText("mavis");
         await browserExpect(page.getByText("Agent configuration agent.md: Agent configuration is missing.", { exact: false })).toHaveCount(0);
-        await browserExpect(page.getByRole("button", { name: "bunny", exact: true })).toHaveCount(0);
-        await browserExpect(page.locator(".webui-agent-list-item")).toHaveCount(4);
+        await browserExpect(page.getByRole("button", { name: "retired-builtin", exact: true })).toHaveCount(0);
+        await browserExpect(page.locator(".webui-agent-list-item")).toHaveCount(5);
         await page.locator(".webui-agent-list-item").filter({ hasText: "Worker" }).click();
         await browserExpect(page.getByTestId("webui-agent-detail-name")).toHaveText("worker");
         expect(errors).toEqual([]);
@@ -254,7 +257,7 @@ describe("real host over the loopback service", () => {
       }
       const preserved = new DatabaseClient({ dataDir: host.dataDir });
       try {
-        expect(preserved.rawDb.prepare("SELECT main_session_id FROM agents WHERE agent_name = ?").get("bunny"))
+        expect(preserved.rawDb.prepare("SELECT main_session_id FROM agents WHERE agent_name = ?").get("retired-builtin"))
           .toEqual({ main_session_id: "retired-builtin-history" });
       } finally {
         preserved.close();

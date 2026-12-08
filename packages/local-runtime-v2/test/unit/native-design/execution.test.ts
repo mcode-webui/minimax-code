@@ -3,7 +3,7 @@ import { Registry, type TurnAssemblyCtx, type ToolExecutionContext } from "@mavi
 import { createNativeDesignControlExtension } from "../../../src/application/agent/design-control-extension.js";
 import { createNativeDesignExecution } from "../../../src/application/agent/native-design-execution.js";
 import { HostConnectorGateway } from "../../../src/service/host-connector-system/gateway.js";
-import { narrowProfile } from "../../../src/service/turn-system/agent-host/preparation/config/local-agent-config-builder.js";
+import { narrowProfile } from "../../../src/service/turn-system/agent-host/preparation/local-agent-config-builder.js";
 import type { LocalAgentExecutionProfile } from "../../../src/service/turn-system/index.js";
 import type { NativeDesignExecution } from "../../../src/local/design-host-contract.js";
 

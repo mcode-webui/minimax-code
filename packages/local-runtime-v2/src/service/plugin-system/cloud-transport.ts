@@ -120,7 +120,7 @@ export class PluginSystemCloudTransport {
       const route = buildRoute(request.path, request.query);
       const publicParams = buildPublicParams({
         now,
-        appVersion: this.appVersionOf(),
+        appVersion: request.appVersion ?? this.appVersionOf(),
         userId: currentAuth?.realUserID,
       });
       const signedPath = appendQuery(route, publicParams);
@@ -426,6 +426,17 @@ function assertBusinessSuccess(payload: unknown): void {
   const status = readNumber(base, 'status_code', 'statusCode');
   if (status !== undefined && status !== 0) {
     const statusMessage = base.status_message ?? base.statusMessage;
+    if (status === CLIENT_VERSION_REJECTED_STATUS) {
+      throw new PluginSystemCloudTransportError(
+        CLIENT_VERSION_REJECTED,
+        'Plugin System Cloud rejected the declared client version',
+        undefined,
+        {
+          statusCode: status,
+          ...(typeof statusMessage === 'string' ? { statusMessage } : {}),
+        },
+      );
+    }
     throw new PluginSystemCloudTransportError(
       'BUSINESS_ERROR',
       'Plugin System Cloud request was rejected',

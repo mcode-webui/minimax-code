@@ -174,9 +174,11 @@ describe("Agent management roster", () => {
     const { repository, database } = await createRepository();
     const service = createTestAgentService({ repository });
     await service.ensureBuiltinRows();
+    // `bunny` joined the seeded roster in 0.8.x, so the retired probe uses a
+    // builtin name no current definition owns.
     await repository.insert({
-      name: "bunny",
-      agentRole: "bunny",
+      name: "retired-builtin",
+      agentRole: "retired-builtin",
       creationSource: "builtin",
       rootSessionId: "retired-builtin-history",
       createdAtMs: 1,
@@ -192,21 +194,21 @@ describe("Agent management roster", () => {
     for (const include of ["identity,persona,system_prompt,model", "identity,persona,system_prompt", "identity,model", "identity"]) {
       const result = await management.listAgents({} as never, { include, limit: 100 });
       expect(result.agents.map((agent) => agent.name).sort()).toEqual([
-        "custom-survivor", "explore", "mavis", "verifier", "worker",
+        "bunny", "custom-survivor", "explore", "mavis", "verifier", "worker",
       ]);
       if (include.includes("system_prompt")) {
         expect(result.agents.find((agent) => agent.name === "custom-survivor")?.systemPrompt).toBe("Custom prompt");
       }
     }
     expect(database.rawDb.prepare("SELECT * FROM agents ORDER BY agent_name").all()).toEqual(before);
-    await expect(repository.get("bunny")).resolves.toMatchObject({ rootSessionId: "retired-builtin-history" });
+    await expect(repository.get("retired-builtin")).resolves.toMatchObject({ rootSessionId: "retired-builtin-history" });
   });
 
   it("keeps a genuine Custom Agent with the same name as a retired Builtin", async () => {
     const { repository } = await createRepository();
     const service = createTestAgentService({ repository });
-    await service.create({ name: "bunny", systemPrompt: "Custom bunny prompt" });
-    await expect(service.list()).resolves.toContainEqual(expect.objectContaining({ name: "bunny", creationSource: "manual" }));
+    await service.create({ name: "retired-builtin", systemPrompt: "Custom retired-builtin prompt" });
+    await expect(service.list()).resolves.toContainEqual(expect.objectContaining({ name: "retired-builtin", creationSource: "manual" }));
   });
 });
 

@@ -49,17 +49,6 @@ export const WEBUI_SESSION_FACT_TYPES = [
   "agent.updated",
   "rotation.completed",
   "content.retry.exceeded",
-  // Upstream host facts that the WebUI receives and deliberately leaves to the
-  // client route named in the session-fact decoder's unapplied list.
-  "permission.ask",
-  "permission.resolved",
-  "questionnaire.ask",
-  "questionnaire.dismiss",
-  "questionnaire.state",
-  "questionnaire.superseded",
-  "content.review.slow",
-  "turn.prompt_suggestion.generated",
-  "turn.prompt_suggestion.status",
 ] as const satisfies readonly WebuiSessionFactType[];
 
 export type WebuiSessionFactType = Exclude<HostPublishedEventType,
@@ -87,4 +76,16 @@ export const WEBUI_NON_CATALOGUE_SESSION_EVENTS = [
   { type: "session.error", handledBy: "turn/application/effect-reducer" },
   { type: "session.queue.updated", handledBy: "turn/application/event-coordinator" },
   { type: "session.discovered", handledBy: "the runtime's own session index, not the wire catalogue" },
+  // Upstream host facts that are not session lifecycle. Permission and
+  // questionnaire asks reach the WebUI as RPCs, not through the turn event
+  // route; prompt-suggestion and slow-review facts belong to the composer.
+  { type: "permission.ask", handledBy: "the permission RPC channel, not the wire catalogue" },
+  { type: "permission.resolved", handledBy: "the permission RPC result, not the wire catalogue" },
+  { type: "questionnaire.ask", handledBy: "the questionnaire RPC channel, not the wire catalogue" },
+  { type: "questionnaire.dismiss", handledBy: "the questionnaire RPC result, not the wire catalogue" },
+  { type: "questionnaire.state", handledBy: "the questionnaire panel's own read, not the wire catalogue" },
+  { type: "questionnaire.superseded", handledBy: "the questionnaire RPC result, not the wire catalogue" },
+  { type: "content.review.slow", handledBy: "turn/application/effect-reducer" },
+  { type: "turn.prompt_suggestion.generated", handledBy: "turn/application/effect-reducer" },
+  { type: "turn.prompt_suggestion.status", handledBy: "turn/application/effect-reducer" },
 ] as const satisfies readonly WebuiNonCatalogueSessionEvent[];

@@ -101,18 +101,14 @@ export class QuestionnaireGenericReplyLifecycle {
         sessionId: record.sessionId,
         error: err instanceof Error ? err.message : String(err),
       });
-      const recoverOwnedAction = this.ownedActionRecovery(ownedAction);
-      if (recoverOwnedAction) {
-        recoverOwnedAction(record.requestId);
-      } else {
-        throw new LocalQuestionnaireError(
-          503,
-          'QUESTIONNAIRE_CONTINUATION_NOT_STARTED',
-          `Questionnaire answer was saved, but the continuation could not start: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
-        );
-      }
+      if (ownedAction) this.deps.onOwnedActionFailure?.(record.requestId);
+      throw new LocalQuestionnaireError(
+        503,
+        'QUESTIONNAIRE_CONTINUATION_NOT_STARTED',
+        `Questionnaire answer was saved, but the continuation could not start: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
     }
     if (completed && !completed.completed) {
       this.deps.emitBusEvent('questionnaire.inject_failed', {

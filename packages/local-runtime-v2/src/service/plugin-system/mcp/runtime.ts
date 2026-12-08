@@ -667,7 +667,7 @@ export class PluginMcpRuntime implements PluginMcpRuntimePort {
               poolName(entry),
               tool.name,
               toRecord(input),
-              this.connectionOverrides(entry),
+              this.mergedTokenOverrides(entry),
               signal ? { signal } : undefined,
             );
           } catch (error) {

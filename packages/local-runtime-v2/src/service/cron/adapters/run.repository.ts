@@ -29,29 +29,27 @@ export class SqliteCronRunRepository implements CronRunRepository {
     const manualRequestId = requestId === undefined ? null : text(requestId, 'requestId');
     const activeCronId = text(cronId, 'cronId');
     timestamp(createdAtMs, 'createdAtMs');
-    const activeDefinition = this.db
-      .select({
-        runId: sql<string>`${manualRunId}`.as('run_id'),
-        cronId: cronDefinitions.cronId,
-        schedulerTriggerId: sql<null>`NULL`.as('scheduler_trigger_id'),
-        manualRequestId: sql<string | null>`${manualRequestId}`.as('manual_request_id'),
-        triggerSource: sql<'manual'>`'manual'`.as('trigger_source'),
-        sessionId: sql<null>`NULL`.as('session_id'),
-        status: sql<'pending'>`'pending'`.as('status'),
-        createdAtMs: sql<number>`${createdAtMs}`.as('created_at_ms'),
-        executionClaimedAtMs: sql<null>`NULL`.as('execution_claimed_at_ms'),
-        ownerInstanceId: sql<null>`NULL`.as('owner_instance_id'),
-        deliveredAtMs: sql<null>`NULL`.as('delivered_at_ms'),
-        failedAtMs: sql<null>`NULL`.as('failed_at_ms'),
-        errorCode: sql<null>`NULL`.as('error_code'),
-        error: sql<null>`NULL`.as('error'),
-      })
+    const definition = this.db
+      .select({ cronId: cronDefinitions.cronId })
       .from(cronDefinitions)
-      .where(and(eq(cronDefinitions.cronId, activeCronId), isNull(cronDefinitions.deletedAtMs)));
-    const result = this.db.insert(cronRuns).select(activeDefinition).run();
-    if (changes(result) !== 1) {
+      .where(and(eq(cronDefinitions.cronId, activeCronId), isNull(cronDefinitions.deletedAtMs)))
+      .get();
+    if (!definition) {
       throw new CronRepositoryError('CRON_NOT_FOUND', 'Cron definition not found');
     }
+    this.db
+      .insert(cronRuns)
+      .values({
+        runId: manualRunId,
+        cronId: activeCronId,
+        schedulerTriggerId: null,
+        manualRequestId,
+        triggerSource: 'manual',
+        sessionId: null,
+        status: 'pending',
+        createdAtMs,
+      })
+      .run();
     return this.require(manualRunId);
   }
 

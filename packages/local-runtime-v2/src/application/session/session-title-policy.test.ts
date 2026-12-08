@@ -51,6 +51,9 @@ function fixture(
   }));
   const readDefinition = vi.fn(async () => options.definition);
   const policy = createSessionTitlePolicy({
+    // Production hands the composition root's owner kind; the TUI default keeps
+    // the direct-call fixture on the surface this contract was written for.
+    runtimeOwnerKind: options.runtimeOwnerKind ?? "tui",
     config: () => options.config ?? config,
     safety: new ContentSafetyService({ review }),
     readDefinition,

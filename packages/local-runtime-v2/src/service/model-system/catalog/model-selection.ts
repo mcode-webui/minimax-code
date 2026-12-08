@@ -187,14 +187,18 @@ export function resolveRequestedSessionModel(
   if (!requestedProviderId || !requestedModelId)
     throw new LocalModelProviderError(400, 'Model selection is incomplete', 'VALIDATION_ERROR');
   // A retired official model is replaced (its parameters do not carry over);
-  // anything else is created as requested and the upstream decides.
-  const outcome = resolveModelReplacement({
-    config,
-    providerId: requestedProviderId,
-    modelId: requestedModelId,
-    preset: getRuntimePresetKey(),
-    fallbacks: [fallback],
-  });
+  // anything else is created as requested and the upstream decides. The
+  // replacement is scoped to the legacy managed provider alias: an ordinary
+  // provider must fail closed against a model its route does not serve.
+  const outcome = isLegacyMinimaxProvider(config, requestedProviderId)
+    ? resolveModelReplacement({
+        config,
+        providerId: requestedProviderId,
+        modelId: requestedModelId,
+        preset: getRuntimePresetKey(),
+        fallbacks: [fallback],
+      })
+    : ({ kind: 'unavailable' } as const);
   const replaced = outcome.kind === 'replaced';
   const providerId = replaced ? outcome.model.providerId : requestedProviderId;
   const modelId = replaced ? outcome.model.modelId : requestedModelId;

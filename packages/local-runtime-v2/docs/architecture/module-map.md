@@ -91,7 +91,7 @@ row names what the system owns and the one rule that keeps it a system.
 | `infra/shutdown-diagnostics.ts` | Phase tracing for shutdown, so a close that hangs names the phase. | Diagnostics only; it decides no close order. |
 | `infra/db/` | The SQLite client, initialization and the migration runner. | The only place that opens the database. A service receives a client. |
 | `infra/db/schema/` | Drizzle table declarations. | Table shape is declared once, here. A service does not create a table at runtime. |
-| `infra/db/migrations/` | One directory per migration family: `session`, `cron`, `agent`, `miniapp`, `runtime`, `plugin`, `canvas`. | A migration is append-only. Editing a shipped migration breaks every existing data directory. |
+| `infra/db/migrations/` | One directory per migration family: `agent`, `background-task`, `canvas`, `cron`, `goal`, `memory`, `miniapp`, `plugin`, `runtime`, `session`, `share`, `skill`. | A migration is append-only. Editing a shipped migration breaks every existing data directory. |
 | `infra/runtime-owner/` | Runtime-owner identity and the rootless V2 generation switch. | Identity is resolved once per host. |
 | `infra/file/` | File helpers, including the canonical history reader. | Filesystem detail stays here; a service asks for content, not for a path convention. |
 | `infra/git/` | Git access, including the fork worktree adapter. | One git invocation path. |

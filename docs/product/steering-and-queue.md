@@ -35,5 +35,6 @@ recorded as a steered user message in the transcript.
 
 Semantics live in the turn/queue application, not in the terminal view: see
 `docs/product/tui-capabilities.md` for the command surface and the WebUI's
-transcript behavior for the same events. Tests for both paths are in the
-capability suite.
+transcript behavior for the same events. The runtime paths are covered by the
+capability suite; the WebUI queue panel is covered by the webui suite
+(`packages/webui/test/unit/queue-panel.test.ts`).

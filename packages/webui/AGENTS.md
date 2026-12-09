@@ -114,7 +114,7 @@ transition. Both rules are gates: `pnpm check:webui-motion` and `pnpm check:webu
 
 **Adding a client UI module.** A new file under `features/*/ui/`, `shell/` or the shared `ui/` must
 be classified in `scripts/lib/webui-presentation-inventory.json`: one entry with its label, whether
-it is a surface or a concern, at least one of the eight families, and one of the four dispositions.
+it is a surface or a concern, at least one of the eight families, and one of the five dispositions.
 `pnpm check:webui-presentation` fails until it is there, and reports a module whose rendered
 vocabulary changed since it was classified; record that with `--accept-review` after looking at the
 change. ADR 0028 states the obligation and its two limits.

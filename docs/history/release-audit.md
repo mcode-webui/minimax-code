@@ -2,7 +2,7 @@
 
 > Archived 2026-12-04. This audit covers the 0.3.11 TUI baseline and was performed while the repository was still private; none of its conclusions is acceptance for a current release. Current version and evidence baseline: [Source status](../release/open-source-status.md#version-and-evidence-baseline).
 
-This audit describes the historical TUI 0.3.11 baseline. The current source target is TUI 0.6.3; see [source status](../release/open-source-status.md) and [current verification status](verification.md#current-source-verification-status). The earlier pass results are not current-release acceptance. The repository boundary is documented in [Publication scope](../release/publication-authorization.md).
+This audit describes the historical TUI 0.3.11 baseline. The current source target is TUI 0.8.5; see [source status](../release/open-source-status.md) and [current verification status](verification.md#current-source-verification-status). The earlier pass results are not current-release acceptance. The repository boundary is documented in [Publication scope](../release/publication-authorization.md).
 
 Date: 2026-09-11. Scope: standalone TUI 0.3.11 source, retained capabilities, dependency provenance, Git history, and local build artifacts. Review and CI were requested before publication. GitHub was private at the time; no release or npm package was published by this audit.
 

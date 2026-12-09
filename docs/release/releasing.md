@@ -86,7 +86,7 @@ This workflow does not publish to the npm registry or change the official instal
 
 ## Source previews
 
-The current source target is MiniMax Code 0.6.3; [Source status](open-source-status.md#version-and-evidence-baseline) is the single place that states the version and evidence baseline, and this page does not carry a second copy of it. Workspace and local-build manifests remain `private: true` to prevent accidental npm publication. A source release, npm package, and installer are separate artifacts with separate verification.
+The current source target is MiniMax Code 0.8.5; [Source status](open-source-status.md#version-and-evidence-baseline) is the single place that states the version and evidence baseline, and this page does not carry a second copy of it. Workspace and local-build manifests remain `private: true` to prevent accidental npm publication. A source release, npm package, and installer are separate artifacts with separate verification.
 
 ## Prepare a release
 

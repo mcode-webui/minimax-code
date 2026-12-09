@@ -54,8 +54,11 @@ new or removed files before regenerating `release/public-source.json` with
 `node scripts/source-inventory.mjs --write`.
 
 Before opening a PR, run `pnpm verify` on the reviewed commit with a clean tracked
-working tree. Source export reads committed HEAD and rejects uncommitted tracked
-changes; report that limitation if only iteration checks are possible.
+working tree **only when that commit has changed since its last green report**; an
+unchanged commit reuses the report instead of rerunning gates. Never rerun a
+passing gate for a merge, push or another process step. Source export reads
+committed HEAD and rejects uncommitted tracked changes; report that limitation if
+only iteration checks are possible.
 
 Use `pnpm verify --list` to inspect the current platform's gates. Use the `docs`
 profile only when every changed path qualifies under `scripts/ci-changes.mjs`.
@@ -77,7 +80,8 @@ change. Add `perf:full` for performance optimizations, changes to history/token
 processing, storage, streaming or tool execution, and large runtime refactors.
 The label automatically selects the full suite and keeps it selected for later
 commits. Before merge, link a passing `performance` run with `Suite: full` for the
-latest head and intended base. Read [Performance CI](../../../docs/contribute/performance-ci.md)
+latest head and intended base; reuse a run already linked for the same head and
+base instead of dispatching another. Read [Performance CI](../../../docs/contribute/performance-ci.md)
 for evidence, limits and manual dispatch.
 
 ## Manual evidence and reporting

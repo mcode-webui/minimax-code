@@ -125,9 +125,10 @@ applicant from being treated the same way. Never write "the task is already done
 Approved. You now have the requested access.
 
 The change is expected to be scoped in an issue first, then submitted as a PR from your fork.
-Please run the verification command for the profile that covers your change
-(`pnpm verify --profile docs` for documentation) and paste the real command output into the PR
-description. Review target is 48 hours; if you have not heard back by then, ping the on-call owner.
+Please paste the verification report for the submitted revision into the PR
+description (run the profile that covers your change only if that revision has no
+report; do not rerun gates that already passed for it). `pnpm verify --profile docs`
+covers documentation. Review target is 48 hours; if you have not heard back by then, ping the on-call owner.
 ```
 
 ### Security-relevant report

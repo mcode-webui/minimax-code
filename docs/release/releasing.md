@@ -92,7 +92,7 @@ The current source target is MiniMax Code 0.8.5; [Source status](open-source-sta
 
 1. Select a reviewed commit on `main`. For shared-source updates, first complete the three-way process in [Source synchronization](source-sync.md).
 2. Review every added, changed, and removed file. Confirm that `release/public-source.json`, package licenses, `LICENSE`, `NOTICE`, and third-party notices match the selected tree.
-3. Run `pnpm verify` from a clean checkout. Require successful final-revision Source verification and Release audit checks.
+3. Run `pnpm verify` from a clean checkout (release preparation is the deliberate exception to reusing a report for unchanged inputs). Require successful final-revision Source verification and Release audit checks.
 4. Dispatch `Node compatibility` and `Source candidate` on the selected revision. Match each run to the immutable commit SHA and wait for every required platform result.
 5. Use temporary projects and synthetic inputs for any live-service checks. Record unavailable accounts or grants as NOT RUN. Confirm costs and upload scope before testing paid media, deployment, feedback, or diagnostics.
 6. Record the source commit, archive SHA-256, inventory digest, verification results, reviewer, and known limits. Keep scan reports, account data, and private review material outside the repository.

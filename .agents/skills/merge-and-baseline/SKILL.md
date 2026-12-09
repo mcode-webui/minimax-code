@@ -128,6 +128,10 @@ testing something the team does not have.
 
 ## Gates
 
+This section explains how to read a gate result; it does not ask you to re-run
+local gates before or after a merge. An existing green report for the candidate
+is the evidence.
+
 For this repo, `pnpm verify --profile platform` is what CI runs. Two known
 conditions on `webui`, both fixed by merged PRs rather than by anything local:
 

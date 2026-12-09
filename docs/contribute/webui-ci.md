@@ -94,7 +94,8 @@ Dependabot can still create dependency-update PRs; those PRs run WebUI CI.
 
 The CI scope does not remove steps from local `pnpm verify` profiles or retire
 local package commands. Run them locally when broader runtime, CLI, release or
-security validation is needed. A green WebUI CI run does not establish those
+security validation is needed; an existing green report for the same inputs is
+enough, and a merge does not require rerunning it. A green WebUI CI run does not establish those
 broader checks. The previously reported repository-history scan findings are
 outside this CI scope and have not been remediated by disabling Release audit.
 

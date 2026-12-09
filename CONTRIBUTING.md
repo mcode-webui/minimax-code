@@ -45,6 +45,12 @@ pnpm install --frozen-lockfile
 pnpm verify
 ```
 
+A commit that already has a green `pnpm verify` report for the same inputs is not
+re-verified: reuse the report. Select the profile that covers the change, and
+rerun only when the tree changed or the owner explicitly asks. Release
+preparation and CI provisioning are the deliberate exceptions; a merge, push or
+other process step is not.
+
 `pnpm verify` runs the complete local gate list. It is deliberately *not* a description of automatic CI: the only active workflows in this repository are `webui-ci.yml` and `update-visual-baselines.yml`, so a green run there does not establish the runtime, CLI, release or security checks below. [WebUI-only GitHub CI](docs/contribute/webui-ci.md#active-and-archived-workflows) is the authority on which workflows are active and which are archived, and on what the WebUI gates prove.
 
 On Linux and macOS, the verifier can run independent source checks in parallel.

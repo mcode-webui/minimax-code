@@ -67,7 +67,8 @@ Acknowledged by every Insider member before receiving a test build.
 Showcases are collected in a GitHub Discussions category of the repository.
 
 - **Threshold:** a showcase must be runnable — a repository, or a prompt that reproduces it, plus the
-  verification command. Screenshots alone are not accepted.
+  verification command (or the existing passing report for the same revision).
+  Screenshots alone are not accepted.
 - **Every showcase produces a task.** Each accepted showcase must yield at least one
   `good first issue` task, by extracting the step a newcomer could do independently. This is the point
   of the wall: a showcase that produces no task brings in visitors who find nothing to do.

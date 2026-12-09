@@ -8,7 +8,7 @@ Describe the user-visible problem and resulting behavior. Link a public issue wh
 
 ## Validation
 
-- Checks run and results (include the revision/profile where relevant):
+- Checks run and results (include the revision/profile where relevant; an existing passing report for that revision is enough — do not rerun unchanged inputs):
 - Performance: basic / `perf:full` (see [requirements](https://github.com/MiniMax-AI/minimax-code/blob/main/CONTRIBUTING.md#performance-checks)); for full coverage, link a passing run for the latest PR head and intended base:
 - NOT RUN, platform limitations and live-service boundaries:
 

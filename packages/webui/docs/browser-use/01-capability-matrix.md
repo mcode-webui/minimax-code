@@ -5,7 +5,7 @@ is:
 
 | Label | Means | Backed by |
 | --- | --- | --- |
-| `measured` | A probe observed this on the machine named in the section heading. | The record of that hand-run probe — named in the section, and **not** in this repository, see [Evidence provenance](README.md#evidence-provenance) — or `.plan/workspace-browser-tab/complete/two-page-spike.json` |
+| `measured` | A probe observed this on the machine named in the section heading. | The record of that hand-run probe — named in the section, and **not** in this repository, see [Evidence provenance](README.md#evidence-provenance) |
 | `implemented` | The source does this today. The row names the file. | The cited file in this repository |
 | `not yet measured` | An open question. Not a denial and not a promise. | Nothing — see the section that collects them |
 
@@ -312,8 +312,9 @@ of the product.
 - **The isolated surface drives one page per web tab now.** The provider resolves a target to the
   page that carries it, raises the generation per page, and routes a screencast frame by the
   envelope's session id. **What the browser itself does with two pages was measured** — see
-  [the workspace browser tab model](#the-workspace-browser-tab-model) and
-  `.plan/workspace-browser-tab/complete/two-page-spike.json`.
+  [the workspace browser tab model](#the-workspace-browser-tab-model) and the `two-page-spike.json`
+  probe that section describes. That record is not in this repository, see
+  [Evidence provenance](README.md#evidence-provenance).
 - **The isolated surface's CDP matrix was measured on Chromium only.** The probe ran against the
   bundled Chromium, not against Edge, so the isolated surface's cells describe that browser. Edge
   *was* exercised for the **extension** path — see the real-browser acceptance below — but the
@@ -377,8 +378,8 @@ tab model its own matrix. It is measured against the **isolated Chromium** — t
 programme's first slice uses — because that is the surface the repository drives itself.
 
 **Measured on the validation host.** `/usr/bin/google-chrome`, `Chrome/152.0.7977.82`, revision
-`@d04cdb24d67b081f6cf80200cfc5233f44b61109` (`two-page-spike.json` → `host.chrome`). The record is
-`.plan/workspace-browser-tab/complete/two-page-spike.json`.
+`@d04cdb24d67b081f6cf80200cfc5233f44b61109` (`two-page-spike.json` → `host.chrome`). The record is not in this repository; see
+[Evidence provenance](README.md#evidence-provenance).
 
 **Probe method.** The spike launches a real Chrome in the provider's own launch shape and speaks CDP
 through the repository's own `WebuiBrowserCdpConnection`

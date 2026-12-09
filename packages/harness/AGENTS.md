@@ -5,7 +5,8 @@ no product or host inside it. [`docs/architecture/design.md`](docs/architecture/
 kernel is; this file is how to change it. Read the design's other two facets before a structural
 change: [`module-map.md`](docs/architecture/module-map.md) (where code lives) and
 [`boundaries.md`](docs/architecture/boundaries.md) (which imports and seams are legal). The repository
-glossary is [`CONTEXT.md`](../../CONTEXT.md).
+glossary is [`CONTEXT.md`](../../CONTEXT.md), and the repository map that places this package among the
+others is [`docs/repository-map.md`](../../docs/repository-map.md).
 
 ## Read before you change
 

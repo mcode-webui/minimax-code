@@ -31,4 +31,18 @@ A bounded release update can port reviewed behavior without adopting unrelated
 runtime ownership migrations or private service integrations. Keep the existing
 three-way baseline until the entire target revision has been reviewed; record
 the selected revision, included behavior and excluded boundaries separately.
-The [0.5.5 review](../history/source-sync-0.5.5.md) is a historical example of a selective update; the 0.8.5 sync is recorded by its merge commit and `docs/history/verification.md`, and no separate 0.8.5 review page exists yet.
+The [0.5.5 review](../history/source-sync-0.5.5.md) is a historical example of a selective update. The 0.8.5 sync is recorded by its merge commit `97ae9b6fd`; no separate 0.8.5 review page or verification record exists yet.
+
+## Two sources, not one
+
+This page defines the **internal monorepo → this projection** path: reviewed
+three-way candidates, applied file by file.
+
+The **public upstream** (`MiniMax-AI/minimax-code`) is a different source. The
+0.8.5 sync arrived by merging `upstream/main` into a fork branch directly as a
+Git merge, then reconciling conflicts and regenerating
+`release/extraction.json`, `release/public-source.json` and
+`tsconfig.standalone.json`. That merge records its own conflict handling in the
+merge commit; this page does not add a second procedure for it, and no separate
+page describes that path yet. Do not use `scripts/prepare-source-sync.mjs` for
+it: that tool reads the internal source repository, not the public fork.

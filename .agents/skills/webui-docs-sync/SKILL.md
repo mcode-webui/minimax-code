@@ -43,7 +43,7 @@ Keep component standards immediately actionable: an agent adding or restyling a 
 
 For development planning, update existing approved scope, sequencing, prerequisites, open decisions and implementation status where the repository records them. Keep planned, implemented and runtime-verified states distinct. Source establishes what exists; an approved plan establishes intended work. Do not mark an unmet requirement complete because guidance now describes it, or silently rewrite an approved direction to match the implementation. Propose or request a decision when reconciliation requires choosing new scope or behavior; this sync does not authorize a new plan, product implementation or restoration of retired planning documents.
 
-Screenshots are optional supporting evidence. Do not regenerate the visual catalog merely because token or prose guidance changed. If an affected screenshot is retained as a current reference, either refresh it through an authorized capture workflow and inspect the result, or identify its dated scope. Keep capture scripts unchanged unless tooling work is separately requested.
+Screenshots are not part of this repository's development guidance: the skill routes an implementer to the shared component in `client/ui/` and to `packages/webui/docs/design/design-language.md` instead of a stored capture. Do not add product screenshots to a skill or regenerate a visual catalog. If a one-off comparison needs an image, keep it outside the repository and do not commit it.
 
 ## Completion report
 

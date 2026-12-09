@@ -114,21 +114,22 @@ Finding F7 was exactly this failure in these documents, and it is recorded in
 
 ## Evidence provenance
 
-The measurements below come from two probes written for this work and run by hand against the Chrome on
-the validation host, and from the acceptance suites that write a record as they run:
+The measurements below come from probes written for this work and run by hand against the Chrome on
+the validation host, and from the acceptance suites that assert their cases as they run:
 
 | Probe | Result | What it establishes |
 | --- | --- | --- |
 | the CDP probe, run by hand on the validation host | a record under the name the sections below cite | Which CDP commands a real Chrome accepted, whether real input and image capture work, and whether a renderer-attachment race exists |
 | the credential-store probe, run by hand on the validation host | a record under the name the sections below cite | Which OS secure credential store **the one Linux host it ran on** actually offers. Nothing about any other platform |
-| `packages/webui/test/browser/*` (Playwright) and `packages/webui/test/integration/browser-use-real-input.test.ts` (Vitest) | `.plan/browser-use/complete/*.acceptance.json` | The acceptance matrix: the browser version, the operating system, the settings and the observed result, for every surface. See [`09-acceptance-record.md`](09-acceptance-record.md) |
+| `packages/webui/test/browser/*` (Playwright) and `packages/webui/test/integration/browser-use-real-input.test.ts` (Vitest) | the accepted run, recorded in [`09-acceptance-record.md`](09-acceptance-record.md) | The acceptance matrix: the browser version, the operating system, the settings and the observed result, for every surface |
 
-`.plan/` holds the development plans, the boards and the acceptance records the suites write. It is
-**tracked in the repository**, so a ticket and the plan behind it are both readable from a worktree, and
-it is part of the public-source projection like any other tracked file. Those records therefore travel
-with the published checkout.
+The development plans, the boards and the per-run acceptance records that once lived in `.plan/` are
+no longer part of the repository. The published acceptance matrix is
+[`09-acceptance-record.md`](09-acceptance-record.md): it names the run it records, and the suites that
+produce it assert every case, so a case that stops holding fails its suite instead of leaving a stale
+row behind.
 
-The two hand-run probes are not part of that projection, and neither are the records they wrote: they
+The hand-run probes are not part of that projection, and neither are the records they wrote: they
 were run against the validation host and were never committed to this repository. What the repository
 can show is the field each value came from, and every value below names that field, so a derived number
 can be traced to the record's own key even though the record itself is not here. Re-running a probe

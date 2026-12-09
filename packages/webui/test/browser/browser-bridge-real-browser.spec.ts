@@ -15,19 +15,13 @@
 //
 // The refusal is the half that matters. A test that only proves the happy
 // path would pass against a bridge that hands its credential to anybody.
-//
-// Each case writes an acceptance record — the browser version, the operating
-// system, the settings that were in force and what was observed — because a
-// matrix written by hand drifts from what the suite did.
 
 import { rm } from "node:fs/promises";
 
 import { expect, test } from "@playwright/test";
 
-import { beginAcceptanceSuite, observeAcceptance, restoreAcceptanceRecords } from "./acceptance-record.js";
 import {
   browserVersionOf,
-  bridgeSettings,
   buildExtension,
   isBrowserInstalled,
   launchWithExtension,
@@ -50,14 +44,8 @@ const BROWSERS = [
   { channel: "msedge", surface: "edge" },
 ] as const;
 
-/** The record file this suite writes. */
-const SUITE = "real-browser";
-
 test.describe("the browser bridge, against a real browser", () => {
   test.beforeAll(async () => {
-    // The record is emptied here, at the start of the run: a run that failed
-    // during setup would otherwise leave the previous run's cases in place.
-    beginAcceptanceSuite(SUITE);
     await buildExtension();
   });
 
@@ -72,41 +60,23 @@ test.describe("the browser bridge, against a real browser", () => {
       );
       const { context, worker, extensionId, profileDir } = await launchWithExtension(channel);
       const started = await startBridge(extensionId, surface);
-      const browserVersion = browserVersionOf(context);
       try {
         // The key belongs to the surface the browser is being admitted on.
         const view = await started.bridge.readInstallationKey(surface);
         expect(view).toBeDefined();
 
-        await observeAcceptance(
-          SUITE,
-          {
-            surface,
-            browser: channel,
-            browserVersion,
-            entry: "development",
-            case: "the extension completes the handshake once it can prove the installation key",
-            settings: () => ({
-              ...bridgeSettings(started.bridge, surface, "development"),
-              build: "development",
-              extensionId,
-              installationKeyProved: true,
-            }),
-            observed: "the handshake completed and the host reported the surface connected",
-          },
-          async () => {
-            await provision(worker, context, extensionId, started.origin, view!.key);
-            await waitForConnected(started.bridge, surface, true, worker);
+        {
+          await provision(worker, context, extensionId, started.origin, view!.key);
+          await waitForConnected(started.bridge, surface, true, worker);
 
-            // The host is the authority: it is the host that decides a surface
-            // is connected, not the extension's own belief that it connected.
-            // The **matching** surface: an Edge-hosted extension has to be
-            // admitted on the Edge surface, which is a separate switch, a
-            // separate credential and a separate allowlist.
-            expect(started.bridge.snapshot().surfaces[surface].connected).toBe(true);
-            expect(started.bridge.snapshot().surfaces[surface].enabled).toBe(true);
-          },
-        );
+          // The host is the authority: it is the host that decides a surface
+          // is connected, not the extension's own belief that it connected.
+          // The **matching** surface: an Edge-hosted extension has to be
+          // admitted on the Edge surface, which is a separate switch, a
+          // separate credential and a separate allowlist.
+          expect(started.bridge.snapshot().surfaces[surface].connected).toBe(true);
+          expect(started.bridge.snapshot().surfaces[surface].enabled).toBe(true);
+        }
       } finally {
         await started.close();
         await context.close();
@@ -124,34 +94,16 @@ test.describe("the browser bridge, against a real browser", () => {
       );
       const { context, worker, extensionId, profileDir } = await launchWithExtension(channel);
       const started = await startBridge(extensionId, surface);
-      const browserVersion = browserVersionOf(context);
       try {
-        await observeAcceptance(
-          SUITE,
-          {
-            surface,
-            browser: channel,
-            browserVersion,
-            entry: "development",
-            case: "an extension that cannot prove the installation key is refused",
-            settings: () => ({
-              ...bridgeSettings(started.bridge, surface, "development"),
-              build: "development",
-              extensionId,
-              installationKeyProved: false,
-            }),
-            observed: "the host refused the extension and reported no connected surface",
-          },
-          async () => {
-            // The same extension, connected to the same host, but with no key.
-            await provision(worker, context, extensionId, started.origin, undefined);
-            await waitForConnected(started.bridge, surface, false, worker);
+        {
+          // The same extension, connected to the same host, but with no key.
+          await provision(worker, context, extensionId, started.origin, undefined);
+          await waitForConnected(started.bridge, surface, false, worker);
 
-            // It must not have been admitted, and the host must not have handed
-            // it a credential.
-            expect(started.bridge.snapshot().surfaces[surface].connected).toBe(false);
-          },
-        );
+          // It must not have been admitted, and the host must not have handed
+          // it a credential.
+          expect(started.bridge.snapshot().surfaces[surface].connected).toBe(false);
+        }
       } finally {
         await started.close();
         await context.close();
@@ -172,35 +124,16 @@ test.describe("the browser bridge, against a real browser", () => {
       // identity from the extension that proves the installation key.
       const { context, worker, extensionId, profileDir } = await launchWithExtension(channel);
       const started = await startBridge(extensionId, surface, { allowlist: "none" });
-      const browserVersion = browserVersionOf(context);
       try {
         const view = await started.bridge.readInstallationKey(surface);
         expect(view).toBeDefined();
 
-        await observeAcceptance(
-          SUITE,
-          {
-            surface,
-            browser: channel,
-            browserVersion,
-            entry: "development",
-            case: "the extension pairs with a host that was told nothing about it",
-            settings: () => ({
-              ...bridgeSettings(started.bridge, surface, "development"),
-              build: "development",
-              extensionId,
-              installationKeyProved: true,
-            }),
-            observed:
-              "the extension completed the handshake with no configured identity, and the host reported the surface connected",
-          },
-          async () => {
-            await provision(worker, context, extensionId, started.origin, view!.key);
-            await waitForConnected(started.bridge, surface, true, worker);
+        {
+          await provision(worker, context, extensionId, started.origin, view!.key);
+          await waitForConnected(started.bridge, surface, true, worker);
 
-            expect(started.bridge.snapshot().surfaces[surface].connected).toBe(true);
-          },
-        );
+          expect(started.bridge.snapshot().surfaces[surface].connected).toBe(true);
+        }
       } finally {
         await started.close();
         await context.close();
@@ -290,32 +223,14 @@ test.describe("the browser bridge, against a real browser", () => {
       // browsers have one host between them.
       expect(browsers[0]!.extensionId).toBe(browsers[1]!.extensionId);
 
-      await observeAcceptance(
-        SUITE,
-        {
-          surface: "edge and chrome",
-          browser: `${browsers[0]!.channel} and ${browsers[1]!.channel}`,
-          browserVersion: `${browsers[0]!.browserVersion} and ${browsers[1]!.browserVersion}`,
-          entry: "development",
-          case: "each browser lands on its own surface when one identity is listed on both",
-          settings: () => ({
-            ...bridgeSettings(started.bridge, "edge", "development, on both surfaces"),
-            build: "development",
-            extensionId: browsers[0]!.extensionId,
-            installationKeyProved: true,
-          }),
-          observed:
-            "both browsers were connected, each on its own surface, and each surface's provider belonged to that surface",
-        },
-        async () => {
-          // Both surfaces are connected, each by its own browser.
-          expect(started.bridge.snapshot().surfaces.edge.connected).toBe(true);
-          expect(started.bridge.snapshot().surfaces.chrome.connected).toBe(true);
-          // And neither browser was put on the other's surface.
-          expect(started.bridge.createProvider("edge")?.surface).toBe("edge");
-          expect(started.bridge.createProvider("chrome")?.surface).toBe("chrome");
-        },
-      );
+      {
+        // Both surfaces are connected, each by its own browser.
+        expect(started.bridge.snapshot().surfaces.edge.connected).toBe(true);
+        expect(started.bridge.snapshot().surfaces.chrome.connected).toBe(true);
+        // And neither browser was put on the other's surface.
+        expect(started.bridge.createProvider("edge")?.surface).toBe("edge");
+        expect(started.bridge.createProvider("chrome")?.surface).toBe("chrome");
+      }
     } finally {
       await started.close();
       for (const browser of browsers) {
@@ -323,11 +238,5 @@ test.describe("the browser bridge, against a real browser", () => {
         await rm(browser.profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }
     }
-  });
-
-  // On CI the record file is tracked and the run's own timestamps are not a
-  // source change, so the file goes back the way the checkout had it.
-  test.afterAll(() => {
-    restoreAcceptanceRecords();
   });
 });

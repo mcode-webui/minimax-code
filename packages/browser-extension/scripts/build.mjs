@@ -3,8 +3,7 @@
 // A browser extension runtime executes **JavaScript only**. The extension's
 // source is TypeScript, so loading the source directory registers a service
 // worker that then cannot run — the extension looks installed and does
-// nothing. A probe against a real Chrome showed exactly that:
-// `.plan/board/validation/extension-load-evidence.json`.
+// nothing. A probe against a real Chrome showed exactly that.
 //
 // So the source directory is not the loadable artefact. This script produces
 // `dist/`, which is:

@@ -118,5 +118,5 @@ prove the same thing and synthetic data cannot silently stand in for a real runt
 
 The exact file-by-file test map, gate split, screenshot baseline locations and scenario ownership are
 implementation details to be established from the current test inventory. They do not change the
-decisions above. The implementation must not start until the `.plan` document is reviewed for
-coverage, repository-policy compatibility and unresolved choices.
+decisions above. The implementation must not start until the implementation plan document is
+reviewed for coverage, repository-policy compatibility and unresolved choices.

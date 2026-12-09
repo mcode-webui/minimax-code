@@ -48,11 +48,13 @@ Two facts define its place in the repository:
 
 At directory level, one message into one turn:
 
-1. `api/host.ts` receives the request on the host object it composed; `api/host-route-contexts.ts`
-   resolves the session, the agent and the model for it.
+1. `api/host.ts` receives the request on the host object it composed and resolves the session, the agent
+   and the model through its composed services (`runtime/model-resolver-contract.ts` is the resolver
+   contract); `api/host-route-contexts.ts` builds the per-route plumbing contexts.
 2. `messages/queue.ts` admits the input in order; `messages/input.ts` builds the user message with its
    attachments from `messages/user-media.ts`.
-3. `api/hosted-agent-turn-lifecycle.ts` starts the turn; `agent/runtime-port.ts` is the port the turn
+3. `api/host.ts` starts the turn (`beginHostedTurn`), with the lifecycle input types declared in
+   `api/hosted-agent-turn-lifecycle.ts`; `agent/runtime-port.ts` is the port the turn
    runs an agent through, and `api/local-task-*` is how a delegated task starts a second one.
 4. The tool surface is assembled in `api/host-turn-tools.ts` from `local-native-tools.ts`,
    `skills/`, `hooks/` and the MCP capability in `runtime/mcp-capability.ts`. Every call is checked in

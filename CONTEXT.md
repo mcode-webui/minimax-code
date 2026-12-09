@@ -625,5 +625,8 @@ _Avoid_: user data, profile dir
 
 **Upstream**:
 `MiniMax-AI/minimax-code`, the reviewed public projection of an internal monorepo.
-This repository is a fork of it, and its history arrives through a three-way merge.
+This repository is a fork of it. Two sources feed the fork: the internal monorepo
+arrives through the reviewed three-way process, and the public upstream repository
+is merged directly; [Source synchronization](docs/release/source-sync.md) describes
+both.
 _Avoid_: origin, source repo, official repo

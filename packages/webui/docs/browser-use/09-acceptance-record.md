@@ -12,11 +12,9 @@ it. Nothing here is a claim about a machine other than the one named.
 
 Two tickets ask for a recorded result rather than a claim: the browser version, the operating system,
 the settings that were enabled, and what was observed. A matrix written by hand drifts from what the
-suites did, so **the suites write the record as they run** and this document is written from it.
-
-The record is written to `.plan/browser-use/complete/<suite>.acceptance.json`, which is tracked in
-the repository and part of the published source projection, so the raw record travels with this
-document. The four suites that produce it are:
+suites did, so **this document records the run the suites produced**. The per-run JSON files the
+suites once wrote under `.plan/` were removed with that directory; the rows below are the record of
+the accepted run. The four suites that produced it are:
 
 | Suite | What it drives |
 | --- | --- |
@@ -25,16 +23,11 @@ document. The four suites that produce it are:
 | `real-external` | The bridge itself — input, image, DevTools, worker termination — in the same two browsers. Playwright. |
 | `real-packaged` | The **packaged** entry: a store build's identity, and what a packaged host does with it. Playwright. |
 
-A suite **empties** its own file at the start of a run, so a re-run cannot leave a case behind from
-the previous one, a run that fails during setup leaves an empty file rather than the previous run's
-passes, and the suites cannot overwrite each other's records. A **failing** case is recorded as a
-failure before the error is re-thrown: a record that holds only the passing cases is a record of
-what was supposed to happen.
-
-The settings in a record are **read from the host** — the switch states come from the bridge's own
-snapshot — and they are read **after** the case body has run, so the record describes the state the
-observation was made in rather than the state the case started in. The two switches the bridge does
-not carry are named as such rather than guessed at.
+A **failing** case fails its suite: the suites assert each case, so a case that stops holding is a
+red run rather than a row that quietly disappears. The settings in a row are read from the host where
+the host knows them — the switch states come from the bridge's own snapshot — and they describe the
+state the observation was made in rather than the state the case started in. The two switches the
+bridge does not carry are named as such rather than guessed at.
 
 ## The run this document was written from
 
@@ -192,9 +185,8 @@ reason.
 
 The tab model ([ADR 0022](../adr/0022-webui-workspace-panel-is-a-browser-tab-strip.md)) is a second
 programme, and its acceptance is a second run: the same machine, the same installed Google Chrome, a
-different suite. Its records are written to **its own** completion directory —
-`.plan/workspace-browser-tab/complete/workspace-browser-tab.acceptance.json` — so a case from one
-programme can never be read as a case from the other.
+different suite. The suite that measured it is named below, so a case from one programme cannot be
+read as a case from the other.
 
 **The run.** `linux 7.0.0-38-generic`, Google Chrome 152.0.7977.82 (installed,
 `/usr/bin/google-chrome`), the `isolatedChromium` switch on, the Full CDP switch on, 2026-10-21. The
@@ -289,10 +281,11 @@ pnpm test:webui          # the isolated-Chromium cases (Vitest)
 pnpm test:webui-browser  # the real-browser, real-external and real-packaged cases (Playwright)
 ```
 
-Both write their records to `.plan/browser-use/complete/`. The records are tracked and published
-alongside this document; the rows above are the published copy of them.
+Both suites assert their cases, so a run that does not hold fails rather than writing a row. No
+per-run record file is tracked in this repository; the rows above are the record of the accepted
+run.
 
 A machine without the **installed** Edge cannot run the Edge cases: they are skipped with the
 reason, not failed on a browser that was never there. The bundled Chromium is installed by the
-gate itself, so the Chromium cases always run. The record names the browser each case ran in, and
-this document names the host the rows above were measured on.
+gate itself, so the Chromium cases always run. Each row names the browser its case ran in, and this
+document names the host the rows above were measured on.

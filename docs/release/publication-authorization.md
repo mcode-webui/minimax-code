@@ -8,7 +8,7 @@ This repository publishes the reviewed MiniMax Code TUI, headless CLI, ACP sourc
 - MiniMax names and the specific brand assets committed to this repository.
 - Vendored components and the model catalog under their existing terms. The repository also records pinned versions, integrity checks, and license metadata for the `mcode-tools` artifact and npm dependencies downloaded during installation or build.
 
-The boundary is decided by two machine-read files, and by nothing else: `release/extraction.json` declares `packageRoots`, which is what the build, the type-check paths, the Vitest aliases and source synchronization read, and `release/public-source.json` lists every published file. A package that is not in `packageRoots` — `packages/code-acp` is the current example — is in the tree but is not built, type-checked or bundled here. The source inventory is therefore the machine-readable boundary. Adding a path to that inventory does not replace review of its content, provenance, license, or user-data risk.
+The boundary is decided by two machine-read files, and by nothing else: `release/extraction.json` declares `packageRoots`, which is what the build, the type-check paths, the Vitest aliases and source synchronization read, and `release/public-source.json` lists every published file. A package that is not in `packageRoots` — `packages/code-acp` and `packages/code-sdk-python` are the current examples — is in the tree but is not built, type-checked or bundled here. The source inventory is therefore the machine-readable boundary. Adding a path to that inventory does not replace review of its content, provenance, license, or user-data risk.
 
 ## Excluded material
 

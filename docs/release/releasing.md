@@ -1,8 +1,9 @@
 # Releasing MiniMax Code
 
-> **Status of each channel (2026-12-04).** The automatic parts of this page are archived. The
-> `CLI release` and `Source candidate` workflows are in `.github/legacy-workflows/`, where GitHub
-> does not discover them, so no tag, push or dispatch runs them today. What still works is what runs
+> **Status of each channel (2026-12-04).** The automatic parts of this page are archived, except the
+> Python SDK workflows (`python-sdk.yml`, `python-sdk-release.yml`). The `CLI release` and
+> `Source candidate` workflows are in `.github/legacy-workflows/`, where GitHub does not discover
+> them, so no tag, push or dispatch runs them today. What still works is what runs
 > locally: `pnpm release:cli`, `pnpm package:webui-npm`, and the archive validation and packaging
 > commands below, which are ordinary scripts and do not depend on a workflow. Read every section here
 > as "how to do this deliberately", not "what happens automatically".
@@ -14,6 +15,8 @@
 | WebUI npm package, `@minimax-webui/minimax-code` | Manual: `pnpm package:webui-npm` from a reviewed revision, then the checklist | [Manual WebUI npm release checklist](../contribute/webui-ci.md#manual-webui-npm-release-checklist), [packages/webui/docs/releasing.md](../../packages/webui/docs/releasing.md) |
 | CLI GitHub release archive | Manual: `pnpm release:cli`, once the `CLI release` workflow is deliberately restored | the rest of this page |
 | Source candidate for review | Manual: dispatch the archived `Source candidate` workflow only after restoring it | this page, [Source synchronization](source-sync.md) |
+| TypeScript SDK, `@minimax-ai/code-sdk` | Manual: the checked tarball flow in `packages/code-sdk/RELEASING.md` | `packages/code-sdk/RELEASING.md` |
+| Python SDK, `minimax-code-sdk` | Tag `code-sdk-python-v*` (PyPI) or a dispatched run with the `testpypi` input | [`.github/workflows/python-sdk-release.yml`](../../.github/workflows/python-sdk-release.yml) |
 | npm registry and the official installer | Retired here. This repository does not publish either; the npm package it once published is not part of the current scope | [WebUI-only GitHub CI](../contribute/webui-ci.md#active-and-archived-workflows) |
 
 ## Tag-triggered CLI installation packages
@@ -22,16 +25,16 @@ Run the release command from a clean checkout of the latest reviewed `origin/mai
 Git and an authenticated `gh-axi` or `gh` are required:
 
 ```bash
-pnpm release:cli --version 0.4.13 --dry-run
-pnpm release:cli --version 0.4.13
+pnpm release:cli --version 0.8.6 --dry-run
+pnpm release:cli --version 0.8.6
 ```
 
 The dry run checks the starting revision, versions and remote refs without changing
 files, creating commits or pushing. The release command then:
 
-1. Creates `release/v0.4.13` from the reviewed starting commit.
+1. Creates `release/v0.8.6` from the reviewed starting commit.
 2. Bumps `package.json` and `packages/tui/package.json` together and commits them.
-3. Creates the annotated `v0.4.13` tag on that version commit.
+3. Creates the annotated `v0.8.6` tag on that version commit.
 4. Atomically pushes the release branch and tag, without pushing `main`.
 5. Opens a version PR back to `main`; merge it through the normal review process.
 
@@ -54,7 +57,7 @@ installation checks the generated `mcode` launcher, native SQLite, ripgrep, and
 the offline smoke/BYOK suites. Windows validation remains paused.
 
 Only after every installation succeeds does CI create a GitHub Release with the
-archive and its `.sha256` checksum. Tags such as `v0.4.13-rc.1` create prereleases.
+archive and its `.sha256` checksum. Tags such as `v0.8.6-rc.1` create prereleases.
 Release creation starts as a draft; assets are uploaded before it becomes public.
 Existing releases are never overwritten. If publication fails after draft
 creation, inspect the draft and workflow artifacts before deciding whether to
@@ -93,7 +96,7 @@ The current source target is MiniMax Code 0.8.5; [Source status](open-source-sta
 1. Select a reviewed commit on `main`. For shared-source updates, first complete the three-way process in [Source synchronization](source-sync.md).
 2. Review every added, changed, and removed file. Confirm that `release/public-source.json`, package licenses, `LICENSE`, `NOTICE`, and third-party notices match the selected tree.
 3. Run `pnpm verify` from a clean checkout (release preparation is the deliberate exception to reusing a report for unchanged inputs). Require successful final-revision Source verification and Release audit checks.
-4. Dispatch `Node compatibility` and `Source candidate` on the selected revision. Match each run to the immutable commit SHA and wait for every required platform result.
+4. Dispatch `Node compatibility` and `Source candidate` on the selected revision after restoring those archived workflows. Match each run to the immutable commit SHA and wait for every required platform result.
 5. Use temporary projects and synthetic inputs for any live-service checks. Record unavailable accounts or grants as NOT RUN. Confirm costs and upload scope before testing paid media, deployment, feedback, or diagnostics.
 6. Record the source commit, archive SHA-256, inventory digest, verification results, reviewer, and known limits. Keep scan reports, account data, and private review material outside the repository.
 

@@ -66,8 +66,9 @@ Even when the answer is "no", the answer is sent.
   fork and branch are still declared valid.** If the internal fix missed anything, the requester is
   invited to open a fork PR. Silently closing a contribution request because the work was done
   elsewhere is treated as a SLA breach, not as resolution.
-- Submission of a fork PR does not require collaborator access. Access is a convenience for
-  maintainers, not a precondition for contributing.
+- Pull requests are accepted from repository collaborators only; external contributors are asked to
+  open an issue first (see [Contributing](/CONTRIBUTING.md)). Do not invite a fork PR while that
+  policy is in force.
 
 ## Weekly feedback replay
 
@@ -107,8 +108,8 @@ The task you prepared for (#<n>) was completed internally by #<n> and #<n>, so t
 longer open.
 
 Your fork and branch are still valid. If you spot anything the internal fix missed or got wrong,
-please open a fork PR — no collaborator access is required to submit a fork PR, and we review it
-within 48 hours. The same applies to any other change you have prepared.
+please open an issue describing the change; pull requests are accepted from repository collaborators
+only, and we will scope the work with you (see `CONTRIBUTING.md`).
 
 If you would like to pick up a scoped task, the `good first issue` label is the canonical list:
 <label url> — items there are expected to be independently completable, with

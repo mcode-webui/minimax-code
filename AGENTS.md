@@ -26,7 +26,7 @@ says which level owns a question.
 
 ## Layout
 
-- `packages/` — first-party workspace packages. `packages/agent-modules/*` is a second level of packages, not a package itself.
+- `packages/` — first-party packages. Most are workspace members declared in `pnpm-workspace.yaml`; `packages/code-acp` and `packages/code-sdk-python` are published first-party packages outside the workspace (not built or type-checked here). `packages/agent-modules/*` is a second level of packages, not a package itself.
 - `third_party/` — vendored upstream packages (`pi-mono`, `sandbox-runtime`) with their own licenses. Their test suites are not part of this distribution's verification.
 - `release/` — machine-read release contracts. `extraction.json` pins the source baseline and package scope, `public-source.json` is the file inventory, `dependency-licenses.json` records declared dependency licenses. Build, type-check, test resolution, and source checks all read from here.
 - `docs/` — human-readable documentation and supporting media.
@@ -76,6 +76,8 @@ Adding a Vitest file: add its path to the appropriate group in `test/vitest-suit
 Adding a verification gate: add a step to `scripts/verify.mjs`, with `platforms` when it cannot run everywhere. Do not add steps to the workflow file.
 
 Adding a package architecture map: declare its root and its aggregates in `scripts/lib/module-map-scopes.mjs`, add `docs/architecture/{design,boundaries,module-map}.md` with an `AGENTS.md` beside them, and link the map from that `AGENTS.md`. `pnpm check:module-map` then holds the map to the tree in both directions. The layering these documents follow is described in `docs/repository-map.md`.
+
+Adding a published non-workspace package (the shape of `packages/code-acp` and `packages/code-sdk-python`): add the directory with its own `package.json`/manifest and `README.md`, do **not** add it to `pnpm-workspace.yaml` or to `release/extraction.json` `packageRoots` (that would build and type-check it), declare its publication boundary in `docs/release/publication-authorization.md` if it is distributed, and record its files with `node scripts/source-inventory.mjs --write`. A package inside `packageRoots` follows the workspace steps instead.
 
 ## Boundaries
 

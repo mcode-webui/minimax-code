@@ -19,14 +19,35 @@ glossary has a gap to fill here.
 **Harness layer**:
 Everything below the interface layer: the session, turn, agent and model services
 that execute work and persist it. It exposes an in-process API only; it has no
-network interface.
+network interface. "Harness host" names the package a product calls
+(`@mavis/local-runtime-v2`); "harness kernel" names the package that runs one Turn
+(`@mavis/harness`).
 _Avoid_: backend, core, engine
+
+**Harness kernel** (`@mavis/harness`):
+The host-neutral package that runs one Turn from accepted input to committed
+events: capability preparation, execution, the commit pipeline, compaction and the
+engine. Stores, models, permissions and the data directory arrive through host
+ports; the kernel imports no host or product.
+_Avoid_: harness (unqualified — the layer and the host also use the word), agent
+host as a package name
+
+**Agent host**:
+The component that admits a Turn, takes its capability lease, runs the stages and
+releases the lease when it settles. In this tree that is `LocalAgentHost` in
+`@mavis/harness`, bound to a session by the host package.
+_Avoid_: turn runner, executor (that is one stage)
 
 **Client**:
 An interface implementation that sits on the harness layer and exposes sessions to
 a person or a program. This repository ships three of them inside `packages/tui`:
 the interactive terminal (TUI), `exec` (headless), and ACP.
 _Avoid_: frontend, UI layer, app
+
+**ACP**:
+The Agent Client Protocol: a session protocol an editor speaks to the CLI, served
+by `mcode acp` (and by the standalone `@minimax-ai/code-acp` launcher). It is a
+client, not a runtime.
 
 **WebUI client**:
 The fourth client: a browser interface served by `packages/webui`, running as a
@@ -111,6 +132,12 @@ presentation surfaces without belonging to any one of them.
 _Avoid_: surface, feature, area, panel, section — each already names something else
 here
 
+**Bunny**:
+The long-horizon coordinator agent ("AI Chief") that keeps one continuous main
+conversation across delegated work, rather than scattering context across threads.
+It is an Agent persona, not a client.
+_Avoid_: orchestrator, supervisor, manager
+
 **Turn substrate**:
 The state and rules behind a running turn: its delivery identity, stream lease,
 generation fence, turn intents and active-turn read. It is part of the conversation
@@ -186,6 +213,31 @@ carries.
 _Avoid_: serialisation, shaping, mapping
 
 ### Turn lifecycle and stream mechanics
+
+**Turn**:
+One accepted unit of Agent work in a session: its input, the capability lease it
+holds, the model attempts it makes, the events it commits, and the terminal state
+it settles into. A session runs one Turn at a time; queued sends become later Turns.
+_Avoid_: request, job, task (a background task is different)
+
+**Steering**:
+Adding a person's message to a Turn that has already started, so the running Agent
+sees it instead of waiting for the next Turn. Steering has its own delivery and
+teardown rules; it is not a queued send and it is not an edit.
+_Avoid_: interrupt, injection, follow-up
+
+**Programmatic Tool Calling (PTC)**:
+A session tool-call mode in which the model writes a short script that calls tools
+inside a sandbox (`run_code`), instead of one tool call per model step. In this
+distribution it is opt-in; the default session mode is native tool calls.
+_Avoid_: tool loop, function calling, code mode
+
+**Tool search / deferred tools**:
+The mechanism that keeps a Turn's tool table small: builtin tools are namespaced
+and listed behind a `tool_search` catalog instead of all being declared at once,
+and a tool is loaded when the Agent searches for it. A deferred tool is reachable,
+not absent.
+_Avoid_: tool cache, lazy load, hidden tools
 
 **Stream lease**:
 The claim one stream attempt holds on a session's stream. Exactly one lease is live

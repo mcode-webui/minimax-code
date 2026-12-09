@@ -32,29 +32,32 @@ changing layout.** A moved file costs a conflict or an unreviewed file at the ne
 
 ## The packages
 
-Size is source files / lines of TypeScript and JavaScript, excluding `node_modules`, `dist*` and bundled
-`assets/`; the measurement command is at the end of this page.
+Size is source files / lines of TypeScript and JavaScript (the Python SDK is measured in `.py` files),
+excluding `node_modules`, `dist*` and bundled `assets/`; the measurement command is at the end of this page.
 
 | Package | Directory | What it is | Size |
 | --- | --- | --- | --- |
-| `@minimax/code` | [`packages/tui`](../packages/tui) | The `mcode` executable: interactive terminal client, `exec`, and the ACP server, over the harness it builds in process. | 527 / 177,894 |
-| `@mavis/webui` | [`packages/webui`](../packages/webui) | The browser client and the loopback service it talks to. | 1,122 / 304,319 |
-| `@mavis/local-runtime-v2` | [`packages/local-runtime-v2`](../packages/local-runtime-v2) | The harness host the products call: the service set, the client contract, the V2 data layout, and the compatibility layer over V1. | 1,039 / 276,132 |
-| `@mavis/local-runtime` | [`packages/local-runtime`](../packages/local-runtime) | The V1 host V2 wraps: sessions and their stores, turns, tools, permissions, skills, channels, schedules, storage. | 648 / 161,580 |
-| `@mavis/agent-core` | [`packages/agent-core`](../packages/agent-core) | Agent runtime contracts and the `PiTurnRunner` assembly layer. | 51 / 14,320 |
-| `@mavis/agent-runtime` | [`packages/agent-runtime`](../packages/agent-runtime) | The per-turn extension SPI, its registry, and the `assembleTurn` assembler on top of `agent-core`. | 9 / 1,417 |
-| `@mavis/agent-extension` | [`packages/agent-extension`](../packages/agent-extension) | The built-in adapters that connect the agent modules to that SPI. | 18 / 5,665 |
-| `@mavis/agent-tools` | [`packages/agent-tools`](../packages/agent-tools) | The platform-owned runtime tool definitions and their helpers. | 108 / 23,967 |
-| `@mavis/agent-modules/*` | [`packages/agent-modules`](../packages/agent-modules) | Twelve independent capabilities, each depending on `agent-core` primitives at most: `background-task`, `context-manager`, `conversation-contract`, `cron`, `goal`, `mcp`, `permission`, `plugin-hooks`, `runaway-guard`, `session-report`, `skills`, `system-reminder`. | 152 / 43,907 |
-| `@mavis/browser-core` | [`packages/browser-core`](../packages/browser-core) | The provider-neutral browser transport shared by the desktop app, the WebUI and the extension bridge. | 31 / 12,682 |
-| `@mavis/browser-extension` | [`packages/browser-extension`](../packages/browser-extension) | The Edge/Chrome extension that bridges a person's own browser to the local WebUI. | 22 / 5,594 |
-| `@mavis/config` | [`packages/config`](../packages/config) | Region, build environment and data-directory resolution. | 41 / 8,267 |
-| `@mavis/protocol` | [`packages/protocol`](../packages/protocol) | The CLI data structures and the agent configuration and event types. | 3 / 2,191 |
-| `@mavis/shared` | [`packages/shared`](../packages/shared) | Shared primitives: logging, metrics, global events, data-directory helpers. | 83 / 15,007 |
-| `@mavis/oauth-core` | [`packages/oauth-core`](../packages/oauth-core) | OAuth state, the credential store and cross-process coordination. | 16 / 2,118 |
-| `@mavis/oauth-lease-protocol` | [`packages/oauth-lease-protocol`](../packages/oauth-lease-protocol) | The credential-minimal access-token lease protocol. | 6 / 896 |
-| `@mavis/mcode-tools-host` | [`packages/mcode-tools-host`](../packages/mcode-tools-host) | The lease broker that gives a tool subprocess a short-lived token. | 9 / 1,182 |
-| `@minimax-ai/code-acp` | [`packages/code-acp`](../packages/code-acp) | A standalone launcher that runs `mcode acp`. It is **not** a workspace package: it is absent from `pnpm-workspace.yaml` and from `release/extraction.json`, so it is not built, type-checked or bundled here. | 1 / 47 |
+| `@minimax/code` | [`packages/tui`](../packages/tui) | The `mcode` executable: interactive terminal client, `exec`, and the ACP server, over the harness it builds in process. | 581 / 205,515 |
+| `@mavis/webui` | [`packages/webui`](../packages/webui) | The browser client and the loopback service it talks to. | 1,122 / 304,489 |
+| `@mavis/local-runtime-v2` | [`packages/local-runtime-v2`](../packages/local-runtime-v2) | The host the products call: the service set, the client contract, the V2 data layout, the agent-host binding and the compatibility layer over V1. | 1,551 / 380,727 |
+| `@mavis/harness` | [`packages/harness`](../packages/harness) | The agent-host kernel the V2 host binds: one Turn from preparation through execution and commit, compaction, the engine, context usage and the kernel's compute tools. | 379 / 107,502 |
+| `@mavis/local-runtime` | [`packages/local-runtime`](../packages/local-runtime) | The V1 host V2 wraps: sessions and their stores, turns, tools, permissions, skills, channels, schedules, storage. | 659 / 167,137 |
+| `@mavis/agent-core` | [`packages/agent-core`](../packages/agent-core) | Agent runtime contracts and the `PiTurnRunner` assembly layer. | 77 / 31,220 |
+| `@mavis/agent-runtime` | [`packages/agent-runtime`](../packages/agent-runtime) | The per-turn extension SPI, its registry, and the `assembleTurn` assembler on top of `agent-core`. | 11 / 1,533 |
+| `@mavis/agent-extension` | [`packages/agent-extension`](../packages/agent-extension) | The built-in adapters that connect the agent modules to that SPI. | 21 / 6,742 |
+| `@mavis/agent-tools` | [`packages/agent-tools`](../packages/agent-tools) | The platform-owned runtime tool definitions and their helpers. | 214 / 53,302 |
+| `@mavis/agent-modules/*` | [`packages/agent-modules`](../packages/agent-modules) | Twelve independent capabilities, each depending on `agent-core` primitives at most: `background-task`, `context-manager`, `conversation-contract`, `cron`, `goal`, `mcp`, `permission`, `plugin-hooks`, `runaway-guard`, `session-report`, `skills`, `system-reminder`. | 190 / 53,736 |
+| `@mavis/browser-core` | [`packages/browser-core`](../packages/browser-core) | The provider-neutral browser transport shared by the desktop app, the WebUI and the extension bridge. | 64 / 29,615 |
+| `@mavis/browser-extension` | [`packages/browser-extension`](../packages/browser-extension) | The Edge/Chrome extension that bridges a person's own browser to the local WebUI. | 26 / 8,928 |
+| `@mavis/config` | [`packages/config`](../packages/config) | Region, build environment and data-directory resolution. | 85 / 15,094 |
+| `@mavis/protocol` | [`packages/protocol`](../packages/protocol) | The CLI data structures and the agent configuration and event types. | 3 / 2,344 |
+| `@mavis/shared` | [`packages/shared`](../packages/shared) | Shared primitives: logging, metrics, global events, data-directory helpers. | 134 / 23,547 |
+| `@mavis/oauth-core` | [`packages/oauth-core`](../packages/oauth-core) | OAuth state, the credential store and cross-process coordination. | 23 / 3,852 |
+| `@mavis/oauth-lease-protocol` | [`packages/oauth-lease-protocol`](../packages/oauth-lease-protocol) | The credential-minimal access-token lease protocol. | 6 / 900 |
+| `@mavis/mcode-tools-host` | [`packages/mcode-tools-host`](../packages/mcode-tools-host) | The lease broker that gives a tool subprocess a short-lived token. | 16 / 2,858 |
+| `@minimax-ai/code-sdk` | [`packages/code-sdk`](../packages/code-sdk) | The published TypeScript SDK for driving the CLI from Node; it is a workspace member and has its own release checklist. | 24 / 4,207 |
+| `minimax-code-sdk` (Python) | [`packages/code-sdk-python`](../packages/code-sdk-python) | The published Python SDK; first-party, but outside the pnpm workspace and `release/extraction.json` `packageRoots`, so it is not built or type-checked here. | 19 `.py` / 2,632 |
+| `@minimax-ai/code-acp` | [`packages/code-acp`](../packages/code-acp) | A standalone launcher that runs `mcode acp`. It is **not** a workspace package: it is absent from `pnpm-workspace.yaml` and from `release/extraction.json`, so it is not built, type-checked or bundled here. | 1 / 1,222 |
 
 ## Which way the dependencies run
 
@@ -62,33 +65,42 @@ A workspace package is a **peer, not a layer**. Several of them are leaves that 
 others, and the products are peers of each other too. What is a layer is the direction of a given edge:
 
 ```
-@mavis/shared  @mavis/protocol  @mavis/config  @mavis/browser-core  @mavis/oauth-*  …   (leaves)
-        ▲                ▲             ▲
-        └────────────┬───┴─────────────┘
-                     │
-        @mavis/local-runtime            (the V1 host)
-                     ▲
-                     │
-        @mavis/local-runtime-v2         (the harness the products call)
-                ▲         ▲
-                │         │
-      @minimax/code    @mavis/webui     (the two in-repository products)
+      @minimax/code    @mavis/webui            (the two in-repository products)
+             │               │
+             └───────┬───────┘
+                     ▼
+        @mavis/local-runtime-v2                (the host the products call)
+             │                       │
+             ▼                       ▼
+ @mavis/local-runtime      @mavis/harness      (the V1 host / the agent-host kernel)
+             │                       │
+             └──────────┬────────────┘
+                        ▼
+   @mavis/shared  @mavis/protocol  @mavis/config  @mavis/browser-core  @mavis/oauth-*  …  (leaves)
 ```
+
+The kernel is a sibling of the V1 host, not a layer under it: `@mavis/local-runtime-v2` depends on
+both, the kernel depends on neither host, and the products reach the kernel only through V2.
 
 Read the arrows as *depends on the package below it*, and hold three rules:
 
-1. **V2 wraps V1, and V1 does not know V2.** `@mavis/local-runtime-v2` depends on
-   `@mavis/local-runtime` and re-exports part of its surface; V1 never imports V2. A facility both need
-   belongs in a workspace package below both of them.
-2. **A product depends on the harness, not on the harness's host.** `@minimax/code` and `@mavis/webui`
-   each depend on `@mavis/local-runtime-v2`; neither declares `@mavis/local-runtime`.
+1. **V2 wraps V1 and binds the kernel; neither below it knows V2.** `@mavis/local-runtime-v2`
+   depends on `@mavis/local-runtime` and `@mavis/harness`, and re-exports part of the V1 surface;
+   V1 and the kernel never import V2 or each other. A facility both hosts need belongs in a
+   workspace package below both of them.
+2. **A product depends on the V2 host, not on the kernel or V1.** `@minimax/code` and `@mavis/webui`
+   each depend on `@mavis/local-runtime-v2`; neither declares `@mavis/local-runtime` or
+   `@mavis/harness`. The "harness host" is `local-runtime-v2`; the "harness kernel" is the package
+   `@mavis/harness`.
 3. **The products do not depend on each other.** Shared behaviour goes down into a workspace package,
    never sideways between `packages/tui` and `packages/webui`.
 
-The agent platform sits beside the host rather than under the products: `agent-core` holds the
+The agent platform sits beside the hosts rather than under the products: `agent-core` holds the
 contracts, `agent-runtime` the per-turn SPI, `agent-extension` the built-in adapters, and
-`agent-tools` the tools. The twelve `agent-modules/*` packages are deliberately narrow — most depend on
-nothing, the rest on `agent-core` primitives — so a capability can be adopted without adopting a host.
+`agent-tools` the tools. The kernel consumes that platform (`@mavis/harness` depends on
+`agent-core`, `agent-runtime`, `agent-extension`, `agent-tools` and seven of the agent modules) and
+a host binds the result. The twelve `agent-modules/*` packages are deliberately narrow — most depend
+on nothing, the rest on `agent-core` primitives — so a capability can be adopted without adopting a host.
 
 ## Vendored source
 

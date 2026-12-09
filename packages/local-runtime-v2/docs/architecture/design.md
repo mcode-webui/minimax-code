@@ -59,16 +59,16 @@ The path through the directories, not a symbol-level trace:
 ```
 client call                       (CliService in local/, driven by tui or webui)
   → application/conversation      delivery, steering and queue-turn collapse
-  → service/turn-system           the turn's stages: preparation → assembly → execution
-    → agent-host                  prompt preparation, tools, history, compaction
+  → service/turn-system           the local turn binding: preparation, then the kernel
+    → @mavis/harness              the turn's stages: assembly → execution → commit
   → @mavis/agent-runtime          the agent loop over the model provider
   → service/session-system        the user message, the stream and the durable records
   → infra/db                      the write
 ```
 
-Compaction is a stage of the agent host, not a background job: it runs where the history is about to
-exceed the context, through `service/turn-system/compaction/` and the algorithm under
-`agent-host/compaction/`. A scheduled task enters through `service/cron/`, which asks the same turn
+Compaction is a stage of the turn, not a background job: it runs where the history is about to
+exceed the context, through `@mavis/harness` (`agent-host/compaction/` for the turn path and
+`compaction/` for the algorithm); this package owns only the hand-off and the persisted state. A scheduled task enters through `service/cron/`, which asks the same turn
 path to run a request; it does not have a private execution path.
 
 ## 5. Who owns what data

@@ -9,12 +9,12 @@ Install Node.js 22.19+ (22.x), 24.2+ (24.x), 25 or 26 first. npm still needs net
 access to public npm for runtime dependencies. Native dependencies can require
 Python and C/C++ build tools when no matching prebuilt binary is available.
 
-For example, for an available `v0.4.13` release:
+For example, for an available `v0.8.5` release:
 
 ```bash
-# Linux; on macOS use: shasum -a 256 -c minimax-code-0.4.13.tar.gz.sha256
-sha256sum -c minimax-code-0.4.13.tar.gz.sha256
-npm install --global ./minimax-code-0.4.13.tar.gz --registry=https://registry.npmjs.org/ --include=optional --ignore-scripts=false --allow-scripts=better-sqlite3
+# Linux; on macOS use: shasum -a 256 -c minimax-code-0.8.5.tar.gz.sha256
+sha256sum -c minimax-code-0.8.5.tar.gz.sha256
+npm install --global ./minimax-code-0.8.5.tar.gz --registry=https://registry.npmjs.org/ --include=optional --ignore-scripts=false --allow-scripts=better-sqlite3
 mcode --version
 ```
 
@@ -31,7 +31,7 @@ the package, use `npm uninstall --global @minimax-ai/code`. User data remains in
 
 ## Install from source
 
-The official CLI is available as [`@minimax-ai/code`](https://www.npmjs.com/package/@minimax-ai/code). Public npm `latest` was 0.8.5 on 2026-12-09. Follow the [official quick start](https://agent.minimax.io/docs/cli/quick-start) or the [README installation steps](../../README.md#quick-start) for the macOS / Linux / WSL installer, Windows PowerShell installer, or npm installation.
+The official CLI is available as [`@minimax-ai/code`](https://www.npmjs.com/package/@minimax-ai/code). Public npm `latest` was 0.8.5 on 2026-12-09. Follow the [official quick start](https://agent.minimax.io/docs/cli/quick-start) for the CLI artifact. This fork's own product is the WebUI: see [Install the WebUI](../../README.md#1-install-the-webui) for the `mcode-webui` package and `pnpm dev:webui`.
 
 For npm, use the command in the README: it explicitly selects the public registry, includes optional dependencies, and allows the `@minimax-ai/code` and `better-sqlite3` lifecycle scripts. SQLite is declared optional in the package metadata, but a working native SQLite binding is required at runtime. Do not omit optional dependencies or disable installation scripts. On npm versions that enforce script approvals, `--allow-scripts` grants these two packages permission without allowing every dependency script.
 
@@ -39,7 +39,7 @@ For npm, use the command in the README: it explicitly selects the public registr
 
 This guide builds the 0.8.5 source preview. Workspace and local-build manifests remain `private: true` to prevent accidental publishing, except `@minimax-ai/code-sdk`. That package is public and is published only as a checked tarball (`packages/code-sdk/RELEASING.md`); `prepublishOnly` rejects `npm publish` in the package directory. A source checkout may contain additional reviewed distribution changes; matching version strings alone do not establish byte-for-byte or build-provenance equivalence with the official npm tarball. Use the committed source revision and release receipt to identify a source build.
 
-For a source build, you need Git, Node.js 22.19+ (22.x), 24.2+ (24.x), 25, or 26, and pnpm 10.34.9. Regular CI uses Node.js 24 across Linux and macOS. The weekly and manual compatibility matrix covers Node.js 22.19.0, 24.2.0, 25, and 26 on both platforms. Windows CI and source-candidate validation are temporarily paused while their checks are made reliable. Initial installation and build require access to public npm.
+For a source build, you need Git, Node.js 22.19+ (22.x), 24.2+ (24.x), 25, or 26, and pnpm 10.34.9. The CLI CI and compatibility workflows are archived under `.github/legacy-workflows/`; the active workflows are WebUI CI, the Python SDK workflows and the visual-baseline refresh, so a pull request's checks are the WebUI ones unless a Python SDK path changes (see [WebUI-only GitHub CI](../contribute/webui-ci.md)). The archived compatibility matrix covered Node.js 22.19.0, 24.2.0, 25 and 26 on Linux and macOS. Windows CLI acceptance and source-candidate validation remain paused. Initial installation and build require access to public npm.
 
 On Windows, check out this repository on a local NTFS volume before running `pnpm install`. The repository uses pnpm workspace links for vendored packages, and those links require NTFS junctions. FAT32/exFAT volumes, network shares, and other non-local Windows volumes cannot create the required junctions. The preflight command below verifies the volume and stops with a clear message before pnpm creates workspace links; run it immediately before `pnpm install`. It queries structured volume properties through Windows PowerShell and CIM, without requiring an elevated shell or parsing localized `fsutil` output. If PowerShell or CIM is unavailable or blocked, verification fails with the query error. A local NTFS volume can still contain a cloud-synced folder, which the preflight cannot identify reliably; keep the checkout outside OneDrive, Google Drive, Dropbox, and similar synced folders.
 

@@ -33,6 +33,8 @@ suites are outside this distribution's verification.
 | Permission facade on macOS/Linux | `pnpm test:policy` |
 | Sandbox on macOS | `pnpm test:sandbox` |
 | Source-sync, workflow and release tools | `pnpm test:release-tools` |
+| TypeScript SDK | `pnpm typecheck:code-sdk`, `pnpm test:code-sdk` |
+| Python SDK | `uv run pytest`, `uv run ruff check`, `uv run mypy` under `packages/code-sdk-python/` (what `python-sdk.yml` runs) |
 | npm release archive installation | `MCODE_RELEASE_TAG=vX.Y.Z MCODE_RELEASE_ARCHIVE=/path/to/package.tar.gz pnpm verify --profile package` |
 | TUI source and test lint | `pnpm lint:tui` |
 | Types and standalone build boundary | `pnpm typecheck`, `pnpm build`, `pnpm check:standalone` |
@@ -41,8 +43,7 @@ suites are outside this distribution's verification.
 Artifact-dependent tests require a current `pnpm build`. Keep test state and
 reports outside the repository, using synthetic data and temporary directories.
 
-The declared Vitest gate runner serializes test files on Windows to limit
-filesystem contention while retaining individual test deadlines. Run the owning
+The declared Vitest gate runner serializes test files on Windows and for the `webui` suite on every platform (`--maxWorkers 1`) to limit filesystem contention while retaining individual test deadlines. The verifier runs independent source checks in parallel and, on Linux with enough CPU threads, runs WebUI Vitest beside a Playwright+CLI lane; see [CONTRIBUTING](../../../CONTRIBUTING.md#local-validation). Run the owning
 gate for platform acceptance; a direct Vitest invocation uses its default worker
 count. Full-runtime smoke children have a 30-second Windows startup budget,
 matching ACP; lightweight help and validation checks retain 15 seconds.

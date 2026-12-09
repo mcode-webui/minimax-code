@@ -94,7 +94,7 @@ The evidence column summarizes the historical TUI 0.3.11 restoration record from
 | Auto permissions | Cloud classifier restored; local rules and confirmation on failure retained | Classifier client, permission facade, and sandbox tests |
 | Model catalog | Online catalog and bundled snapshot fallback restored | Actual build boundary checks and offline startup; online catalog contents not accepted |
 | Files, shell, subagents, sessions, headless, ACP | Actual runtime retained | BYOK, file reads, session resume, ACP, sandbox, and status protocol tests |
-| Built-in skills, MCP, plugin tools | Original TUI assets and activation conditions retained | Asset build, plugin, and MCP tests; no claim that every skill has passed a real task |
+| Built-in skills, MCP, plugin tools | Original TUI assets and activation conditions retained; builtin tools are namespaced and MCP/builtin tools are discovered through the deferred `tool_search` catalog by default (see [Tool search and deferred tools](tool-search.md)) | Asset build, plugin, MCP and disclosure tests; no claim that every skill has passed a real task |
 
 ## Model request timeouts
 
@@ -103,8 +103,11 @@ the request but sends no response within 300 seconds, the attempt is aborted
 and reported as a retryable timeout, so the normal model-request retry runs
 instead of waiting for the 20-minute overall request limit. 300 seconds matches
 the transport's previous effective wait for response headers. After the first
-response event, a stream that stays silent for 300 seconds is failed the same
-way; once visible output has started, the turn fails rather than retrying.
+response event, a stream that stays silent for 1 hour is failed the same way;
+once visible output has started, the turn fails rather than retrying. The longer
+post-first-event bound covers gateways that buffer and long-thinking models;
+the transport's own 300-second body timeout still catches a fully silent
+connection.
 Override the bounds in milliseconds with `MCODE_LLM_FIRST_EVENT_TIMEOUT_MS` and
 `MCODE_LLM_STREAM_IDLE_TIMEOUT_MS`; `0` disables a bound. Embedding hosts can
 also set `firstEventTimeoutMs` and `streamIdleTimeoutMs` per model. The timeout error names
@@ -139,12 +142,12 @@ remains available at any time. Apply changes by restarting MCode.
 
 When the current turn includes native `task_output`, foreground Bash waits up to
 60 seconds before returning the same command's background task ID. Its total
-command timeout defaults to 600 seconds and is capped at 600 seconds; a shorter
-requested timeout applies. Backgrounding and output reads preserve the original
-deadline. Without native `task_output`, Bash stays in the foreground with a
-120-second default and a 300-second cap, and its schema omits `run_in_background`.
-Explicit background commands use the requested timeout; when omitted, the
-existing 30-minute runtime watchdog applies.
+command timeout defaults to and is capped at 3,600 seconds for a managed
+foreground command; a shorter requested timeout applies. Backgrounding and
+output reads preserve the original deadline. Without native `task_output`, Bash
+stays in the foreground with a 120-second default and a 300-second cap, and its
+schema omits `run_in_background`. An explicit background command may request up
+to 24 hours; when the request omits a timeout, the managed 1-hour default applies.
 
 Only exit code zero is success. Results retain available exit, signal, timeout,
 cancellation, and partial-output facts. Large output keeps its original beginning

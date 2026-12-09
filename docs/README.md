@@ -34,6 +34,10 @@ the map expands into. A subject does not get a directory until it has a second d
 | [Examples](product/examples.md) | Code fixes, model selection, search and image input, as runnable starting points |
 | [Turn a prompt into something that works](product/demo.md) | A 20-second replay, a still image, and the steps to reproduce them |
 | [TUI capability coverage](product/tui-capabilities.md) | Per-feature coverage: accounts, tools, plugins, sandboxing, network behavior |
+| [Tool search and deferred tools](product/tool-search.md) | How the tool table stays small: the deferred catalog, `tool_search`, and the `mcpToolSearch` settings |
+| [Steering and queued messages](product/steering-and-queue.md) | `/steer` and `/queue`: changing the running Turn versus running something after it |
+| [Bunny mode](product/bunny.md) | The long-horizon coordinator agent: how to opt in and what changes |
+| [ACP and the SDKs](product/acp-and-sdks.md) | The editor protocol, the TypeScript SDK and the Python SDK, with their release identities |
 | [Hook messages in the TUI](product/hooks.md) | What a hook can display in the terminal, and when |
 | [Telemetry](product/telemetry.md) | Opt-in settings, the fields sent, the destinations, and the retention boundary |
 | [Writing a plugin](product/plugins/README.md) | From an empty directory to a package that passes the same validation CI runs |
@@ -92,9 +96,13 @@ cross-linked from the tables above when a reader arrives here already looking fo
 | [`packages/webui/docs/README.md`](../packages/webui/docs/README.md) | The largest documentation set here: architecture, client, runtime, verification, ADRs |
 | [`packages/webui/AGENTS.md`](../packages/webui/AGENTS.md) | The WebUI layering rules, the gates each kind of change needs, and the fork workflow |
 | [`packages/tui/AGENTS.md`](../packages/tui/AGENTS.md) | The CLI and terminal rules, including the retained engine fork |
-| [`packages/local-runtime-v2/AGENTS.md`](../packages/local-runtime-v2/AGENTS.md) | The harness host: service set, client contract, V2 data layout |
+| [`packages/local-runtime-v2/AGENTS.md`](../packages/local-runtime-v2/AGENTS.md) | The host the products call: service set, client contract, V2 data layout, agent-host binding |
+| [`packages/harness/README.md`](../packages/harness/README.md) · [`AGENTS.md`](../packages/harness/AGENTS.md) | The agent-host kernel: one Turn, compaction, the engine, and the host seam it needs |
 | [`packages/local-runtime/AGENTS.md`](../packages/local-runtime/AGENTS.md) | The V1 host that V2 wraps |
-| `packages/{tui,local-runtime,local-runtime-v2}/docs/architecture/` | `design.md` (what it is), `module-map.md` (where the code lives), `boundaries.md` (which edges are legal) |
+| `packages/{harness,local-runtime,local-runtime-v2,tui}/docs/architecture/` | `design.md` (what it is), `module-map.md` (where the code lives), `boundaries.md` (which edges are legal) |
+| [`packages/code-sdk/README.md`](../packages/code-sdk/README.md) · [`RELEASING.md`](../packages/code-sdk/RELEASING.md) | The published TypeScript SDK and its release checklist |
+| [`packages/code-sdk-python/README.md`](../packages/code-sdk-python/README.md) | The published Python SDK; its `pyproject.toml` carries the version and release metadata |
+| [`packages/code-acp/README.md`](../packages/code-acp/README.md) | The standalone `mcode acp` launcher packaged as `@minimax-ai/code-acp` |
 | `packages/*/docs/adr/` | Decisions with a date and a reason, numbered per package |
 | [`packages/webui/docs/verification/coverage-review.md`](../packages/webui/docs/verification/coverage-review.md) | The one generated document in the repository: regenerated with `pnpm coverage:review`, checked by `pnpm test:release-tools`. Never hand-edited |
 

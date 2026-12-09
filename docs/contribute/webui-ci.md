@@ -72,9 +72,13 @@ attaches aggregate TCP state counts to the affected test.
 
 ## Active and archived workflows
 
-Two workflows are active in `.github/workflows/`: `webui-ci.yml`, the gate above,
-and `update-visual-baselines.yml`, a manual dispatch that re-records the
-per-platform screenshot baselines. The refresh runs the same specs on the same
+Four workflows are active in `.github/workflows/`: `webui-ci.yml`, the gate above;
+`update-visual-baselines.yml`, a manual dispatch that re-records the per-platform
+screenshot baselines; `python-sdk.yml`, which runs the Python SDK's pytest/ruff/mypy
+checks on pull requests and pushes touching `packages/code-sdk-python/**`; and
+`python-sdk-release.yml`, which builds on `code-sdk-python-v*` tags and can upload
+to TestPyPI on a dispatched run (the directory is not part of the pnpm workspace or
+`release/extraction.json`, so the WebUI gate does not cover it). The refresh runs the same specs on the same
 three runners and commits what each of them produced, because a baseline can
 only be regenerated on the platform that compares against it. It renders in
 the browser mode the CI compares with — windowed Chromium on macOS — and it
@@ -91,6 +95,23 @@ source archive is what makes this scope portable to a new checkout or repository
 Restoring a legacy YAML file to `.github/workflows/` would restore its triggers;
 the workflow-contract test rejects additional active YAML files.
 Dependabot can still create dependency-update PRs; those PRs run WebUI CI.
+
+### Manual acceptance commands
+
+Some real-entry checks are too slow for a gate but are still the evidence a change
+needs. `scripts/verify-mcp-http-discovery.mjs` boots the production WebUI runtime in
+a temporary data directory, registers a local HTTP MCP server that holds its
+handshake for 2.8 s, and proves that the turn still discovers the MCP tool under
+the 30 s budget; an explicit 800 ms timeout must cut it off. It runs under the
+repository's network deny and touches no user data:
+
+```bash
+TSX_TSCONFIG_PATH=$PWD/tsconfig.standalone.json \
+  node --import tsx/esm scripts/verify-mcp-http-discovery.mjs
+```
+
+It is a manual command, not a `pnpm verify` gate (about 12 seconds and a tsx
+loader); report its two scenario lines as the evidence.
 
 The CI scope does not remove steps from local `pnpm verify` profiles or retire
 local package commands. Run them locally when broader runtime, CLI, release or

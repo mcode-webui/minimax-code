@@ -15,7 +15,8 @@ the rules that must not break, and how the numbers were measured.
 | Know which document owns a question | *How the documents are layered* and *Three flows*, below: when you are about to write a page and need to know which level owns it |
 | Change the CLI or the terminal UI | [`../packages/tui/AGENTS.md`](../packages/tui/AGENTS.md): when you are about to change anything under `packages/tui`, including the retained engine fork |
 | Change the browser client | [`../packages/webui/AGENTS.md`](../packages/webui/AGENTS.md): when you are about to change anything under `packages/webui` |
-| Change the harness the products call | [`../packages/local-runtime-v2/AGENTS.md`](../packages/local-runtime-v2/AGENTS.md): when you are touching a service, the client contract, or the V2 data layout |
+| Change the host the products call | [`../packages/local-runtime-v2/AGENTS.md`](../packages/local-runtime-v2/AGENTS.md): when you are touching a service, the client contract, or the V2 data layout |
+| Change the agent-host kernel (a Turn, compaction, the engine) | [`../packages/harness/AGENTS.md`](../packages/harness/AGENTS.md): when you are touching the turn pipeline, capability preparation, the tool catalog, events or compaction |
 | Change host facilities below the harness | [`../packages/local-runtime/AGENTS.md`](../packages/local-runtime/AGENTS.md): when you are touching sessions, stores, turns, tools, permissions, skills, channels or schedules |
 | Check what a term means before inventing one | [`../CONTEXT.md`](../CONTEXT.md): when a concept may already have a definition — the glossary is the one place a term is defined |
 | Know what may be published, and how source sync works | [Source synchronization](release/source-sync.md): when you are preparing a release, a source update, or any change under `release/`; [`../CONTRIBUTING.md`](../CONTRIBUTING.md): when you need the requirements a contribution is reviewed against |
@@ -37,7 +38,7 @@ it — no script tells a reminder from a copy.
 | Principles | What this repository refuses to do, whatever the pressure | No standalone file. The refusals sit in [`../AGENTS.md`](../AGENTS.md) under *Boundaries* — read them before a change that could publish, log or remove something. Each one either names the script or gate that enforces it, or says *Review* where no gate can; a `PRINCIPLES.md` here would be a second copy of that list with no enforcer of its own |
 | Decisions | Why a thing is the way it is: the date the record was written, the alternative that lost, and the date a superseded part stopped applying | `packages/*/docs/adr/`, numbered per package — read one when you are about to re-litigate a settled choice. [`packages/webui/docs/adr/`](../packages/webui/docs/adr/) is the long series; the other three were written alongside the package maps in this pass |
 | Behaviour | What the product does, seen from outside | [TUI capability coverage](product/tui-capabilities.md) and [Telemetry](product/telemetry.md) — read them when the question is what the product does, not where the code is. [`packages/webui/docs/verification/coverage-review.md`](../packages/webui/docs/verification/coverage-review.md) and `packages/webui/docs/client/` cover the browser client. Partial: the gap is named in [the full picture](repository-map-detail.md#notes-on-the-layering) rather than filled |
-| Structure | Where the code is, and which edges between parts are legal | This page; [Source boundaries](contribute/source-boundaries.md) — read it when you need the layer rules in prose; `packages/{local-runtime,local-runtime-v2,tui}/docs/architecture/` (`design.md`, `module-map.md`, `boundaries.md`) — read them before a structural change in that package; `packages/webui/docs/architecture/` |
+| Structure | Where the code is, and which edges between parts are legal | This page; [Source boundaries](contribute/source-boundaries.md) — read it when you need the layer rules in prose; `packages/{harness,local-runtime,local-runtime-v2,tui}/docs/architecture/` (`design.md`, `module-map.md`, `boundaries.md`) — read them before a structural change in that package; `packages/webui/docs/architecture/` |
 | Convention | How a change here is made | [`../AGENTS.md`](../AGENTS.md) and `packages/*/AGENTS.md` — read the one for the tree you are changing before your first commit; `.agents/skills/` for the contributor workflows |
 | Code | Everything else | — |
 
@@ -80,7 +81,7 @@ The behaviour flow is the only one whose entry point is a set of documents rathe
 | [`release/`](release/) | How an artifact is published, authorized, synchronized and maintained: when you are releasing, or moving the publication boundary |
 | [`history/`](history/) | What was true at a date, frozen and dated: when you are reconstructing why, not looking for instructions |
 | `packages/*/AGENTS.md` | The rules for changing that package: read the one for the tree you are touching, before your first edit there |
-| `packages/{local-runtime,local-runtime-v2,tui}/docs/architecture/` | `design.md` (what it is), `module-map.md` (where code lives), `boundaries.md` (which edges are legal): when you need the design, the location, or the legal imports of one package |
+| `packages/{harness,local-runtime,local-runtime-v2,tui}/docs/architecture/` | `design.md` (what it is), `module-map.md` (where code lives), `boundaries.md` (which edges are legal): when you need the design, the location, or the legal imports of one package |
 | `packages/*/docs/adr/` | Decisions with a date, a reason and the alternative that lost: when the question starts with *why* |
 | [`../AGENTS.md`](../AGENTS.md) | The rules for changing this repository — layout, branches, generated files, gates, boundaries: read it before your first change, and again whenever this section names a gate |
 | [`packages/webui/docs/`](../packages/webui/docs/) | The largest documentation set here — architecture, client, runtime, ADRs: when the change is in the browser client, start at its [`README.md`](../packages/webui/docs/README.md) |
@@ -92,6 +93,6 @@ have a module map, and `pnpm check:module-map` does not claim one.
 ## The rest of the map
 
 [The full picture](repository-map-detail.md) carries the sections that answer a question once rather
-than open one: the eighteen packages and their measured size, which way the dependencies run and the
+than open one: the twenty-one packages and their measured size, which way the dependencies run and the
 three rules that follow, the vendored source, the consequences and the two gaps of the layering, what
 must not break, the table that says how each claim stays true, and the commands the numbers came from.

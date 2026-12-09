@@ -33,6 +33,7 @@ Repository development skills are available under [`.agents/skills`](.agents/ski
 | [webui-development](.agents/skills/webui-development/SKILL.md) | Entry point for any development change across WebUI, TUI/CLI/ACP, local-runtime V1/V2, agent modules, shared packages and tooling |
 | [webui-gate-audit](.agents/skills/webui-gate-audit/SKILL.md) | Review WebUI verification gates against current architecture and source |
 | [testing-workflow](.agents/skills/testing-workflow/SKILL.md) | Select focused checks and the required delivery gates |
+| [merge-and-baseline](.agents/skills/merge-and-baseline/SKILL.md) | Merge a PR, realign the local checkout and the reported baseline, and read CI results |
 | [verify-all-runtime-sinks](.agents/skills/verify-all-runtime-sinks/SKILL.md) | Verify alternate runtime paths, caches and artifacts |
 | [retro](.agents/skills/retro/SKILL.md) | Turn demonstrated failures into focused guidance improvements |
 
@@ -51,7 +52,7 @@ rerun only when the tree changed or the owner explicitly asks. Release
 preparation and CI provisioning are the deliberate exceptions; a merge, push or
 other process step is not.
 
-`pnpm verify` runs the complete local gate list. It is deliberately *not* a description of automatic CI: the only active workflows in this repository are `webui-ci.yml` and `update-visual-baselines.yml`, so a green run there does not establish the runtime, CLI, release or security checks below. [WebUI-only GitHub CI](docs/contribute/webui-ci.md#active-and-archived-workflows) is the authority on which workflows are active and which are archived, and on what the WebUI gates prove.
+`pnpm verify` runs the complete local gate list. It is deliberately *not* a description of automatic CI: the active workflows in this repository are `webui-ci.yml`, `update-visual-baselines.yml`, `python-sdk.yml` and `python-sdk-release.yml`, so a green run there does not establish the runtime, CLI, release or security checks below. [WebUI-only GitHub CI](docs/contribute/webui-ci.md#active-and-archived-workflows) is the authority on which workflows are active and which are archived, and on what the WebUI gates prove.
 
 On Linux and macOS, the verifier can run independent source checks in parallel.
 Build and browser preparation finish before the runtime suites begin. On
@@ -69,11 +70,11 @@ When those broader checks did run automatically, the matrix was Node.js 24 on Li
 
 CI writes per-gate timing and exit metadata to the Job Summary and a seven-day `verification-<os>-node-<version>-<attempt>` artifact. For a local report, set `MCODE_VERIFY_REPORT_DIR` to a directory outside the repository. Reports distinguish `PASS`, `FAIL`, intentional `SKIP`, and `NOT_RUN` after a failure. JSON is checkpointed before and after each gate; a cancelled run may leave `RUNNING`, which is not a pass. If installation fails before verification starts, no verification report is available. Reports do not collect command output, environment variables, or runtime data; read the corresponding gate's job log for failure details, including the existing bounded BYOK timeout diagnostics. CI jobs have a 15-minute verification limit and a 10-minute release-audit limit.
 
-`scripts/ci-changes.mjs` classifies a change as documentation-only only when every changed path is one of: `README.md`, `README_ZH.md`, `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md`, a Markdown file at any depth under `docs/`, or a PNG, JPEG, SVG, GIF or MP4 directly under `docs/assets/`. Such a change uses the `docs` profile, which runs the source inventory and generated paths, the two documentation gates (`check:doc-links`, `check:module-map`), the committed-source export and the release-tooling tests. Mixed changes, an unknown path, a missing diff, or any `release/` inventory change get the full profile. The classifier decides this; this paragraph describes it, so change the script first and this text second. The `verification` aggregate check always runs and rejects failed, cancelled, or unexpectedly skipped jobs. Use it together with `source-history-artifact` as required checks when configuring branch protection; this repository's automation does not change administrative settings.
+`scripts/ci-changes.mjs` classifies a change as documentation-only only when every changed path is one of: `README.md`, `README_ZH.md`, `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md`, a Markdown file at any depth under `docs/`, or a PNG, JPEG, SVG, GIF or MP4 directly under `docs/assets/`. Such a change uses the `docs` profile, which runs the source inventory and generated paths, the two documentation gates (`check:doc-links`, `check:module-map`), the committed-source export and the release-tooling tests. Mixed changes, an unknown path, a missing diff, or any `release/` inventory change get the full profile. The classifier decides this; this paragraph describes it, so change the script first and this text second. Required checks are configured from repository settings; this repository's automation does not change administrative settings. The checked-in `.github/branch-protection.json` still names the `verification` and `source-history-artifact` contexts, which only the archived workflows define; do not apply it as-is. See [Review and merge](docs/release/maintainers.md#review-and-merge) for the current settings.
 
-`Node compatibility` runs weekly and on demand against macOS and Linux with Node 22.19.0, 24.2.0, 25 and 26. Windows remains excluded from this matrix; the PR Windows contract is a focused Node 24 check, not a substitute for the full compatibility matrix. It does not run automatically on PRs. Dispatch it on the selected branch for changes to supported Node versions, native dependencies or compatibility-sensitive verification tooling, and before a source release. This covers the minimum versions of the two supported ranges and the additional supported majors. Deferring those versions from ordinary PR checks can delay regression discovery; a known failure in a supported version still needs resolution before release. Dependabot proposes weekly Actions and npm updates, grouping Actions and development-tool minor/patch updates. External Actions use reviewed full commit SHAs, while local actions and reusable workflows come from the same checked-out revision.
+`Node compatibility` is archived; once deliberately restored it runs weekly and on demand against macOS and Linux with Node 22.19.0, 24.2.0, 25 and 26. Windows remains excluded from this matrix; the PR Windows contract is a focused Node 24 check, not a substitute for the full compatibility matrix. It does not run automatically on PRs. Dispatch it on the selected branch for changes to supported Node versions, native dependencies or compatibility-sensitive verification tooling, and before a source release. This covers the minimum versions of the two supported ranges and the additional supported majors. Deferring those versions from ordinary PR checks can delay regression discovery; a known failure in a supported version still needs resolution before release. Dependabot proposes weekly Actions and npm updates, grouping Actions and development-tool minor/patch updates. External Actions use reviewed full commit SHAs, while local actions and reusable workflows come from the same checked-out revision.
 
-Source candidates are requested independently through the `Source candidate` workflow; ordinary PRs and main pushes do not produce them. Its Linux/macOS archive validation is described in [Releasing](docs/release/releasing.md). `CLI release` builds npm-installable tar.gz packages from version tags and validates the same archive before attaching it to a GitHub Release. Its `package` verification profile tests installation of an existing archive; it does not replace full source verification. npm registry and official installer publication remain separate release processes.
+Source candidates are requested through the archived `Source candidate` workflow once it is deliberately restored; ordinary PRs and main pushes do not produce them. Its Linux/macOS archive validation is described in [Releasing](docs/release/releasing.md). The archived `CLI release` workflow builds npm-installable tar.gz packages from version tags and validates the same archive before attaching it to a GitHub Release. Its `package` verification profile tests installation of an existing archive; it does not replace full source verification. npm registry and official installer publication remain separate release processes.
 
 Source export reports separate archive creation, extraction, inventory validation, hashing, and cleanup timings in `export.json`. Windows uses native `tar` after complete archive preflight; other systems use the Node extractor. The preflight rejects traversal, links, duplicate entries and Git metadata before writing files. A machine without native `tar` falls back to Node. Set `MCODE_SOURCE_EXTRACTOR=node` or `native` when comparing extractors locally.
 
@@ -85,10 +86,7 @@ Review added or removed files before running `node scripts/source-inventory.mjs 
 
 ## Performance checks
 
-Every PR runs the pinned 100-round upstream benchmark. Add the `perf:full` label
-for the changes below; it automatically selects startup, 100-round and 300-round
-long-history tests instead. Keep the label until merge so new commits run the
-full suite too.
+The performance workflow is archived; when it is deliberately restored, every PR runs the pinned 100-round upstream benchmark. Add the `perf:full` label for the changes below; it selects startup, 100-round and 300-round long-history tests instead. Keep the label until merge so new commits run the full suite too. Until it is restored, the classification below is review policy and no automatic performance check runs.
 
 | Change | Required performance coverage |
 | --- | --- |
@@ -98,9 +96,7 @@ full suite too.
 | Other changes, including documentation-only edits and mechanical changes outside runtime paths | Automatic 100-round basic check |
 
 The author adds the label; reviewers verify the classification. File count alone
-does not make a change a large runtime refactor. Before merging a labeled PR,
-require a successful `performance` check with `Suite: full` for the latest PR
-head and intended base, and link the run in the PR's Validation section. Failed,
+does not make a change a large runtime refactor. When the workflow is restored, before merging a labeled PR require a successful `performance` check with `Suite: full` for the latest PR head and intended base, and link the run in the PR's Validation section. Failed,
 cancelled or inconclusive runs do not satisfy this requirement. If the base
 changes after measurement, rerun against the updated base.
 

@@ -33,7 +33,8 @@ not prove ownership.
 | What may be published, and how upstream changes arrive | [`docs/release/publication-authorization.md`](../../../docs/release/publication-authorization.md), [`docs/release/source-sync.md`](../../../docs/release/source-sync.md), [`CONTRIBUTING.md`](../../../CONTRIBUTING.md) |
 | WebUI ownership, loopback service and architecture | [`packages/webui/AGENTS.md`](../../../packages/webui/AGENTS.md), [`packages/webui/docs/README.md`](../../../packages/webui/docs/README.md) |
 | TUI, headless exec and ACP | [`packages/tui/AGENTS.md`](../../../packages/tui/AGENTS.md) |
-| The V2 harness host and the in-process product entry | [`packages/local-runtime-v2/AGENTS.md`](../../../packages/local-runtime-v2/AGENTS.md) |
+| The host the products call (V2) and the in-process product entry | [`packages/local-runtime-v2/AGENTS.md`](../../../packages/local-runtime-v2/AGENTS.md) |
+| The agent-host kernel (turn stages, compaction, engine) | [`packages/harness/AGENTS.md`](../../../packages/harness/AGENTS.md) |
 | V1 host facilities below the harness | [`packages/local-runtime/AGENTS.md`](../../../packages/local-runtime/AGENTS.md) |
 
 ## Which package owns the change, and how to change it
@@ -43,7 +44,8 @@ not prove ownership.
 | `packages/webui` | Browser client and loopback service: `src/client/` (features, ui, projection, application, bindings), `src/server/`, `src/runtime/`, `src/shared/` | [`packages/webui/AGENTS.md`](../../../packages/webui/AGENTS.md), [`packages/webui/docs/README.md`](../../../packages/webui/docs/README.md) |
 | `packages/tui` | Terminal, headless exec and ACP: `src/cli/`, `src/tui/`, `src/headless/`, `src/acp/`, `src/runtime/` | [`packages/tui/AGENTS.md`](../../../packages/tui/AGENTS.md) |
 | `packages/local-runtime` | V1 host facilities — sessions, stores, turns, tools, permissions, skills, channels, schedules: `src/api/`, `src/<domain>/`, `src/persistence/` | [`packages/local-runtime/AGENTS.md`](../../../packages/local-runtime/AGENTS.md) |
-| `packages/local-runtime-v2` | In-process product entry: `src/local/`, `src/application/`, `src/service/`, `src/infra/` | [`packages/local-runtime-v2/AGENTS.md`](../../../packages/local-runtime-v2/AGENTS.md) |
+| `packages/local-runtime-v2` | In-process product entry and the local turn binding: `src/local/`, `src/application/`, `src/service/`, `src/infra/` | [`packages/local-runtime-v2/AGENTS.md`](../../../packages/local-runtime-v2/AGENTS.md) |
+| `packages/harness` | Agent-host kernel: `src/agent-host/` (stages), `src/compaction/`, `src/engine/`, `src/compute/`, `src/context-usage/` | [`packages/harness/AGENTS.md`](../../../packages/harness/AGENTS.md), [`docs/architecture/design.md`](../../../packages/harness/docs/architecture/design.md) |
 | `packages/agent-modules/*` | background-task, context-manager, conversation-contract, cron, goal, mcp, permission, plugin-hooks, runaway-guard, session-report, skills, system-reminder: `packages/agent-modules/<module>/src/` | [`AGENTS.md`](../../../AGENTS.md) |
 | Shared and support packages | `packages/{protocol,config,shared,oauth-core,oauth-lease-protocol,browser-core,browser-extension,mcode-tools-host,agent-core,agent-runtime,agent-tools,agent-extension}/`: change `src/`, and the `exports` too when the package declares them | [`AGENTS.md`](../../../AGENTS.md) |
 | `packages/code-acp` | Standalone `npx` launcher (`acp.js`); it is not a workspace package, so it is not built, type-checked or bundled here | [`packages/code-acp/README.md`](../../../packages/code-acp/README.md), [`docs/repository-map-detail.md`](../../../docs/repository-map-detail.md) |

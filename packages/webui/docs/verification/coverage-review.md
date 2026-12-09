@@ -12,10 +12,10 @@ It is not complete because:
 
 | Question | Count |
 | --- | --- |
-| Client UI modules classified | 153 |
+| Client UI modules classified | 167 |
 | Modules with a pending contract decision | 0 |
-| Floating layers inventoried | 40 |
-| Floating layers managed by the coordinator | 38 |
+| Floating layers inventoried | 45 |
+| Floating layers managed by the coordinator | 43 |
 | Business-authored alerts left (all exempt) | 2 |
 | Motion distinct effects with a recorded reason | 5 |
 | Accessibility findings recorded as debt | 0 |

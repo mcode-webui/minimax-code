@@ -14,7 +14,8 @@ inventing one.
 | If you are about to touch | Read first |
 | --- | --- |
 | Start order, service assembly, close order | `design.md` §6, `src/runtime.ts`, `src/services.ts` |
-| A turn, its stages, compaction | `design.md` §4, `src/service/turn-system/` |
+| A turn's local binding and preparation | `design.md` §4, `src/service/turn-system/agent-host/` |
+| A turn stage (assembly, execution, events, tools, history, compaction) | [`../harness/docs/architecture/design.md`](../harness/docs/architecture/design.md) §The Turn and [`../harness/AGENTS.md`](../harness/AGENTS.md) |
 | Session records, messages, queue, projects | `design.md` §5, `src/service/session-system/` |
 | A client-facing DTO or the host contract | `src/local/host-contract.ts`, `boundaries.md` ("The published surface") |
 | A database table or a migration | `src/infra/db/schema/`, `src/infra/db/migrations/`, `boundaries.md` ("What must not break") |
@@ -51,11 +52,13 @@ request time.
 commit the result. `pnpm check:tsconfig` fails on a missing mapping. Treat the addition as a public
 interface change: a client will import it.
 
-**Changing a turn stage.** Each stage is a directory under
-`service/turn-system/agent-host/`: `preparation/`, `assembly/`, `execution/`, `tools/`,
-`history/`, `compaction/`. A stage that needs new state adds it to that stage's contracts; it does
-not reach into a neighbouring stage's files. Policies that steer a turn are composed in `assembly/`,
-which is also where the agent host's capabilities are gathered.
+**Changing a turn stage.** The stages are `@mavis/harness` directories under
+`packages/harness/src/agent-host/`: `preparation/`, `assembly/`, `execution/`, `runner/`, `events/`,
+`tools/`, `history/`, `compaction/`. This package keeps only the local binding: it prepares the turn,
+binds the ports and translates a product's clients. A stage that needs new state adds it to that
+stage's contracts in the harness; it does not reach into a neighbouring stage's files. Policies that
+steer a turn are composed in the harness's `assembly/`, which is also where the turn's capabilities
+are gathered. Read the harness guides before editing a stage.
 
 **Changing a client-facing DTO.** Change `local/host-contract.ts`, then follow the consumer: the TUI
 through `src/runtime/port.ts` in `packages/tui`, the WebUI through its runtime adapter. A DTO change

@@ -19,8 +19,7 @@ members is not created; the rule applies to the existing group until the volume 
 Every layer carries the same pinned card, pointing at the same three places:
 
 1. **Report an issue** — `https://github.com/mcode-webui/minimax-code/issues/new/choose`
-2. **Claim a task** — the `good first issue` label:
-   `https://github.com/mcode-webui/minimax-code/labels/good%20first%20issue`
+2. **Participate through issues** — external pull requests are closed while only collaborators submit code; start with an issue, and a maintainer will scope the work
 3. **See the on-call rota and the weekly replay** — [Community on-call](oncall.md)
 
 Feedback posted in chat without an issue number is not tracked. If a chat report is not converted into
@@ -70,7 +69,7 @@ Showcases are collected in a GitHub Discussions category of the repository.
   verification command (or the existing passing report for the same revision).
   Screenshots alone are not accepted.
 - **Every showcase produces a task.** Each accepted showcase must yield at least one
-  `good first issue` task, by extracting the step a newcomer could do independently. This is the point
+  newcomer-sized issue, by extracting the step a newcomer could do independently. This is the point
   of the wall: a showcase that produces no task brings in visitors who find nothing to do.
 - **Low bar by design:** the entry requirement is "post a prompt that runs". A showcase is not a
   product pitch.

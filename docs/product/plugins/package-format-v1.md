@@ -61,15 +61,13 @@ Each `plugins/<plugin-name>/` is an independent package root:
 
 ## 2. Manifest and capability files
 
-> **Production compatibility gate (2026-09-05)**: the V1 `darkIcon` field definition is kept below,
-> but the current `main` validator rejects a manifest that carries the field at all — including an
-> empty value or `null` — and uses the default `icon` throughout. Do not add dark icon assets or
-> their metadata to a production package. The failure code is `DARK_ICON_TEMPORARILY_DISABLED`, and
-> the Publisher build, the dry run and CI all enforce the check. `dev` is unaffected by this change.
-> Once the release owner confirms that most production users have upgraded to a Desktop that
-> supports the field, lift the restriction from the validator, the tests, the documentation and
-> `plugin-creator` in a separate change; a published newer version is not evidence of that
-> coverage.
+> **`darkIcon` status.** The V1 `darkIcon` field is defined in
+> `schemas/plugins/plugin-v1.schema.json` and validated as a normal manifest field by
+> `tools/plugins/validate-plugin.mjs`; there is no dark-icon rejection in the current validator.
+> Between 2026-09-05 and the 0.8.5 sync, production builds rejected the field with
+> `DARK_ICON_TEMPORARILY_DISABLED`. Treat that note as history: a package that carries the field is
+> accepted here, and the default `icon` is still used where a surface does not implement a dark
+> variant.
 
 The official manifest uses
 [`plugin-v1.schema.json`](../../../schemas/plugins/plugin-v1.schema.json). V1 covers Apps, MCP,

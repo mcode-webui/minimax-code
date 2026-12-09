@@ -174,8 +174,18 @@ lines.push("");
 const markdown = `${lines.join("\n")}\n`;
 
 if (process.argv.includes("--check")) {
+  // The gate's job is drift, not the programme's verdict: the committed page must
+  // match what the inventories generate. An incomplete programme is reported by
+  // the page itself and is not a stale page.
+  const target = path.join(webui, "docs/verification/coverage-review.md");
   process.stdout.write(markdown);
-  process.exitCode = verdict ? 0 : 0;
+  const committed = readFileSync(target, "utf8");
+  if (committed !== markdown) {
+    process.stderr.write(
+      "coverage review is stale: regenerate it with `pnpm coverage:review` and commit the result\n",
+    );
+    process.exitCode = 1;
+  }
 } else {
   const target = path.join(webui, "docs/verification/coverage-review.md");
   writeFileSync(target, markdown);

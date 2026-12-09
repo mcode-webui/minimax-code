@@ -87,7 +87,7 @@ CLI older than `MIN_CLI_VERSION` (currently `0.6.3`) fails with `MCodeVersionErr
 `major.minor.patch` is compared, so `0.6.3-preview.N` satisfies `0.6.3`. `0.6.3` is the first CLI
 release that includes every `mcode exec` flag the SDK passes (`--system-prompt-file`,
 `--append-system-prompt-file` and `--mode` landed there; `stream-json` was already present). A
-source build of this repository reports `0.6.5` and meets the minimum.
+source build of this repository reports `0.8.5` and meets the minimum.
 
 ### Compatibility
 
@@ -351,7 +351,7 @@ SDK 在 Node.js 里驱动本机 MiniMax Code（`mcode`）。下面只覆盖本�
 
 `resolveFromCwd` 默认为 `false`。设为 `true` 后，还会在 SDK 本地安装之后、`PATH` 之前搜索宿主的工作目录：先从 `process.cwd()/package.json` 解析 `@minimax-ai/code`，再从 `process.cwd()` 向上查找最近的 `node_modules/.bin/mcode`（Windows 上为 `mcode.cmd` / `mcode.ps1`）。工作目录不可信时（例如 CI 检出的拉取请求）请保持关闭：检出内容可以自带 `node_modules/.bin/mcode`，SDK 会带着宿主环境执行它。此时应传入 `bin`，或把 CLI 装在 SDK 旁边 / `PATH` 上。
 
-SDK 从不通过 shell 启动 CLI。要求的最低 CLI 版本是 `0.6.3`（`MIN_CLI_VERSION`）：该版本起具备 SDK 传入的全部 `mcode exec` 参数。本仓库源码构建的 CLI 是 `0.6.5`，满足该下限。只比较 `major.minor.patch`，因此 `0.6.3-preview.N` 视为满足 `0.6.3`。
+SDK 从不通过 shell 启动 CLI。要求的最低 CLI 版本是 `0.6.3`（`MIN_CLI_VERSION`）：该版本起具备 SDK 传入的全部 `mcode exec` 参数。本仓库源码构建的 CLI 是 `0.8.5`，满足该下限。只比较 `major.minor.patch`，因此 `0.6.3-preview.N` 视为满足 `0.6.3`。
 
 ### 取消、超时和退出
 

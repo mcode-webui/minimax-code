@@ -54,7 +54,7 @@ Re-read the current operating instructions and the touched source before trustin
 skill when changed source or an actual task shows it is stale — not on a schedule, and never to restore a
 retired plan or a generated table from memory.
 
-For a visual refresh: inspect the CSS/source changes, rebuild, run `scripts/capture-visuals.mjs` into a
+For a visual refresh: inspect the CSS/source changes, rebuild, run `.agents/skills/webui-development/scripts/capture-visuals.mjs` into a
 directory outside the repository, inspect the original PNGs in both themes, review the manifest and page
 errors, and only then replace the reference images deliberately. Rendering a new screenshot does not
 approve a redesign, and a failed selector or missing build is reported, never papered over with a fake

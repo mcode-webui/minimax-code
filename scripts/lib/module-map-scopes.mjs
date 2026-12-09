@@ -41,6 +41,63 @@ export const moduleMaps = [
     ],
   },
   {
+    doc: "packages/harness/docs/architecture/module-map.md",
+    root: "packages/harness/src",
+    aggregates: [
+      {
+        path: "agent-host/assembly",
+        reason:
+          "one directory per assembly concern (capability prep and tool catalog, payload transforms, plugin hooks, PTC catalog, host capabilities); the stage row names each",
+      },
+      {
+        path: "agent-host/preparation",
+        reason: "config, system-prompt assembly and inline media are the parts of reading one Turn's input",
+      },
+      {
+        path: "agent-host/execution",
+        reason:
+          "the executor, model hooks, PTC execution and its session store, the turn-state layer; the stage row names each",
+      },
+      {
+        path: "agent-host/runner",
+        reason:
+          "one directory per policy concern (policy gates, gateway, reminder, prompt suggestion, observability, output, PTC); the stage row names each",
+      },
+      {
+        path: "agent-host/compaction",
+        reason: "diagnostics and model calls are the two parts of turn-time compaction",
+      },
+      {
+        path: "agent-host/history",
+        reason: "the background projection is the one part of the history stage that runs off the Turn",
+      },
+      {
+        path: "compaction/algorithm",
+        reason: "the algorithm's planning steps are one implementation, described once in the map",
+      },
+      {
+        path: "compaction/execution",
+        reason: "the execution adapter and its request projection are the application half of one compaction",
+      },
+      {
+        path: "context-usage",
+        reason: "the token counters and their provider adapters are one context-usage subsystem",
+      },
+      {
+        path: "engine/history",
+        reason: "canonical history planning belongs to the one engine kernel",
+      },
+      {
+        path: "engine/kernel",
+        reason: "instance state, in-flight calls and run yield are the engine's own kernel",
+      },
+      {
+        path: "engine/reference",
+        reason: "reference hosts demonstrate the host contract; they are examples, not a second implementation",
+      },
+    ],
+  },
+  {
     doc: "packages/local-runtime-v2/docs/architecture/module-map.md",
     root: "packages/local-runtime-v2/src",
     aggregates: [
@@ -83,7 +140,7 @@ export const moduleMaps = [
       {
         path: "service/turn-system",
         reason:
-          "one directory per turn stage (agent-host, execution, compaction, lifecycle, persistence); the subsystem row names each stage",
+          "one directory per local turn concern (agent-host binding, execution, compaction, lifecycle, persistence); the subsystem row names each",
       },
       {
         path: "service/mcp",

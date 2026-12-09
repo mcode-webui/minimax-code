@@ -1,6 +1,6 @@
 # Turn a prompt into something that works
 
-[![Pocket Pet browser demo](../assets/pocket-pet-demo.png)](assets/pocket-pet-demo.mp4)
+[![Pocket Pet browser demo](../assets/pocket-pet-demo.png)](../assets/pocket-pet-demo.mp4)
 
 [Watch or download the 36-second video](../assets/pocket-pet-demo.mp4) · [Build it yourself](../../examples/pocket-pet) · [View the finished source](../../examples/pocket-pet/finished)
 

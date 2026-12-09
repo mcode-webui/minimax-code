@@ -32,10 +32,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
-import { beginAcceptanceSuite, observeAcceptance, restoreAcceptanceRecords } from "./acceptance-record.js";
 import {
-  browserVersionOf,
-  bridgeSettings,
   buildExtension,
   isBrowserInstalled,
   launchWithExtension,
@@ -43,9 +40,6 @@ import {
   startBridge,
   waitForConnected,
 } from "./real-browser-bridge.js";
-
-/** The record file this suite writes. */
-const SUITE = "real-packaged";
 
 /** The development build's manifest, for the build comparison. */
 const developmentDist = resolve(
@@ -93,12 +87,6 @@ function extensionIdOfPublicKey(publicKeyDer: Buffer): string {
 test.describe("the packaged production entry, against a real browser", () => {
   test.setTimeout(240_000);
 
-  test.beforeAll(() => {
-    // The record is emptied here, at the start of the run: a run that failed
-    // during setup would otherwise leave the previous run's cases in place.
-    beginAcceptanceSuite(SUITE);
-  });
-
   for (const { store, channel, surface } of STORES) {
     test(`the ${store} store build's identity is the one its public key determines, and only a packaged host admits it`, async () => {
       const { publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -124,107 +112,49 @@ test.describe("the packaged production entry, against a real browser", () => {
       const { context, worker, extensionId, profileDir } = await launchWithExtension(channel, {
         dist: storeDistOf(store),
       });
-      const browserVersion = browserVersionOf(context);
       try {
-        await observeAcceptance(
-          SUITE,
-          {
-            surface,
-            browser: channel,
-            browserVersion,
-            entry: "packaged",
-            case: `the ${store} store build's identity is the one its public key determines`,
-            settings: () => ({
-              // These two cases are about the **build**, and there is no host
-              // yet: the switch states come from the host once it exists.
-              surface,
-              build: "store",
-              allowlist: "store",
-              extensionId,
-              installationKeyProved: true,
-            }),
-            observed: `the browser assigned the extension the id the public key determines (${expectedId})`,
-          },
-          async () => {
-            // The identity the browser assigned and the identity the key
-            // determines are the same string.
-            expect(extensionId).toBe(expectedId);
-          },
-        );
+        {
+          // The identity the browser assigned and the identity the key
+          // determines are the same string.
+          expect(extensionId).toBe(expectedId);
+        }
 
         // The packaged build differs from the development build in exactly one
         // way: the manifest carries the store's public key, and the id follows
         // from it. Nothing else about the extension is different.
-        await observeAcceptance(
-          SUITE,
-          {
-            surface,
-            browser: channel,
-            browserVersion,
-            entry: "packaged",
-            case: `the ${store} store build differs from the development build in exactly the manifest key`,
-            settings: () => ({
-              // These two cases are about the **build**, and there is no host
-              // yet: the switch states come from the host once it exists.
-              surface,
-              build: "store",
-              allowlist: "store",
-              extensionId,
-              installationKeyProved: true,
-            }),
-            observed: "the packaged manifest carries the store's public key and differs from the development manifest in nothing else",
-          },
-          async () => {
-            const packaged = JSON.parse(
-              await readFile(resolve(storeDistOf(store), "manifest.json"), "utf8"),
-            ) as Record<string, unknown>;
-            // The comparison is against the **development build**, not the
-            // source manifest: the build rewrites the two source paths, and
-            // that rewrite is not a difference between the two builds.
-            const development = JSON.parse(
-              await readFile(resolve(developmentDist), "utf8"),
-            ) as Record<string, unknown>;
-            expect(packaged.key).toBe(publicKeyBase64);
-            const source = JSON.parse(await readFile(
-              new URL("../../../browser-extension/manifest.json", import.meta.url), "utf8",
-            )) as Record<string, unknown>;
-            expect(development.key).toBe(source.key);
-            expect(typeof development.key).toBe("string");
-            expect(extensionIdOfPublicKey(Buffer.from(String(development.key), "base64"))).not.toBe(expectedId);
-            const { key: _packagedKey, ...packagedRest } = packaged;
-            const { key: _developmentKey, ...developmentRest } = development;
-            expect(packagedRest).toEqual(developmentRest);
-          },
-        );
+        {
+          const packaged = JSON.parse(
+            await readFile(resolve(storeDistOf(store), "manifest.json"), "utf8"),
+          ) as Record<string, unknown>;
+          // The comparison is against the **development build**, not the
+          // source manifest: the build rewrites the two source paths, and
+          // that rewrite is not a difference between the two builds.
+          const development = JSON.parse(
+            await readFile(resolve(developmentDist), "utf8"),
+          ) as Record<string, unknown>;
+          expect(packaged.key).toBe(publicKeyBase64);
+          const source = JSON.parse(await readFile(
+            new URL("../../../browser-extension/manifest.json", import.meta.url), "utf8",
+          )) as Record<string, unknown>;
+          expect(development.key).toBe(source.key);
+          expect(typeof development.key).toBe("string");
+          expect(extensionIdOfPublicKey(Buffer.from(String(development.key), "base64"))).not.toBe(expectedId);
+          const { key: _packagedKey, ...packagedRest } = packaged;
+          const { key: _developmentKey, ...developmentRest } = development;
+          expect(packagedRest).toEqual(developmentRest);
+        }
 
         // A packaged host, with the store allowlist: the build is admitted and
         // the handshake completes.
         const packaged = await startBridge(extensionId, surface, { packaged: true });
         try {
-          await observeAcceptance(
-            SUITE,
-            {
-              surface,
-              browser: channel,
-              browserVersion,
-              entry: "packaged",
-              case: `a packaged host admits the ${store} store build through the store allowlist`,
-              settings: () => ({
-                ...bridgeSettings(packaged.bridge, surface, "store"),
-                build: "store",
-                extensionId,
-                installationKeyProved: true,
-              }),
-              observed: "the packaged host completed the handshake and reported the surface connected",
-            },
-            async () => {
-              const view = await packaged.bridge.readInstallationKey(surface);
-              expect(view).toBeDefined();
-              await provision(worker, context, extensionId, packaged.origin, view!.key);
-              await waitForConnected(packaged.bridge, surface, true, worker);
-              expect(packaged.bridge.snapshot().surfaces[surface].connected).toBe(true);
-            },
-          );
+          {
+            const view = await packaged.bridge.readInstallationKey(surface);
+            expect(view).toBeDefined();
+            await provision(worker, context, extensionId, packaged.origin, view!.key);
+            await waitForConnected(packaged.bridge, surface, true, worker);
+            expect(packaged.bridge.snapshot().surfaces[surface].connected).toBe(true);
+          }
         } finally {
           await packaged.close();
         }
@@ -236,29 +166,12 @@ test.describe("the packaged production entry, against a real browser", () => {
           allowlist: "development",
         });
         try {
-          await observeAcceptance(
-            SUITE,
-            {
-              surface,
-              browser: channel,
-              browserVersion,
-              entry: "packaged",
-              case: `a packaged host refuses the ${store} extension named only in the development allowlist`,
-              settings: () => ({
-                ...bridgeSettings(refusing.bridge, surface, "development"),
-                build: "store",
-                extensionId,
-                installationKeyProved: true,
-              }),
-              observed: "the packaged host refused the extension and reported no connected surface",
-            },
-            async () => {
-              const view = await refusing.bridge.readInstallationKey(surface);
-              await provision(worker, context, extensionId, refusing.origin, view!.key);
-              await waitForConnected(refusing.bridge, surface, false, worker);
-              expect(refusing.bridge.snapshot().surfaces[surface].connected).toBe(false);
-            },
-          );
+          {
+            const view = await refusing.bridge.readInstallationKey(surface);
+            await provision(worker, context, extensionId, refusing.origin, view!.key);
+            await waitForConnected(refusing.bridge, surface, false, worker);
+            expect(refusing.bridge.snapshot().surfaces[surface].connected).toBe(false);
+          }
         } finally {
           await refusing.close();
         }
@@ -268,10 +181,4 @@ test.describe("the packaged production entry, against a real browser", () => {
       }
     });
   }
-
-  // On CI the record file is tracked and the run's own timestamps are not a
-  // source change, so the file goes back the way the checkout had it.
-  test.afterAll(() => {
-    restoreAcceptanceRecords();
-  });
 });

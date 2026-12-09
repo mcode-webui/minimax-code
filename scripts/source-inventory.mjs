@@ -23,10 +23,6 @@ const skipped = new Set([
   WEBUI_DIST_DIRECTORY,
   WEBUI_PACKAGE_DIST_DIRECTORY,
   ".cache",
-  // The development plans are tracked: a ticket has to be readable from a
-  // worktree, and a worktree only carries tracked files. Their content is
-  // scanned like any other file, so a plan cannot carry a credential or an
-  // internal host into the published projection.
   ".pnpm-store",
   ".turbo",
   ".idea",

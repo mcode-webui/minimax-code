@@ -34,6 +34,7 @@ the map expands into. A subject does not get a directory until it has a second d
 | [Examples](product/examples.md) | Code fixes, model selection, search and image input, as runnable starting points |
 | [Turn a prompt into something that works](product/demo.md) | A 20-second replay, a still image, and the steps to reproduce them |
 | [TUI capability coverage](product/tui-capabilities.md) | Per-feature coverage: accounts, tools, plugins, sandboxing, network behavior |
+| [Technical report (PDF)](assets/MiniMax_Code_Technical_Report.pdf) · [中文版](assets/MiniMax_Code_Technical_Report_ZH.pdf) | How the harness is engineered for whole-system efficiency across the token, attention and leverage layers; [overview figure](assets/technical-report-overview.png) |
 | [Tool search and deferred tools](product/tool-search.md) | How the tool table stays small: the deferred catalog, `tool_search`, and the `mcpToolSearch` settings |
 | [Steering and queued messages](product/steering-and-queue.md) | `/steer` and `/queue`: changing the running Turn versus running something after it |
 | [Bunny mode](product/bunny.md) | The long-horizon coordinator agent: how to opt in and what changes |

@@ -47,6 +47,16 @@ pnpm verify
 
 `pnpm verify` runs the complete local gate list. It is deliberately *not* a description of automatic CI: the only active workflows in this repository are `webui-ci.yml` and `update-visual-baselines.yml`, so a green run there does not establish the runtime, CLI, release or security checks below. [WebUI-only GitHub CI](docs/contribute/webui-ci.md#active-and-archived-workflows) is the authority on which workflows are active and which are archived, and on what the WebUI gates prove.
 
+On Linux and macOS, the verifier can run independent source checks in parallel.
+Build and browser preparation finish before the runtime suites begin. On
+Linux hosts with at least sixteen available CPU threads, the full profile runs
+WebUI Vitest alongside a lane that runs Playwright followed by CLI and runtime
+checks. Vitest keeps its single WebUI worker. The verifier runs Playwright
+with two workers at eight threads and three at sixteen. To collect timings and failures
+beyond the first error, run `pnpm verify --keep-going`. Failed gates still
+produce a nonzero exit, and checks whose build or browser setup failed are
+reported as `NOT_RUN`.
+
 When those broader checks did run automatically, the matrix was Node.js 24 on Linux and macOS: the Linux job on the full profile and the macOS job on `pnpm verify --profile platform`, which omits only the duplicate TypeScript compiler check. Windows ran the focused `pnpm verify --profile windows` contract on pull requests; that profile is Windows-only and fails closed elsewhere, checking the source inventory, release tooling, build boundaries, artifacts and Windows-specific tests without the full capability suite. Those workflow definitions are archived, and the profiles remain the way to run the same checks locally. Gates that depend on platform behaviour are selected by platform rather than skipped silently; run `pnpm verify --list`, `pnpm verify --profile platform --list`, or `pnpm verify --profile windows --list` to inspect each plan. Individual gates remain available as their own scripts, such as `pnpm typecheck` or `pnpm test:byok`, while you iterate.
 
 `pnpm lint` (or `pnpm lint:tui`) checks TUI source and tests with the source repository's Airbnb, TypeScript, import and Prettier rules. Errors fail verification; formatting, unused variables and explicit `any` remain warnings, matching the source policy. The scripts use `--quiet` to keep existing warning debt out of CI logs; omit it when invoking ESLint directly to inspect warnings. The audited Pi engine retains its narrow style exceptions; its public facade uses the normal rules. Vendored Pi test copies are excluded. Full, platform, archive and Windows verification include this gate; docs and package-installation profiles do not.

@@ -54,11 +54,12 @@ Re-read the current operating instructions and the touched source before trustin
 skill when changed source or an actual task shows it is stale — not on a schedule, and never to restore a
 retired plan or a generated table from memory.
 
-For a visual refresh: inspect the CSS/source changes, rebuild, run `.agents/skills/webui-development/scripts/capture-visuals.mjs` into a
-directory outside the repository, inspect the original PNGs in both themes, review the manifest and page
-errors, and only then replace the reference images deliberately. Rendering a new screenshot does not
-approve a redesign, and a failed selector or missing build is reported, never papered over with a fake
-reference image.
+For a visual change: inspect the CSS and source, rebuild, and compare rendered states through the guarded
+browser suite or a temporary spec; the reusable control is the shared component in `client/ui/`, and its
+contract is `packages/webui/docs/design/design-language.md`. This skill keeps no product screenshots —
+do not add one. If a comparison genuinely needs an image, capture it outside the repository and do not
+commit it. Rendering a screenshot does not approve a redesign, and a failed selector or missing build is
+reported, never papered over with a fake reference.
 
 After any file addition or removal, run `node scripts/source-inventory.mjs --write` and `pnpm check:source`,
 and report what the inventory recorded rather than editing it by hand.

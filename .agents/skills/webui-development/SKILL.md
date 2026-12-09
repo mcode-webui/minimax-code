@@ -143,7 +143,7 @@ tests — remove one only when behavior is retired or replacement evidence is re
 | A display affordance: a glyph per file type, inline media, a link that renders itself | [Rendering surfaces](references/rendering-surfaces.md) |
 | Settings tabs and sections, or typed filtering in a list or palette | [Registry-driven lists](references/list-surfaces.md) |
 | Which checks to run, and the traps in running them | [Verification](references/verification.md) |
-| CSS mechanics, media elements, measured geometry | [Visual implementation](references/visual-design.md) |
+| Which shared component to reuse for a frontend surface, plus CSS mechanics, media elements and measured geometry | [Visual implementation](references/visual-design.md) |
 | Account quota, membership, credits or daily sign-in | [Account data](references/account-data.md) |
 | Refresh this skill, or check what it did not investigate | [Source evidence](references/source-evidence.md) |
 

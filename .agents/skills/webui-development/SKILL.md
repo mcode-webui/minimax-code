@@ -6,10 +6,12 @@ description: Develop and change code across the MiniMax Code repository — WebU
 # MiniMax Code repository development
 
 This repository is the reviewed public source projection of an internal monorepo, not an ordinary
-workspace: every published file is listed in `release/public-source.json`, and upstream changes arrive
-through a three-way merge ([`docs/release/source-sync.md`](../../../docs/release/source-sync.md)), so
-moving or renaming a file is a cost at the next synchronization. This skill is a map, not a
-specification — the repository documents below are the authority, and its scope is the whole repository.
+workspace: every published file is listed in `release/public-source.json`. Two sources feed it — the
+internal monorepo through the reviewed three-way process, and the public upstream
+(`MiniMax-AI/minimax-code`) merged directly; [`docs/release/source-sync.md`](../../../docs/release/source-sync.md)
+describes both — so moving or renaming a file is a cost at the next synchronization either way. This
+skill is a map, not a specification — the repository documents below are the authority, and its scope is
+the whole repository.
 The directory keeps the historical name `webui-development` so the inventory and tree do not move; the
 description above, not the directory, defines what it covers.
 
@@ -49,6 +51,8 @@ not prove ownership.
 | `packages/agent-modules/*` | background-task, context-manager, conversation-contract, cron, goal, mcp, permission, plugin-hooks, runaway-guard, session-report, skills, system-reminder: `packages/agent-modules/<module>/src/` | [`AGENTS.md`](../../../AGENTS.md) |
 | Shared and support packages | `packages/{protocol,config,shared,oauth-core,oauth-lease-protocol,browser-core,browser-extension,mcode-tools-host,agent-core,agent-runtime,agent-tools,agent-extension}/`: change `src/`, and the `exports` too when the package declares them | [`AGENTS.md`](../../../AGENTS.md) |
 | `packages/code-acp` | Standalone `npx` launcher (`acp.js`); it is not a workspace package, so it is not built, type-checked or bundled here | [`packages/code-acp/README.md`](../../../packages/code-acp/README.md), [`docs/repository-map-detail.md`](../../../docs/repository-map-detail.md) |
+| `packages/code-sdk` | Published TypeScript SDK (`@minimax-ai/code-sdk`), a workspace package that is released from a checked tarball; `prepublishOnly` rejects `npm publish` in the package directory | [`packages/code-sdk/README.md`](../../../packages/code-sdk/README.md), [`packages/code-sdk/RELEASING.md`](../../../packages/code-sdk/RELEASING.md) |
+| `packages/code-sdk-python` | Published Python SDK (`minimax-code-sdk`), outside the pnpm workspace and `packageRoots`, so it is not built or type-checked here; released through the Python SDK workflows | [`packages/code-sdk-python/README.md`](../../../packages/code-sdk-python/README.md), [`packages/code-sdk-python/RELEASING.md`](../../../packages/code-sdk-python/RELEASING.md) |
 | `release/` | Machine-read contracts: `extraction.json` (source baseline and package scope), `public-source.json` (published files), `dependency-licenses.json`; change the declaration, then regenerate what reads it | [`AGENTS.md`](../../../AGENTS.md), [`docs/release/source-sync.md`](../../../docs/release/source-sync.md) |
 | `schemas/`, `test-vectors/`, `tools/` | Plugin format: JSON Schemas in `schemas/plugins/`, digest and path vectors in `test-vectors/plugins/`, validator in `tools/plugins/validate-plugin.mjs`; change them together | [`docs/product/plugins/package-format-v1.md`](../../../docs/product/plugins/package-format-v1.md) |
 | `examples/` | Runnable example projects, each with its own `README.md` and, where present, tests | [`examples/`](../../../examples/) (each project's `README.md`) |
@@ -139,7 +143,7 @@ tests — remove one only when behavior is retired or replacement evidence is re
 | A display affordance: a glyph per file type, inline media, a link that renders itself | [Rendering surfaces](references/rendering-surfaces.md) |
 | Settings tabs and sections, or typed filtering in a list or palette | [Registry-driven lists](references/list-surfaces.md) |
 | Which checks to run, and the traps in running them | [Verification](references/verification.md) |
-| CSS mechanics, media elements, measured geometry | [Visual implementation](references/visual-design.md) |
+| Which shared component to reuse for a frontend surface, plus CSS mechanics, media elements and measured geometry | [Visual implementation](references/visual-design.md) |
 | Account quota, membership, credits or daily sign-in | [Account data](references/account-data.md) |
 | Refresh this skill, or check what it did not investigate | [Source evidence](references/source-evidence.md) |
 

@@ -48,7 +48,7 @@ excluding `node_modules`, `dist*` and bundled `assets/`; the measurement command
 | `@mavis/agent-tools` | [`packages/agent-tools`](../packages/agent-tools) | The platform-owned runtime tool definitions and their helpers. | 214 / 53,302 |
 | `@mavis/agent-modules/*` | [`packages/agent-modules`](../packages/agent-modules) | Twelve independent capabilities, each depending on `agent-core` primitives at most: `background-task`, `context-manager`, `conversation-contract`, `cron`, `goal`, `mcp`, `permission`, `plugin-hooks`, `runaway-guard`, `session-report`, `skills`, `system-reminder`. | 190 / 53,736 |
 | `@mavis/browser-core` | [`packages/browser-core`](../packages/browser-core) | The provider-neutral browser transport shared by the desktop app, the WebUI and the extension bridge. | 64 / 29,615 |
-| `@mavis/browser-extension` | [`packages/browser-extension`](../packages/browser-extension) | The Edge/Chrome extension that bridges a person's own browser to the local WebUI. | 26 / 8,928 |
+| `@mavis/browser-extension` | [`packages/browser-extension`](../packages/browser-extension) | The Edge/Chrome extension that bridges a person's own browser to the local WebUI. | 22 / 5,594 |
 | `@mavis/config` | [`packages/config`](../packages/config) | Region, build environment and data-directory resolution. | 85 / 15,094 |
 | `@mavis/protocol` | [`packages/protocol`](../packages/protocol) | The CLI data structures and the agent configuration and event types. | 3 / 2,344 |
 | `@mavis/shared` | [`packages/shared`](../packages/shared) | Shared primitives: logging, metrics, global events, data-directory helpers. | 134 / 23,547 |
@@ -98,7 +98,7 @@ Read the arrows as *depends on the package below it*, and hold three rules:
 The agent platform sits beside the hosts rather than under the products: `agent-core` holds the
 contracts, `agent-runtime` the per-turn SPI, `agent-extension` the built-in adapters, and
 `agent-tools` the tools. The kernel consumes that platform (`@mavis/harness` depends on
-`agent-core`, `agent-runtime`, `agent-extension`, `agent-tools` and seven of the agent modules) and
+`agent-core`, `agent-runtime`, `agent-extension`, `agent-tools` and five of the agent modules) and
 a host binds the result. The twelve `agent-modules/*` packages are deliberately narrow — most depend
 on nothing, the rest on `agent-core` primitives — so a capability can be adopted without adopting a host.
 

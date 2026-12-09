@@ -65,8 +65,9 @@ Or through the repository script:
 pnpm check:plugin path/to/my-plugin
 ```
 
-This runs **the same code** that `pnpm verify --profile docs` runs internally, so a local pass
-means CI will pass. It checks that:
+This runs the validator that defines the plugin format (`tools/plugins/validate-plugin.mjs`). It is
+not currently part of `pnpm verify --profile docs` or of the CI workflows, so a local pass is
+necessary but does not itself guarantee that CI ran the same check. It checks that:
 
 - the manifest satisfies `schemas/plugins/plugin-v1.schema.json`;
 - every referenced App, MCP and Hook file exists and satisfies its own schema;

@@ -109,8 +109,9 @@ See [`../browser-use/10-browser-core-integration.md`](../browser-use/10-browser-
    implementation in `client/platform/transport.ts`), which frames
    `{protocolVersion, kind: "request", requestId, operation, body}`.
 2. `WebuiService` validates the frame and hands it to `dispatchWebuiFrame`.
-3. The dispatcher looks the operation up in the registry; an unregistered name or a failed `validate`
-   becomes an error frame with `invalidBody`.
+3. The dispatcher looks the operation up in the registry; an unregistered name becomes an
+   `unknownOperation` error frame, and a failed `validate` carries the validation failure's own code
+   (`invalidBody` unless the validator names another).
 4. The handler calls the matching `WebuiHarnessPort` method (`runtime/port.ts`), which the adapter
    under `runtime/harness/` implements by delegating to the harness host.
 5. The result becomes a response frame, or a stream of event frames for the operations that stream

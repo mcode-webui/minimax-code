@@ -12,10 +12,10 @@ plus the same level". An edge is judged by the role of the target, not by whethe
 | Caller | May depend on | Boundary |
 | --- | --- | --- |
 | `local/` (product entry) | `application/`, `service/`, `infra/`, `compat/`, and the V1 package | Exposes an in-process API. It holds no storage and decides no business rule. |
-| `application/` | `service/` through its `index.ts`, `infra/`, `@mavis/shared`, `@mavis/protocol` | Sequences service calls for one use case. It opens no database client and runs no SQL. |
+| `application/` | `service/` through a published `index.ts` or `contracts.ts`, `infra/`, and the packages declared in `packages/local-runtime-v2/package.json` | Sequences service calls for one use case. It opens no database client and runs no SQL. The declared dependency set is a ceiling, not a target and not a description of the tree: a new edge needs a use-case reason, and the current imports are recorded below rather than treated as the permission list. |
 | `service/<system>/` | `infra/`, its own subtree, and another system's published `index.ts` or `contracts.ts` | Owns one capability and its tables. It does not import `application/`, `local/` or `runtime.ts`. |
 | `infra/` | `@mavis/shared`, `@mavis/protocol`, Node built-ins, its own subtree | Mechanical support: database, files, git, bus, scheduler, logging. It imports no service. |
-| `compat/v1/` | the V1 package and `infra/` | Reached only from `runtime.ts`. No V2 service may depend on it. |
+| `compat/v1/` | the V1 package and `infra/` | Reached from `runtime.ts`, `services.ts` and the application modules that carry its V1 type contracts. No V2 service may depend on its implementation. |
 | `runtime.ts` and `services.ts` | everything above | The only place that composes levels. |
 
 Two directions are worth stating because they are easy to invert:
@@ -25,6 +25,20 @@ Two directions are worth stating because they are easy to invert:
   package, V2 is one host built on it. A facility that exists only for V2 belongs in V2's `infra/`.
 - **Clients depend on V2, never the reverse.** `packages/tui` and `packages/webui` import this
   package; nothing here imports either of them, or the loopback/HTTP layer a client owns.
+
+### Known deviations in the current tree
+
+The rows above are the rule. These existing edges do not satisfy it today. They are recorded here so
+a reader can tell current fact from target rule; fixing them is an architecture change of its own, and
+this note does not authorize one or bless the imports.
+
+- `src/application/session/process-local-host-contract.ts:23` has a type-only import of `@mavis/cron`,
+  which `packages/local-runtime-v2/package.json` does not declare.
+- Several `application/` modules import a service path that is not a published `index.ts` or
+  `contracts.ts`: `service/miniapp/tool-approvals.js`, `service/miniapp/tool-sessions.js`,
+  `service/session-system/projects/service.js`, `service/session-system/files/library/service.js`,
+  `service/session-system/messages/history/mutation/canonical-history-scanner.js` and
+  `service/workspace/operations/workspace-path.js`.
 
 ## Cross-system access
 

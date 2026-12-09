@@ -32,10 +32,10 @@ pnpm workspace and released through the Python SDK workflows.
 
 ## Version identities
 
-| Artifact | Version | Source of truth |
-| --- | --- | --- |
-| CLI (`@minimax-ai/code`, `mcode`) | 0.8.5 | `packages/tui/package.json` |
-| TypeScript SDK | 0.1.0 | `packages/code-sdk/package.json` |
-| Python SDK | 0.1.1 | `packages/code-sdk-python/pyproject.toml` |
-
-The authoritative baseline is [Source status](../release/open-source-status.md#version-and-evidence-baseline).
+Each artifact has its own release identity and its own source of truth: the CLI
+(`@minimax-ai/code`, `mcode`) in `packages/tui/package.json`, the TypeScript SDK
+(`@minimax-ai/code-sdk`) in `packages/code-sdk/package.json`, and the Python SDK
+(`minimax-code-sdk`) in `packages/code-sdk-python/pyproject.toml`. The current
+numbers and the evidence baseline are recorded in
+[Source status](../release/open-source-status.md#version-and-evidence-baseline);
+this page does not restate them.

@@ -24,7 +24,7 @@ prevent. Paths below are relative to `packages/webui/src/client/`.
 | Serve a workspace file's bytes | `workspacePort.workspaceFileUrl({ workspaceDir, path })` from `features/workspace/contracts/workspace-port.ts`; never build a fetch route or a base64 bridge for a file the panel can already open |
 | URL builder inside the transcript | `WebuiWorkspaceFileUrlProvider` in `features/transcript/ui/markdown.public.tsx`, mounted once at the transcript root by `SessionTranscript` |
 | Render media for a path | `WebuiFileMedia` → `WebuiMessageFileMedia` (`markdown.public.tsx`), kind by `webuiInlineMediaKind` |
-| Per-file glyph | `FILE_TYPE_ICONS` in `shell/icons.tsx`, read through `WebuiIconFileForName({ fileName })` |
+| Per-file glyph | `WebuiIconFileForName({ fileName })` in `shell/icons.tsx`; the extension-to-glyph table is module-private there, so add or change a mapping through that helper |
 | File reference in prose | `fileReferenceAnchor` + `parseWebuiMessageFileReference` (`markdown.public.tsx`) |
 | Files the reply produced | delivered-asset rows in `features/transcript/ui/AssistantBody.tsx` |
 

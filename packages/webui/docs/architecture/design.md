@@ -145,21 +145,27 @@ credential requirement so a developer can open the served page in a plain browse
 discipline stay. `WEBUI_DEV` has no path back to off within a process. The option wins over the
 environment variable, so a test that pins `dev: false` cannot be widened by a stray variable.
 
-**Binding is guarded, not documented.** `WebuiService`'s constructor throws unless the bind address is
-`127.0.0.1`, `localhost`, `::1` or `[::1]` (IPv6 zone ids stripped first), so a LAN or wildcard bind
-surfaces at boot rather than at the first upgrade. Remote access needs its own decision (ADR 0004),
-not a different address.
+**Binding is configuration, and admission carries the guard.** The bind address is configuration
+(`WEBUI_HOST`, loopback by default), and a wider address is allowed under
+[ADR 0031](../adr/0031-the-webui-may-bind-beyond-loopback-and-a-non-loopback-request-presents-the-credential.md):
+a request that did not arrive over loopback presents the per-start credential unless full access was
+explicitly selected, the `Host` header must name an address the service could have been reached at, and
+the `Origin` must match the served origin.
 
 **Routes.** The HTTP surface is small on purpose: `GET /session-transfer` (export a `.mcode` session
-file), `POST /session-import`, `/workspace-file` (GET and HEAD, byte range, token-checked), and the
-static client (`/`, `/index.html`, `/archon`, `/client.js`, `/styles.css`, `/assets/*`, `/fonts/*`,
+file), `POST /session-import`, `/workspace-file` (GET and HEAD, byte range, token-checked),
+`POST /webui-shutdown`, `POST /native-directory-picker` and `/native-directory-picker/authorize`,
+`/browser-extension` (the extension package, GET and HEAD), `/design-assets/` with its `actions`,
+and the static client (`/`, `/index.html`, `/archon`, `/miniapp`, `/design`, `/client.js`,
+`/styles.css`, `/assets/*`, `/fonts/*`,
 injected with `__WEBUI_CONFIG__`). File download and upload are HTTP because they are not a socket
 shape; everything else is an operation on the socket.
 
 **Frames** (`src/shared/envelope.ts`). Four kinds — `request`, `response`, `error`, `event` — each
 carrying `protocolVersion` and `requestId`. Client frames are requests only. The service emits stable
 error codes (`protocol_mismatch`, `invalid_envelope`, `payload_too_large`, `unknown_operation`,
-`invalid_body`, `runtime_rejected`, `harness_error`, `shutting_down`) and clients branch on the code,
+`invalid_body`, `runtime_rejected`, `harness_error`, `shutting_down`, `capability_unavailable`,
+`capability_not_ready`) and clients branch on the code,
 never on the message. `protocolVersion` is `1`, is bumped when the envelope changes shape, and is
 returned by `version` so a browser can refuse a service it does not match.
 
@@ -191,14 +197,14 @@ One declaration, three consumers, and a compiler that keeps them agreeing:
    can choose a member: group, method and operation name are fixed in the declaration, and the argument
    tuple and the result mapper are checked against that method's parameters and the operation's
    response type. No `any`, no assertion, no non-null assertion — a wrong group, method, tuple or
-   mapper fails to compile. The eighteen operations that shape a response, degrade when a capability
+   mapper fails to compile. The twenty operations that shape a response, degrade when a capability
    is absent, or carry a stream, terminal or command shape keep hand-written handlers in
    `src/server/operation/handlers/`.
 4. **`src/runtime/port.ts`** declares `WebuiHarnessPort`: one method per operation, typed with the
    `shared/contracts/<domain>.ts` DTOs, and implemented under `src/runtime/harness/` by
    `createHarnessPortFromHost`. `bind-handlers.ts` derives its `Pick` from the port, so the roster and
-   the registry cannot drift: the counts are pinned by tests (99 bindings and 18 dedicated handlers,
-   covering 117 operation names), and a change that adds or drops one stops `pnpm typecheck:webui`
+   the registry cannot drift: the counts are pinned by tests (134 bindings and 20 dedicated handlers,
+   covering 154 operation names), and a change that adds or drops one stops `pnpm typecheck:webui`
    compiling until the roster moves as a unit.
 
 **Optionality is the capability model.** Every port method is optional and `undefined` means "this
@@ -267,8 +273,8 @@ naming every operation through the canonical constants rather than string litera
 settles the call instead of failing it, because the host accepted the request long ago and a deliberate
 detach must not look like a dropped connection.
 
-**The seam is narrowed, not just re-filed.** `client/application/port-slices.ts` cuts fifteen slices
-from the sixteen business ports, each from an explicit key list, so a business receives the members it
+**The seam is narrowed, not just re-filed.** `client/application/port-slices.ts` cuts nineteen slices
+from the twenty business ports, each from an explicit key list, so a business receives the members it
 may use and cannot see out of its slice. Optionality is carried verbatim: an unwired operation stays
 `undefined` in the slice exactly as it was on the composed transport. `WebuiClientFoundationApp` composes
 screens and constructs no owners; the shell forwards no transport member.
@@ -348,7 +354,7 @@ Two ownership facts worth stating here because they are easy to get wrong:
   shutdown ends it.
 
 The **browser bridge** is a resource of the other kind: it is not created by the runtime assembly but
-supplied to the service (`server/service.ts`), and the service closes it (`server/service.ts:308`).
+supplied to the service (`server/service.ts`), and the service closes it (`server/service.ts:382`).
 It is a `server/` resource that drives a browser, which is why it may import `@mavis/browser-core`
 while `src/client/` and `src/shared/` may not.
 

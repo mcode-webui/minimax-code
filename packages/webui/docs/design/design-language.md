@@ -405,7 +405,7 @@ contract owns; if no published size fits, the size is the contract's to add.
   shared error border. `useWebuiFormValidation` and `validateWebuiRequiredFields` give forms one
   empty-value check and field-error state, while each form still declares which values are required.
   `WebuiFieldError` is the same inline error presentation for grouped controls without one native
-  input. `WebuiTextInput`, `WebuiTextarea`, `WebuiSelect`, `WebuiCheckbox`, `WebuiRadio` and
+  input. `WebuiTextInput`, `WebuiTextarea`, `WebuiCheckbox`, `WebuiRadio` and
   `WebuiFileInput` own the common native control markup, appearance, focus, hidden-picker geometry
   and disabled states; `WebuiSelectMenu` uses the shared dropdown surface for a WebUI-rendered option
   list. Form layout owns field placement and column spans; fields and their controls fill the space

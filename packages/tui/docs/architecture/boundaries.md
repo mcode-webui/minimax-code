@@ -48,9 +48,11 @@ reviewer can check one diff against it.
    session; it does not format a line and does not open a connection. A function there that needs a
    terminal, a socket or a store is in the wrong directory.
 
-7. **Pure directories stay pure.** `tui/rendering/`, `tui/theme/` (except `runtime.ts`),
-   `runtime/projections/`, `review/projection.ts` and `review/result.ts` compute from their arguments.
-   No filesystem, no clock, no environment read.
+7. **Pure directories stay pure.** `tui/rendering/`, `runtime/projections/`, `review/projection.ts` and
+   `review/result.ts` compute from their arguments. No filesystem, no clock, no environment read.
+   `tui/theme/` is the recorded exception: `runtime.ts` and `controller.ts` read the environment, and
+   `custom-themes.ts` watches the custom-theme directory; the rest of `theme/` still computes from its
+   arguments.
 
 ## Across the process boundary
 

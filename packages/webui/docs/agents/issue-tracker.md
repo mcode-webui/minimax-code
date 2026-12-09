@@ -4,11 +4,12 @@ Issues and specs for this repo live as GitHub issues on the working remote
 (`mcode-webui/minimax-code`, the `origin` remote of this checkout). Use the `gh` CLI for all
 operations.
 
-> **Always pass `--repo mcode-webui/minimax-code` explicitly.** Without it, `gh` resolves this
-> checkout to `MiniMax-AI/minimax-code` — the public upstream — and an issue created from this
-> working directory lands there. Nothing in this repository may be published to upstream: upstream
-> synchronization runs by three-way merge, so anything pushed or filed there shows up as unreviewed
-> content in the public projection. See `docs/release/source-sync.md` and
+> **Always pass `--repo mcode-webui/minimax-code` explicitly.** Without it, `gh` resolves the
+> repository from this checkout's remotes, which can point at the public upstream in another
+> worktree, and an issue created from here would land there instead. Nothing in this repository may
+> be published to upstream: the public projection is produced by the three-way synchronization in
+> `docs/release/source-sync.md`, so anything pushed or filed there shows up as unreviewed content in
+> the public projection. See that page and
 > [ADR 0007](../adr/0007-additive-changes-that-keep-upstream-synchronization-viable.md).
 
 ## Conventions

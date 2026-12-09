@@ -13,8 +13,8 @@ where code lives. Locations, not command ownership. The businesses are the direc
 | `client/application/` | Composition root and shared application modules: `create-application.ts`, `session-store.ts`, `state.ts`, `snapshot-store.ts`, `selectors.ts`, `port-slices.ts`, `version-cell.ts`, `identity-epochs.ts`, `task-session-workflows.ts` | The composition root constructs owners, wires capabilities and publishes them; nothing else may. |
 | `client/conversation/` | The conversation substrate's mechanisms: `stream-lease.ts`, `stream-loop.ts`, `request-freshness.ts`, `session-scope.ts`, `transcript-history.ts`, `transcript-request-ownership.ts`, `stream-instrumentation.ts` | Called by application owners, not by components. |
 | `client/platform/` | Browser IO: `transport.ts`, `event-channel.ts`, `storage.ts`, `wire.ts`, `connection-health.ts`, `browser-dom.ts`, `team-mode.ts`, `no-project.ts`, `session-import.ts`, `session-transfer-{target,download}.ts` | Adapters only; they decide no business rule. |
-| `client/bindings/` | React subscriptions and browser effects: `application-context.tsx`, `browser-capabilities.tsx`, `browser-effects.ts`, `composer-store.ts`, `event-channel-adapter.ts`, `navigation.ts`, `port-slices-context.tsx`, `use-connection-health.ts`, `use-query-state.tsx`, `use-session-state.ts`, `version-cells.ts` | Components read snapshots and invoke named commands here; they receive neither a store writer nor a sink factory. |
-| `client/projection/common/` | Pure derivations no single business owns: `router.ts`, `event-kinds.ts`, `event-parsers.ts`, `context-menu.ts`, `diff-workspace-boundary.ts`, `session-artifacts-boundary.ts`, `flyout-position.ts`, `overlay-geometry.ts`, `outside-close.ts`, `paths.ts`, `unread-badge.ts`, `goal-message.ts` | No React, no transport, no browser global. Business-owned projections live in `client/features/<business>/projection/`. |
+| `client/bindings/` | React subscriptions and browser effects: `application-context.tsx`, `browser-capabilities.tsx`, `browser-effects.ts`, `composer-store.ts`, `event-channel-adapter.ts`, `navigation.ts`, `port-slices-context.tsx`, `use-connection-health.ts`, `use-query-state.tsx`, `use-session-state.ts` | Components read snapshots and invoke named commands here; they receive neither a store writer nor a sink factory. |
+| `client/projection/common/` | Pure derivations no single business owns: `router.ts`, `event-kinds.ts`, `event-parsers.ts`, `context-menu.ts`, `diff-workspace-boundary.ts`, `session-artifacts-boundary.ts`, `flyout-position.ts`, `overlay-geometry.ts`, `outside-close.ts`, `paths.ts`, `goal-message.ts` | No React, no transport, no browser global. Business-owned projections live in `client/features/<business>/projection/`. |
 | `client/shell/` | Page composition and the shell frame: `WebuiClientFoundationApp.tsx`, `ArchonPage.tsx`, `ArchonShell.tsx`, `ConversationSurface.tsx`, `ConnectionStatus.tsx`, `StartupFallback.tsx`, `WebuiErrorBoundary.tsx`, `WebuiZoneBoundary.tsx`, `NotFound.tsx`, `icons.tsx`, and the `use-*` shell hooks | Compose and present; create no owners, write no application state. |
 | `client/ui/` | Presentation primitives shared across businesses: `ContextMenu.tsx`, `ToggleSwitch.tsx`, `activity-phrase.ts`, `settings-glyphs.tsx`, `settings-layout.tsx` (the settings page skeleton: page, section, card, row, divider), `toast.tsx` and `toast-store.ts` (the one transient notice, ADR 0030) | Reaches no business at all. |
 | `client/styles/` | `index.css` (the single compiled entry), `tokens.css`, `shell.css` | See `../design/design-language.md`. |
@@ -28,10 +28,10 @@ pure derivations), `bindings/` (its React subscriptions), `ui/` (its presentatio
 business populates every role — a business with no screen has no `ui/`, and empty directories are
 not created. `ls packages/webui/src/client/features` is the list.
 
-The current businesses are `account`, `browser`, `channel`, `composer`, `goal`, `interactions`, `miniapp`,
-`models`, `plugins`, `remote`, `remote-control`, `review`, `scheduling`, `sessions`, `settings`, `shell`,
-`ssh`, `terminal`, `transcript`, `turn` and `workspace`. What a business is — and what it is not — is in
-`../client/ownership.md`.
+The current businesses are `account`, `browser`, `channel`, `composer`, `design`, `goal`, `interactions`,
+`miniapp`, `models`, `plugins`, `remote`, `remote-control`, `review`, `scheduling`, `sessions`, `settings`,
+`shell`, `ssh`, `terminal`, `transcript`, `turn` and `workspace`. What a business is — and what it is not —
+is in `../client/ownership.md`.
 
 `remote` is the 远程 page and its two tabs.
 `remote-control` is the phone pairing and the live phone link; `channel` is 接入 IM; `ssh` is the SSH
@@ -91,7 +91,7 @@ host management, the projects rooted on a host and the remote terminal.
 | `server/operation/<domain>.ts` | The operation descriptors (name + `validate`) grouped by domain. |
 | `server/operation/bind-handlers.ts` | `WEBUI_OPERATION_BINDINGS` — the statically declared operation→capability mapping — plus `createBindingEntries` and `DEDICATED_OPERATION_NAMES`. |
 | `server/operation/binding-mechanism.ts` | The binding machinery around `OperationSpec`. |
-| `server/operation/handlers/` | The eighteen operations that keep a hand-written handler: `account`, `browser`, `commands`, `messages`, `miniapp`, `miniapp-agent`, `stream`, `terminal`, `workspace`. |
+| `server/operation/handlers/` | The twenty operations that keep a hand-written handler: `account`, `browser`, `commands`, `messages`, `miniapp`, `miniapp-agent`, `remote-control`, `ssh`, `stream`, `terminal`, `workspace`. |
 | `server/operation/operation-dispatch.ts` | `dispatchWebuiFrame` — one inbound frame → validate → look up → handle → response, stream or error frame. |
 | `server/operation/operations.ts` | `createOperationRegistry`, the single `registerOperation` call site, and the registry order. |
 

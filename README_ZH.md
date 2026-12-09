@@ -27,7 +27,7 @@
 
 <p align="center"><a href="#快速开始">在本地运行 →</a> · <a href="packages/webui/README.md">配置与部署 →</a></p>
 
-**浏览器界面，本地运行时。** 服务运行在你的电脑或自行管理的机器上，浏览器连接该服务。模型调用使用你的 MiniMax 账号或已配置的模型服务，可能产生费用。本仓库是 [MiniMax Code](https://github.com/MiniMax-AI/minimax-code) 的 WebUI 分支，同时保留 TUI、无界面 CLI 和 ACP 源码。
+**浏览器界面，本地运行时。** 服务运行在你的电脑或自行管理的机器上，浏览器连接该服务。模型调用使用你的 MiniMax 账号或已配置的模型服务，可能产生费用。本仓库是 [MiniMax Code](https://github.com/MiniMax-AI/minimax-code) 的 WebUI 分支，同时保留 TUI、无界面 CLI 和 ACP 源码。[仓库地图](docs/repository-map-detail.md#what-this-repository-is)是唯一说明它包含什么、这是哪个仓库、以及哪些内容可以发布的地方。
 
 ## 快速开始
 

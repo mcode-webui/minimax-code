@@ -1,6 +1,6 @@
 # Agent guide
 
-This repository is the reviewed public projection of an internal monorepo, not an ordinary workspace. Every published file is listed in `release/public-source.json`, and upstream changes arrive through a three-way merge described in `docs/release/source-sync.md`. Moving or renaming files therefore has a cost that a normal repository does not have: it shows up as a conflict or an unreviewed new file at the next synchronization. Prefer changing content over changing layout.
+This repository is the reviewed public projection of an internal monorepo, not an ordinary workspace. Every published file is listed in `release/public-source.json`. Two sources feed it: the internal monorepo, through the reviewed three-way process in `docs/release/source-sync.md`, and the public upstream (`MiniMax-AI/minimax-code`), which this fork merges directly (see the same page). Moving or renaming files therefore has a cost that a normal repository does not have: it shows up as a conflict or an unreviewed new file at the next synchronization. Prefer changing content over changing layout.
 
 Documents load in layers, smallest first. Read the row you need and follow it; nothing here asks you to
 read `docs/` before a change. Two entries cut across the six: [`docs/README.md`](docs/README.md) when you

@@ -38,8 +38,8 @@ The clients do not reach into this package's internals. `package.json` publishes
 
 ## 3. The internal levels
 
-Five levels, each with one job. The first table is the composition chain; the second is why a change
-lands where it does.
+Five levels, each with one job. The table below is the composition chain; `boundaries.md` states why a
+change lands where it does.
 
 | Level | Owns | Never |
 | --- | --- | --- |

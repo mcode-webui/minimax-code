@@ -67,7 +67,7 @@ Even when the answer is "no", the answer is sent.
   invited to open a fork PR. Silently closing a contribution request because the work was done
   elsewhere is treated as a SLA breach, not as resolution.
 - Pull requests are accepted from repository collaborators only; external contributors are asked to
-  open an issue first (see [Contributing](/CONTRIBUTING.md)). Do not invite a fork PR while that
+  open an issue first (see [Contributing](../../../CONTRIBUTING.md)). Do not invite a fork PR while that
   policy is in force.
 
 ## Weekly feedback replay

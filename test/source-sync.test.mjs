@@ -1070,6 +1070,21 @@ test('compiler failure fails full verification, preserves evidence, and stops de
   assert.doesNotMatch(JSON.stringify(report), /FIXTURE_OUTPUT_MUST_NOT_BE_UPLOADED/);
 });
 
+test('keep-going preserves failure and skips consumers of a failed build', t => {
+  const f = verificationFixture(t);
+  const result = f.run(['--keep-going'], { VERIFY_FIXTURE_FAIL: 'build' });
+  assert.equal(result.status, 1, result.stderr);
+  const report = f.report();
+  assert.equal(report.status, 'FAIL');
+  const gates = new Map(report.gates.map(gate => [gate.name, gate]));
+  assert.equal(gates.get('build').exitCode, 17);
+  assert.equal(gates.get('test:capabilities').status, 'PASS');
+  for (const name of ['check:standalone', 'test:artifact', 'test:smoke', 'test:byok']) {
+    assert.equal(gates.get(name).status, 'NOT_RUN');
+    assert.equal(gates.get(name).reason, 'prerequisite did not pass: build');
+  }
+});
+
 test('missing package manager produces failure metadata instead of a passing verification', t => {
   const f = verificationFixture(t);
   const result = f.run([], { npm_execpath: path.join(f.reportDir, 'missing-executable') });
@@ -1588,7 +1603,7 @@ test('TUI lint rejects semantic regressions in source and tests while preserving
   assert.equal(await eslint.isPathIgnored('third_party/pi-mono/packages/tui/src/lint-probe.ts'), true);
 });
 
-test('TUI lint failure stops full and platform verification before compilation or build', t => {
+test('TUI lint failure stops full, platform and archive verification before build', t => {
   const fixture = verificationFixture(t);
   for (const profile of ['full', 'platform', 'archive']) {
     const result = fixture.run(['--profile', profile], { VERIFY_FIXTURE_FAIL: 'lint:tui' });

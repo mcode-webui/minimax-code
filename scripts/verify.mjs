@@ -1,22 +1,25 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
+  closeSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
+  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { restoreAcceptanceRecords } from "./lib/acceptance-records.mjs";
 
-// Single definition of the full verification pipeline. GitHub CI runs `pnpm verify`
-// so a local run executes the same gates in the same order; previously the order
-// only existed inside the workflow file and could not be reproduced locally.
+// Single definition of the full verification pipeline, shared by local and
+// release verification. The WebUI CI workflow also runs individual gates.
 // Platform-conditional gates declare the platforms they support instead of being
 // filtered by workflow `if:` expressions.
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -24,9 +27,12 @@ const { values } = parseArgs({
   options: {
     profile: { type: "string", default: "full" },
     list: { type: "boolean", default: false },
+    "keep-going": { type: "boolean", default: false },
   },
 });
 const profile = values.profile;
+const cpuThreads = availableParallelism();
+const parallelRuntime = profile === "full" && process.platform === "linux" && cpuThreads >= 16;
 if (!["full", "platform", "windows", "docs", "archive", "package"].includes(profile))
   throw new Error(`Unknown verification profile: ${profile}`);
 if (profile === "windows" && process.platform !== "win32")
@@ -66,13 +72,13 @@ const steps = [
     command: ["scripts/export-source-preview.mjs", "--out", preview],
   },
   { name: "test:release-tools", script: "test:release-tools", docs: true, windows: true },
-  { name: "lint:tui", script: "lint:tui", windows: true },
+  { name: "lint:tui", sourceOnly: true, script: "lint:tui", windows: true },
   // Compiler inputs are identical across the matrix. One Linux job runs this;
   // all platforms still build and validate native artifacts on their own platform.
-  { name: "typecheck", script: "typecheck", fullOnly: true },
+  { name: "typecheck", sourceOnly: true, script: "typecheck", fullOnly: true },
   { name: "build", script: "build", windows: true },
-  { name: "check:standalone", script: "check:standalone", windows: true },
-  { name: "typecheck:webui", script: "typecheck:webui" },
+  { name: "check:standalone", script: "check:standalone", windows: true, needs: ["build"] },
+  { name: "typecheck:webui", sourceOnly: true, script: "typecheck:webui" },
   // There is deliberately no second WebUI typecheck program. There used to be
   // one — a `test-full` config that held the whole test tree and the client
   // sources under `strict` while the ordinary `typecheck:test` named four test
@@ -83,16 +89,16 @@ const steps = [
   //
   // Source-level direction check: it must surface before the build and the
   // metafile check, because `import type` edges never reach build output.
-  { name: "check:webui-dependency", script: "check:webui-dependency" },
+  { name: "check:webui-dependency", sourceOnly: true, script: "check:webui-dependency" },
   // Coverage of the presentation layer: the source-level check above proves
   // where a module may sit, this one proves that every client UI module has
   // been classified against the shared layer (ADR 0028).
-  { name: "check:webui-presentation", script: "check:webui-presentation" },
-  { name: "check:webui-motion", script: "check:webui-motion" },
-  { name: "check:webui-overlays", script: "check:webui-overlays" },
-  { name: "check:webui-feedback", script: "check:webui-feedback" },
+  { name: "check:webui-presentation", sourceOnly: true, script: "check:webui-presentation" },
+  { name: "check:webui-motion", sourceOnly: true, script: "check:webui-motion" },
+  { name: "check:webui-overlays", sourceOnly: true, script: "check:webui-overlays" },
+  { name: "check:webui-feedback", sourceOnly: true, script: "check:webui-feedback" },
   { name: "build:webui", script: "build:webui" },
-  { name: "check:webui-boundary", script: "check:webui-boundary" },
+  { name: "check:webui-boundary", script: "check:webui-boundary", needs: ["build:webui"] },
   { name: "test:webui-package", script: "test:webui-package", platforms: ["linux", "darwin"] },
   // Both the WebUI integration suites and browser gate use Chromium. Install
   // the browser before either suite; the individual test commands use the
@@ -100,9 +106,9 @@ const steps = [
   // System dependencies are an explicit environment setup step. Visual
   // baselines use the committed fonts through webui-font-environment.mjs.
   { name: "install:webui-browsers", script: "install:webui-browsers" },
-  { name: "test:webui", script: "test:webui" },
-  { name: "test:webui-browser", script: "test:webui-browser", platforms: ["linux"] },
-  { name: "test:artifact", script: "test:artifact", windows: true },
+  { name: "test:webui", script: "test:webui", needs: ["build:webui", "install:webui-browsers"] },
+  { name: "test:webui-browser", script: "test:webui-browser", platforms: ["linux"], needs: ["build:webui", "install:webui-browsers"] },
+  { name: "test:artifact", script: "test:artifact", windows: true, needs: ["build"] },
   { name: "test:capabilities", script: "test:capabilities" },
   // The SDK is outside the CLI compiler graph; its type check is small enough to
   // run in every Linux/macOS profile.
@@ -111,8 +117,8 @@ const steps = [
   { name: "test:code-sdk", script: "test:code-sdk", platforms: ["darwin", "linux"] },
   { name: "test:windows", script: "test:windows", platforms: ["win32"], windows: true },
   { name: "test:status-contract", script: "test:status-contract" },
-  { name: "test:smoke", script: "test:smoke" },
-  { name: "test:byok", script: "test:byok" },
+  { name: "test:smoke", script: "test:smoke", needs: ["build"] },
+  { name: "test:byok", script: "test:byok", needs: ["build"] },
   // The permission facade uses POSIX process and filesystem semantics.
   {
     name: "test:policy",
@@ -152,35 +158,46 @@ if (values.list) {
 // `npm_execpath` may be a JavaScript entry point or a native package-manager
 // binary depending on how pnpm was installed, so dispatch on what it actually is
 // instead of assuming it can be passed to node.
-function runScript(name) {
+function invocation(step) {
+  if (!step.script) return [process.execPath, step.command, false];
+
+  const args = ["run", step.script];
+  // Playwright keeps tests within a file on one worker and shares the same
+  // fixture server. Leave direct invocations and smaller hosts at one worker.
+  if (step.name === "test:webui-browser" && cpuThreads >= 8)
+    args.push(`--workers=${cpuThreads >= 16 ? 3 : 2}`);
+
   const execPath = process.env.npm_execpath;
   if (execPath && /\.[cm]?js$/u.test(execPath))
-    return spawnSync(process.execPath, [execPath, "run", name], {
-      stdio: "inherit",
-      cwd: root,
-    });
+    return [process.execPath, [execPath, ...args], false];
+
   const command = execPath ?? "pnpm";
   const shell = process.platform === "win32";
-  return spawnSync(shell ? `"${command}"` : command, ["run", name], {
-    stdio: "inherit",
-    cwd: root,
-    shell,
-  });
+  return [shell ? `"${command}"` : command, args, shell];
 }
 
-function run(step) {
-  const group = Boolean(process.env.GITHUB_ACTIONS);
-  if (group) console.log(`::group::${step.name}`);
-  else console.log(`\n=== ${step.name} ===`);
+async function run(step, logPath) {
+  const [command, args, shell] = invocation(step);
+  const options = { stdio: "inherit", cwd: root, shell };
+  if (step.name === "test:webui-browser") {
+    // Seed the identity before Playwright loads its config, so replacement
+    // workers keep checking against the same fixture server after a failure.
+    options.env = {
+      ...process.env,
+      WEBUI_BROWSER_SERVER_ID: process.env.WEBUI_BROWSER_SERVER_ID ?? randomUUID(),
+    };
+  }
+  if (!logPath) return spawnSync(command, args, options);
+
+  const fd = openSync(logPath, "w");
   try {
-    return step.script
-      ? runScript(step.script)
-      : spawnSync(process.execPath, step.command, {
-          stdio: "inherit",
-          cwd: root,
-        });
+    return await new Promise((resolve) => {
+      const child = spawn(command, args, { ...options, stdio: ["ignore", fd, fd] });
+      child.once("error", (error) => resolve({ error, status: null, signal: null }));
+      child.once("close", (status, signal) => resolve({ status, signal }));
+    });
   } finally {
-    if (group) console.log("::endgroup::");
+    closeSync(fd);
   }
 }
 
@@ -252,35 +269,83 @@ function summary() {
   ].join("\n");
 }
 
-let failed;
+const failed = [];
+const github = Boolean(process.env.GITHUB_ACTIONS);
+
+async function execute(step, parallel = false) {
+  const gate = report.gates.find((entry) => entry.name === step.name);
+  const blockedBy = step.needs?.find(
+    (name) => report.gates.find((entry) => entry.name === name)?.status !== "PASS",
+  );
+  if (blockedBy) {
+    gate.reason = `prerequisite did not pass: ${blockedBy}`;
+    console.log(`${step.name}: NOT_RUN (${gate.reason})`);
+    saveReport();
+    return;
+  }
+  gate.status = "RUNNING";
+  saveReport();
+  if (parallel) console.log(`${step.name}: RUNNING`);
+  const gateStarted = performance.now();
+  const logPath = parallel ? path.join(temporary, `gate-${report.gates.indexOf(gate)}.log`) : null;
+  if (!parallel) console.log(github ? `::group::${step.name}` : `\n=== ${step.name} ===`);
+  let result;
+  try {
+    result = await run(step, logPath);
+  } catch (error) {
+    result = { error, status: null, signal: null };
+  }
+  gate.durationMs = Math.round(performance.now() - gateStarted);
+  gate.exitCode = result.status;
+  gate.signal = result.signal;
+  gate.errorCode = result.error ? (result.error.code ?? "SPAWN_ERROR") : null;
+  gate.status = result.status === 0 && !result.error ? "PASS" : "FAIL";
+  if (parallel) {
+    console.log(github ? `::group::${step.name}` : `\n=== ${step.name} ===`);
+    if (!result.error) process.stdout.write(readFileSync(logPath));
+  }
+  if (github) console.log("::endgroup::");
+  console.log(`${step.name}: ${gate.status} (${(gate.durationMs / 1000).toFixed(1)}s)`);
+  if (gate.status === "FAIL") failed.push(step.name);
+  saveReport();
+}
+
 try {
   saveReport();
+  // Keep source preflight and artifact preparation ahead of runtime suites.
+  // The compiler memory footprint limits the source-check concurrency.
+  const jobs = process.platform === "win32" ? 1 : Math.min(3, Math.max(1, Math.floor(cpuThreads / 2)));
+  const sourceChecks = planned.filter((step) => step.sourceOnly);
   for (const step of planned) {
-    const gate = report.gates.find((entry) => entry.name === step.name);
-    gate.status = "RUNNING";
-    saveReport();
-    const gateStarted = performance.now();
-    let result;
-    try {
-      result = run(step);
-    } catch (error) {
-      result = { error, status: null, signal: null };
-    }
-    gate.durationMs = Math.round(performance.now() - gateStarted);
-    gate.exitCode = result.status;
-    gate.signal = result.signal;
-    gate.errorCode = result.error ? (result.error.code ?? "SPAWN_ERROR") : null;
-    gate.status = result.status === 0 && !result.error ? "PASS" : "FAIL";
-    console.log(
-      `${step.name}: ${gate.status} (${(gate.durationMs / 1000).toFixed(1)}s)`,
-    );
-    saveReport();
-    if (gate.status === "FAIL") {
-      failed = step.name;
+    if (failed.length && !values["keep-going"]) break;
+    if (jobs > 1 && step.sourceOnly) {
+      if (step !== sourceChecks[0]) continue;
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(jobs, sourceChecks.length) }, async () => {
+        while (next < sourceChecks.length && (!failed.length || values["keep-going"])) {
+          await execute(sourceChecks[next++], true);
+        }
+      }));
+    } else if (parallelRuntime && step.name === "test:webui") {
+      // WebUI Vitest keeps its single worker and uses per-test runtime data
+      // and loopback ports. Playwright owns the fixture server on port 4179
+      // and the built client and CLI bundles are read-only to both lanes.
+      const browserAndCli = planned.slice(planned.indexOf(step) + 1);
+      await Promise.all([
+        execute(step, true),
+        (async () => {
+          for (const testStep of browserAndCli) {
+            if (failed.length && !values["keep-going"]) break;
+            await execute(testStep, true);
+          }
+        })(),
+      ]);
       break;
+    } else {
+      await execute(step);
     }
   }
-  report.status = failed ? "FAIL" : "PASS";
+  report.status = failed.length ? "FAIL" : "PASS";
 } finally {
   // The browser acceptance records are tracked files that a test run rewrites,
   // and the release packaging runs in a separate process after this one and
@@ -300,7 +365,7 @@ try {
   }
   rmSync(temporary, { recursive: true, force: true });
   for (const gate of report.gates)
-    if (gate.status === "NOT_RUN")
+    if (gate.status === "NOT_RUN" && !gate.reason)
       gate.reason = "verification stopped before this gate";
   saveReport();
   const markdown = summary();
@@ -309,8 +374,8 @@ try {
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown);
 }
-if (failed) {
-  console.error(`\nVerification failed at: ${failed}`);
+if (failed.length) {
+  console.error(`\nVerification failed at: ${failed.join(", ")}`);
   process.exitCode = 1;
 } else {
   const skipped = steps

@@ -689,8 +689,8 @@ importers:
         specifier: 0.1.0
         version: 0.1.0
       croner:
-        specifier: ^9
-        version: 9.1.0
+        specifier: ^11
+        version: 11.0.1
       diff:
         specifier: ^8.0.4
         version: 8.0.4
@@ -823,8 +823,8 @@ importers:
         specifier: 12.11.1
         version: 12.11.1
       croner:
-        specifier: ^9
-        version: 9.1.0
+        specifier: ^11
+        version: 11.0.1
       drizzle-orm:
         specifier: ^0.45.2
         version: 0.45.2(@opentelemetry/api@1.9.0)(better-sqlite3@12.11.1)
@@ -3171,8 +3171,8 @@ packages:
   cose-base@2.2.0:
     resolution: {integrity: sha512-AzlgcsCbUMymkADOJtQm3wO9S3ltPfYOFD5033keQn9NJzIbtnZj+UdBJe7DYml/8TdbtHJW3j58SOnKhWY/5g==}
 
-  croner@9.1.0:
-    resolution: {integrity: sha512-p9nwwR4qyT5W996vBZhdvBCnMhicY5ytZkR4D1Xj0wuTDEiMnjwR57Q3RXYY/s0EpX6Ay3vgIcfaR+ewGHsi+g==}
+  croner@11.0.1:
+    resolution: {integrity: sha512-/fmHcoczPy5cMcmJ6ex7J7LAwb545V1dNmRrdDGP3hwStg/06IYP56YgBySCSdWGDz2PJYQyDukaR8b8R5o2HA==}
     engines: {node: '>=18.0'}
 
   cross-spawn@6.0.6:
@@ -7529,7 +7529,7 @@ snapshots:
     dependencies:
       layout-base: 2.0.1
 
-  croner@9.1.0: {}
+  croner@11.0.1: {}
 
   cross-spawn@6.0.6:
     dependencies:

@@ -23,8 +23,11 @@ export interface ModelStub {
   close(): Promise<void>;
 }
 
-export async function startModelStub(): Promise<ModelStub> {
+export async function startModelStub(
+  options: { readonly toolCall?: boolean } = {},
+): Promise<ModelStub> {
   const bodies: string[] = [];
+  const wantsProgram = options.toolCall !== false;
   let programCalls = 0;
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
     let body = "";
@@ -50,6 +53,7 @@ export async function startModelStub(): Promise<ModelStub> {
       // restorer persists its hidden marker. Everything stays local: the
       // program returns a constant.
       const asksForProgram =
+        wantsProgram &&
         programCalls < 1 &&
         body.includes("run_code") &&
         !body.includes("submit_session_title");
@@ -73,7 +77,10 @@ export async function startModelStub(): Promise<ModelStub> {
                       // initial history is small.
                       // The arguments are part of canonical history: a large,
                       // valid program body grows the ITERATION footprint even
-                      // though the program itself returns a constant.
+                      // though the program itself returns a constant. The
+                      // stored-values description carries a unique token, so the
+                      // persisted marker that later includes it is the ONLY
+                      // source of that token in a model request.
                       code: '// ' + 'x'.repeat(300000) + '\nreturn 1;',
                       description: "compaction probe",
                     }),
@@ -126,8 +133,9 @@ export async function writeRestartConfig(
       "  external:",
       "    enabled: false",
       // Phase 1 sets a small trigger so the real automatic compactor runs on
-      // its long Turn. Phase 2 omits it, so a restart cannot compact and cannot
-      // manufacture the marker it is supposed to read from disk.
+      // its long Turn. Phase 2 omits it (the built-in trigger is high enough for
+      // its history) AND requests no program, so its Turn makes a single model
+      // request: no iteration, hence no compaction in that process at all.
       ...(options.compactionTriggerAt === undefined
         ? []
         : ["contextManagement:", `  compactionTriggerAt: ${options.compactionTriggerAt}`]),

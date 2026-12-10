@@ -343,11 +343,19 @@ in-process cases cover only the port contract (an epoch change, a signed-out
 context, and per-subject overlay isolation), which is not the same claim. Plan §4.2's restart assertion is covered across two separate OS
 processes: process 1 lets the production automatic compactor persist the hidden
 marker (exactly one record); process 2 boots a new host over the same data
-directory with compaction disabled and the FIRST model request of its next Turn
-carries that persisted marker exactly once. The marker is produced by the real
-compaction, not written by hand, and process 2 cannot manufacture it because no
-compaction can run there. The test also removes the marker from a copy of that
-request and re-counts, so a counter that always returned one would fail.
+directory, requests no program (so its Turn makes one model request and no
+compaction), and the FIRST model request of that Turn carries the persisted
+marker exactly once. The marker is produced by real compaction, not written by
+hand, and the first request necessarily precedes any later compaction.
+
+The marker's authority in that request is exact-content equality: at least one
+message contains the same reminder sentence (the turn's user prefix) and exactly
+one message equals the persisted marker text; a counterexample body containing
+only the prefix form is asserted to count zero. The provider request conversion
+drops the `custom` role/`customType`, so a structured identity is not available
+in the wire request; that is the boundary of this evidence rather than a claim
+that the request carries the original record verbatim. The test also removes the
+marker from a copy of the request and re-counts zero.
 
 **Where the code lives:** `runtime/ptc-default-reader.ts` (authenticated read and
 subject check), `application/session/ptc-webui-default-{state,resolver,policy}.ts`

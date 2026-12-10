@@ -19,6 +19,67 @@ import {
   writeRestartConfig,
 } from "./ptc-restart-helpers.js";
 
+function readRequestMessages(body: string): string[] {
+  try {
+    const parsed = JSON.parse(body) as { messages?: Array<{ content?: unknown }> };
+    return (parsed.messages ?? []).flatMap((message) => {
+      const content = message.content;
+      if (typeof content === "string") return [content.trim()];
+      if (!Array.isArray(content)) return [];
+      return content.flatMap((part) =>
+        part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
+          ? [(part as { text: string }).text.trim()]
+          : [],
+      );
+    });
+  } catch {
+    return [];
+  }
+}
+
+function firstRequestHasCustomType(body: string): boolean {
+  try {
+    const parsed = JSON.parse(body) as { messages?: Array<{ customType?: unknown }> };
+    return (parsed.messages ?? []).some((message) => typeof message.customType === "string");
+  } catch {
+    return false;
+  }
+}
+
+function readMarkerMessages(
+  body: string,
+  expected: string,
+): Array<{ readonly customType?: string }> {
+  try {
+    const parsed = JSON.parse(body) as {
+      messages?: Array<{ content?: unknown; customType?: unknown }>;
+    };
+    return (parsed.messages ?? []).flatMap((message) => {
+      const content = message.content;
+      const texts =
+        typeof content === "string"
+          ? [content.trim()]
+          : Array.isArray(content)
+            ? content.flatMap((part) =>
+                part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
+                  ? [(part as { text: string }).text.trim()]
+                  : [],
+              )
+            : [];
+      if (!texts.includes(expected)) return [];
+      return [
+        {
+          ...(typeof message.customType === "string"
+            ? { customType: message.customType }
+            : {}),
+        },
+      ];
+    });
+  } catch {
+    return [];
+  }
+}
+
 function markerCount(body: string, expected: string): number {
   try {
     const parsed = JSON.parse(body) as { messages?: Array<{ content?: unknown }> };
@@ -53,7 +114,11 @@ describe("PTC restart phase 2 (new OS process, next request)", () => {
       if (!marker) return;
       const expectedMarker = marker.text.trim();
 
-      const stub = await startModelStub();
+      // This process requests no program, so its Turn makes exactly one model
+      // request: there is no iteration and therefore no compaction here. The
+      // first request assertion is therefore strictly "after restart, before any
+      // phase-2 compaction"; the only marker source is phase 1's history.
+      const stub = await startModelStub({ toolCall: false });
       try {
         setRestartEnvironment(dataDir);
         await writeRestartConfig(dataDir, stub);
@@ -77,8 +142,34 @@ describe("PTC restart phase 2 (new OS process, next request)", () => {
           // restart carries the persisted marker exactly once. Phase 2 omits the
           // compaction trigger, so this process cannot compact and cannot create
           // the marker it is asserting; the only source is phase 1's history.
+          // One request, so this process cannot have compacted before it.
+          expect(turnBodies).toHaveLength(1);
           const firstRequest = turnBodies[0]!;
           expect(markerCount(firstRequest, expectedMarker)).toBe(1);
+          // The same reminder sentence also appears inside the turn's user
+          // prefix. Counting only messages whose content EQUALS the persisted
+          // marker excludes that source; assert both halves so the distinction is
+          // visible: at least one message CONTAINS the sentence, exactly one is
+          // equal to it.
+          const firstMessages = readRequestMessages(firstRequest);
+          const containing = firstMessages.filter((text) => text.includes(expectedMarker));
+          expect(containing.length).toBeGreaterThanOrEqual(1);
+          expect(containing.filter((text) => text === expectedMarker)).toHaveLength(1);
+
+          // If request conversion preserves the custom marker type, use that
+          // structured identity directly; otherwise the protocol has reduced the
+          // marker to text and exact-content equality is the boundary this test
+          // can claim (reported as such).
+          const structuredMarkers = readMarkerMessages(firstRequest, expectedMarker);
+          expect(structuredMarkers).toHaveLength(1);
+          if (firstRequestHasCustomType(firstRequest)) {
+            expect(structuredMarkers[0]?.customType).toBe("ptc_compaction_reminder");
+          }
+
+          // Counterexample that would fail a prefix-counting implementation: a
+          // user message that only CONTAINS the same sentence is not a marker.
+          const prefixMessage = JSON.stringify({ messages: [{ role: "user", content: `${expectedMarker}\n\nand again after restart` }] });
+          expect(markerCount(prefixMessage, expectedMarker)).toBe(0);
 
           // Self-check that the assertion can fail: the same first request with
           // its marker messages removed must count zero. A counting bug that

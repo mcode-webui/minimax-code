@@ -28,7 +28,7 @@ describe("PTC restart phase 1 (produce a real compaction)", () => {
     async () => {
       const dataDir = restartDataDir();
       expect(dataDir, "PTC_OS_RESTART_DATA_DIR must name the shared isolated data dir").not.toBe("");
-      const stub = await startModelStub();
+      const stub = await startModelStub({ toolCall: true });
       try {
         setRestartEnvironment(dataDir);
         await writeRestartConfig(dataDir, stub, { compactionTriggerAt: 30000 });

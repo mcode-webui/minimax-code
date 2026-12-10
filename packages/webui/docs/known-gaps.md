@@ -4,8 +4,9 @@ Capabilities the WebUI does not have, verified against the tree. Each entry says
 how, and what remains unverified. "Not implemented" and "not decided" are different states and are
 kept apart here; the undecided ones are also in `open-questions.md`.
 
-Last verified: 2026-12-10, against `webui` at `68e45fb4` for the PTC entry (§13); the
-rest of the list keeps its 2026-10-27 verification against `d9593276`. This list covers capabilities; open
+Last verified: 2026-12-10, against `webui` at `9c914ad6` (the PTC entry §13 was
+extended after that candidate the same day); the rest of the list keeps its
+2026-10-27 verification against `d9593276`. This list covers capabilities; open
 decisions are in [`open-questions.md`](open-questions.md).
 
 The numbering has a hole where an entry stopped being true: §7 ("there is no scheduled-task
@@ -336,8 +337,11 @@ production credential; the authorization for this work excludes disclosing or
 copying credentials and modifying the owner's shared login state, so neither a
 second account's device-code login nor a real sign-out can run here. The
 in-process cases cover only the port contract (an epoch change, a signed-out
-context, and per-subject overlay isolation), which is not the same claim. Plan §4.2's restart assertion is covered in-process by a fresh
-restorer over persisted history; a real process restart is not exercised.
+context, and per-subject overlay isolation), which is not the same claim. Plan §4.2's restart assertion is covered across two separate OS
+processes: one process lets the production automatic compactor persist the
+hidden marker, a second process boots a new host over the same data directory
+and its next request carries that marker at most once (the marker is produced by
+the real compaction, not written by hand).
 
 **Where the code lives:** `runtime/ptc-default-reader.ts` (authenticated read and
 subject check), `application/session/ptc-webui-default-{state,resolver,policy}.ts`

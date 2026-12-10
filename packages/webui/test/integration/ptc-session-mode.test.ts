@@ -278,22 +278,55 @@ describe("PTC session mode through the real WebUI host", () => {
   it.skipIf(process.env.WEBUI_PTC_REAL_ENDPOINT !== "1")(
     "reads the authenticated agent_config through the production reader",
     async () => {
-      const { readFile } = await import("node:fs/promises");
+      const { readFile, readdir, stat } = await import("node:fs/promises");
       const { homedir } = await import("node:os");
       const { createHash } = await import("node:crypto");
       const { createWebuiPtcDefaultReader } = await import(
         "../../src/runtime/ptc-default-reader.js"
       );
       const { webuiFirstPartySignatureHeaders } = await import("../../src/runtime/signing.js");
-      const store = JSON.parse(
-        await readFile(join(homedir(), ".minimax", "auth", "prod", "cn", "mcode-public", "auth.json"), "utf8"),
-      ) as { records?: Record<string, { accessToken?: string; expiresAtMs?: number }> };
-      const record = Object.values(store.records ?? {})[0];
-      const token = record?.accessToken;
-      if (!token || typeof record.expiresAtMs !== "number" || record.expiresAtMs - Date.now() < 120_000) {
-        throw new Error("no currently valid prod/cn credential for the real-endpoint case");
+      // Portable across machines and regions: find the newest usable PRODUCTION
+      // login in the shared OAuth namespace instead of hard-coding `prod/cn`.
+      // Only `prod` can reach the real agent host; test/dev/staging presets point
+      // at reserved test hosts, so those scopes are skipped honestly.
+      const authRoot = join(homedir(), ".minimax", "auth");
+      const candidates: Array<{ token: string; origin: string; scope: string; modifiedAt: number }> = [];
+      for (const buildEnv of ["prod"]) {
+        for (const region of ["cn", "en"]) {
+          const scopeDir = join(authRoot, buildEnv, region, "mcode-public");
+          let state: { status?: string } | undefined;
+          try {
+            state = JSON.parse(await readFile(join(scopeDir, "auth-state.json"), "utf8")) as { status?: string };
+          } catch {
+            continue;
+          }
+          if (!state.status || !["authenticated", "authorizing", "refreshing", "expired", "scope_upgrade_required"].includes(state.status)) continue;
+          let store: { records?: Record<string, { accessToken?: string; expiresAtMs?: number }> };
+          try {
+            store = JSON.parse(await readFile(join(scopeDir, "auth.json"), "utf8")) as typeof store;
+          } catch {
+            continue;
+          }
+          const record = Object.values(store.records ?? {})[0];
+          if (!record?.accessToken || typeof record.expiresAtMs !== "number" || record.expiresAtMs - Date.now() < 120_000) continue;
+          const modifiedAt = (await stat(join(scopeDir, "auth-state.json"))).mtimeMs;
+          candidates.push({
+            token: record.accessToken,
+            origin: region === "cn" ? "https://agent.minimax.cn" : "https://agent.minimax.io",
+            scope: `${buildEnv}/${region}`,
+            modifiedAt,
+          });
+        }
       }
-      const origin = "https://agent.minimax.cn";
+      candidates.sort((left, right) => right.modifiedAt - left.modifiedAt);
+      const credential = candidates[0];
+      if (!credential) {
+        throw new Error(
+          "no usable production OAuth login in the shared namespace (needs an authenticated prod/cn or prod/en scope)",
+        );
+      }
+      const token = credential.token;
+      const origin = credential.origin;
       const now = Date.now();
       const infoUrl = new URL("/v1/api/user/info", origin);
       infoUrl.search = new URLSearchParams({

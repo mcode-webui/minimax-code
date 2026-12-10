@@ -930,34 +930,26 @@ function createPeripheralApplication(
       },
       /**
        * The PTC switch. `beta.ptc` is the explicit choice; `mode` is what a
-       * Session created now would take, resolved by the same `@mavis/config`
-       * function Desktop and the TUI use. The remote default is not part of
-       * this answer: no WebUI identity-bearing read has been verified yet, so
-       * this surface reports only the explicit/build facts rather than
-       * pretending a remote decision exists.
+       * Session created now would take.
+       *
+       * A WebUI-owned host binds a shared resolver through `ptcWebuiDefault`, and
+       * the Settings read goes through it so the panel and the Session policy
+       * cannot disagree. Every other owner (and a WebUI host whose remote default
+       * is off) falls back to the plain config decision — no overlay is read and
+       * no identity-bearing request is made.
        */
       getPtcSwitch: async () => {
-        const config = host.apiHost.configGetter();
-        const effective = resolveEffectivePtc(config);
-        const explicit = config.explicitPtc;
-        return {
-          mode: effective.mode,
-          source: effective.source,
-          ...(typeof explicit === "boolean" ? { explicit } : {}),
-        };
+        const shared = host.apiHost.ptcWebuiDefault?.();
+        if (shared) return shared.get();
+        return readPtcSwitch(host);
       },
       setPtcSwitch: async ({ enabled }) => {
         // `put` on the `beta` root deep-merges and leaves sibling beta keys
         // alone; the shallow prepared-payload path would drop them.
         await updateLocalConfigFile({ field: "beta", put: { ptc: enabled } });
-        const config = host.apiHost.configGetter();
-        const effective = resolveEffectivePtc(config);
-        const explicit = config.explicitPtc;
-        return {
-          mode: effective.mode,
-          source: effective.source,
-          ...(typeof explicit === "boolean" ? { explicit } : {}),
-        };
+        const shared = host.apiHost.ptcWebuiDefault?.();
+        if (shared) return shared.get();
+        return readPtcSwitch(host);
       },
       /**
        * The four browser authorization switches.
@@ -1257,5 +1249,26 @@ function createDeferredMcpRuntimeCapability(): {
         if (current === value) current = undefined;
       };
     },
+  };
+}
+
+/**
+ * The config-only PTC switch answer used by hosts without the shared resolver.
+ * `beta.ptc` is the explicit choice; the mode is the same
+ * `resolveEffectivePtc` decision a Session policy would take.
+ */
+function readPtcSwitch(host: CreatedLocalRuntimeHost): {
+  mode: "ptc" | "native";
+  source: "user" | "build" | "remote-webui";
+  explicit?: boolean;
+  remote?: string;
+} {
+  const config = host.apiHost.configGetter();
+  const effective = resolveEffectivePtc(config);
+  const explicit = config.explicitPtc;
+  return {
+    mode: effective.mode,
+    source: effective.source,
+    ...(typeof explicit === "boolean" ? { explicit } : {}),
   };
 }

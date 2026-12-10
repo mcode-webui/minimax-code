@@ -88,6 +88,21 @@ export {
 
 // ─── LocalRuntimeApiHost constructor options ──────────────────────────
 // Lifted here to keep the host file under the 2000-line block threshold.
+/**
+ * The WebUI-owned PTC switch surface, resolved lazily because the V2 services
+ * that own the shared resolver are composed after the V1 host exists. Absent
+ * means this host has no WebUI PTC default; the compat layer then reports the
+ * plain config decision.
+ */
+export interface LocalRuntimePtcSwitchSurface {
+  get(): Promise<{
+    mode: "ptc" | "native";
+    source: "user" | "build" | "remote-webui";
+    explicit?: boolean;
+    remote?: string;
+  }>;
+}
+
 export interface LocalRuntimeApiHostOptions {
   readonly reviewPromptDir?: string;
   controller?: LocalSessionController;
@@ -233,7 +248,8 @@ export interface LocalRuntimeApiHostOptions {
   runtimeOwnerKind?: string;
   runtimeStartupToken?: string;
   sessionLockRenewalIntervalMs?: number;
-  nowMs?: () => number;
+  nowMs?: () => number;  /** Deferred WebUI PTC switch surface; see `LocalRuntimePtcSwitchSurface`. */
+  readonly ptcWebuiDefault?: () => LocalRuntimePtcSwitchSurface | undefined;
 }
 
 export async function routeDiagnosticsApi(

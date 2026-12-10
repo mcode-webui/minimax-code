@@ -77,6 +77,12 @@ interface LocalRuntimeProductHostOptions extends V1LocalRuntimeProductHostOption
 
 /** Runtime V2 host options after process-local compatibility wiring. */
 interface CreateLocalRuntimeHostOptions extends V1CreateLocalRuntimeHostOptions {
+  /**
+   * The WebUI-owned remote PTC default port. Injected only by the WebUI host and
+   * only when its owner flag is on; every other host omits it, so their Session
+   * policy is unchanged.
+   */
+  readonly webuiPtcDefaultPort?: import("../application/session/ptc-webui-default-policy.js").PtcWebuiDefaultPort;
   readonly designTool?: NativeDesignToolAdapter;
   /** Owned process-local user entrypoint; never read from config or an HTTP request. */
   readonly cliPtcEntrypoint?: "interactive" | "exec";

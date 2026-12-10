@@ -11,7 +11,7 @@ import {
   stringAmongKeys,
 } from "../../../contracts/value-readers.js";
 import { basenamePath } from "../../../projection/common/paths.js";
-import { flattenPtcParts } from "./ptc-parts.js";
+import { flattenPtcParts, ptcToolCallId } from "./ptc-parts.js";
 import type {
   WebuiQuestionnaireResponseAnswer,
   WebuiQuestionnaireResponseSummary,
@@ -497,10 +497,10 @@ export function projectMessageParts(
   }
   if (assetProjection.parts.length) parts.push(...assetProjection.parts);
   for (const [index, toolCall] of (message.toolCalls ?? []).entries()) {
-    const toolId =
-      typeof toolCall.id === "string" && toolCall.id.trim()
-        ? toolCall.id
-        : `tool-${index}`;
+    // The normalised history view names the call `toolCallId`, not `id`; using
+    // only `id` here gave every history call a positional part id, so a PTC
+    // child could never match its program after a reload.
+    const toolId = ptcToolCallId(toolCall) ?? `tool-${index}`;
     parts.push({ id: toolId, type: "tool_call", toolCall });
   }
   // Wire message type 3 is a file/attachment-only row. Give the ordinary

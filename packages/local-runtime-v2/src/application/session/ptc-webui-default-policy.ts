@@ -13,15 +13,22 @@
  * replaced — and the remote fact is logged on its own line, without identity.
  */
 
-import type { PtcConfigView } from '@mavis/config';
-
 import type { SessionToolCallModePolicy } from '../../service/session-system/index.js';
 import type {
   PtcWebuiDecision,
   PtcWebuiRemoteAnswer,
   PtcWebuiResolver,
-  PtcWebuiSubject,
 } from './ptc-webui-default-resolver.js';
+
+/**
+ * The signed-in account, as the owning surface reports it: `epoch` is bumped on
+ * sign-in, sign-out and account switch, so an in-flight answer for the previous
+ * account is dropped rather than applied to the next one.
+ */
+export interface PtcWebuiAccount {
+  readonly uid: string;
+  readonly epoch: number;
+}
 
 /**
  * What the owning surface (the WebUI runtime) injects: who is signed in, whether
@@ -30,16 +37,14 @@ import type {
  * identity-bearing read the server accepts) has actually been observed.
  */
 export interface PtcWebuiDefaultPort {
-  readonly subject: () => PtcWebuiSubject | undefined;
-  readonly subjectsVerified: () => boolean;
-  readonly readRemoteDefault: () => Promise<PtcWebuiRemoteAnswer | undefined>;
+  currentAccount(): PtcWebuiAccount | undefined;
+  subjectsVerified(): boolean;
+  readRemoteDefault(account: PtcWebuiAccount): Promise<PtcWebuiRemoteAnswer | undefined>;
   readonly appVersion: string;
 }
 
 export interface PtcWebuiSessionPolicyOptions {
   readonly resolver: PtcWebuiResolver;
-  /** The same config getter the Turn builder reads; the build fallback. */
-  readonly readConfig: () => PtcConfigView;
   readonly logger?: {
     info(fields: Record<string, unknown>, message: string): void;
     warn(fields: Record<string, unknown>, message: string): void;
@@ -72,6 +77,10 @@ export function createPtcWebuiSessionPolicy(
       } catch {
         // Diagnostics must not fail Session creation.
       }
+      // `PtcSource` is the shared `user` | `build` vocabulary the Session
+      // telemetry already parses; a remote answer reports `build` because the
+      // build default is exactly what it replaced. The true source is on the
+      // dedicated log line above, where it does not have to fit that enum.
       return {
         mode: decision.mode,
         source: decision.source === 'user' ? 'user' : 'build',

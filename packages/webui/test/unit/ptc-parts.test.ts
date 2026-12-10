@@ -149,6 +149,83 @@ describe("PTC parts projection", () => {
     ).toEqual(["web_search", "web_fetch"]);
   });
 
+  it("groups the real history wire shape, which names calls by toolCallId", () => {
+    // `SessionToolCallView` (what getMessages returns after a reload) has no
+    // `id` field: the call is `toolCallId` and a child points at its program
+    // with `parentToolCallId`. The earlier projection only read `id`, so every
+    // reloaded call got a positional part id and grouping silently degraded to
+    // a live-only feature.
+    const parts = projectMessageParts({
+      msgId: "history-1",
+      role: "assistant",
+      toolCalls: [
+        {
+          toolName: "run_code",
+          toolCallId: "call-outer",
+          toolCallStatus: 2,
+          toolCallArgs: JSON.stringify({ description: "抓取三条新闻" }),
+          toolCallResultData: "done",
+        },
+        {
+          toolName: "web_search",
+          toolCallId: "call-child-1",
+          parentToolCallId: "call-outer",
+          toolCallStatus: 2,
+          toolCallArgs: "{}",
+          toolCallResultData: "ok",
+        },
+        {
+          toolName: "web_fetch",
+          toolCallId: "call-child-2",
+          parentToolCallId: "call-outer",
+          toolCallStatus: 2,
+          toolCallArgs: "{}",
+          toolCallResultData: "ok",
+        },
+      ],
+    });
+    expect(
+      parts.flatMap((part) =>
+        part.type === "tool_call" ? [toolCallName(part.toolCall)] : [],
+      ),
+    ).toEqual(["web_search", "web_fetch"]);
+  });
+
+  it("groups ordered runtime parts whose tool_call also uses the call-id spelling", () => {
+    const parts = projectMessageParts({
+      msgId: "history-2",
+      role: "assistant",
+      parts: [
+        { id: "part-text-1", type: "text", content: "开始" },
+        {
+          id: "part-outer",
+          type: "tool_call",
+          tool_call: {
+            toolName: "run_code",
+            toolCallId: "call-outer",
+            toolCallStatus: 2,
+            toolCallArgs: JSON.stringify({ description: "重排" }),
+            toolCallResultData: "done",
+          },
+        },
+        {
+          id: "part-child",
+          type: "tool_call",
+          tool_call: {
+            toolName: "bash",
+            toolCallId: "call-child",
+            parentToolCallId: "call-outer",
+            toolCallStatus: 2,
+            toolCallArgs: "{}",
+            toolCallResultData: "ok",
+          },
+        },
+        { id: "part-text-2", type: "text", content: "结束" },
+      ],
+    });
+    expect(parts.map((part) => part.id)).toEqual(["part-text-1", "part-child", "part-text-2"]);
+  });
+
   it("flattens ordered persisted parts without reordering the text", () => {
     const parts = projectMessageParts({
       msgId: "m2",

@@ -34,6 +34,7 @@
 // the policy's observable effect without driving the host.
 
 import { getDefaultLocalRuntimeConfig } from "@mavis/local-runtime-v2";
+import { createWebuiPtcDefaultPort } from "./ptc-default-reader.js";
 import type { CreateLocalRuntimeHostOptions } from "@mavis/local-runtime-v2/process-local";
 import { MCODE_OAUTH_SCOPES } from "@mavis/oauth-core";
 import { MARKETPLACE_VISIBILITY_DESKTOP_VERSION } from "@mavis/shared/marketplace-visibility";
@@ -224,6 +225,19 @@ export interface CreateWebuiRuntimeHostOptions {
     ) => Promise<WebuiMcodeToolsReadiness>;
   };
   /**
+   * The isolated remote PTC default. Off by default: plan V1 (an
+   * identity-bearing `agent_config` read the service accepts) has not been
+   * verified, so the port stays unwired and no overlay/remote read happens.
+   * `fetch`/`nowMs` are the seams a test uses to exercise the wiring without a
+   * live credential.
+   */
+  readonly webuiPtcDefault?: {
+    readonly enabled?: boolean;
+    readonly subjectsVerified?: boolean;
+    readonly fetch?: typeof fetch;
+    readonly nowMs?: () => number;
+  };
+  /**
    * Factory override; defaults to `createLocalRuntimeHostV2`. Tests
    * inject a stub; production callers leave it untouched.
    */
@@ -310,6 +324,15 @@ export async function createWebuiRuntimeHost(
     }
     throw error;
   }
+  const webuiPtcDefaultPort = createWebuiPtcDefaultPort({
+    enabled: options.webuiPtcDefault?.enabled === true,
+    subjectsVerified: options.webuiPtcDefault?.subjectsVerified === true,
+    auth: authSession.authContext,
+    appVersion: options.appVersion ?? "0.0.0",
+    configGetter: () => getDefaultLocalRuntimeConfig(),
+    ...(options.webuiPtcDefault?.fetch ? { fetchImpl: options.webuiPtcDefault.fetch } : {}),
+    ...(options.webuiPtcDefault?.nowMs ? { nowMs: options.webuiPtcDefault.nowMs } : {}),
+  });
   const forwardedOptions: WebuiForwardedRuntimeHostOptions = {
     dataDir: options.dataDir,
     ...(options.appVersion !== undefined
@@ -320,6 +343,7 @@ export async function createWebuiRuntimeHost(
     // names — and the runtime only carries the declaration.
     marketplaceVisibilityVersion: MARKETPLACE_VISIBILITY_DESKTOP_VERSION,
     runtimeOwnerKind: "webui",
+    ...(webuiPtcDefaultPort ? { webuiPtcDefaultPort } : {}),
     runtimeMode: "clean",
     startupExecutionPolicy: "quarantined",
     // Interaction capabilities mirror `packages/tui/src/runtime/lifecycle.ts:451-455`:

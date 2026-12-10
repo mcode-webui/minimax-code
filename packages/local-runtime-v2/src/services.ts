@@ -347,6 +347,18 @@ export interface RuntimeServices extends RuntimeMiniAppServices {
   ): void | Promise<void>;
   /** True after builtins are durably ensured and legacy custom materialization has settled. */
   readonly builtinAgentDefinitionsReady: Promise<boolean>;
+  /**
+   * The WebUI PTC switch, backed by the same resolver the Session policy uses.
+   * Absent for every owner that does not inject the WebUI default port.
+   */
+  readonly ptcWebuiDefault?: {
+    get(): Promise<{
+      mode: "ptc" | "native";
+      source: "user" | "build" | "remote-webui";
+      explicit?: boolean;
+      remote?: string;
+    }>;
+  };
   /** Completes service recovery after shared background infrastructure starts. */
   ready(): Promise<void>;
   close(): Promise<void>;
@@ -841,6 +853,9 @@ export async function createRuntimeServices(
       promptConfig,
     ),
     builtinAgentDefinitionsReady: lifecycle.builtinAgentDefinitionsReady,
+    ...(productionSessionComposition.ptcWebuiDefault
+      ? { ptcWebuiDefault: productionSessionComposition.ptcWebuiDefault }
+      : {}),
     ...(bunny.services as any),
     ready: () => {
       readyPromise ??= (async () => {

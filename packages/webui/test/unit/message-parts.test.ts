@@ -442,6 +442,22 @@ describe("wire message normalization drops a non-string content field", () => {
     }
   });
 
+  it("does not render the PTC compaction reminder as a transcript row", () => {
+    // The target runtime persists PTC's reminder as a hidden custom part
+    // (`customType: "ptc_compaction_reminder"`) in canonical history, never as a
+    // display message. This fixture pins the projection side of that contract:
+    // if the marker ever reaches the message parts, it still produces no row.
+    const items = projectWebuiMessage({
+      msgId: "ptc-compaction-marker",
+      role: "assistant",
+      msgContent: "",
+      parts: [
+        { id: "reminder-1", type: "custom", customType: "ptc_compaction_reminder", content: "PTC rules" },
+      ],
+    } as never);
+    expect(items).toEqual([]);
+  });
+
   it("keeps a real attachments array working", () => {
     const items = projectWebuiMessage({
       msgId: "ok-attachments",

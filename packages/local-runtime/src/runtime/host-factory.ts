@@ -212,6 +212,7 @@ export function createLocalRuntimeHost(
     modelResolver: options.modelResolver,
     authContextGetter: options.authContextGetter,
     authContextInvalidator: options.authContextInvalidator,
+    ...(options.ptcWebuiDefault ? { ptcWebuiDefault: options.ptcWebuiDefault } : {}),
     routingContextGetter: options.routingContextGetter,
     isContextWindowUsageEnabled: options.isContextWindowUsageEnabled,
     fetchImpl: options.fetchImpl,

@@ -236,6 +236,11 @@ async function createLocalRuntimeHostV2Internal(
       }),
     );
     agentRuntimePort.bindResolver(agentOwner.service);
+    // The V1 host exists before the V2 services that own the shared PTC
+    // resolver, so the compat switch reads a slot this runtime binds below.
+    let ptcWebuiDefaultSurface:
+      | import("./services.js").RuntimeServices["ptcWebuiDefault"]
+      | undefined;
     preparedServices = compatibility
       ? prepareRuntimeServices({
           db: database.db,
@@ -251,6 +256,8 @@ async function createLocalRuntimeHostV2Internal(
         prepared: preparedServices,
       },
     );
+    (configuredOptions as { ptcWebuiDefault?: () => unknown }).ptcWebuiDefault =
+      () => ptcWebuiDefaultSurface;
     Object.defineProperty(
       configuredOptions,
       V2_LAYOUT_MIGRATION_RECEIPT_CARRIER,
@@ -290,6 +297,7 @@ async function createLocalRuntimeHostV2Internal(
           overrides,
         }),
       );
+      ptcWebuiDefaultSurface = ownerRuntime.services.ptcWebuiDefault;
       ownerRuntime.background.registerMaintenance(
         "migration-backup-retention",
         async () => initialization.pruneBackups?.(),
@@ -922,6 +930,9 @@ async function initializeOwnerRuntime(input: {
       sandboxOperationsFactory,
       ...sandboxRuntimeOptions(options),
       ...(overrides.services ? { overrides: overrides.services } : {}),
+      ...(options.webuiPtcDefaultPort
+        ? { ptcWebuiDefault: options.webuiPtcDefaultPort }
+        : {}),
     });
     const ownedServices = services;
     background.registerMaintenance("turn-diff-retention", () =>

@@ -331,7 +331,10 @@ export function createPtcWebuiResolver(options: PtcWebuiResolverOptions): PtcWeb
     ) {
       return 'retry';
     }
-    if (explicitDecision(config) || state.readSharedCohort()) return 'retry';
+    if (explicitDecision(config)) return 'retry';
+    // In the shared branch the record is what we are obeying, so its presence is
+    // not a reason to discard the answer; only the overlay branch loses to it.
+    if (commit.persistOverlay && state.readSharedCohort()) return 'retry';
     if (!commit.persistOverlay) {
       return { mode: commit.enabled ? 'ptc' : 'native', source: 'remote-webui', remote: 'applied' };
     }
@@ -393,10 +396,22 @@ export function createPtcWebuiResolver(options: PtcWebuiResolverOptions): PtcWeb
     },
     resolveCached() {
       try {
-        const current = step(true);
-        return current.kind === 'decision'
-          ? current.decision
-          : { mode: buildMode(options.readConfig()), source: 'build', remote: 'deferred' };
+        // A fresh snapshot is committed here, synchronously: the overlay write
+        // is a synchronous SQLite compare-and-swap, so a Session created in this
+        // turn persists the applied value instead of reading it and dropping it.
+        // Without this the first Session could report `applied` while the row
+        // stayed unapplied until the next TTL expired.
+        for (let attempt = 0; attempt < MAX_STEPS; attempt += 1) {
+          const current = step(true);
+          if (current.kind === 'decision') return current.decision;
+          if (current.kind === 'fetch') {
+            scheduleRefresh();
+            return { mode: buildMode(options.readConfig()), source: 'build', remote: 'deferred' };
+          }
+          const committed = commitStep(current);
+          if (committed !== 'retry') return committed;
+        }
+        return { mode: buildMode(options.readConfig()), source: 'build', remote: 'commit-conflict' };
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         log('warn', { reason }, 'ptc remote default cached resolution failed (webui)');

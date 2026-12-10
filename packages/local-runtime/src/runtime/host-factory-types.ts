@@ -114,6 +114,11 @@ export interface LocalRuntimeProductHostOptions {
 
 /** Compatibility-shell options. Non-owner diagnostics may omit Conversation capability. */
 export interface CreateLocalRuntimeHostOptions extends LocalRuntimeProductHostOptions {
+  /**
+   * Deferred WebUI PTC switch surface, bound by the V2 owner once the shared
+   * resolver exists. Undefined for every other runtime owner.
+   */
+  readonly ptcWebuiDefault?: () => import("../api/host-helpers.js").LocalRuntimePtcSwitchSurface | undefined;
   /** @internal Bound by V2 services before accepting MCP or turn requests. */
   readonly mcpRuntime?: LocalMcpRuntimeCapability;
   readonly runtimeConversation?: RuntimeConversation;

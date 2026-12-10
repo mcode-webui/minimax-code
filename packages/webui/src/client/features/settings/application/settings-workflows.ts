@@ -803,6 +803,7 @@ export function createWebuiSettingsWorkflows(deps: {
         memorySummary,
         memoryContent,
         memorySettings,
+        ptcSwitch,
         modelSource,
         runtimeVersion,
         permissionMode,

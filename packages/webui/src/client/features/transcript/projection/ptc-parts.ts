@@ -16,10 +16,10 @@
 // be camelCase. Reading only one would make PTC grouping work on exactly one of
 // the two paths.
 //
-// Known boundary: the runtime's `getMessages` history view rebuilds
-// `SessionToolCallView` without the parent field, so a reloaded session has no
-// parent ids to group by. Until that contract carries the field this module's
-// history behaviour is a no-op; it never invents a parent.
+// Both paths carry the field now: the history view (`SessionToolCallView`)
+// carries `toolCallId` on every call and `parentToolCallId` on a child, and the
+// projection matches on the call id so a reloaded session groups exactly like
+// the live one. The module never invents a parent.
 
 import {
   toolCallInputText,
@@ -55,6 +55,14 @@ interface WithToolCall {
 function toolOf(part: WebuiPtcPart & WithToolCall): Record<string, unknown> | undefined {
   if (part.type !== "tool_call") return undefined;
   return part.toolCall ?? part.tool_call;
+}
+
+/** The call's own id: the normalised history view spells it `toolCallId`, the
+ *  live payload may carry `id`/`tool_call_id`, and the client's own part id is
+ *  only a fallback. Parent ids always reference this call id, never a part id. */
+export function ptcToolCallId(tool: Record<string, unknown>): string | undefined {
+  const value = tool.toolCallId ?? tool.id ?? tool.tool_call_id;
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 /** The parent call id of a PTC child call, in either wire spelling. */
@@ -157,20 +165,30 @@ function mergePartsById<T extends WebuiPtcPart>(parts: readonly T[]): Map<string
   const merged = new Map<string, T>();
   for (const part of parts) {
     const tool = toolOf(part as T & WithToolCall);
-    if (!tool || !part.id) continue;
-    const existing = merged.get(part.id);
+    if (!tool) continue;
+    // Chunks of one call merge by the call id when the wire has one: a live
+    // frame's part id is not guaranteed to be stable across chunks, while the
+    // tool call id is.
+    const key = ptcToolCallId(tool) ?? part.id;
+    if (!key) continue;
+    const existing = merged.get(key);
     if (!existing) {
-      merged.set(part.id, part);
+      merged.set(key, part);
       continue;
     }
     const existingTool = toolOf(existing as T & WithToolCall) ?? {};
-    merged.set(part.id, { ...existing, toolCall: { ...existingTool, ...tool } });
+    merged.set(key, { ...existing, toolCall: { ...existingTool, ...tool } });
   }
   return merged;
 }
 
 /**
  * Replace each outer `run_code` part with its child calls in the same position.
+ *
+ * Matching uses the call id, not the part id: the normalised history view
+ * (`SessionToolCallView`) carries `toolCallId` and children carry
+ * `parentToolCallId`, while a streamed part may use its own part id. Keying the
+ * outer set on the call id makes the same projection work on both paths.
  *
  * - no outer call: the input array is returned as-is;
  * - an outer call with children: children take its place, the container row is
@@ -183,19 +201,27 @@ export function flattenPtcParts<T extends WebuiPtcPart>(
   parts: readonly T[],
 ): WebuiFlattenedPtcParts<T> {
   const merged = mergePartsById(parts);
-  const outerIds = new Set<string>();
-  for (const [id, part] of merged) {
+  const outerPartIds = new Set<string>();
+  const outerCallIds = new Set<string>();
+  for (const part of parts) {
     const tool = toolOf(part as T & WithToolCall);
-    if (tool && isPtcOuterCall(tool)) outerIds.add(id);
+    if (!tool || !isPtcOuterCall(tool)) continue;
+    outerPartIds.add(part.id);
+    const callId = ptcToolCallId(tool);
+    if (callId) outerCallIds.add(callId);
   }
-  if (outerIds.size === 0) return { parts, hasHiddenRunningProgram: false };
+  if (outerPartIds.size === 0 && outerCallIds.size === 0)
+    return { parts, hasHiddenRunningProgram: false };
+
+  const isOuterParent = (id: string): boolean =>
+    outerPartIds.has(id) || outerCallIds.has(id);
 
   const childrenByParent = new Map<string, T[]>();
-  for (const part of merged.values()) {
+  for (const [key, part] of merged) {
     const tool = toolOf(part as T & WithToolCall);
     if (!tool) continue;
     const parent = ptcParentToolCallId(tool);
-    if (!parent || !outerIds.has(parent)) continue;
+    if (!parent || !isOuterParent(parent)) continue;
     const children = childrenByParent.get(parent) ?? [];
     children.push(part);
     childrenByParent.set(parent, children);
@@ -210,15 +236,20 @@ export function flattenPtcParts<T extends WebuiPtcPart>(
       flattened.push(part);
       continue;
     }
-    if (outerIds.has(part.id)) {
-      if (emittedOuters.has(part.id)) continue;
-      emittedOuters.add(part.id);
-      const call = merged.get(part.id) ?? part;
+    const callId = ptcToolCallId(tool);
+    const outerKey = callId ?? part.id;
+    if (outerPartIds.has(part.id) || (callId !== undefined && outerCallIds.has(callId))) {
+      if (emittedOuters.has(outerKey)) continue;
+      emittedOuters.add(outerKey);
+      const call = merged.get(outerKey) ?? merged.get(part.id) ?? part;
       const callTool = toolOf(call as T & WithToolCall) ?? tool;
       const status = toolCallStatus(callTool);
       if (status === "running" || status === "pending")
         hasHiddenRunningProgram = true;
-      const children = childrenByParent.get(part.id) ?? [];
+      const children =
+        childrenByParent.get(callId ?? part.id) ??
+        childrenByParent.get(part.id) ??
+        [];
       if (children.length > 0) {
         flattened.push(...children);
         continue;
@@ -228,7 +259,7 @@ export function flattenPtcParts<T extends WebuiPtcPart>(
       continue;
     }
     const parent = ptcParentToolCallId(tool);
-    if (parent && outerIds.has(parent)) continue;
+    if (parent && isOuterParent(parent)) continue;
     flattened.push(part);
   }
   return { parts: flattened, hasHiddenRunningProgram };

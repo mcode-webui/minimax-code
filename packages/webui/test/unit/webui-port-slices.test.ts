@@ -100,6 +100,7 @@ const EXPECTED: Record<
     "version", "getPermissionMode", "setPermissionMode", "getGlobalInstructions",
     "setGlobalInstructions", "getAgentMemory", "setAgentMemory", "getUserProfile",
     "setUserProfile", "getMemorySettings", "setMemorySettings",
+    "getPtcSwitch", "setPtcSwitch",
     "getMiniMaxApiKeyStatus", "getCodexOAuthStatus", "getMiniMaxModelSource",
     "setMiniMaxModelSource", "startCodexOAuthLogin", "cancelCodexOAuthLogin",
   ],

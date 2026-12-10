@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { PtcConfigView } from "@mavis/config";
@@ -61,6 +62,7 @@ const remoteNotHit: PtcWebuiRemoteAnswer = {
 };
 
 interface Harness {
+  readonly dataDir: string;
   readonly state: PtcWebuiDefaultState;
   readonly db: DatabaseClient["db"];
   readonly resolver: PtcWebuiResolver;
@@ -124,6 +126,7 @@ async function harness(
     appVersion: "fixture-0.0.1",
   });
   return {
+    dataDir,
     state,
     db: dbClient.db,
     resolver,
@@ -166,6 +169,11 @@ function overlayRows(h: Harness): Array<Record<string, unknown>> {
 
 function insertPreference(h: Harness, key: string, value: unknown): void {
   h.db.insert(preferences).values({ key, valueJson: JSON.stringify(value) }).run();
+}
+
+/** Rewrite an existing row (the insert helper fails on a present key). */
+function replacePreference(h: Harness, key: string, value: unknown): void {
+  h.db.update(preferences).set({ valueJson: JSON.stringify(value) }).where(eq(preferences.key, key)).run();
 }
 
 describe("PTC WebUI isolated default", () => {
@@ -446,6 +454,185 @@ describe("PTC WebUI isolated default", () => {
     expect(readPreferenceValue(h.db, PTC_WEBUI_META_KEY)).toEqual({
       schemaVersion: 1,
       installSalt: salt,
+    });
+  });
+
+  it("obeys a shared new record even when the remote says off, without writing it (D2b)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOff });
+    insertPreference(h, PTC_SHARED_COHORT_KEY, { cohort: "new" });
+    const before = readPreferenceValue(h.db, PTC_SHARED_COHORT_KEY);
+    const decision = await h.resolver.resolve();
+    expect(decision).toEqual({ mode: "native", source: "remote-webui", remote: "applied" });
+    expect(h.calls.count).toBe(1);
+    expect(readPreferenceValue(h.db, PTC_SHARED_COHORT_KEY)).toEqual(before);
+  });
+
+  it("gives an explicit switch precedence over a shared applied record (D7b)", async () => {
+    const h = await harness({ uid: "user-a" });
+    insertPreference(h, PTC_SHARED_COHORT_KEY, { cohort: "new", ptcRemoteApplied: true });
+    h.config.value = { ...BASE_CONFIG, beta: { ptc: true }, explicitPtc: true };
+    const decision = await h.resolver.resolve();
+    expect(decision).toEqual({ mode: "ptc", source: "user", remote: "not-requested" });
+    expect(h.calls.count).toBe(0);
+  });
+
+  it("ignores an applied overlay while a shared new record is undecided (D8)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOff });
+    await h.resolver.resolve();
+    expect(overlayOf(h)).toMatchObject({ remoteApplied: true, appliedValue: false });
+    insertPreference(h, PTC_SHARED_COHORT_KEY, { cohort: "new" });
+    const decision = await h.resolver.resolve();
+    // The shared record decides now; the overlay's applied value is not read.
+    // The snapshot taken in this same window is reused, so no second request is
+    // made (plan: one snapshot window, shared `new` re-read on a new snapshot).
+    expect(decision).toEqual({ mode: "native", source: "remote-webui", remote: "applied" });
+    expect(h.calls.count).toBe(1);
+  });
+
+  it("re-reads after the snapshot TTL when a shared new record is undecided (D18)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    insertPreference(h, PTC_SHARED_COHORT_KEY, { cohort: "new" });
+    await h.resolver.resolve();
+    await h.resolver.resolve();
+    expect(h.calls.count).toBe(1);
+    h.now.value += 60_001;
+    h.remote.answer = remoteOff;
+    const decision = await h.resolver.resolve();
+    expect(h.calls.count).toBe(2);
+    expect(decision.mode).toBe("native");
+  });
+
+  it("returns to the build default after the overlay is deleted (D22)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    await h.resolver.resolve();
+    const key = h.subject()!.key;
+    h.state.deleteOverlay(key);
+    h.resolver.invalidate();
+    // The synchronous Session path cannot fetch, so the deletion takes effect
+    // immediately as the build default; the next resolution re-decides.
+    const decision = h.resolver.resolveCached();
+    expect(decision).toEqual({ mode: "native", source: "build", remote: "deferred" });
+    expect(overlayOf(h)).toMatchObject({ cohort: "new" });
+    expect(overlayOf(h)?.remoteApplied).toBeUndefined();
+  });
+
+  it("signed out drops the applied overlay and does not write (S3)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    await h.resolver.resolve();
+    const key = h.subject()!.key;
+    const rowsBefore = overlayRows(h);
+    h.account.uid = undefined;
+    h.account.epoch += 1;
+    h.resolver.invalidate();
+    const decision = await h.resolver.resolve();
+    expect(decision).toEqual({ mode: "native", source: "build", remote: "signed-out" });
+    expect(h.calls.count).toBe(1);
+    expect(readPreferenceValue(h.db, key)).toEqual(rowsBefore[0]);
+  });
+
+  it("treats a rotated install salt as a new subject and keeps the old row (S6)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    await h.resolver.resolve();
+    const oldKey = h.subject()!.key;
+    const oldRow = readPreferenceValue(h.db, oldKey);
+    const { randomBytes } = await import("node:crypto");
+    const salt = randomBytes(32).toString("hex");
+    replacePreference(h, PTC_WEBUI_META_KEY, { schemaVersion: 1, installSalt: salt });
+    h.resolver.invalidate();
+    const decision = await h.resolver.resolve();
+    expect(decision.mode).toBe("ptc");
+    expect(h.subject()!.key).not.toBe(oldKey);
+    expect(readPreferenceValue(h.db, oldKey)).toEqual(oldRow);
+    expect(overlayRows(h)).toHaveLength(2);
+  });
+
+  it("settles concurrent commits from two sqlite connections into one row (D17/D25)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    const { DatabaseClient } = await import("../../infra/db/client.js");
+    const { createPtcWebuiDefaultState, subjectFingerprintKey } = await import(
+      "./ptc-webui-default-state.js"
+    );
+    const secondClient = new DatabaseClient({ dataDir: h.dataDir });
+    cleanup.push(() => secondClient.close());
+    const secondState = createPtcWebuiDefaultState(secondClient.db, { nowMs: () => h.now.value });
+    const salt = secondState.readInstallSalt();
+    const second = createPtcWebuiResolver({
+      state: secondState,
+      readConfig: () => h.config.value,
+      subject: () => {
+        const subject = h.subject();
+        if (!subject) return undefined;
+        return { ...subjectFingerprintKey(salt, "user-a"), epoch: h.account.epoch };
+      },
+      subjectsVerified: () => h.verified.value,
+      readRemoteDefault: async () => remoteOn,
+      nowMs: () => h.now.value,
+      appVersion: "fixture-0.0.1",
+    });
+    const [a, b] = await Promise.all([h.resolver.resolve(), second.resolve()]);
+    expect([a.mode, b.mode]).toEqual(["ptc", "ptc"]);
+    expect(overlayRows(h)).toHaveLength(1);
+    expect(overlayOf(h)).toMatchObject({ remoteApplied: true, appliedValue: true });
+  });
+
+  it("fails closed without writing when every CAS attempt loses (D26)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    const row = {
+      key: "ptc-default-webui-state:contended",
+      rawValueJson: JSON.stringify({ schemaVersion: 2, subjectFingerprint: "fp", cohort: "new" }),
+      record: {
+        schemaVersion: 2 as const,
+        subjectFingerprint: "fp",
+        cohort: "new" as const,
+        decidedAt: 1,
+        appVersion: "fixture",
+      },
+    };
+    const fakeState = {
+      readInstallSalt: () => "a".repeat(64),
+      readSharedCohort: () => undefined,
+      hasSessions: () => false,
+      hasAnyOverlay: () => true,
+      readOverlay: () => row,
+      writeOverlayIfAbsent: () => row.record,
+      updateOverlayIfUnchanged: () => false,
+      markOverlaySuperseded: () => undefined,
+      deleteOverlay: () => undefined,
+    };
+    const resolver = createPtcWebuiResolver({
+      state: fakeState as unknown as PtcWebuiDefaultState,
+      readConfig: () => h.config.value,
+      subject: () => ({ fingerprint: "fp", key: row.key, epoch: 1 }),
+      subjectsVerified: () => true,
+      readRemoteDefault: async () => remoteOn,
+      nowMs: () => h.now.value,
+      appVersion: "fixture-0.0.1",
+    });
+    const decision = await resolver.resolve();
+    expect(decision).toEqual({
+      mode: "native",
+      source: "build",
+      remote: "commit-conflict",
+    });
+  });
+
+  it("answers Settings and a new Session from the same snapshot (D20/R12)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    await h.resolver.prime();
+    const settings = await h.resolver.resolve();
+    const session = h.resolver.resolveCached();
+    expect(session).toEqual(settings);
+    expect(settings.remote).toBe("stored");
+    h.config.value = { ...BASE_CONFIG, beta: { ptc: false }, explicitPtc: false };
+    expect(h.resolver.resolveCached()).toEqual({
+      mode: "native",
+      source: "user",
+      remote: "not-requested",
+    });
+    expect(await h.resolver.resolve()).toEqual({
+      mode: "native",
+      source: "user",
+      remote: "not-requested",
     });
   });
 });

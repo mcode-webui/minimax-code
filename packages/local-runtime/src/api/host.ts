@@ -326,6 +326,10 @@ export class LocalRuntimeApiHost {
   public readonly authContextGetter:
     | (() => LocalRuntimeAuthContext | undefined)
     | undefined;
+  /** Deferred WebUI PTC switch surface; undefined for every other owner. */
+  public readonly ptcWebuiDefault:
+    | (() => import("./host-helpers.js").LocalRuntimePtcSwitchSurface | undefined)
+    | undefined;
   public readonly authContextInvalidator:
     | ((
         rejectedAccessToken?: string,
@@ -504,6 +508,7 @@ export class LocalRuntimeApiHost {
       options.runtimeOwnerKind === 'tui' &&
       this.configGetter().skipWindowsHardSafetyChecks === true;
     this.authContextGetter = options.authContextGetter;
+    this.ptcWebuiDefault = options.ptcWebuiDefault;
     this.authContextInvalidator = options.authContextInvalidator;
     this.routingContextGetter = options.routingContextGetter;
     this.isContextWindowUsageEnabled =

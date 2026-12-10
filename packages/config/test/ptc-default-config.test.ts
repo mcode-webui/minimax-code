@@ -323,3 +323,21 @@ describe('Config.explicitPtc', () => {
     );
   });
 });
+
+describe('Config.webuiPtcDefault', () => {
+  it('is the explicit opt-in a deployment writes, never a channel default', () => {
+    expect(resolveConfigFromRaw({ beta: { webuiPtcDefault: true } }, '/tmp/data').webuiPtcDefault).toBe(
+      true,
+    );
+    expect(resolveConfigFromRaw({ beta: { webuiPtcDefault: false } }, '/tmp/data').webuiPtcDefault).toBe(
+      false,
+    );
+  });
+
+  it('is absent when the file does not opt in, even in a test build', () => {
+    expect(resolveConfigFromRaw({}, '/tmp/data').webuiPtcDefault).toBeUndefined();
+    expect(resolveConfigFromRaw({ beta: {} }, '/tmp/data').webuiPtcDefault).toBeUndefined();
+    // A channel default must not activate it: only the written boolean counts.
+    expect(resolveConfigFromRaw({ beta: { ptc: true } }, '/tmp/data').webuiPtcDefault).toBeUndefined();
+  });
+});

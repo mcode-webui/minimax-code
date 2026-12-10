@@ -28,6 +28,7 @@ import {
   deletePreferenceValue,
   insertPreferenceValueIfAbsent,
   readPreferenceValue,
+  upsertPreferenceValue,
 } from '../../infra/db/preference-values.js';
 import { preferences } from '../../infra/db/schema/preferences.js';
 import { sessions } from '../../infra/db/schema/sessions.js';
@@ -148,16 +149,24 @@ export function createPtcWebuiDefaultState(db: AppDb, options: { readonly nowMs:
   const { nowMs } = options;
 
   const readInstallSalt = (): string => {
-    const stored = readPreferenceValue<PtcWebuiMetaRecord>(db, PTC_WEBUI_META_KEY);
-    if (stored && stored.schemaVersion === 1 && SALT_PATTERN.test(stored.installSalt)) {
-      return stored.installSalt;
+    const raw = readPreferenceValue<PtcWebuiMetaRecord>(db, PTC_WEBUI_META_KEY);
+    if (raw && raw.schemaVersion === 1 && SALT_PATTERN.test(raw.installSalt)) {
+      return raw.installSalt;
     }
-    // First use (or a wiped/invalid record): generate once, then re-read so two
-    // processes that raced here agree on the winner's salt.
-    insertPreferenceValueIfAbsent(db, PTC_WEBUI_META_KEY, {
+    const generated = {
       schemaVersion: 1,
       installSalt: randomBytes(INSTALL_SALT_BYTES).toString('hex'),
-    } satisfies PtcWebuiMetaRecord);
+    } satisfies PtcWebuiMetaRecord;
+    if (raw === undefined) {
+      // First use: insert only when absent, then re-read so two processes that
+      // raced here agree on the winner's salt.
+      insertPreferenceValueIfAbsent(db, PTC_WEBUI_META_KEY, generated);
+    } else {
+      // A present-but-invalid record cannot be repaired by insert-if-absent: the
+      // key exists, so the insert is a no-op and the row would stay unreadable
+      // forever. Replacing it is the recovery path the comment promises.
+      upsertPreferenceValue(db, PTC_WEBUI_META_KEY, generated);
+    }
     const won = readPreferenceValue<PtcWebuiMetaRecord>(db, PTC_WEBUI_META_KEY);
     if (!won || won.schemaVersion !== 1 || !SALT_PATTERN.test(won.installSalt)) {
       throw new Error('PTC WebUI install salt is unreadable');

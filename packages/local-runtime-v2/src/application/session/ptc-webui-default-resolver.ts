@@ -32,6 +32,7 @@ import { resolveEffectivePtc, type PtcConfigView } from '@mavis/config';
 
 import type {
   PtcIsolatedCohort,
+  PtcSharedCohort,
   PtcWebuiDefaultState,
   PtcWebuiOverlayRecord,
   PtcWebuiOverlayRow,
@@ -136,6 +137,8 @@ type Step =
       readonly enabled: boolean;
       readonly version: string;
       readonly persistOverlay: boolean;
+      /** The shared record the answer was decided under, re-checked on commit. */
+      readonly expectedShared?: PtcSharedCohort;
     };
 
 function buildDecision(config: PtcConfigView): PtcWebuiDecision {
@@ -160,7 +163,11 @@ function explicitDecision(config: PtcConfigView): PtcWebuiDecision | undefined {
 function answerStep(
   answer: PtcWebuiRemoteAnswer,
   config: PtcConfigView,
-  open: { readonly subject: PtcWebuiSubject; readonly persistOverlay: boolean },
+  open: {
+    readonly subject: PtcWebuiSubject;
+    readonly persistOverlay: boolean;
+    readonly expectedShared?: PtcSharedCohort;
+  },
 ): Step {
   if (!answer.configured) {
     return { kind: 'decision', decision: { mode: buildMode(config), source: 'build', remote: 'unconfigured' } };
@@ -177,6 +184,7 @@ function answerStep(
     enabled: answer.enabled,
     version: answer.version,
     persistOverlay: open.persistOverlay,
+    ...(open.expectedShared ? { expectedShared: open.expectedShared } : {}),
   };
 }
 
@@ -251,13 +259,18 @@ export function createPtcWebuiResolver(options: PtcWebuiResolverOptions): PtcWeb
     subject: PtcWebuiSubject,
     persistOverlay: boolean,
     cachedOnly: boolean,
+    expectedShared?: PtcSharedCohort,
   ): Step => {
     const cached = freshSnapshot(subject);
     if (cached) {
       if (cached.answer === undefined) {
         return { kind: 'decision', decision: { mode: buildMode(config), source: 'build', remote: 'fetch-failed' } };
       }
-      return answerStep(cached.answer, config, { subject, persistOverlay });
+      return answerStep(cached.answer, config, {
+        subject,
+        persistOverlay,
+        ...(expectedShared ? { expectedShared } : {}),
+      });
     }
     if (!cachedOnly) return { kind: 'fetch', subject };
     scheduleRefresh();
@@ -283,7 +296,7 @@ export function createPtcWebuiResolver(options: PtcWebuiResolverOptions): PtcWeb
       if (!subject || !options.subjectsVerified()) {
         return { kind: 'decision', decision: { mode: buildMode(config), source: 'build', remote: 'identity-unavailable' } };
       }
-      return remoteStep(config, subject, false, cachedOnly);
+      return remoteStep(config, subject, false, cachedOnly, shared);
     }
 
     if (!subject) {
@@ -332,10 +345,23 @@ export function createPtcWebuiResolver(options: PtcWebuiResolverOptions): PtcWeb
       return 'retry';
     }
     if (explicitDecision(config)) return 'retry';
-    // In the shared branch the record is what we are obeying, so its presence is
-    // not a reason to discard the answer; only the overlay branch loses to it.
-    if (commit.persistOverlay && state.readSharedCohort()) return 'retry';
-    if (!commit.persistOverlay) {
+    const sharedNow = state.readSharedCohort();
+    if (commit.persistOverlay) {
+      // The overlay branch loses to any shared record that appeared meanwhile.
+      if (sharedNow) return 'retry';
+    } else {
+      // The shared branch was obeying one specific record. If it is gone, or its
+      // cohort/applied changed while the request was in flight, the answer was
+      // decided under a state that no longer exists: discard it and re-decide.
+      const expected = commit.expectedShared;
+      if (
+        !sharedNow ||
+        !expected ||
+        sharedNow.cohort !== expected.cohort ||
+        sharedNow.applied !== expected.applied
+      ) {
+        return 'retry';
+      }
       return { mode: commit.enabled ? 'ptc' : 'native', source: 'remote-webui', remote: 'applied' };
     }
     const row: PtcWebuiOverlayRow | undefined = state.readOverlay(now.key, now.fingerprint);

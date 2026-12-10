@@ -27,7 +27,6 @@ describe("PTC WebUI session policy", () => {
   it("maps an explicit user decision onto the shared source", () => {
     const policy = createPtcWebuiSessionPolicy({
       resolver: resolver({ mode: "ptc", source: "user", remote: "not-requested" }),
-      readConfig: () => config,
     });
     expect(policy.current()).toEqual({ mode: "ptc", source: "user" });
   });
@@ -35,14 +34,13 @@ describe("PTC WebUI session policy", () => {
   it("maps a remote decision to build (the default it replaced) and keeps the mode", () => {
     const policy = createPtcWebuiSessionPolicy({
       resolver: resolver({ mode: "native", source: "remote-webui", remote: "applied" }),
-      readConfig: () => config,
     });
     expect(policy.current()).toEqual({ mode: "native", source: "build" });
   });
 
   it("warms the resolver once for the first Session", async () => {
     const fake = resolver({ mode: "ptc", source: "remote-webui", remote: "stored" });
-    const policy = createPtcWebuiSessionPolicy({ resolver: fake, readConfig: () => config });
+    const policy = createPtcWebuiSessionPolicy({ resolver: fake });
     await policy.prime();
     expect(fake.primed).toBe(1);
   });

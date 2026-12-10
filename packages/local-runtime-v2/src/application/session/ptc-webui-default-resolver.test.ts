@@ -332,6 +332,36 @@ describe("PTC WebUI isolated default", () => {
     expect(overlayOf(h)?.remoteApplied).toBeUndefined();
   });
 
+  it("drops a shared-branch answer when the shared VALUE changed meanwhile (R16)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    insertPreference(h, PTC_SHARED_COHORT_KEY, { cohort: "new" });
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const resolver = createPtcWebuiResolver({
+      state: h.state,
+      readConfig: () => h.config.value,
+      subject: h.subject,
+      subjectsVerified: () => h.verified.value,
+      readRemoteDefault: async () => {
+        await gate;
+        return remoteOn;
+      },
+      nowMs: () => h.now.value,
+      appVersion: "fixture-0.0.1",
+    });
+    const pending = resolver.resolve();
+    // Another process finishes the device's cohort while this request is in
+    // flight: the answer was decided under `new` and must not be applied.
+    replacePreference(h, PTC_SHARED_COHORT_KEY, { cohort: "existing" });
+    release?.();
+    const decision = await pending;
+    expect(decision).toEqual({ mode: "native", source: "build", remote: "ignored-shared" });
+    expect(overlayRows(h)).toHaveLength(0);
+    expect(readPreferenceValue(h.db, PTC_SHARED_COHORT_KEY)).toEqual({ cohort: "existing" });
+  });
+
   it("drops a remote answer when a shared record appears meanwhile (D23/R16)", async () => {
     const h = await harness({ uid: "user-a", answer: remoteOn });
     let release: (() => void) | undefined;
@@ -444,6 +474,16 @@ describe("PTC WebUI isolated default", () => {
     expect(h.calls.count).toBe(1);
     h.resolver.resolveCached();
     expect(h.calls.count).toBe(1);
+  });
+
+  it("recovers from a present-but-invalid salt record", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    h.db.insert(preferences).values({ key: PTC_WEBUI_META_KEY, valueJson: JSON.stringify({ schemaVersion: 9, installSalt: "bad" }) }).run();
+    const salt = h.state.readInstallSalt();
+    expect(salt).toMatch(/^[0-9a-f]{64}$/u);
+    // The invalid row is replaced, not left unreadable forever by a no-op insert.
+    expect(readPreferenceValue(h.db, PTC_WEBUI_META_KEY)).toEqual({ schemaVersion: 1, installSalt: salt });
+    expect(h.state.readInstallSalt()).toBe(salt);
   });
 
   it("writes the install salt once and reuses it for every subject (S1/S6)", async () => {

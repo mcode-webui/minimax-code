@@ -42,7 +42,17 @@ describe("PTC session mode through the real WebUI host", () => {
       process.env.MAVIS_BUILD_ENV = "prod";
       process.env.MINIMAX_DATA_DIR = dataDir;
       (await import("@mavis/config")).resetConfig();
-      await writeFile(join(dataDir, "config.yaml"), "# shared-resolver fixture\n", { mode: 0o600 });
+      await writeFile(
+        join(dataDir, "config.yaml"),
+        [
+          "# shared-resolver fixture",
+          "permissionMode: bypassPermissions",
+          "beta:",
+          "  mcodeTools: true",
+          "",
+        ].join("\n"),
+        { mode: 0o600 },
+      );
 
       const { createWebuiRuntimeHost } = await import("../../src/runtime/assembly.js");
       const { createHarnessPortFromHost } = await import("../../src/runtime/harness/adapter.js");
@@ -82,8 +92,20 @@ describe("PTC session mode through the real WebUI host", () => {
       const session = await port.getSession({ id: created.session?.sessionId as string });
       // Settings and the Session policy agree once the run starts from one
       // resolver. `prod` build default is native and there is no explicit value.
-      expect(before).toMatchObject({ mode: "native", source: "build" });
+      // The `remote` reason is resolver-specific: the config-only fallback has
+      // no such field, so this assertion distinguishes the shared path from it.
+      expect(before).toMatchObject({ mode: "native", source: "build", remote: "ignored-shared" });
       expect(session.session?.toolCallMode).toBe("native");
+
+      // The real write path: only `beta.ptc` changes, sibling beta keys and the
+      // rest of the file stay byte-identical.
+      const written = await port.setPtcSwitch!({ enabled: true });
+      expect(written).toMatchObject({ mode: "ptc", source: "user", explicit: true });
+      const { readFile } = await import("node:fs/promises");
+      const configAfter = await readFile(join(dataDir, "config.yaml"), "utf8");
+      expect(configAfter).toContain("mcodeTools: true");
+      expect(configAfter).toContain("permissionMode: bypassPermissions");
+      expect(configAfter).toMatch(/ptc:\s*true/u);
 
       const verify = new DatabaseClient({ dataDir });
       const rows = verify.db.select().from(preferences).all();
@@ -153,6 +175,170 @@ describe("PTC session mode through the real WebUI host", () => {
         expect(keys.filter((key) => key.startsWith("ptc-default-webui-state:")).length).toBe(0);
         expect(keys).not.toContain(PTC_SHARED_COHORT_KEY);
       }
+    },
+    240_000,
+  );
+
+  it(
+    "guards existing rows when the flag is off",
+    async () => {
+      const dataDir = await mkdtemp(join(tmpdir(), "webui-ptc-guard-off-"));
+      cleanup.push(() => removeRealHostDataDir(dataDir));
+      process.env.MAVIS_REGION = "en";
+      process.env.MAVIS_BUILD_ENV = "prod";
+      process.env.MINIMAX_DATA_DIR = dataDir;
+      (await import("@mavis/config")).resetConfig();
+      await writeFile(join(dataDir, "config.yaml"), "# guard-off fixture\n", { mode: 0o600 });
+
+      const { createWebuiRuntimeHost } = await import("../../src/runtime/assembly.js");
+      const { createHarnessPortFromHost } = await import("../../src/runtime/harness/adapter.js");
+      const first = await createWebuiRuntimeHost({ dataDir, appVersion: "ptc-guard-off" });
+      await first.host.apiHost.close().catch(() => undefined);
+
+      const { DatabaseClient } = await import("../../../local-runtime-v2/src/infra/db/client.js");
+      const { PTC_SHARED_COHORT_KEY } = await import(
+        "../../../local-runtime-v2/src/application/session/ptc-webui-default-state.js"
+      );
+      const { preferences } = await import("../../../local-runtime-v2/src/infra/db/schema/preferences.js");
+      const seeder = new DatabaseClient({ dataDir });
+      const sharedValue = JSON.stringify({ cohort: "existing", decidedAt: 3 });
+      const overlayValue = JSON.stringify({
+        schemaVersion: 2,
+        subjectFingerprint: "fp",
+        cohort: "new",
+        remoteApplied: true,
+        appliedValue: true,
+      });
+      const overlayKey = "ptc-default-webui-state:guard-existing";
+      seeder.db.insert(preferences).values({ key: PTC_SHARED_COHORT_KEY, valueJson: sharedValue }).run();
+      seeder.db.insert(preferences).values({ key: overlayKey, valueJson: overlayValue }).run();
+      seeder.close();
+
+      // Flag off (the shipped default): no port, so the guard-off path must not
+      // touch either existing record and the Settings answer is config-only.
+      const assembled = await createWebuiRuntimeHost({ dataDir, appVersion: "ptc-guard-off" });
+      cleanup.push(async () => {
+        await assembled.host.apiHost.close().catch(() => undefined);
+      });
+      const port = createHarnessPortFromHost(assembled.host);
+      const view = await port.getPtcSwitch!();
+      expect(view.mode).toBe("native");
+      expect("remote" in view).toBe(false);
+
+      const verify = new DatabaseClient({ dataDir });
+      const rows = verify.db.select().from(preferences).all();
+      verify.close();
+      expect(rows.find((row) => row.key === PTC_SHARED_COHORT_KEY)?.valueJson).toBe(sharedValue);
+      expect(rows.find((row) => row.key === overlayKey)?.valueJson).toBe(overlayValue);
+      expect(rows.filter((row) => row.key.startsWith("ptc-default-webui-state:")).length).toBe(1);
+    },
+    240_000,
+  );
+
+  it(
+    "activates the remote-default port from the real config flag",
+    async () => {
+      const dataDir = await mkdtemp(join(tmpdir(), "webui-ptc-flag-"));
+      cleanup.push(() => removeRealHostDataDir(dataDir));
+      process.env.MAVIS_REGION = "en";
+      process.env.MAVIS_BUILD_ENV = "prod";
+      process.env.MINIMAX_DATA_DIR = dataDir;
+      (await import("@mavis/config")).resetConfig();
+      await writeFile(
+        join(dataDir, "config.yaml"),
+        ["# product-entry flag fixture", "beta:", "  webuiPtcDefault: true", ""].join("\n"),
+        { mode: 0o600 },
+      );
+
+      const { createWebuiRuntimeHost } = await import("../../src/runtime/assembly.js");
+      const { createHarnessPortFromHost } = await import("../../src/runtime/harness/adapter.js");
+      const assembled = await createWebuiRuntimeHost({ dataDir, appVersion: "ptc-flag" });
+      cleanup.push(async () => {
+        await assembled.host.apiHost.close().catch(() => undefined);
+      });
+      const port = createHarnessPortFromHost(assembled.host);
+      // No login during this boot, so the resolver answers signed-out. The
+      // presence of that resolver-specific reason proves the product entry
+      // (config.yaml -> assembly) wired the port, not a test option.
+      const view = await port.getPtcSwitch!();
+      expect(view).toMatchObject({ mode: "native", source: "build", remote: "signed-out" });
+    },
+    240_000,
+  );
+
+  // Opt-in real-chain case. It reads the operator's existing prod/cn OAuth
+  // credential (never printed) and exercises the production reader against the
+  // real service. The account id comes from the server's own /user/info answer,
+  // not from a client assertion, so the read is authenticated as that subject.
+  // Skipped unless WEBUI_PTC_REAL_ENDPOINT=1: the suite never depends on network.
+  it.skipIf(process.env.WEBUI_PTC_REAL_ENDPOINT !== "1")(
+    "reads the authenticated agent_config through the production reader",
+    async () => {
+      const { readFile } = await import("node:fs/promises");
+      const { homedir } = await import("node:os");
+      const { createHash } = await import("node:crypto");
+      const { createWebuiPtcDefaultReader } = await import(
+        "../../src/runtime/ptc-default-reader.js"
+      );
+      const { webuiFirstPartySignatureHeaders } = await import("../../src/runtime/signing.js");
+      const store = JSON.parse(
+        await readFile(join(homedir(), ".minimax", "auth", "prod", "cn", "mcode-public", "auth.json"), "utf8"),
+      ) as { records?: Record<string, { accessToken?: string; expiresAtMs?: number }> };
+      const record = Object.values(store.records ?? {})[0];
+      const token = record?.accessToken;
+      if (!token || typeof record.expiresAtMs !== "number" || record.expiresAtMs - Date.now() < 120_000) {
+        throw new Error("no currently valid prod/cn credential for the real-endpoint case");
+      }
+      const origin = "https://agent.minimax.cn";
+      const now = Date.now();
+      const infoUrl = new URL("/v1/api/user/info", origin);
+      infoUrl.search = new URLSearchParams({
+        device_platform: "mcode",
+        biz_id: "3",
+        app_id: "3001",
+        version_code: "22201",
+        unix: String(now),
+        timezone_offset: "28800",
+        sys_language: "zh",
+        lang: "zh",
+        device_id: "0",
+        os_name: process.platform,
+        browser_name: "mcode",
+        user_id: "0",
+        client: "mcode",
+      }).toString();
+      const infoResponse = await fetch(infoUrl, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "MiniMaxCode",
+          Authorization: `Bearer ${token}`,
+          ...webuiFirstPartySignatureHeaders({
+            pathWithSearch: `${infoUrl.pathname}${infoUrl.search}`,
+            nowMs: now,
+          }),
+        },
+        signal: AbortSignal.timeout(8_000),
+      });
+      expect(infoResponse.status).toBe(200);
+      const infoBody = (await infoResponse.json()) as {
+        data?: { userInfo?: { realUserID?: string } };
+      };
+      const realUserID = infoBody.data?.userInfo?.realUserID;
+      expect(typeof realUserID).toBe("string");
+      expect((realUserID as string).length).toBeGreaterThan(0);
+
+      const read = createWebuiPtcDefaultReader({
+        getAuth: () => ({ accessToken: token, realUserID }),
+        getOrigin: () => origin,
+      });
+      const answer = await read({ uid: realUserID as string });
+      expect(answer).toMatchObject({ configured: true });
+      expect(typeof answer?.hit).toBe("boolean");
+      if (answer?.configured) expect(typeof answer.enabled).toBe("boolean");
+      // The answer carries no credential and no account id.
+      expect(JSON.stringify(answer)).not.toContain(token);
+      expect(JSON.stringify(answer)).not.toContain(realUserID as string);
+      void createHash;
     },
     240_000,
   );

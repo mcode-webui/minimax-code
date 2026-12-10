@@ -248,7 +248,8 @@ export interface LocalRuntimeApiHostOptions {
   runtimeOwnerKind?: string;
   runtimeStartupToken?: string;
   sessionLockRenewalIntervalMs?: number;
-  nowMs?: () => number;  /** Deferred WebUI PTC switch surface; see `LocalRuntimePtcSwitchSurface`. */
+  nowMs?: () => number;
+  /** Deferred WebUI PTC switch surface; see `LocalRuntimePtcSwitchSurface`. */
   readonly ptcWebuiDefault?: () => LocalRuntimePtcSwitchSurface | undefined;
 }
 

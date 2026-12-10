@@ -100,6 +100,18 @@ describe("PTC remote default reader", () => {
     expect(down).toHaveBeenCalledTimes(2);
   });
 
+  it("does not retry a 403 and reports an exhausted timeout as unavailable", async () => {
+    const forbidden = vi.fn(async () => new Response("{}", { status: 403 })) as unknown as typeof fetch;
+    expect(await reader(forbidden)(ACCOUNT)).toBeUndefined();
+    expect(forbidden).toHaveBeenCalledTimes(1);
+
+    const timingOut = vi.fn(async () => {
+      throw Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    }) as unknown as typeof fetch;
+    expect(await reader(timingOut)(ACCOUNT)).toBeUndefined();
+    expect(timingOut).toHaveBeenCalledTimes(2);
+  });
+
   it("treats an unconfigured or non-hit rollout as such, and never reads without a matching token", async () => {
     const unconfigured = vi.fn(async () =>
       new Response(agentConfigBody({ rollout_percent: 100, user_ids: [] }), { status: 200 }),

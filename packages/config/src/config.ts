@@ -41,7 +41,12 @@ import {
   parseStartupRecoveryFault,
 } from "./config-section-parsers.js";
 import { parseConfigText } from "./comment-preserving-config-write.js";
-import { parseExplicitPtc, type PtcConfigFields } from "./ptc-default-config.js";
+import {
+  parseExplicitPtc,
+  parseWebuiPtcDefault,
+  type PtcConfigFields,
+  type WebuiPtcConfigFields,
+} from "./ptc-default-config.js";
 import { parseDiagnosticsConfig, type DiagnosticsConfig } from "./diagnostics-config.js";
 import { parseWorktreeConfig, type WorktreeConfig } from "./worktree-config.js";
 import { parseExplicitEnabled, type NextStepBoxConfig } from "./prompt-suggestion-config.js";
@@ -1013,7 +1018,11 @@ export interface TelemetryConfig {
   diagnostics?: boolean;
 }
 
-export interface Config extends WorktreeConfig, PtcConfigFields, AdvisorConfigFields {
+export interface Config
+  extends WorktreeConfig,
+    PtcConfigFields,
+    WebuiPtcConfigFields,
+    AdvisorConfigFields {
   logLevel: string;
   devPort: number;
   provider: ModelsConfig;
@@ -2091,7 +2100,9 @@ export function resolveConfigFromRaw(
     () => ({ limits: undefined, provider: managedProvider.provider }),
   );
   const minimaxModelContextLimits = managedContext.limits;
-  const { explicitPtc, ...beta } = section("beta", (source) => parseBetaConfig(source));
+  const { explicitPtc, webuiPtcDefault, ...beta } = section("beta", (source) =>
+    parseBetaConfig(source),
+  );
 
   return {
     logLevel:
@@ -2200,6 +2211,7 @@ export function resolveConfigFromRaw(
     subAgentsDir: path.join(dataDir, "subagents"),
     beta,
     explicitPtc,
+    ...(webuiPtcDefault === undefined ? {} : { webuiPtcDefault }),
     agents: section("agents", (source) => parseAgentsConfig(source.agents)),
     memory: section("memory", (source) => parseMemoryConfig(source, DEFAULTS.memory)),
     skillEvolve: failClosed(
@@ -2297,7 +2309,9 @@ function parseTelemetryConfig(raw: unknown): TelemetryConfig {
 
 // ── Beta features config parsing ────────────────────────────────
 
-function parseBetaConfig(raw: Record<string, unknown>): BetaConfig & PtcConfigFields {
+function parseBetaConfig(
+  raw: Record<string, unknown>,
+): BetaConfig & PtcConfigFields & WebuiPtcConfigFields {
   const obj =
     raw.beta != null && typeof raw.beta === "object" && !Array.isArray(raw.beta)
       ? (raw.beta as Record<string, unknown>)
@@ -2308,7 +2322,7 @@ function parseBetaConfig(raw: Record<string, unknown>): BetaConfig & PtcConfigFi
   for (const key of Object.keys(BETA_FEATURE_DEFS) as (keyof BetaConfig)[]) {
     result[key] = resolveBetaFeature(key, obj[key], context);
   }
-  return Object.assign(result, parseExplicitPtc(raw));
+  return Object.assign(result, parseExplicitPtc(raw), parseWebuiPtcDefault(raw));
 }
 
 // ── Session Rotate config parsing ───────────────────────────────

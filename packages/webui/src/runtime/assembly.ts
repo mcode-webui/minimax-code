@@ -228,6 +228,11 @@ export interface CreateWebuiRuntimeHostOptions {
    * The isolated remote PTC default. Off by default: plan V1 (an
    * identity-bearing `agent_config` read the service accepts) has not been
    * verified, so the port stays unwired and no overlay/remote read happens.
+   *
+   * When `enabled` is on, the port is injected even if `subjectsVerified` is
+   * false. That is deliberate: the resolver then fails closed on the remote
+   * read but may still record the device cohort in its own overlay (plan
+   * decision row #19), which is local-only state no shared row is derived from.
    * `fetch`/`nowMs` are the seams a test uses to exercise the wiring without a
    * live credential.
    */
@@ -324,9 +329,20 @@ export async function createWebuiRuntimeHost(
     }
     throw error;
   }
+  // The product entry: `beta.webuiPtcDefault: true` in config.yaml is the one
+  // opt-in a deployment sets after V1 has been verified. An explicit host option
+  // (tests, embedding) takes precedence. Read once at boot: this is a
+  // deployment fact, not a preference that flips mid-session.
+  const webuiPtcConfig = getDefaultLocalRuntimeConfig();
+  const webuiPtcEnabled =
+    options.webuiPtcDefault?.enabled === true || webuiPtcConfig.webuiPtcDefault === true;
   const webuiPtcDefaultPort = createWebuiPtcDefaultPort({
-    enabled: options.webuiPtcDefault?.enabled === true,
-    subjectsVerified: options.webuiPtcDefault?.subjectsVerified === true,
+    enabled: webuiPtcEnabled,
+    // Turning the flag on is the assertion that V1 passed; the reader still
+    // fails closed per request.
+    subjectsVerified:
+      options.webuiPtcDefault?.subjectsVerified === true ||
+      (options.webuiPtcDefault?.subjectsVerified === undefined && webuiPtcConfig.webuiPtcDefault === true),
     auth: authSession.authContext,
     appVersion: options.appVersion ?? "0.0.0",
     configGetter: () => getDefaultLocalRuntimeConfig(),

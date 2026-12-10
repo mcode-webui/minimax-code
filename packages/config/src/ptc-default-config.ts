@@ -65,6 +65,27 @@ export function parseExplicitPtc(raw: Record<string, unknown>): { explicitPtc?: 
   return typeof configured === 'boolean' ? { explicitPtc: configured } : {};
 }
 
+/** The Config fields the WebUI remote default opt-in owns. */
+export interface WebuiPtcConfigFields {
+  /**
+   * `beta.webuiPtcDefault` exactly as config.yaml writes it, absent unless the
+   * operator opted in. Turning it on asserts that plan V1 (an identity-bearing
+   * `agent_config` read the service accepts) was verified for this deployment;
+   * the reader still fails closed per request, and no shared state is written.
+   */
+  webuiPtcDefault?: boolean;
+}
+
+/**
+ * `beta.webuiPtcDefault` as written. Deliberately not a `BETA_FEATURE_DEFS`
+ * entry: those resolve a channel default, and this switch must be off unless a
+ * human wrote `true` for a deployment that passed V1.
+ */
+export function parseWebuiPtcDefault(raw: Record<string, unknown>): WebuiPtcConfigFields {
+  const configured = asRecord(raw.beta).webuiPtcDefault;
+  return typeof configured === 'boolean' ? { webuiPtcDefault: configured } : {};
+}
+
 const ROLLOUT_HASH_PREFIX = 'ptc_default:';
 
 /** Whether Apollo sent an object at all, as opposed to nothing or a scalar. */

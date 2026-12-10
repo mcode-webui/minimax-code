@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   SESSION_FILE,
+  countCompactionMarkers,
   findCompactionMarker,
   restartDataDir,
   setRestartEnvironment,
@@ -30,7 +31,7 @@ describe("PTC restart phase 1 (produce a real compaction)", () => {
       const stub = await startModelStub();
       try {
         setRestartEnvironment(dataDir);
-        await writeRestartConfig(dataDir, stub);
+        await writeRestartConfig(dataDir, stub, { compactionTriggerAt: 30000 });
         (await import("@mavis/config")).resetConfig();
 
         const { createWebuiRuntimeHost } = await import("../../src/runtime/assembly.js");
@@ -56,6 +57,8 @@ describe("PTC restart phase 1 (produce a real compaction)", () => {
             "the production compactor must persist a ptc_compaction_reminder marker",
           ).toBeDefined();
           expect(marker?.text.length).toBeGreaterThan(0);
+          // The compaction produced exactly one marker, not one per attempt.
+          expect(await countCompactionMarkers(dataDir)).toBe(1);
           await writeFile(join(dataDir, SESSION_FILE), sessionId, "utf8");
         } finally {
           await host.host.apiHost.close().catch(() => undefined);

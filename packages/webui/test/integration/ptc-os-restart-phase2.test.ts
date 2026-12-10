@@ -19,6 +19,26 @@ import {
   writeRestartConfig,
 } from "./ptc-restart-helpers.js";
 
+function markerCount(body: string, expected: string): number {
+  try {
+    const parsed = JSON.parse(body) as { messages?: Array<{ content?: unknown }> };
+    return (parsed.messages ?? [])
+      .flatMap((message) => {
+        const content = message.content;
+        if (typeof content === "string") return [content.trim()];
+        if (!Array.isArray(content)) return [];
+        return content.flatMap((part) =>
+          part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
+            ? [(part as { text: string }).text.trim()]
+            : [],
+        );
+      })
+      .filter((content) => content === expected).length;
+  } catch {
+    return 0;
+  }
+}
+
 describe("PTC restart phase 2 (new OS process, next request)", () => {
   it.skipIf(process.env.PTC_OS_RESTART_PHASE !== "verify")(
     "sends the persisted reminder exactly once in the first request after restart",
@@ -53,31 +73,38 @@ describe("PTC restart phase 2 (new OS process, next request)", () => {
           // Count the persisted MARKER MESSAGE, not the reminder sentence: the
           // same sentence also appears in the turn's user prefix and the tool
           // descriptions, so a raw substring count would be inherently > 1.
-          // Per request, the persisted marker message must appear at most once
-          // (the plan's "same request, exactly once"); and at least one request
-          // in the restarted turn must carry it, otherwise the restart lost it.
-          const markerCountsPerRequest = turnBodies.map((body) => {
-            try {
-              const parsed = JSON.parse(body) as { messages?: Array<{ content?: unknown }> };
-              return (parsed.messages ?? []).flatMap((message) => {
-                const content = message.content;
-                if (typeof content === "string") return [content.trim()];
-                if (!Array.isArray(content)) return [];
-                return content.flatMap((part) =>
-                  part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
-                    ? [(part as { text: string }).text.trim()]
-                    : [],
-                );
-              }).filter((content) => content === expectedMarker).length;
-            } catch {
-              return 0;
-            }
+          // The review's strict requirement: the FIRST model request after the
+          // restart carries the persisted marker exactly once. Phase 2 omits the
+          // compaction trigger, so this process cannot compact and cannot create
+          // the marker it is asserting; the only source is phase 1's history.
+          const firstRequest = turnBodies[0]!;
+          expect(markerCount(firstRequest, expectedMarker)).toBe(1);
+
+          // Self-check that the assertion can fail: the same first request with
+          // its marker messages removed must count zero. A counting bug that
+          // always returned one would not survive this.
+          const withoutMarker = JSON.parse(firstRequest) as { messages?: Array<{ content?: unknown }> };
+          withoutMarker.messages = (withoutMarker.messages ?? []).filter((message) => {
+            const content = message.content;
+            const texts =
+              typeof content === "string"
+                ? [content.trim()]
+                : Array.isArray(content)
+                  ? content.flatMap((part) =>
+                      part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
+                        ? [(part as { text: string }).text.trim()]
+                        : [],
+                    )
+                  : [];
+            return !texts.includes(expectedMarker);
           });
-          // Every request carries it at most once; a turn may make more than one
-          // request (e.g. a shared-prefix checkpoint attempt), so more than one
-          // request may legitimately contain the single persisted marker.
-          expect(Math.max(...markerCountsPerRequest)).toBe(1);
-          expect(markerCountsPerRequest.some((count) => count === 1)).toBe(true);
+          expect(markerCount(JSON.stringify(withoutMarker), expectedMarker)).toBe(0);
+
+          // Later requests of the same Turn may repeat the single persisted
+          // marker (e.g. a shared-prefix request), but never more than once.
+          for (const body of turnBodies.slice(1)) {
+            expect(markerCount(body, expectedMarker)).toBeLessThanOrEqual(1);
+          }
         } finally {
           await host.host.apiHost.close().catch(() => undefined);
         }

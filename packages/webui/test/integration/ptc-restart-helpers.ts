@@ -110,7 +110,11 @@ export function setRestartEnvironment(dataDir: string): void {
 }
 
 /** Writes the isolated config for the current phase; each phase owns its stub. */
-export async function writeRestartConfig(dataDir: string, stub: ModelStub): Promise<void> {
+export async function writeRestartConfig(
+  dataDir: string,
+  stub: ModelStub,
+  options: { readonly compactionTriggerAt?: number } = {},
+): Promise<void> {
   await writeFile(
     join(dataDir, "config.yaml"),
     [
@@ -121,10 +125,12 @@ export async function writeRestartConfig(dataDir: string, stub: ModelStub): Prom
       "skills:",
       "  external:",
       "    enabled: false",
-      // Small enough that the real automatic compactor runs on the long Turn,
-      // large enough that the checkpoint request itself fits.
-      "contextManagement:",
-      "  compactionTriggerAt: 30000",
+      // Phase 1 sets a small trigger so the real automatic compactor runs on
+      // its long Turn. Phase 2 omits it, so a restart cannot compact and cannot
+      // manufacture the marker it is supposed to read from disk.
+      ...(options.compactionTriggerAt === undefined
+        ? []
+        : ["contextManagement:", `  compactionTriggerAt: ${options.compactionTriggerAt}`]),
       "beta:",
       "  mcodeTools: false",
       "custom_provider:",
@@ -200,4 +206,16 @@ export async function findCompactionMarker(
 export function restartDataDir(): string {
   const configured = process.env.PTC_OS_RESTART_DATA_DIR;
   return configured && configured.trim() ? configured.trim() : "";
+}
+
+/** How many hidden marker records canonical history holds. */
+export async function countCompactionMarkers(dataDir: string): Promise<number> {
+  let count = 0;
+  for (const file of await walkHistory(join(dataDir, "v2", "sessions"))) {
+    const content = await readFile(file, "utf8");
+    count += content
+      .split("\n")
+      .filter((line) => line.includes("ptc_compaction_reminder") && line.includes("\"message\"")).length;
+  }
+  return count;
 }

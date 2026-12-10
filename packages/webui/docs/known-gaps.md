@@ -323,10 +323,13 @@ It is **not active by default**:
   is the subject being decided for. A failed, mismatched or unavailable check is
   `identity-unavailable` and the build default wins.
 
-**Verified in this tree:** the production reader against the real
-`agent.minimax.cn` endpoint using the operator's existing prod/cn credential
-(opt-in test, read-only, credential never printed): HTTP 200, business code 0,
-`ptc_default` present. The in-process resolver cases, the two-process
+**Verified in this tree:** the production reader against the real agent host
+using the newest usable production login in the shared namespace (opt-in test,
+read-only, credential never printed): HTTP 200, business code 0, `ptc_default`
+present. The full browser suite passed 535/535 on the candidate whose client
+source this tree shares; the earlier four browser failures were never
+root-caused (the trace was not retained), so they are recorded as an
+unattributed transient rather than proved unrelated. The in-process resolver cases, the two-process
 compare-and-swap through the production state module, the guard-off
 existing-row bytes, the settings↔session consistency path and the browser specs
 are part of the normal gates.
@@ -338,10 +341,13 @@ copying credentials and modifying the owner's shared login state, so neither a
 second account's device-code login nor a real sign-out can run here. The
 in-process cases cover only the port contract (an epoch change, a signed-out
 context, and per-subject overlay isolation), which is not the same claim. Plan §4.2's restart assertion is covered across two separate OS
-processes: one process lets the production automatic compactor persist the
-hidden marker, a second process boots a new host over the same data directory
-and its next request carries that marker at most once (the marker is produced by
-the real compaction, not written by hand).
+processes: process 1 lets the production automatic compactor persist the hidden
+marker (exactly one record); process 2 boots a new host over the same data
+directory with compaction disabled and the FIRST model request of its next Turn
+carries that persisted marker exactly once. The marker is produced by the real
+compaction, not written by hand, and process 2 cannot manufacture it because no
+compaction can run there. The test also removes the marker from a copy of that
+request and re-counts, so a counter that always returned one would fail.
 
 **Where the code lives:** `runtime/ptc-default-reader.ts` (authenticated read and
 subject check), `application/session/ptc-webui-default-{state,resolver,policy}.ts`

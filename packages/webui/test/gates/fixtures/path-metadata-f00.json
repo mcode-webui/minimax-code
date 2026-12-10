@@ -2453,6 +2453,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/settings/ui/PtcSection.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "settings",
+      "home": "target"
+    },
+    {
       "path": "client/features/settings/ui/PersonalizationSettings.tsx",
       "layers": [
         "bindings"
@@ -2778,6 +2787,15 @@
     },
     {
       "path": "client/features/transcript/projection/message-file-reference.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "transcript",
+      "home": "target"
+    },
+    {
+      "path": "client/features/transcript/projection/ptc-parts.ts",
       "layers": [
         "view"
       ],
@@ -5720,6 +5738,15 @@
       "home": "outside"
     },
     {
+      "path": "server/operation/ptc-settings.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "server/operation/messages.ts",
       "layers": [
         "server"
@@ -6144,6 +6171,15 @@
     },
     {
       "path": "shared/contracts/personalization.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "shared/contracts/ptc.ts",
       "layers": [
         "shared"
       ],

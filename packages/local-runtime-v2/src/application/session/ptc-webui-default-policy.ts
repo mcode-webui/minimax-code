@@ -1,0 +1,84 @@
+/**
+ * The Session policy for the WebUI-owned PTC default.
+ *
+ * `SessionToolCallModePolicy.current()` is synchronous (a Session is created in a
+ * transaction), so this policy answers from the resolver's cached state and the
+ * resolver's `prime()` warms the snapshot at startup. The decision itself is the
+ * resolver's — this file only maps it onto the policy shape the Session system
+ * already consumes.
+ *
+ * `SessionToolCallModeDecision.source` is the shared `PtcSource` vocabulary
+ * (`user` | `build`), which predates the WebUI-only remote default. A remote
+ * answer therefore reports `build` there — the build default is exactly what it
+ * replaced — and the remote fact is logged on its own line, without identity.
+ */
+
+import type { PtcConfigView } from '@mavis/config';
+
+import type { SessionToolCallModePolicy } from '../../service/session-system/index.js';
+import type {
+  PtcWebuiDecision,
+  PtcWebuiRemoteAnswer,
+  PtcWebuiResolver,
+  PtcWebuiSubject,
+} from './ptc-webui-default-resolver.js';
+
+/**
+ * What the owning surface (the WebUI runtime) injects: who is signed in, whether
+ * that identity is verified, and the authenticated reader. Absent means the
+ * WebUI remote default is off, which is the only safe default until V1 (an
+ * identity-bearing read the server accepts) has actually been observed.
+ */
+export interface PtcWebuiDefaultPort {
+  readonly subject: () => PtcWebuiSubject | undefined;
+  readonly subjectsVerified: () => boolean;
+  readonly readRemoteDefault: () => Promise<PtcWebuiRemoteAnswer | undefined>;
+  readonly appVersion: string;
+}
+
+export interface PtcWebuiSessionPolicyOptions {
+  readonly resolver: PtcWebuiResolver;
+  /** The same config getter the Turn builder reads; the build fallback. */
+  readonly readConfig: () => PtcConfigView;
+  readonly logger?: {
+    info(fields: Record<string, unknown>, message: string): void;
+    warn(fields: Record<string, unknown>, message: string): void;
+  };
+  readonly metrics?: SessionToolCallModePolicy['metrics'];
+}
+
+export interface PtcWebuiSessionPolicy extends SessionToolCallModePolicy {
+  /** Warm the remote snapshot so the first Session already sees the decision. */
+  prime(): Promise<PtcWebuiDecision>;
+}
+
+export function createPtcWebuiSessionPolicy(
+  options: PtcWebuiSessionPolicyOptions,
+): PtcWebuiSessionPolicy {
+  const { resolver, logger, metrics } = options;
+  return {
+    current: () => {
+      const decision = resolver.resolveCached();
+      // One line per decision; the resolver's own fields carry no identity.
+      try {
+        logger?.info(
+          {
+            mode: decision.mode,
+            source: decision.source,
+            remote: decision.remote,
+          },
+          'ptc webui session mode decided',
+        );
+      } catch {
+        // Diagnostics must not fail Session creation.
+      }
+      return {
+        mode: decision.mode,
+        source: decision.source === 'user' ? 'user' : 'build',
+      };
+    },
+    ...(logger ? { logger } : {}),
+    ...(metrics ? { metrics } : {}),
+    prime: () => resolver.prime(),
+  };
+}

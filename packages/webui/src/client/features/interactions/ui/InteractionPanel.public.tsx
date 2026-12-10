@@ -155,7 +155,17 @@ export function WebuiInteractionPanel({
           <span className="text-text_default_secondary text-size_14">
             {permission.toolName}: {permission.reason}
           </span>
-          {permission.toolDescription ? (
+          {/* A PTC child call already carries the program description in its
+           *  toolDescription (`PTC: …`), so prefer the structured parent field
+           *  and add the prefix once instead of printing both. */}
+          {permission.parentToolDescription ? (
+            <span
+              className="text-text_default_secondary text-size_12"
+              data-webui-permission-parent="true"
+            >
+              {`PTC: ${permission.parentToolDescription}`}
+            </span>
+          ) : permission.toolDescription ? (
             <span className="text-text_default_secondary text-size_12">
               {permission.toolDescription}
             </span>

@@ -55,6 +55,9 @@ import type {
   WebuiUserProfileFields,
   WebuiUserProfileView,
 } from "../../../../shared/contracts/personalization.js";
+import type {
+  WebuiPtcSwitchView,
+} from "../../../../shared/contracts/ptc.js";
 
 /**
  * The settings half of the port. The provider half this workflow used to consume
@@ -71,6 +74,8 @@ export type WebuiSettingsPortSlice = Pick<
   | "setAgentMemory"
   | "getMemorySettings"
   | "setMemorySettings"
+  | "getPtcSwitch"
+  | "setPtcSwitch"
   | "getMiniMaxApiKeyStatus"
   | "getCodexOAuthStatus"
   | "getMiniMaxModelSource"
@@ -119,6 +124,8 @@ export interface WebuiSettingsWorkflowsState {
   /** The memory *body*, read only when the editor is open. */
   readonly agentMemoryContent: WebuiResourceState<WebuiAgentMemoryView>;
   readonly memorySettings: WebuiResourceState<WebuiMemorySettingsView>;
+  /** `beta.ptc` as the user chose it, and what the next Session would take. */
+  readonly ptcSwitch: WebuiResourceState<WebuiPtcSwitchView>;
   readonly modelSource: WebuiResourceState<WebuiModelSource>;
   /**
    * The runtime handshake fact (version, protocolVersion, dataDir).
@@ -145,6 +152,7 @@ export const initialWebuiSettingsWorkflowsState: WebuiSettingsWorkflowsState = {
   agentMemorySummary: idleWebuiResourceState(),
   agentMemoryContent: idleWebuiResourceState(),
   memorySettings: idleWebuiResourceState(),
+  ptcSwitch: idleWebuiResourceState(),
   modelSource: idleWebuiResourceState(),
   runtimeVersion: idleWebuiResourceState(),
   permissionMode: idleWebuiResourceState(),
@@ -162,6 +170,8 @@ export interface WebuiSettingsWorkflows {
   readonly canWriteMemory: boolean;
   readonly canReadMemorySettings: boolean;
   readonly canWriteMemorySettings: boolean;
+  readonly canReadPtcSwitch: boolean;
+  readonly canWritePtcSwitch: boolean;
   readonly canStartCodexOAuth: boolean;
   readonly canReadModelSource: boolean;
   readonly canSetModelSource: boolean;
@@ -190,6 +200,14 @@ export interface WebuiSettingsWorkflows {
 
   readonly loadProfile: () => Promise<WebuiResourceLoadOutcome<WebuiUserProfileView>>;
   readonly saveProfile: (fields: WebuiUserProfileFields) => Promise<WebuiUserProfileView>;
+
+  /**
+   * The PTC switch. `load` reports this request's own outcome; `save` writes
+   * `beta.ptc` and returns the runtime's answer (which describes the NEXT
+   * Session — an existing one keeps its mode until it is compacted).
+   */
+  readonly loadPtcSwitch: () => Promise<WebuiResourceLoadOutcome<WebuiPtcSwitchView>>;
+  readonly savePtcSwitch: (enabled: boolean) => Promise<WebuiPtcSwitchView>;
 
   /**
    * Read memory. `includeContent` selects which identity is read: the summary and
@@ -316,6 +334,7 @@ export function createWebuiSettingsWorkflows(deps: {
   const memorySummary = createWebuiKeyedResource<WebuiAgentMemoryView>();
   const memoryContent = createWebuiKeyedResource<WebuiAgentMemoryView>();
   const memorySettings = createWebuiKeyedResource<WebuiMemorySettingsView>();
+  const ptcSwitch = createWebuiKeyedResource<WebuiPtcSwitchView>();
   const modelSource = createWebuiKeyedResource<WebuiModelSource>();
   const runtimeVersion = createWebuiKeyedResource<WebuiVersionInfo>();
   const permissionMode = createWebuiKeyedResource<WebuiPermissionMode>();
@@ -354,6 +373,7 @@ export function createWebuiSettingsWorkflows(deps: {
   bindToConfiguration(memorySummary, { read: "agentMemory", content: false });
   bindToConfiguration(memoryContent, { read: "agentMemory", content: true });
   bindToConfiguration(memorySettings, { read: "memorySettings" });
+  bindToConfiguration(ptcSwitch, { read: "ptcSwitch" });
   bindToConfiguration(modelSource, { read: "modelSource" });
   bindToConfiguration(runtimeVersion, { read: "version" });
 
@@ -617,6 +637,29 @@ export function createWebuiSettingsWorkflows(deps: {
     });
   };
 
+  const loadPtcSwitch = (): Promise<WebuiResourceLoadOutcome<WebuiPtcSwitchView>> => {
+    if (!port.getPtcSwitch) {
+      unavailable("ptcSwitch", "当前运行时不支持 PTC 开关。");
+      return unsupported("当前运行时不支持 PTC 开关。");
+    }
+    return readInto("ptcSwitch", ptcSwitch, { read: "ptcSwitch" }, "ptcSwitch", () =>
+      port.getPtcSwitch!(),
+    );
+  };
+
+  const savePtcSwitch = (enabled: boolean): Promise<WebuiPtcSwitchView> => {
+    if (!port.setPtcSwitch) {
+      return Promise.reject(new Error("当前运行时不支持 PTC 开关。"));
+    }
+    return saveWithCommit({
+      name: "ptcSwitch",
+      resource: ptcSwitch,
+      key: { read: "ptcSwitch" },
+      write: () => port.setPtcSwitch!({ enabled }),
+      reconcile: () => loadPtcSwitch(),
+    });
+  };
+
   /** A provider mutation refreshes the provider list and marks models stale. */
 
   const startCodexOAuth = async (body?: Record<string, unknown>): Promise<unknown> => {
@@ -721,6 +764,8 @@ export function createWebuiSettingsWorkflows(deps: {
     get canWriteMemory() { return isSupported("agentMemory", port.setAgentMemory !== undefined); },
     get canReadMemorySettings() { return isSupported("memorySettings", port.getMemorySettings !== undefined); },
     get canWriteMemorySettings() { return isSupported("memorySettings", port.setMemorySettings !== undefined); },
+    get canReadPtcSwitch() { return isSupported("ptcSwitch", port.getPtcSwitch !== undefined); },
+    get canWritePtcSwitch() { return isSupported("ptcSwitch", port.setPtcSwitch !== undefined); },
     get canStartCodexOAuth() { return isSupported("codexOAuth", port.startCodexOAuthLogin !== undefined); },
     get canReadModelSource() { return isSupported("modelSource", port.getMiniMaxModelSource !== undefined); },
     get canSetModelSource() { return isSupported("modelSource", port.setMiniMaxModelSource !== undefined); },
@@ -735,6 +780,8 @@ export function createWebuiSettingsWorkflows(deps: {
     saveAgentMemory,
     loadMemorySettings,
     saveMemorySettings,
+    loadPtcSwitch,
+    savePtcSwitch,
     startCodexOAuth,
     cancelCodexOAuth,
     loadModelSource,

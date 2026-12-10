@@ -75,6 +75,8 @@ export interface WebuiSessionListItem {
   readonly title?: string;
   readonly parentSessionId?: string;
   readonly purpose?: string;
+  /** The tool-call mode the Session was created (or last compacted) with. */
+  readonly toolCallMode?: "ptc" | "native";
 }
 
 export interface WebuiSessionPage {
@@ -145,6 +147,8 @@ export interface WebuiSessionInfo {
   readonly createdAt?: number;
   readonly updatedAt?: number;
   readonly workspaceDir?: string;
+  /** The tool-call mode the Session was created (or last compacted) with. */
+  readonly toolCallMode?: "ptc" | "native";
   readonly [key: string]: unknown;
 }
 export interface WebuiSessionLookupResult {

@@ -168,6 +168,8 @@ export const GET_USER_PROFILE_OPERATION_NAME = "getUserProfile" as const;
 export const SET_USER_PROFILE_OPERATION_NAME = "setUserProfile" as const;
 export const GET_MEMORY_SETTINGS_OPERATION_NAME = "getMemorySettings" as const;
 export const SET_MEMORY_SETTINGS_OPERATION_NAME = "setMemorySettings" as const;
+export const GET_PTC_SWITCH_OPERATION_NAME = "getPtcSwitch" as const;
+export const SET_PTC_SWITCH_OPERATION_NAME = "setPtcSwitch" as const;
 // The Mini App surface. Four operations over one runtime capability: the
 // catalogue, the launch, the stop, and the standalone presentation lease.
 // `openMiniApp` answers with a loopback view URL rather than the Mini App's own
@@ -468,6 +470,10 @@ import type {
   WebuiMemorySettingsView,
   WebuiUserProfileView,
 } from "./contracts/personalization.js";
+import type {
+  WebuiPtcSwitchView,
+  WebuiSetPtcSwitchRequest,
+} from "./contracts/ptc.js";
 import type {
   WebuiRunCommandRequest,
   WebuiRunCommandResult,
@@ -961,6 +967,8 @@ export interface OperationSpec {
     request: { readonly enabled?: boolean; readonly proactive?: boolean };
     response: WebuiMemorySettingsView;
   };
+  getPtcSwitch: { request: undefined; response: WebuiPtcSwitchView };
+  setPtcSwitch: { request: WebuiSetPtcSwitchRequest; response: WebuiPtcSwitchView };
   /**
    * The Mini App catalogue. A row's `runtime.status` is why this is not just a
    * plugin list: the picker offers "open" or "stop" from it. A row's

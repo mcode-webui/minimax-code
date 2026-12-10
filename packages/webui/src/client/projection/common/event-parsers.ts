@@ -83,6 +83,13 @@ export function pendingPermissionFromEvent(
     ...(typeof payload.toolDescription === "string"
       ? { toolDescription: payload.toolDescription }
       : {}),
+    ...(typeof payload.parentToolCallId === "string" && payload.parentToolCallId.trim()
+      ? { parentToolCallId: payload.parentToolCallId }
+      : {}),
+    ...(typeof payload.parentToolDescription === "string" &&
+    payload.parentToolDescription.trim()
+      ? { parentToolDescription: payload.parentToolDescription }
+      : {}),
     reason: payload.reason,
     allowAlwaysSupported: payload.allowAlwaysSupported,
     createdAt: payload.createdAt,

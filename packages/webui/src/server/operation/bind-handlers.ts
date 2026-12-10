@@ -142,6 +142,10 @@ import {
   getMemorySettingsOperation,
   setMemorySettingsOperation,
 } from "./memory-settings.js";
+import {
+  getPtcSwitchOperation,
+  setPtcSwitchOperation,
+} from "./ptc-settings.js";
 import { archiveSessionOperation, deleteSessionOperation, updateSessionOperation, getSessionForkOptionsOperation, forkSessionOperation } from "./session.js";
 import { toWebuiModelProviderViews } from "../projections/model-provider.js";
 import { listUserModelProvidersOperation, createUserModelProviderOperation, updateUserModelProviderOperation, deleteUserModelProviderOperation, testUserModelProviderOperation, testUserModelOperation, discoverUserModelsCandidateOperation, saveUserModelProviderCandidateOperation, listProviderPresetsOperation, getMiniMaxApiKeyStatusOperation, upsertMiniMaxApiKeyOperation, getCodexOAuthStatusOperation, getMiniMaxModelSourceOperation, setMiniMaxModelSourceOperation, testUserModelCandidateOperation, revealModelProviderApiKeyOperation, startCodexOAuthLoginOperation, cancelCodexOAuthLoginOperation, refreshModelsOperation } from "./provider.js";
@@ -801,6 +805,24 @@ export const WEBUI_OPERATION_BINDINGS = {
     missing: optionalPolicy(
       "setMemorySettings",
       "runtime host does not expose memory settings updates",
+    ),
+  }),
+  getPtcSwitch: bind("settings")("getPtcSwitch")("getPtcSwitch")({
+    operation: getPtcSwitchOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "getPtcSwitch",
+      "runtime host does not expose the PTC switch",
+    ),
+  }),
+  setPtcSwitch: bind("settings")("setPtcSwitch")("setPtcSwitch")({
+    operation: setPtcSwitchOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setPtcSwitch",
+      "runtime host does not expose PTC switch updates",
     ),
   }),
 

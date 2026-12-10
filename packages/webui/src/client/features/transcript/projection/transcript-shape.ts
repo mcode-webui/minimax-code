@@ -48,6 +48,11 @@ export interface WebuiLiveTurnView extends WebuiTurnViewBase {
   readonly streamMessageId?: string;
   readonly messageRootId?: string;
   readonly processingStartedAtMs?: number;
+  /**
+   * True while a PTC `run_code` program runs and its own row is hidden: the
+   * message body keeps an activity row up so the reader still sees progress.
+   */
+  readonly ptcProgramRunning?: boolean;
 }
 
 /**

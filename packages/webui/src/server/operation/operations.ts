@@ -71,6 +71,7 @@ export { getGlobalInstructionsOperation, setGlobalInstructionsOperation } from "
 export { getAgentMemoryOperation, setAgentMemoryOperation } from "./agent-memory.js";
 export { getUserProfileOperation, setUserProfileOperation } from "./user-profile.js";
 export { getMemorySettingsOperation, setMemorySettingsOperation } from "./memory-settings.js";
+export { getPtcSwitchOperation, setPtcSwitchOperation } from "./ptc-settings.js";
 export { listUserModelProvidersOperation, createUserModelProviderOperation, updateUserModelProviderOperation, deleteUserModelProviderOperation, testUserModelProviderOperation, testUserModelOperation, discoverUserModelsCandidateOperation, saveUserModelProviderCandidateOperation, listProviderPresetsOperation, getMiniMaxApiKeyStatusOperation, upsertMiniMaxApiKeyOperation, getCodexOAuthStatusOperation, getMiniMaxModelSourceOperation, setMiniMaxModelSourceOperation, testUserModelCandidateOperation, revealModelProviderApiKeyOperation, startCodexOAuthLoginOperation, cancelCodexOAuthLoginOperation, refreshModelsOperation, runCommandOperation } from "./provider.js";
 import {
   createBindingEntries,
@@ -296,6 +297,8 @@ export function createOperationRegistry(
   registerOperation(registry, entry("setUserProfile"));
   registerOperation(registry, entry("getMemorySettings"));
   registerOperation(registry, entry("setMemorySettings"));
+  registerOperation(registry, entry("getPtcSwitch"));
+  registerOperation(registry, entry("setPtcSwitch"));
   registerOperation(registry, entry("getSessionUsage"));
   registerOperation(registry, entry("getUsageQuota"));
   registerOperation(registry, entry("getCreditFallback"));

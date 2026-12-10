@@ -33,6 +33,11 @@ import {
   webuiActivitySummary,
   webuiEditFileStat,
 } from "../projection/tool-projection.js";
+import {
+  isPtcOuterCall,
+  ptcErrorText,
+  ptcRunCodeTitle,
+} from "../projection/ptc-parts.js";
 
 function WebuiToolRow({
   tool,
@@ -42,8 +47,14 @@ function WebuiToolRow({
   readonly index: number;
 }): ReactElement {
   const input = toolCallInputText(tool);
-  const result = toolCallResultText(tool);
-  const error = toolCallErrorText(tool);
+  // A failed PTC program can leave a row whose result is the raw
+  // `<ptc_error>…</ptc_error>` program output. Desktop shows the cleaned error
+  // instead, and titles the row with the model's program description.
+  const ptcOuter = isPtcOuterCall(tool);
+  const ptcError = ptcOuter ? ptcErrorText(tool) : undefined;
+  const error = toolCallErrorText(tool) ?? ptcError;
+  const result = ptcOuter && error ? undefined : toolCallResultText(tool);
+  const label = ptcRunCodeTitle(tool) ?? toolCallLabel(tool);
   const status = toolCallStatus(tool);
   const statusLabel = status === "completed" ? undefined : toolCallStatusLabel(status);
   const resourcePath = toolCallResourcePath(tool);
@@ -70,7 +81,7 @@ function WebuiToolRow({
           <WebuiToolIcon category={toolCallIconCategory(tool)} />
         </span>
         <span className="webui-tool-label">
-          {toolCallLabel(tool)}
+          {label}
           {statusLabel ? ` · ${statusLabel}` : ""}
         </span>
         {resourcePath ? <span className="webui-tool-resource-path" title={resourcePath}>{resourceLabel}</span> : null}
@@ -82,11 +93,11 @@ function WebuiToolRow({
       </WebuiButton>
       <WebuiDisclosure id={disclosureId} open={expanded} className="webui-tool-row-disclosure">
         {status === "running" && !input && !result && !error ? (
-          <WebuiToolDetailShell title={toolCallLabel(tool)}>
+          <WebuiToolDetailShell title={label}>
             <div className="webui-tool-detail-running">运行中…</div>
           </WebuiToolDetailShell>
         ) : input || result || error ? (
-          <WebuiToolDetailShell title={toolCallLabel(tool)}>
+          <WebuiToolDetailShell title={label}>
             {input !== undefined ? <WebuiToolDetailSection label="输入" value={formatToolInputForDisplay(input)} /> : null}
             {result !== undefined ? <WebuiToolDetailSection label="结果" value={result} /> : null}
             {error !== undefined ? <WebuiToolDetailSection label="错误" value={error} error /> : status === "error" ? <WebuiToolDetailSection label="错误" value="执行失败" error /> : null}

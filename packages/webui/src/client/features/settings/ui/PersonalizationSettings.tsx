@@ -1,5 +1,6 @@
 import { useMemo, type ReactElement } from "react";
 import type { WebuiAgentMemoryView, WebuiGlobalInstructionsView, WebuiMemorySettingsView, WebuiUserProfileFields, WebuiUserProfileView } from "../../../../shared/contracts/personalization.js";
+import type { WebuiPtcSwitchView } from "../../../../shared/contracts/ptc.js";
 import { useWebuiSettingsWorkflows, useWebuiSettingsWorkflowsState } from "../../../bindings/use-query-state.js";
 import { SettingsPage } from "../../../ui/settings-layout.js";
 import type { WebuiResourceLoadOutcome } from "../../../conversation/request-freshness.js";
@@ -7,6 +8,7 @@ import type { MemoryHandoff } from "../contracts/memory-handoff.js";
 import { GlobalInstructionsSection } from "./GlobalInstructionsSection.js";
 import { UserProfileSection } from "./UserProfileSection.js";
 import { MemorySection } from "./MemorySection.js";
+import { PtcSection } from "./PtcSection.js";
 
 /**
  * Personalization panel — the three blocks: 自定义指令, 关于你, 记忆.
@@ -124,6 +126,13 @@ export function PersonalizationSettings({ onCreateInSession }: PersonalizationSe
     const setMemorySettings = s && s.canWriteMemorySettings
       ? async (request: { readonly enabled?: boolean; readonly proactive?: boolean }): Promise<WebuiMemorySettingsView> => s.saveMemorySettings(request)
       : undefined;
+    const getPtcSwitch = s && s.canReadPtcSwitch
+      ? async (): Promise<WebuiPtcSwitchView> =>
+          valueOrThrow(await s.loadPtcSwitch(), "当前运行时不支持 PTC 开关。")
+      : undefined;
+    const setPtcSwitch = s && s.canWritePtcSwitch
+      ? async (request: { readonly enabled: boolean }): Promise<WebuiPtcSwitchView> => s.savePtcSwitch(request.enabled)
+      : undefined;
     return {
       getGlobalInstructions,
       setGlobalInstructions,
@@ -133,6 +142,8 @@ export function PersonalizationSettings({ onCreateInSession }: PersonalizationSe
       setAgentMemory,
       getMemorySettings,
       setMemorySettings,
+      getPtcSwitch,
+      setPtcSwitch,
     };
   }, [settings]);
 
@@ -152,6 +163,10 @@ export function PersonalizationSettings({ onCreateInSession }: PersonalizationSe
         getMemorySettings={sections.getMemorySettings}
         setMemorySettings={sections.setMemorySettings}
         {...(onCreateInSession ? { onCreateInSession } : {})}
+      />
+      <PtcSection
+        getPtcSwitch={sections.getPtcSwitch}
+        setPtcSwitch={sections.setPtcSwitch}
       />
     </SettingsPage>
   );

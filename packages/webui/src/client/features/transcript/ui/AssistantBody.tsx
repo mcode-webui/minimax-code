@@ -7,6 +7,7 @@ import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
 import { WebuiIconAlertTriangle, WebuiIconChevronDown, WebuiIconFileForName } from "../../../shell/icons.js";
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 import { WebuiDisclosure, WebuiMotionSlot } from "../../../ui/page.js";
+import { ActivityIndicator } from "./ActivityIndicator.js";
 import { WebuiFileMedia, WebuiMarkdown } from "./markdown.public.js";
 import { basenamePath } from "../../../projection/common/paths.js";
 import { parseWebuiMessageFileReference, type WebuiMessageFileReference } from "../projection/message-file-reference.js";
@@ -197,6 +198,7 @@ export function WebuiAssistantBody({
   answers,
   attachments,
   streaming = false,
+  ptcProgramRunning = false,
   processSegments,
   processInitiallyExpanded,
   processForceExpanded,
@@ -227,6 +229,8 @@ export function WebuiAssistantBody({
   readonly answers: readonly string[];
   readonly attachments?: readonly MessageAttachment[];
   readonly streaming?: boolean;
+  /** A running PTC program whose own row the transcript hides. */
+  readonly ptcProgramRunning?: boolean;
   readonly processSegments?: readonly WebuiTranscriptProcessSegment[];
   readonly processInitiallyExpanded?: boolean;
   readonly processForceExpanded?: boolean;
@@ -350,6 +354,14 @@ export function WebuiAssistantBody({
               </WebuiStack>
             : null}
         />
+      ) : null}
+      {/* The outer `run_code` row is hidden while the program runs; this row is
+       *  the only thing that says the turn is still working rather than stuck. */}
+      {ptcProgramRunning ? (
+        <div className="webui-tool-row webui-ptc-program-running" data-webui-ptc-program-running="true">
+          <span className="webui-tool-label">运行代码 · 运行中</span>
+          <ActivityIndicator aria-hidden="true" />
+        </div>
       ) : null}
       {primaryAnswerPart && !hasExpandableProcessContent ? (
         <div className="webui-assistant-answer" data-webui-message-kind="assistant">

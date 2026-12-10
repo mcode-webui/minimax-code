@@ -11,6 +11,7 @@ import {
   stringAmongKeys,
 } from "../../../contracts/value-readers.js";
 import { basenamePath } from "../../../projection/common/paths.js";
+import { flattenPtcParts } from "./ptc-parts.js";
 import type {
   WebuiQuestionnaireResponseAnswer,
   WebuiQuestionnaireResponseSummary,
@@ -454,7 +455,10 @@ export function projectMessageParts(
         }
       }
     }
-    return [...ordered, ...projectSyntheticParts(message)];
+    // PTC: an outer `run_code` row is replaced by its child calls before the
+    // synthetic (attachment/asset) parts are appended, so those keep their
+    // place at the end of the message.
+    return [...flattenPtcParts(ordered).parts, ...projectSyntheticParts(message)];
   }
   // A `runtime.warning` SystemEvent envelope is persisted JSON, but this one
   // is the user's to read. Reached only on the msgContent path: the parts
@@ -504,7 +508,7 @@ export function projectMessageParts(
   // caption; this keeps the attachment visible instead of dropping the row.
   if (parts.length === 0 && (message.attachments?.length ?? 0) > 0)
     parts.push({ id: `attachments-${message.msgId}`, type: "text", content: "" });
-  return [...parts, ...projectSyntheticParts(message)];
+  return [...flattenPtcParts(parts).parts, ...projectSyntheticParts(message)];
 }
 
 /**

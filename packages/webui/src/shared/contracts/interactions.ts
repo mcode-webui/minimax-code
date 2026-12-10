@@ -19,6 +19,13 @@ export interface WebuiPendingPermission {
   readonly ruleContents: readonly string[];
   readonly toolInput?: string;
   readonly toolDescription?: string;
+  /**
+   * Set when the request came from a tool dispatched inside a PTC program: the
+   * outer `run_code` call and the model's description of that program. The card
+   * shows the description so the reader knows which program is asking.
+   */
+  readonly parentToolCallId?: string;
+  readonly parentToolDescription?: string;
   readonly reason: string;
   readonly allowAlwaysSupported: boolean;
   readonly createdAt: number;

@@ -175,6 +175,7 @@ export const WEBUI_TOOL_DISPLAY_LABELS: Readonly<Record<string, string>> = {
   transcribe_audio: "音频转文字", ask_user: "用户确认", user_confirmation: "用户确认", task: "任务",
   task_query: "任务进度", task_progress: "任务进度", task_output: "任务结果", task_result: "任务结果",
   task_stop: "任务终止", stop_task: "任务终止", tool_search: "查找工具", find_tools: "查找工具",
+  run_code: "运行代码",
   create_goal: "目标创建", update_goal: "目标更新", get_goal: "目标读取",
 };
 

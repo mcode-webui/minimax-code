@@ -208,6 +208,9 @@ import type {
   WebuiMemorySettingsView,
   WebuiUserProfileView,
 } from "../shared/contracts/personalization.js";
+import type {
+  WebuiPtcSwitchView,
+} from "../shared/contracts/ptc.js";
 
 // Harness seam for the WebUI service.
 //
@@ -646,6 +649,14 @@ export interface WebuiHarnessPort {
     readonly enabled?: boolean;
     readonly proactive?: boolean;
   }): Promise<WebuiMemorySettingsView>;
+  /**
+   * The PTC switch. Same optional-member rule as the memory pair: absent means
+   * this host cannot answer, never "PTC is off".
+   */
+  getPtcSwitch?(): Promise<WebuiPtcSwitchView>;
+  setPtcSwitch?(request: {
+    readonly enabled: boolean;
+  }): Promise<WebuiPtcSwitchView>;
   /**
    * Interpret one slash command. The interpreter reads several capabilities
    * above (`createSession`, `getSession`, `getSessionUsage`, `listModels`,

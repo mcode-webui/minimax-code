@@ -6,6 +6,7 @@
 // call. The port's optional hooks are resolved here, never during assembly.
 import type { WebuiRuntimeHostHandle, WebuiRuntimeCliService } from "./host-contract.js";
 import type { WebuiMemorySettingsView } from "../../shared/contracts/personalization.js";
+import type { WebuiPtcSwitchView } from "../../shared/contracts/ptc.js";
 import { WebuiCapabilityUnavailableError } from "../../shared/envelope.js";
 
 /**
@@ -49,5 +50,24 @@ export function requireMemorySettings(host: WebuiRuntimeHostHandle): {
   return {
     get: () => getMemorySettings.call(cliService),
     set: (request) => setMemorySettings.call(cliService, request),
+  };
+}
+
+/**
+ * The PTC switch reaches the shared config through the runtime's own
+ * `configuration` capability: the write whitelist and the sibling-key hazard
+ * stay where they already live.
+ */
+export function requirePtcSwitch(host: WebuiRuntimeHostHandle): {
+  get(): Promise<WebuiPtcSwitchView>;
+  set(request: { readonly enabled: boolean }): Promise<WebuiPtcSwitchView>;
+} {
+  const cliService = requireCliService(host);
+  const { getPtcSwitch, setPtcSwitch } = cliService;
+  if (!getPtcSwitch || !setPtcSwitch)
+    throw new Error("runtime host does not expose the PTC switch");
+  return {
+    get: () => getPtcSwitch.call(cliService),
+    set: (request) => setPtcSwitch.call(cliService, request),
   };
 }

@@ -17,11 +17,12 @@ import {
   requireCliService,
   requireDataDir,
   requireMemorySettings,
+  requirePtcSwitch,
 } from "./requirements.js";
 
 export function createSettingsAdapter(
   host: WebuiRuntimeHostHandle,
-): Pick<WebuiHarnessPort, "getPermissionMode" | "setPermissionMode" | "getGlobalInstructions" | "setGlobalInstructions" | "getAgentMemory" | "setAgentMemory" | "getUserProfile" | "setUserProfile" | "getMemorySettings" | "setMemorySettings"> {
+): Pick<WebuiHarnessPort, "getPermissionMode" | "setPermissionMode" | "getGlobalInstructions" | "setGlobalInstructions" | "getAgentMemory" | "setAgentMemory" | "getUserProfile" | "setUserProfile" | "getMemorySettings" | "setMemorySettings" | "getPtcSwitch" | "setPtcSwitch"> {
   return {
     async getPermissionMode() {
       return requireCliService(host).getPermissionMode();
@@ -73,6 +74,14 @@ export function createSettingsAdapter(
 
     async setMemorySettings(request) {
       return requireMemorySettings(host).set(request);
+    },
+
+    async getPtcSwitch() {
+      return requirePtcSwitch(host).get();
+    },
+
+    async setPtcSwitch(request) {
+      return requirePtcSwitch(host).set(request);
     },
   };
 }

@@ -75,6 +75,7 @@ export function toSessionInfoView(session: SessionRecord): SessionInfoView {
       : {}),
     interactionMode: toSessionInteractionModeView(session.interactionMode),
     memoryPolicy: toSessionMemoryPolicyView(session),
+    ...(session.toolCallMode ? { toolCallMode: session.toolCallMode } : {}),
     ...(session.advisor ? { advisor: advisorSelectionToView(session.advisor) } : {}),
   };
 }

@@ -31,6 +31,7 @@ import {
   type CreateLocalRuntimeHostOptions as V1CreateLocalRuntimeHostOptions,
   type LocalRuntimeProductHostOptions as V1LocalRuntimeProductHostOptions,
 } from "@mavis/local-runtime";
+import { resolveEffectivePtc } from "@mavis/config";
 import type { AgentReferenceResolver } from "@mavis/shared";
 import type {
   GlobalEventInput,
@@ -925,6 +926,37 @@ function createPeripheralApplication(
         return {
           enabled: memory?.enabled !== false,
           proactive: memory?.proactive === true,
+        };
+      },
+      /**
+       * The PTC switch. `beta.ptc` is the explicit choice; `mode` is what a
+       * Session created now would take, resolved by the same `@mavis/config`
+       * function Desktop and the TUI use. The remote default is not part of
+       * this answer: no WebUI identity-bearing read has been verified yet, so
+       * this surface reports only the explicit/build facts rather than
+       * pretending a remote decision exists.
+       */
+      getPtcSwitch: async () => {
+        const config = host.apiHost.configGetter();
+        const effective = resolveEffectivePtc(config);
+        const explicit = config.explicitPtc;
+        return {
+          mode: effective.mode,
+          source: effective.source,
+          ...(typeof explicit === "boolean" ? { explicit } : {}),
+        };
+      },
+      setPtcSwitch: async ({ enabled }) => {
+        // `put` on the `beta` root deep-merges and leaves sibling beta keys
+        // alone; the shallow prepared-payload path would drop them.
+        await updateLocalConfigFile({ field: "beta", put: { ptc: enabled } });
+        const config = host.apiHost.configGetter();
+        const effective = resolveEffectivePtc(config);
+        const explicit = config.explicitPtc;
+        return {
+          mode: effective.mode,
+          source: effective.source,
+          ...(typeof explicit === "boolean" ? { explicit } : {}),
         };
       },
       /**

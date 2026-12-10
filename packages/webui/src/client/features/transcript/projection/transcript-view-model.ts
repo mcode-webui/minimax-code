@@ -17,7 +17,7 @@
 //   `推理中…` indicator renders exactly once and always trails the transcript.
 
 import type { WebuiClientMessage, WebuiClientMessagePage, WebuiQueueSend } from "../contracts/message-view.js";
-import { isTurnLive } from "../../turn/contracts/stream-state.js";
+import { isTurnLive, type WebuiStreamMessage } from "../../turn/contracts/stream-state.js";
 import { projectWebuiTranscriptMessage } from "./message-projection.js";
 import {
   groupWebuiTranscriptItems,
@@ -26,6 +26,7 @@ import {
   projectWebuiProcessSegments,
 } from "./transcript-projection.js";
 import type { WebuiTranscriptItem } from "../contracts/transcript-view.js";
+import { hasHiddenRunningPtcProgram, type WebuiPtcToolPart } from "./ptc-parts.js";
 import type { WebuiTurnView } from "./transcript-shape.js";
 
 type WebuiTranscriptStreamMessages = Parameters<typeof projectWebuiTranscriptMessages>[1];
@@ -101,6 +102,8 @@ interface LiveGroup {
   readonly assistantMessageId: string;
   readonly streaming: boolean;
   readonly processingStartedAtMs: number | undefined;
+  /** A running `run_code` program whose own row the PTC projection hid. */
+  readonly ptcProgramRunning?: boolean;
 }
 
 function projectRenderGroup(
@@ -115,7 +118,7 @@ function projectRenderGroup(
   const before = cached?.result.group;
   const active = group.messageId === liveActivityGroupId;
   if (cached && before && cached.mutationsBlocked === mutationsBlocked && cached.sessionId === sessionId && cached.live?.assistantMessageId === live?.assistantMessageId &&
-      cached.live?.streaming === live?.streaming && cached.live?.processingStartedAtMs === live?.processingStartedAtMs && cached.active === active &&
+      cached.live?.streaming === live?.streaming && cached.live?.processingStartedAtMs === live?.processingStartedAtMs && cached.live?.ptcProgramRunning === live?.ptcProgramRunning && cached.active === active &&
       before.messageId === group.messageId && before.turnId === group.turnId &&
       before.totalRequestDurationMs === group.totalRequestDurationMs && before.totalOutputTokens === group.totalOutputTokens &&
       before.wallClockDurationMs === group.wallClockDurationMs && before.forceExpanded === group.forceExpanded &&
@@ -164,6 +167,7 @@ function buildRenderGroup(
     streamMessageId: "merged", messageRootId: "merged",
     processingStartedAtMs: live.processingStartedAtMs,
     streaming: live.streaming && group.messageId === liveActivityGroupId,
+    ...(live.ptcProgramRunning ? { ptcProgramRunning: true } : {}),
   } };
   const actions = group.items.find((item) => "actions" in item && item.actions !== undefined);
   const diff = [...group.items].reverse().find((item) => "diff" in item && item.diff !== undefined);
@@ -275,8 +279,30 @@ export function projectWebuiTranscriptView(input: {
   };
 }
 
-function projectLiveGroupViews(input: {
-  readonly groups: readonly WebuiTranscriptGroup[];
+/** The tool-call parts a live stream message carries, in either part spelling. */
+function messagePtcParts(message: WebuiStreamMessage): WebuiPtcToolPart[] {
+  if (Array.isArray(message.parts) && message.parts.length > 0) {
+    return message.parts.flatMap((raw, index) => {
+      if (raw.type !== "tool_call") return [];
+      const tool = (raw.tool_call ?? raw.toolCall) as Record<string, unknown> | undefined;
+      if (!tool) return [];
+      return [{ id: typeof raw.id === "string" ? raw.id : `part-${index}`, type: "tool_call", toolCall: tool }];
+    });
+  }
+  return (message.toolCalls ?? []).flatMap((call, index) => [
+    { id: typeof call.id === "string" ? call.id : `tool-${index}`, type: "tool_call", toolCall: call },
+  ]);
+}
+
+/**
+ * A running PTC program has no row of its own, so the message alone would show
+ * nothing. The live activity row reads this flag and keeps an indicator up.
+ */
+function messageHasHiddenRunningPtcProgram(message: WebuiStreamMessage): boolean {
+  return hasHiddenRunningPtcProgram(messagePtcParts(message));
+}
+
+function projectLiveGroupViews(input: {  readonly groups: readonly WebuiTranscriptGroup[];
   readonly streamMessages: WebuiTranscriptStreamMessages;
   readonly sessionId: string;
   readonly streamPhase: WebuiTranscriptStreamPhase;
@@ -297,6 +323,9 @@ function projectLiveGroupViews(input: {
       assistantMessageId: last.id,
       streaming: input.streamPhase === "streaming",
       processingStartedAtMs: input.processingStartedAtMs,
+      ...(own.some((message) => messageHasHiddenRunningPtcProgram(message))
+        ? { ptcProgramRunning: true }
+        : {}),
     });
   }
   return views.size > 0 ? views : undefined;

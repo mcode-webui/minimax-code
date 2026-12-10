@@ -91,6 +91,7 @@ import type {
   WebuiGoal,
 } from "../../shared/contracts/goal.js";
 import type { WebuiMemorySettingsView } from "../../shared/contracts/personalization.js";
+import type { WebuiPtcSwitchView } from "../../shared/contracts/ptc.js";
 
 /**
  * The members the WebUI forwards to the runtime `cliService`. The runtime
@@ -492,6 +493,11 @@ export interface WebuiRuntimeCliService {
     readonly enabled?: boolean;
     readonly proactive?: boolean;
   }): Promise<WebuiMemorySettingsView>;
+  /** The PTC switch, optional on the same fail-closed terms as the pair above. */
+  getPtcSwitch?(): Promise<WebuiPtcSwitchView>;
+  setPtcSwitch?(request: {
+    readonly enabled: boolean;
+  }): Promise<WebuiPtcSwitchView>;
   /**
    * The four browser authorization switches.
    *

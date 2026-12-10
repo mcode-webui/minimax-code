@@ -305,6 +305,13 @@ export interface SessionToolCallView {
   toolCallStatus?: number;
   toolCallArgs?: string;
   toolCallResultData?: string;
+  /**
+   * Set when this call was dispatched from inside a PTC program: the id of the
+   * outer `run_code` call. The transcript groups such calls under their program
+   * instead of rendering them at top level, on both the live stream and a
+   * reloaded history, so the history view has to carry the field too.
+   */
+  parentToolCallId?: string;
   pluginProvenances?: PluginCapabilityProvenance[];
   toolCallResultOriginalBytes?: number;
 }
@@ -811,6 +818,12 @@ export interface SessionInfoView {
   collaboration?: SessionCollaborationView;
   projectId?: number;
   advisor?: SessionAdvisorView;
+  /**
+   * The tool-call mode this Session was created (or compacted) with. Read-only:
+   * the switch only takes effect on a new Session or the next `llm_checkpoint`,
+   * so this is the fact the client displays rather than a settable field.
+   */
+  toolCallMode?: 'ptc' | 'native';
   features?: SessionFeatures;
 }
 

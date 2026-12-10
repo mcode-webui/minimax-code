@@ -85,6 +85,8 @@ export type SessionInfoView = PresentFields<
   model?: ModelInfoView;
   advisor?: import("./model-provider-contracts.js").AdvisorSelectionView;
   runLocation?: RunLocationView;
+  /** The mode this Session was created (or last compacted) with. */
+  toolCallMode?: SessionRecord["toolCallMode"];
 };
 export type SessionTreeChildView = Pick<
   SessionInfoView,

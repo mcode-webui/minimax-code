@@ -116,6 +116,7 @@ function MessageItemView({
   // history supplies it at group level and the live adapter supplies it.
   const assistantMessageId = liveView?.assistantMessageId;
   const streaming = liveView?.streaming;
+  const ptcProgramRunning = liveView?.ptcProgramRunning;
   const streamMessageId = liveView?.streamMessageId;
   const messageRootId = liveView?.messageRootId;
   const processingStartedAtMs = liveView?.processingStartedAtMs;
@@ -316,6 +317,7 @@ function MessageItemView({
         answers={answers ?? []}
         attachments={attachments}
         streaming={streaming}
+        ptcProgramRunning={ptcProgramRunning}
         processingStartedAtMs={processingStartedAtMs}
         totalRequestDurationMs={totalRequestDurationMs}
         totalOutputTokens={totalOutputTokens}

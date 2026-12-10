@@ -72,6 +72,11 @@ import { createRuntimeCompactionFactSink } from './runtime-compaction-facts.js';
 import { describeError } from './turn-message-delivery.js';
 import { queryCollapseSteeringProjection } from '../conversation/index.js';
 import { createSessionTitlePolicy } from './session-title-policy.js';
+import { createSessionToolCallModePolicy } from './session-tool-call-mode-policy.js';
+import { createPtcWebuiSessionPolicy } from './ptc-webui-default-policy.js';
+import type { PtcWebuiDefaultPort } from './ptc-webui-default-policy.js';
+import { createPtcWebuiResolver } from './ptc-webui-default-resolver.js';
+import { createPtcWebuiDefaultState } from './ptc-webui-default-state.js';
 
 export interface ProductionSessionComposition {
   readonly bunnyStore: LazyBunnyStoreClient;
@@ -120,6 +125,11 @@ export interface RuntimeSessionCompositionInput {
   readonly globalInstructions: GlobalInstructions;
   readonly publishGlobalEvent: (event: GlobalEventInput) => void;
   readonly nowMs: () => number;
+  /**
+   * The WebUI-only remote PTC default. Injected by the WebUI runtime; omitted by
+   * every other owner, which keeps Desktop/TUI/CLI on the plain config policy.
+   */
+  readonly ptcWebuiDefault?: PtcWebuiDefaultPort;
 }
 
 export function createProductionSessionComposition(
@@ -127,6 +137,31 @@ export function createProductionSessionComposition(
 ): ProductionSessionComposition {
   const tuiProductPolicy = input.ownerPolicy.execution.reviewPolicy === 'tui';
   let executionSessionSystem: SessionSystemOwner | undefined;
+  // The one decision every Session creation and post-compaction refresh reads.
+  // Desktop wires this exact policy; a fork that omits it creates every Session
+  // as `native`, so `run_code` and the whole PTC transcript path never appear.
+  const webuiPtc = input.ptcWebuiDefault
+    ? createPtcWebuiSessionPolicy({
+        resolver: createPtcWebuiResolver({
+          state: createPtcWebuiDefaultState(input.db, { nowMs: input.nowMs }),
+          readConfig: input.modelConfig.read,
+          ...input.ptcWebuiDefault,
+          nowMs: input.nowMs,
+          logger: input.logger,
+        }),
+        readConfig: input.modelConfig.read,
+        logger: input.logger,
+        ...(input.metrics ? { metrics: input.metrics } : {}),
+      })
+    : undefined;
+  const toolCallMode =
+    webuiPtc ??
+    createSessionToolCallModePolicy(input.modelConfig.read, input.logger, {
+      ...(input.metrics ? { metrics: input.metrics } : {}),
+    });
+  // Warm the snapshot now so the first Session already sees the decision instead
+  // of the build default; the read is authenticated and fails closed.
+  if (webuiPtc) void webuiPtc.prime().catch(() => undefined);
   const rawProduct = createRuntimeAgentProduct({
     baseProduct: input.baseProduct,
     agentService: input.agentService,
@@ -233,6 +268,7 @@ export function createProductionSessionComposition(
         sessionSystem.repositories.sessions.getSessionAgentDefinition(sessionId),
     }),
     resolveRequestedModel: (model) => resolveRequestedSessionModel(input.modelConfig.read(), model),
+    toolCallMode,
     backfillDiagnostics: createSessionBackfillDiagnostics({
       logger: input.logger,
       reportFailure: product.executor.reportFailure,

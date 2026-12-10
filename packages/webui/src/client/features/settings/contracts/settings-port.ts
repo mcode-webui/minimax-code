@@ -13,6 +13,7 @@
 
 import type { WebuiVersionInfo } from "../../../../shared/contracts/version.js";
 import type { WebuiAgentMemoryView, WebuiGlobalInstructionsView, WebuiMemorySettingsView, WebuiUserProfileView } from "../../../../shared/contracts/personalization.js";
+import type { WebuiPtcSwitchView } from "../../../../shared/contracts/ptc.js";
 
 /**
  * The permission preference's closed set — what the runtime asks the user for
@@ -58,6 +59,11 @@ export interface SettingsPort {
     readonly enabled?: boolean;
     readonly proactive?: boolean;
   }) => Promise<WebuiMemorySettingsView>;
+  /** The PTC switch. Absent on a host that predates the surface. */
+  readonly getPtcSwitch?: () => Promise<WebuiPtcSwitchView>;
+  readonly setPtcSwitch?: (request: {
+    readonly enabled: boolean;
+  }) => Promise<WebuiPtcSwitchView>;
   readonly getMiniMaxApiKeyStatus?: () => Promise<Record<string, unknown>>;
   readonly getCodexOAuthStatus?: () => Promise<Record<string, unknown>>;
   readonly getMiniMaxModelSource?: () => Promise<"token_plan" | "minimax_api_key">;

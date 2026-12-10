@@ -667,6 +667,13 @@ function toSessionToolCallView(value: unknown): SessionToolCallView {
   const pluginProvenances = toPluginCapabilityProvenanceViews(
     firstDefined([toolCall.pluginProvenances, toolCall.plugin_provenances]),
   );
+  // A PTC child call carries the id of the outer `run_code` call in either
+  // spelling. The transcript groups on it after a reload, so the history
+  // projection has to keep it; dropping it here made PTC grouping a
+  // live-stream-only behaviour.
+  const parentToolCallId = nonEmptyString(
+    firstDefined([toolCall.parentToolCallId, toolCall.parent_tool_call_id]),
+  );
   return {
     toolName:
       maybeString(
@@ -701,6 +708,7 @@ function toSessionToolCallView(value: unknown): SessionToolCallView {
         toolCall.result,
       ]),
     ),
+    ...(parentToolCallId ? { parentToolCallId } : {}),
     ...(pluginProvenances ? { pluginProvenances } : {}),
   };
 }

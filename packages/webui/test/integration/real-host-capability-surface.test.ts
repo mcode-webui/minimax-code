@@ -214,6 +214,13 @@ describe("the real host, the capability surface a turn offers", () => {
           "    enabled: false",
           "beta:",
           "  mcodeTools: true",
+          // This gate pins the NATIVE tool table. With PTC unset, a test build
+          // creates PTC Sessions by default (the mode Desktop uses), whose
+          // request carries `run_code` plus a PTC tool catalogue instead of the
+          // top-level native tools. Pinning the native surface therefore needs
+          // the explicit switch; the PTC surface has its own gate
+          // (`ptc-session-mode.test.ts`).
+          "  ptc: false",
           "custom_provider:",
           `  ${PROVIDER_NAME}:`,
           "    name: Stub",

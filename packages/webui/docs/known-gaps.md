@@ -300,6 +300,48 @@ panel back at the cost of 312px of reading space on every narrow window. The con
 thing the client is for, so the panel gives way instead. [ADR 0025](adr/0025-the-layout-adapts-to-available-width.md)
 records the decision.
 
+## 13. The remote PTC default is implemented but dormant
+
+**Implemented, off unless a deployment opts in.** WebUI Sessions take
+`toolCallMode` from the shared config decision (`beta.ptc`), and the PTC
+transcript, settings switch and permission parent row are in place. The isolated
+remote default (`agent_config.ptc_default`) is also implemented — per-subject
+overlay keyed by an install-salt fingerprint, insert-if-absent and
+compare-and-swap writes, an in-process snapshot with single-flight and TTLs, and
+a pre-commit re-check of identity, explicit choice and the shared device record.
+It is **not active by default**:
+
+- The automatic path never writes the shared `ptc-default-device-cohort` or
+  `beta.ptc`; it keeps WebUI-only rows in `ptc-default-webui-state:<fp16>`.
+- Activation is `beta.webuiPtcDefault: true` in `config.yaml`, read once by
+  `runtime/assembly.ts`. Writing it is a deployment statement that plan V1 was
+  verified for that host; it is not a channel default and nothing turns it on
+  implicitly.
+- Before applying an answer the resolver asks the service which account the
+  current token is (`/v1/api/user/info`, signed) and only proceeds when that uid
+  is the subject being decided for. A failed, mismatched or unavailable check is
+  `identity-unavailable` and the build default wins.
+
+**Verified in this tree:** the production reader against the real
+`agent.minimax.cn` endpoint using the operator's existing prod/cn credential
+(opt-in test, read-only, credential never printed): HTTP 200, business code 0,
+`ptc_default` present. The in-process resolver cases, the two-process
+compare-and-swap through the production state module, the guard-off
+existing-row bytes, the settings↔session consistency path and the browser specs
+are part of the normal gates.
+
+**Still unverified, and deliberately not claimed:** a real sign-in / sign-out /
+account-switch cycle through the WebUI auth session (the environment has one
+shared credential and copying it into an isolated data directory is not an
+allowed substitute), and the server's explicit Bearer↔realUserID cross-check on
+a test account. Plan §4.2's restart assertion is covered in-process by a fresh
+restorer over persisted history; a real process restart is not exercised.
+
+**Where the code lives:** `runtime/ptc-default-reader.ts` (authenticated read and
+subject check), `application/session/ptc-webui-default-{state,resolver,policy}.ts`
+(overlay, decision table, Session policy), and
+`client/features/transcript/projection/ptc-parts.ts` (transcript flattening).
+
 ## The capability surface is pinned by a gate
 
 Built-in capabilities have gone missing three ways, and every one of them was invisible until a

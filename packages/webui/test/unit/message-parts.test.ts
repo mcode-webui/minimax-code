@@ -442,6 +442,35 @@ describe("wire message normalization drops a non-string content field", () => {
     }
   });
 
+  it("renders one PTC media attachment in history and live parts, without a second row for the note", () => {
+    const mediaTag = '<media src="https://example.invalid/a.png" name="a.png" />';
+    const note = "[Image: original 100x100, displayed at 50x50. The model should see the sizes.]";
+    const history = projectMessageParts({
+      msgId: "ptc-media-history",
+      role: "assistant",
+      msgContent: `看这张图\n${mediaTag}\n${note}`,
+    });
+    const historyAssets = history.filter(
+      (part): part is Extract<(typeof history)[number], { type: "asset_list" }> => part.type === "asset_list",
+    );
+    expect(historyAssets).toHaveLength(1);
+    expect(historyAssets[0]?.assets).toHaveLength(1);
+    // The note is text, not a second attachment and not a second asset row.
+    expect(history.filter((part) => part.type === "asset_list")).toHaveLength(1);
+
+    const live = projectMessageParts({
+      msgId: "ptc-media-live",
+      role: "assistant",
+      parts: [
+        { id: "p-text", type: "text", content: mediaTag },
+        { id: "p-note", type: "text", content: note },
+      ],
+    });
+    expect(live.filter((part) => part.type === "asset_list")).toHaveLength(1);
+    const liveAssets = live.find((part) => part.type === "asset_list");
+    expect(liveAssets && liveAssets.type === "asset_list" ? liveAssets.assets : []).toHaveLength(1);
+  });
+
   it("does not render the PTC compaction reminder as a transcript row", () => {
     // The target runtime persists PTC's reminder as a hidden custom part
     // (`customType: "ptc_compaction_reminder"`) in canonical history, never as a

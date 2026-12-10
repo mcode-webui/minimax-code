@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createWebuiPtcDefaultPort,
   createWebuiPtcDefaultReader,
+  readWebuiAccountIdentity,
 } from "../../src/runtime/ptc-default-reader.js";
 
 /**
@@ -133,6 +134,76 @@ describe("PTC remote default reader", () => {
     const mismatched = vi.fn(async () => new Response(agentConfigBody({ enabled: true }), { status: 200 })) as unknown as typeof fetch;
     expect(await reader(mismatched, { accessToken: "t", realUserID: "user-b" })(ACCOUNT)).toBeUndefined();
     expect(mismatched).not.toHaveBeenCalled();
+  });
+});
+
+describe("PTC subject verification (V1-b)", () => {
+  it("reads the server's own account id for the token with a signed GET", async () => {
+    const calls: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response(
+        JSON.stringify({ data: { userInfo: { realUserID: "server-user-1" } }, statusInfo: { code: 0 } }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+    const uid = await readWebuiAccountIdentity({
+      auth: () => ({ accessToken: "token-abc", realUserID: "server-user-1" }),
+      getOrigin: () => ORIGIN,
+      fetchImpl,
+      nowMs: () => 1_700_000_000_000,
+    });
+    expect(uid).toBe("server-user-1");
+    expect(calls[0]).toContain("/v1/api/user/info");
+    expect(calls[0]).toContain("device_platform=mcode");
+  });
+
+  it("verifies the subject against the server and caches a pass", async () => {
+    let fetches = 0;
+    const fetchImpl = vi.fn(async () => {
+      fetches += 1;
+      return new Response(
+        JSON.stringify({ data: { userInfo: { realUserID: "user-a" } }, statusInfo: { code: 0 } }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+    const port = createWebuiPtcDefaultPort({
+      enabled: true,
+      subjectsVerified: false,
+      appVersion: "fixture",
+      configGetter: () => ({}),
+      fallbackOrigin: ORIGIN,
+      fetchImpl,
+      nowMs: () => 1_700_000_000_000,
+      auth: {
+        getter: () => ({ accessToken: "token-abc", realUserID: "user-a", loginEpoch: "e1" }),
+      },
+    })!;
+    const account = port.currentAccount()!;
+    expect(await port.verifySubject(account)).toBe(true);
+    expect(await port.verifySubject(account)).toBe(true);
+    // One server check per account/epoch inside the verification window.
+    expect(fetches).toBe(1);
+  });
+
+  it("fails verification when the server names a different account", async () => {
+    const fetchImpl = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ data: { userInfo: { realUserID: "someone-else" } }, statusInfo: { code: 0 } }),
+        { status: 200 },
+      ),
+    ) as unknown as typeof fetch;
+    const port = createWebuiPtcDefaultPort({
+      enabled: true,
+      subjectsVerified: false,
+      appVersion: "fixture",
+      configGetter: () => ({}),
+      fallbackOrigin: ORIGIN,
+      fetchImpl,
+      nowMs: () => 1_700_000_000_000,
+      auth: { getter: () => ({ accessToken: "token-abc", realUserID: "user-a" }) },
+    })!;
+    expect(await port.verifySubject(port.currentAccount()!)).toBe(false);
   });
 });
 

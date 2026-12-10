@@ -334,15 +334,18 @@ export async function createWebuiRuntimeHost(
   // (tests, embedding) takes precedence. Read once at boot: this is a
   // deployment fact, not a preference that flips mid-session.
   const webuiPtcConfig = getDefaultLocalRuntimeConfig();
+  // An explicit host option is the whole answer; only its absence falls back to
+  // the config flag, so a test/embedding can force the port off on a deployment
+  // whose config.yaml opts in.
   const webuiPtcEnabled =
-    options.webuiPtcDefault?.enabled === true || webuiPtcConfig.webuiPtcDefault === true;
+    options.webuiPtcDefault?.enabled ?? webuiPtcConfig.webuiPtcDefault === true;
   const webuiPtcDefaultPort = createWebuiPtcDefaultPort({
     enabled: webuiPtcEnabled,
-    // Turning the flag on is the assertion that V1 passed; the reader still
-    // fails closed per request.
-    subjectsVerified:
-      options.webuiPtcDefault?.subjectsVerified === true ||
-      (options.webuiPtcDefault?.subjectsVerified === undefined && webuiPtcConfig.webuiPtcDefault === true),
+    // The server-side subject check is the gate now (V1-b): enabling the port
+    // makes the resolver verify that the token's server identity equals the
+    // subject before it may apply an answer. `subjectsVerified` here is the
+    // embedding override, not the production proof.
+    subjectsVerified: options.webuiPtcDefault?.subjectsVerified === true,
     auth: authSession.authContext,
     appVersion: options.appVersion ?? "0.0.0",
     configGetter: () => getDefaultLocalRuntimeConfig(),

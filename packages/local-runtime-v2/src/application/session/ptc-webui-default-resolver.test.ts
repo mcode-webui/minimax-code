@@ -332,6 +332,35 @@ describe("PTC WebUI isolated default", () => {
     expect(overlayOf(h)?.remoteApplied).toBeUndefined();
   });
 
+  it("discards the answer when the shared value changes exactly at commit (R16 branch)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    let reads = 0;
+    // The durable record changes only after the resolver has fetched: the step
+    // still sees `new`, so this exercises commitStep's value comparison rather
+    // than the step-level short-circuit a DB mutation would hit first.
+    const changingState = {
+      ...h.state,
+      readSharedCohort: () => {
+        reads += 1;
+        return reads <= 2
+          ? { cohort: "new" as const, applied: false }
+          : { cohort: "existing" as const, applied: false };
+      },
+    } as unknown as PtcWebuiDefaultState;
+    const resolver = createPtcWebuiResolver({
+      state: changingState,
+      readConfig: () => h.config.value,
+      subject: h.subject,
+      subjectsVerified: () => true,
+      readRemoteDefault: async () => remoteOn,
+      nowMs: () => h.now.value,
+      appVersion: "fixture-0.0.1",
+    });
+    const decision = await resolver.resolve();
+    expect(decision).toEqual({ mode: "native", source: "build", remote: "ignored-shared" });
+    expect(overlayRows(h)).toHaveLength(0);
+  });
+
   it("drops a shared-branch answer when the shared VALUE changed meanwhile (R16)", async () => {
     const h = await harness({ uid: "user-a", answer: remoteOn });
     insertPreference(h, PTC_SHARED_COHORT_KEY, { cohort: "new" });
@@ -612,6 +641,43 @@ describe("PTC WebUI isolated default", () => {
     const [a, b] = await Promise.all([h.resolver.resolve(), second.resolve()]);
     expect([a.mode, b.mode]).toEqual(["ptc", "ptc"]);
     expect(overlayRows(h)).toHaveLength(1);
+    expect(overlayOf(h)).toMatchObject({ remoteApplied: true, appliedValue: true });
+  });
+
+  it("fails closed when the async subject check rejects the account (V1-b)", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    const resolver = createPtcWebuiResolver({
+      state: h.state,
+      readConfig: () => h.config.value,
+      subject: h.subject,
+      subjectsVerified: () => true,
+      verifySubject: async () => false,
+      readRemoteDefault: async () => {
+        h.calls.count += 1;
+        return remoteOn;
+      },
+      nowMs: () => h.now.value,
+      appVersion: "fixture-0.0.1",
+    });
+    const decision = await resolver.resolve();
+    expect(decision).toEqual({ mode: "native", source: "build", remote: "identity-unavailable" });
+    expect(h.calls.count).toBe(0);
+    expect(overlayOf(h)?.remoteApplied).toBeUndefined();
+  });
+
+  it("applies once the async subject check passes", async () => {
+    const h = await harness({ uid: "user-a", answer: remoteOn });
+    const resolver = createPtcWebuiResolver({
+      state: h.state,
+      readConfig: () => h.config.value,
+      subject: h.subject,
+      subjectsVerified: () => false,
+      verifySubject: async () => true,
+      readRemoteDefault: async () => remoteOn,
+      nowMs: () => h.now.value,
+      appVersion: "fixture-0.0.1",
+    });
+    expect(await resolver.resolve()).toEqual({ mode: "ptc", source: "remote-webui", remote: "applied" });
     expect(overlayOf(h)).toMatchObject({ remoteApplied: true, appliedValue: true });
   });
 

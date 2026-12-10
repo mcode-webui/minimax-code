@@ -173,6 +173,15 @@ export function createProductionSessionComposition(
         readConfig: input.modelConfig.read,
         subject: ptcWebuiSubject,
         subjectsVerified: input.ptcWebuiDefault.subjectsVerified,
+        verifySubject: input.ptcWebuiDefault.verifySubject
+          ? () => {
+              const port = input.ptcWebuiDefault!;
+              const account = port.currentAccount();
+              return account && port.verifySubject
+                ? port.verifySubject(account)
+                : Promise.resolve(false);
+            }
+          : undefined,
         readRemoteDefault: () => {
           const account = input.ptcWebuiDefault!.currentAccount();
           return account

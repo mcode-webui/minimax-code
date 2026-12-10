@@ -4,38 +4,45 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { buildSync } from "esbuild";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DatabaseClient } from "../../infra/db/client.js";
 import { initializeDatabase } from "../../infra/db/initialize.js";
 import { readPreferenceValue } from "../../infra/db/preference-values.js";
-import { preferences } from "../../infra/db/schema/preferences.js";
 import { createPtcWebuiDefaultState } from "./ptc-webui-default-state.js";
 
 /**
- * D25/R9 across two OS processes.
+ * D25/R9 across two OS processes, through PRODUCTION code.
  *
- * The in-process cases prove the resolver re-decides after a lost swap; this one
- * proves the swap itself serialises two real SQLite writers, which is the
- * property the plan relies on ("多进程允许重复请求，事务/CAS 收敛").
+ * The child process bundles this repository's `createPtcWebuiDefaultState` and
+ * calls `updateOverlayIfUnchanged`, so what is proven is the real compare-and-
+ * swap (row read, exact JSON comparison, conditional UPDATE) under two SQLite
+ * writers — not a hand-written SQL proxy.
  */
 const cleanup: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-const CHILD = fileURLToPath(new URL("../../../test/fixtures/ptc-webui-cas-child.mjs", import.meta.url));
+const CHILD_SOURCE = fileURLToPath(
+  new URL("../../../test/fixtures/ptc-webui-cas-child.ts", import.meta.url),
+);
 
 function runChild(
-  databasePath: string,
+  childScript: string,
+  dataDir: string,
   key: string,
+  fingerprint: string,
   expected: string,
   next: string,
 ): Promise<number> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CHILD, databasePath, key, expected, next], {
-      stdio: "ignore",
-    });
+    const child = spawn(
+      process.execPath,
+      [childScript, dataDir, key, fingerprint, expected, next],
+      { stdio: "ignore" },
+    );
     child.once("error", reject);
     child.once("exit", (code) => resolve(code ?? 1));
   });
@@ -48,51 +55,49 @@ describe("PTC WebUI overlay CAS across processes", () => {
     const client = new DatabaseClient({ dataDir });
     cleanup.push(() => client.close());
     await initializeDatabase({ database: client, dataDir });
-    const databasePath = join(dataDir, "v2", "sqlite", "runtime-state.sqlite");
 
     const state = createPtcWebuiDefaultState(client.db, { nowMs: () => 1 });
     const key = "ptc-default-webui-state:cas-processes";
-    const observed = JSON.stringify({
-      schemaVersion: 2,
-      subjectFingerprint: "fp",
+    const fingerprint = "sha-256-fixture";
+    const created = state.writeOverlayIfAbsent({
+      key,
+      subjectFingerprint: fingerprint,
       cohort: "new",
-      decidedAt: 1,
       appVersion: "fixture",
     });
-    client.db.insert(preferences).values({ key, valueJson: observed }).run();
-    void state;
+    const observed = state.readOverlay(key, fingerprint)!.rawValueJson;
+    expect(observed).toContain('"schemaVersion":2');
 
-    const first = JSON.stringify({
-      schemaVersion: 2,
-      subjectFingerprint: "fp",
-      cohort: "new",
-      decidedAt: 1,
-      appVersion: "fixture",
-      remoteApplied: true,
-      appliedValue: true,
+    // Inside the repository's node_modules so the child's ESM imports resolve
+    // `better-sqlite3` from the same install the parent uses; the directory is
+    // temporary and removed with the test.
+    const childDirectory = await mkdtemp(join(process.cwd(), "node_modules", ".ptc-cas-"));
+    cleanup.push(() => rm(childDirectory, { recursive: true, force: true }));
+    const childScript = join(childDirectory, "ptc-cas-child.mjs");
+    buildSync({
+      entryPoints: [CHILD_SOURCE],
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      target: "node22",
+      outfile: childScript,
+      external: ["better-sqlite3"],
+      logLevel: "silent",
     });
-    // Both children observed the same row; exactly one conditional UPDATE wins.
+
+    const first = JSON.stringify({ ...created, remoteApplied: true, appliedValue: true });
     const exits = await Promise.all([
-      runChild(databasePath, key, observed, first),
-      runChild(databasePath, key, observed, first),
+      runChild(childScript, dataDir, key, fingerprint, observed, first),
+      runChild(childScript, dataDir, key, fingerprint, observed, first),
     ]);
     expect(exits.filter((code) => code === 0)).toHaveLength(1);
     expect(exits.filter((code) => code === 1)).toHaveLength(1);
     expect(readPreferenceValue(client.db, key)).toEqual(JSON.parse(first));
 
-    // The loser's next attempt — now observing the winner's row — succeeds and
-    // does not resurrect its own lost answer: it writes from the NEW observed
-    // value, which is the retry the resolver performs after reading again.
-    const second = JSON.stringify({
-      schemaVersion: 2,
-      subjectFingerprint: "fp",
-      cohort: "new",
-      decidedAt: 2,
-      appVersion: "fixture",
-      remoteApplied: true,
-      appliedValue: false,
-    });
-    expect(await runChild(databasePath, key, first, second)).toBe(0);
+    // The loser's next attempt reads the winner's row and swaps from it; the
+    // production CAS accepts that as the new observed state. No lost update.
+    const second = JSON.stringify({ ...created, remoteApplied: true, appliedValue: false });
+    expect(await runChild(childScript, dataDir, key, fingerprint, first, second)).toBe(0);
     expect(readPreferenceValue(client.db, key)).toEqual(JSON.parse(second));
   });
 });

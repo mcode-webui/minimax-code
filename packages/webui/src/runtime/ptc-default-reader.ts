@@ -151,6 +151,78 @@ export function createWebuiPtcDefaultReader(
 }
 
 /**
+ * The server's own answer to "which account does this Bearer belong to".
+ *
+ * This is plan V1-b's cross-check in code: the resolver only applies an
+ * `agent_config` answer to a subject whose uid the server itself returned for
+ * the same token. A uid copied from local state is not enough.
+ */
+export async function readWebuiAccountIdentity(options: {
+  readonly auth: () => WebuiAuthContext | undefined;
+  readonly getOrigin: () => string | undefined;
+  readonly fetchImpl?: typeof fetch;
+  readonly nowMs?: () => number;
+  readonly timeoutMs?: number;
+}): Promise<string | undefined> {
+  const auth = options.auth();
+  const token = auth?.accessToken?.trim();
+  const origin = options.getOrigin()?.trim();
+  if (!token || !origin) return undefined;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const now = (options.nowMs ?? Date.now)();
+  let url: URL;
+  try {
+    url = new URL("/v1/api/user/info", origin);
+  } catch {
+    return undefined;
+  }
+  url.search = new URLSearchParams({
+    device_platform: "mcode",
+    biz_id: "3",
+    app_id: "3001",
+    version_code: "22201",
+    unix: String(now),
+    timezone_offset: String(-new Date(now).getTimezoneOffset() * 60),
+    sys_language: "zh",
+    lang: "zh",
+    device_id: "0",
+    os_name: process.platform,
+    browser_name: "mcode",
+    user_id: "0",
+    client: "mcode",
+  }).toString();
+  try {
+    const response = await fetchImpl(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "MiniMaxCode",
+        Authorization: `Bearer ${token}`,
+        ...webuiFirstPartySignatureHeaders({
+          pathWithSearch: `${url.pathname}${url.search}`,
+          nowMs: now,
+        }),
+      },
+      signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+    if (!response.ok) return undefined;
+    const body: unknown = await response.json();
+    if (!isRecord(body)) return undefined;
+    const statusInfo = isRecord(body.statusInfo) ? body.statusInfo : undefined;
+    if (statusInfo && typeof statusInfo.code === "number" && statusInfo.code !== 0) return undefined;
+    const data = isRecord(body.data) ? body.data : undefined;
+    const userInfo = data && isRecord(data.userInfo) ? data.userInfo : undefined;
+    const uid = userInfo?.realUserID;
+    return typeof uid === "string" && uid.trim() ? uid.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** How long one server-side subject verification vouches for an account. */
+const SUBJECT_VERIFICATION_TTL_MS = 5 * 60_000;
+
+/**
  * The origin the authenticated agent API lives on. The signed lane talks to the
  * same host the model provider points at, so an operator's region/preset choice
  * is honoured instead of a hard-coded host.
@@ -191,6 +263,12 @@ export interface WebuiPtcDefaultAccount {
 export interface WebuiPtcDefaultPort {
   currentAccount(): WebuiPtcDefaultAccount | undefined;
   subjectsVerified(): boolean;
+  /**
+   * V1-b: ask the server which account the current token is, and answer whether
+   * it is the account this decision is for. The resolver calls this before it
+   * may apply a remote answer; `false` fails closed.
+   */
+  verifySubject(account: WebuiPtcDefaultAccount): Promise<boolean>;
   readRemoteDefault(
     account: WebuiPtcDefaultAccount,
   ): Promise<WebuiPtcRemoteDefaultAnswer | undefined>;
@@ -230,6 +308,7 @@ export function createWebuiPtcDefaultPort(
   // answer for the previous account is dropped rather than applied to the next.
   let epoch = 1;
   let identityKey: string | undefined;
+  let verified: { readonly key: string; readonly atMs: number } | undefined;
   return {
     currentAccount() {
       const auth = options.auth.getter();
@@ -241,10 +320,29 @@ export function createWebuiPtcDefaultPort(
       if (key !== identityKey) {
         identityKey = key;
         epoch += 1;
+        verified = undefined;
       }
       return { uid, epoch };
     },
     subjectsVerified: () => options.subjectsVerified,
+    async verifySubject(account) {
+      const auth = options.auth.getter();
+      const token = auth?.accessToken?.trim();
+      if (!token || auth?.realUserID?.trim() !== account.uid) return false;
+      const key = `${account.uid}\u0000${auth.loginEpoch ?? ""}`;
+      const now = (options.nowMs ?? Date.now)();
+      if (verified?.key === key && now - verified.atMs < SUBJECT_VERIFICATION_TTL_MS) return true;
+      const serverUid = await readWebuiAccountIdentity({
+        auth: () => options.auth.getter(),
+        getOrigin: () => webuiAgentConfigOrigin(options.configGetter(), options.fallbackOrigin),
+        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+        ...(options.nowMs ? { nowMs: options.nowMs } : {}),
+        ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
+      });
+      const ok = typeof serverUid === "string" && serverUid === account.uid;
+      if (ok) verified = { key, atMs: now };
+      return ok;
+    },
     readRemoteDefault: read,
     appVersion: options.appVersion,
   };

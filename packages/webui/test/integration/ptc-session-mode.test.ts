@@ -103,6 +103,10 @@ describe("PTC session mode through the real WebUI host", () => {
       expect(written).toMatchObject({ mode: "ptc", source: "user", explicit: true });
       const { readFile } = await import("node:fs/promises");
       const configAfter = await readFile(join(dataDir, "config.yaml"), "utf8");
+      // The writer's contract is key preservation, not comment preservation:
+      // `updateLocalConfigFile` re-serializes YAML and every settings write
+      // (memory, browser authorization) behaves the same way. Sibling beta keys
+      // and unrelated roots must survive, and the PTC write must add only ptc.
       expect(configAfter).toContain("mcodeTools: true");
       expect(configAfter).toContain("permissionMode: bypassPermissions");
       expect(configAfter).toMatch(/ptc:\s*true/u);
@@ -331,6 +335,19 @@ describe("PTC session mode through the real WebUI host", () => {
         getAuth: () => ({ accessToken: token, realUserID }),
         getOrigin: () => origin,
       });
+      // V1-b against the real service: the production port's verifySubject asks
+      // the server which account this token is and compares it with the subject.
+      const { createWebuiPtcDefaultPort } = await import("../../src/runtime/ptc-default-reader.js");
+      const port = createWebuiPtcDefaultPort({
+        enabled: true,
+        subjectsVerified: false,
+        appVersion: "real-endpoint",
+        configGetter: () => ({}),
+        fallbackOrigin: origin,
+        auth: { getter: () => ({ accessToken: token, realUserID }) },
+      });
+      expect(port).toBeDefined();
+      expect(await port!.verifySubject({ uid: realUserID as string, epoch: 1 })).toBe(true);
       const answer = await read({ uid: realUserID as string });
       expect(answer).toMatchObject({ configured: true });
       expect(typeof answer?.hit).toBe("boolean");
@@ -339,6 +356,39 @@ describe("PTC session mode through the real WebUI host", () => {
       expect(JSON.stringify(answer)).not.toContain(token);
       expect(JSON.stringify(answer)).not.toContain(realUserID as string);
       void createHash;
+    },
+    240_000,
+  );
+
+  it(
+    "lets an explicit host option disable a config-enabled port",
+    async () => {
+      const dataDir = await mkdtemp(join(tmpdir(), "webui-ptc-forced-off-"));
+      cleanup.push(() => removeRealHostDataDir(dataDir));
+      process.env.MAVIS_REGION = "en";
+      process.env.MAVIS_BUILD_ENV = "prod";
+      process.env.MINIMAX_DATA_DIR = dataDir;
+      (await import("@mavis/config")).resetConfig();
+      await writeFile(
+        join(dataDir, "config.yaml"),
+        ["# forced-off fixture", "beta:", "  webuiPtcDefault: true", ""].join("\n"),
+        { mode: 0o600 },
+      );
+      const { createWebuiRuntimeHost } = await import("../../src/runtime/assembly.js");
+      const { createHarnessPortFromHost } = await import("../../src/runtime/harness/adapter.js");
+      // The host option is the whole answer when present: an embedding that
+      // forces P1 off must beat a deployment flag it did not set.
+      const assembled = await createWebuiRuntimeHost({
+        dataDir,
+        appVersion: "ptc-forced-off",
+        webuiPtcDefault: { enabled: false },
+      });
+      cleanup.push(async () => {
+        await assembled.host.apiHost.close().catch(() => undefined);
+      });
+      const port = createHarnessPortFromHost(assembled.host);
+      const view = await port.getPtcSwitch!();
+      expect("remote" in view).toBe(false);
     },
     240_000,
   );

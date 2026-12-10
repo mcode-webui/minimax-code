@@ -39,6 +39,12 @@ export interface PtcWebuiAccount {
 export interface PtcWebuiDefaultPort {
   currentAccount(): PtcWebuiAccount | undefined;
   subjectsVerified(): boolean;
+  /**
+   * V1-b: ask the service which account this token is and answer whether it is
+   * the account being decided for. Optional so an embedding can provide only the
+   * sync flag; the WebUI host always provides it when the port is enabled.
+   */
+  verifySubject?(account: PtcWebuiAccount): Promise<boolean>;
   readRemoteDefault(account: PtcWebuiAccount): Promise<PtcWebuiRemoteAnswer | undefined>;
   readonly appVersion: string;
 }

@@ -95,6 +95,12 @@ export interface PtcWebuiResolverOptions {
    * ever deciding a mode.
    */
   readonly subjectsVerified: () => boolean;
+  /**
+   * Async subject verification (V1-b): the owner asks the service which account
+   * the current token is and answers whether it is the account being decided
+   * for. When present it gates the remote read, replacing the sync flag.
+   */
+  readonly verifySubject?: () => Promise<boolean>;
   /** Authenticated read; `undefined` = unavailable (failed, timed out, malformed). */
   readonly readRemoteDefault: () => Promise<PtcWebuiRemoteAnswer | undefined>;
   readonly nowMs: () => number;
@@ -293,7 +299,7 @@ export function createPtcWebuiResolver(options: PtcWebuiResolverOptions): PtcWeb
       if (shared.cohort === 'existing' || shared.applied) {
         return { kind: 'decision', decision: { mode: buildMode(config), source: 'build', remote: 'ignored-shared' } };
       }
-      if (!subject || !options.subjectsVerified()) {
+      if (!subject || (!options.verifySubject && !options.subjectsVerified())) {
         return { kind: 'decision', decision: { mode: buildMode(config), source: 'build', remote: 'identity-unavailable' } };
       }
       return remoteStep(config, subject, false, cachedOnly, shared);
@@ -326,7 +332,7 @@ export function createPtcWebuiResolver(options: PtcWebuiResolverOptions): PtcWeb
         },
       };
     }
-    if (!options.subjectsVerified()) {
+    if (!options.verifySubject && !options.subjectsVerified()) {
       return { kind: 'decision', decision: { mode: buildMode(config), source: 'build', remote: 'identity-unavailable' } };
     }
     return remoteStep(config, subject, true, cachedOnly);
@@ -386,6 +392,21 @@ export function createPtcWebuiResolver(options: PtcWebuiResolverOptions): PtcWeb
       const current = step(false);
       if (current.kind === 'decision') return current.decision;
       if (current.kind === 'fetch') {
+        if (options.verifySubject) {
+          let verified = false;
+          try {
+            verified = await options.verifySubject();
+          } catch {
+            verified = false;
+          }
+          if (!verified) {
+            return {
+              mode: buildMode(options.readConfig()),
+              source: 'build',
+              remote: 'identity-unavailable',
+            };
+          }
+        }
         await loadSnapshot(current.subject);
         continue;
       }

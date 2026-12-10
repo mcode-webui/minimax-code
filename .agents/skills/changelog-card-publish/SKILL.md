@@ -5,9 +5,10 @@ description: Publish a release changelog as a Feishu (Lark) interactive card to 
 
 # Publish a changelog card
 
-The card is the only artifact an end user reads. A dense paragraph renders
-badly in Feishu, so the layout below is a contract with the team: keep the
-element order, keep one block per feature, keep the emoji.
+Publish a native Feishu Card 2.0, using the light-blue and light-purple grouped
+layout approved in the 2026-12-10 release-card review. The script builds the
+whole card, not just an image. Sending or recalling messages has external
+effects and requires the user's instruction; a dry run sends nothing.
 
 ## The fixed target
 
@@ -27,18 +28,19 @@ somewhere else.
 
 | # | Element | Content |
 | --- | --- | --- |
-| 1 | `img` | the screenshot, uploaded to an `image_key` first |
-| 2 | `div` (`lark_md`) | `**2026-11-15 · @scope/package@1.2.3**` — date and version |
-| 3 | `hr` | divider |
-| 4..n | one `div` per feature | `emoji + bold title` on the first line, one sentence below |
-| n+1 | `hr` | divider |
-| n+2 | `div` (`lark_md`) | `🚀 **安装 / 升级**` |
-| n+3 | `div` (`plain_text`) | the install command, monospace |
-| last | `note` | requirements and caveats |
+| 1 | header | blue title, date and package/version subtitle |
+| 2 | lead block | first feature in a light-blue full-width block, with larger title and short description |
+| 3 | optional `img` | real screenshot, uploaded first; omit when unavailable |
+| 4 | feature blocks | remaining features in rows of up to three native columns, light violet, blue and light blue; one feature per column |
+| 5 | install block | grey full-width block with copyable commands |
+| 6 | small text | requirements and caveats |
 
-One feature per element is what makes the card readable. A single element
-holding every feature collapses into a wall of text on narrow screens, which
-is exactly the layout that was rejected before.
+Use Card 2.0 `column_set` / `column` / `markdown` with consistent padding
+and spacing; the full card must be natively arranged and colored, not merely
+an image above the old flat layout. On mobile, keep each feature concise.
+Card 2.0 requires a compatible Feishu client; a readback may show an upgrade
+fallback rather than its rendered layout, so do not claim visual verification
+from message readback alone.
 
 ## Copy rules
 
@@ -90,9 +92,9 @@ is exactly the layout that was rejected before.
    lark-cli api GET /open-apis/im/v1/messages/<om_xxx> --as bot
    ```
 
-   `msg_type` must be `interactive`, and the body must carry the title and
-   the image. Feishu rewrites rich text into text runs on read, so compare
-   the structure, not the prose.
+   `msg_type` must be `interactive` and the title must match. If the API returns
+   the Card 2.0 compatibility fallback, this confirms delivery, not rendered
+   appearance; inspect a compatible client when visual verification is needed.
 
 ## Pitfalls
 

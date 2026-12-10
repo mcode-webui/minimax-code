@@ -2,34 +2,33 @@
 
 ## Element schema
 
-Card 1.0. `config.wide_screen_mode` gives the wide layout; the header
-template is `blue`.
+Card 2.0, blue header and native light-blue / light-purple blocks. The first
+feature is the lead; subsequent features are grouped in rows of up to three.
 
 ```json
 {
-  "config": { "wide_screen_mode": true },
+  "schema": "2.0",
+  "config": { "width_mode": "default" },
   "header": {
     "title": { "tag": "plain_text", "content": "MiniMax Code WebUI 0.1.9 发布说明" },
+    "subtitle": { "tag": "plain_text", "content": "2026-11-15 · @minimax-webui/minimax-code@0.1.9" },
     "template": "blue"
   },
-  "elements": [
-    { "tag": "img", "img_key": "img_v3_…", "alt": { "tag": "plain_text", "content": "…" } },
-    { "tag": "div", "text": { "tag": "lark_md", "content": "**2026-11-15 · @minimax-webui/minimax-code@0.1.9**" } },
-    { "tag": "hr" },
-    { "tag": "div", "text": { "tag": "lark_md", "content": "🎨 **首页品牌字标**\n标题区换成像素动画字标，跨平台字形一致。" } },
-    { "tag": "hr" },
-    { "tag": "div", "text": { "tag": "lark_md", "content": "🚀 **安装 / 升级**" } },
-    { "tag": "div", "text": { "tag": "plain_text", "content": "npm install --global @minimax-webui/minimax-code\nmcode-webui" } },
-    { "tag": "note", "elements": [{ "tag": "plain_text", "content": "npm 12+ 需加 --allow-scripts=…" }] }
-  ]
+  "body": { "direction": "vertical", "padding": "16px 16px 20px 16px", "vertical_spacing": "12px", "elements": [
+    { "tag": "column_set", "flex_mode": "none", "columns": [
+      { "tag": "column", "width": "weighted", "weight": 1, "background_style": "blue-50", "padding": "12px", "elements": [
+        { "tag": "markdown", "text_size": "heading-2", "content": "**🎨 首页品牌字标**" },
+        { "tag": "markdown", "content": "标题区换成像素动画字标。" }
+      ] }
+    ] }
+  ] }
 }
 ```
 
-- `lark_md` renders bold, emoji, bullets and line breaks. Use it for prose.
-- `plain_text` renders monospace. Use it for the install command so the
-  command can be read (and copied) as a command.
-- `note` is the small print line at the bottom. It is the right home for
-  version requirements and npm caveats.
+The example shows the lead block only; the script also adds optional imagery,
+feature columns (`violet-50`, `blue-50`, `wathet-50`), a grey install block
+with inline-code commands, and small-print requirements. Readback of Card 2.0
+may contain a compatibility fallback and is not visual proof.
 
 ## Copy template
 

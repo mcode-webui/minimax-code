@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 // Build and publish a Feishu (Lark) interactive changelog card.
 //
-// The layout is the agreed release layout and must stay stable: a header, the
-// optional screenshot, a version line, one divider, one block per feature, a
-// divider, the install command and a trailing note. Each feature block is its
-// own element so the card reads as a list instead of one dense paragraph.
+// Card 2.0: blue header, a light-blue lead, optional screenshot, native
+// light-blue/purple feature columns, install block and trailing note.
 //
 // Usage:
 //   node send-changelog-card.mjs --bullets bullets.json --image shot.png \
@@ -76,8 +74,13 @@ function uploadImage(imagePath) {
 function buildElements(options, imageKey) {
   const bullets = JSON.parse(readFileSync(options.bullets, "utf8"));
   if (!Array.isArray(bullets) || bullets.length === 0) throw new Error("bullets file must hold a non-empty array");
-
-  const elements = [];
+  const markdown = (content, text_size = "normal") => ({ tag: "markdown", content, text_size });
+  const column = (elements, background_style) => ({ tag: "column", width: "weighted", weight: 1, background_style, padding: "12px", vertical_spacing: "4px", elements });
+  const row = (columns) => ({ tag: "column_set", flex_mode: "none", horizontal_spacing: "8px", columns });
+  const colors = ["violet-50", "blue-50", "wathet-50"];
+  const feature = (bullet) => [markdown(`**${bullet.emoji ? `${bullet.emoji} ` : ""}${bullet.title ?? ""}**`), markdown(bullet.body ?? "", "notation")];
+  const [lead, ...rest] = bullets;
+  const elements = [row([column([markdown(`**${lead.emoji ? `${lead.emoji} ` : ""}${lead.title ?? ""}**`, "heading-2"), markdown(lead.body ?? "")], "blue-50")])];
   if (imageKey) {
     elements.push({
       tag: "img",
@@ -85,23 +88,10 @@ function buildElements(options, imageKey) {
       alt: { tag: "plain_text", content: options.imageAlt ?? options.title },
     });
   }
-  if (options.version) {
-    const stamp = [options.date, options.version].filter(Boolean).join(" · ");
-    elements.push({ tag: "div", text: { tag: "lark_md", content: `**${stamp}**` } });
-  }
-  elements.push({ tag: "hr" });
-  for (const bullet of bullets) {
-    const emoji = bullet.emoji ? `${bullet.emoji} ` : "";
-    const title = bullet.title ? `**${bullet.title}**` : "";
-    const body = bullet.body ?? "";
-    const content = [title, body].filter(Boolean).join("\n");
-    elements.push({ tag: "div", text: { tag: "lark_md", content: `${emoji}${content}` } });
-  }
-  elements.push({ tag: "hr" });
-  elements.push({ tag: "div", text: { tag: "lark_md", content: "🚀 **安装 / 升级**" } });
-  elements.push({ tag: "div", text: { tag: "plain_text", content: options.install.join("\n") } });
+  for (let i = 0; i < rest.length; i += 3) elements.push(row(rest.slice(i, i + 3).map((b, n) => column(feature(b), colors[n]))));
+  if (options.install.length) elements.push(row([column([markdown("**安装 / 升级**"), markdown(options.install.map((line) => `\`${line.replaceAll("`", "")}\``).join("\n"))], "grey-50")]));
   if (options.note) {
-    elements.push({ tag: "note", elements: [{ tag: "plain_text", content: options.note }] });
+    elements.push(markdown(options.note, "notation"));
   }
   return elements;
 }
@@ -131,9 +121,10 @@ const imageKey = options.dryRun
     ? uploadImage(options.image)
     : undefined;
 const card = {
-  config: { wide_screen_mode: true },
-  header: { title: { tag: "plain_text", content: options.title }, template: "blue" },
-  elements: buildElements(options, imageKey),
+  schema: "2.0",
+  config: { width_mode: "default" },
+  header: { title: { tag: "plain_text", content: options.title }, subtitle: { tag: "plain_text", content: [options.date, options.version].filter(Boolean).join(" · ") }, template: "blue" },
+  body: { direction: "vertical", padding: "16px 16px 20px 16px", vertical_spacing: "12px", elements: buildElements(options, imageKey) },
 };
 const cardJson = JSON.stringify(card);
 

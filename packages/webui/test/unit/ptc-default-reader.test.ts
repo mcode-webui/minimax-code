@@ -186,6 +186,72 @@ describe("PTC subject verification (V1-b)", () => {
     expect(fetches).toBe(1);
   });
 
+  it("re-verifies after the TTL and treats HTTP/business failures as unverified", async () => {
+    let fetches = 0;
+    let now = 1_700_000_000_000;
+    const fetchImpl = vi.fn(async () => {
+      fetches += 1;
+      return new Response(
+        JSON.stringify({ data: { userInfo: { realUserID: "user-a" } }, statusInfo: { code: 0 } }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+    const port = createWebuiPtcDefaultPort({
+      enabled: true,
+      subjectsVerified: false,
+      appVersion: "fixture",
+      configGetter: () => ({}),
+      fallbackOrigin: ORIGIN,
+      fetchImpl,
+      nowMs: () => now,
+      auth: { getter: () => ({ accessToken: "t", realUserID: "user-a", loginEpoch: "e1" }) },
+    })!;
+    expect(await port.verifySubject(port.currentAccount()!)).toBe(true);
+    now += 5 * 60_000 + 1;
+    expect(await port.verifySubject(port.currentAccount()!)).toBe(true);
+    expect(fetches).toBe(2);
+
+    const denied = createWebuiPtcDefaultPort({
+      enabled: true,
+      subjectsVerified: false,
+      appVersion: "fixture",
+      configGetter: () => ({}),
+      fallbackOrigin: ORIGIN,
+      fetchImpl: vi.fn(async () => new Response("{}", { status: 401 })) as unknown as typeof fetch,
+      nowMs: () => now,
+      auth: { getter: () => ({ accessToken: "t", realUserID: "user-a" }) },
+    })!;
+    expect(await denied.verifySubject(denied.currentAccount()!)).toBe(false);
+
+    const businessError = createWebuiPtcDefaultPort({
+      enabled: true,
+      subjectsVerified: false,
+      appVersion: "fixture",
+      configGetter: () => ({}),
+      fallbackOrigin: ORIGIN,
+      fetchImpl: vi.fn(async () =>
+        new Response(JSON.stringify({ data: {}, statusInfo: { code: 40001 } }), { status: 200 }),
+      ) as unknown as typeof fetch,
+      nowMs: () => now,
+      auth: { getter: () => ({ accessToken: "t", realUserID: "user-a" }) },
+    })!;
+    expect(await businessError.verifySubject(businessError.currentAccount()!)).toBe(false);
+
+    const timeout = createWebuiPtcDefaultPort({
+      enabled: true,
+      subjectsVerified: false,
+      appVersion: "fixture",
+      configGetter: () => ({}),
+      fallbackOrigin: ORIGIN,
+      fetchImpl: vi.fn(async () => {
+        throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+      }) as unknown as typeof fetch,
+      nowMs: () => now,
+      auth: { getter: () => ({ accessToken: "t", realUserID: "user-a" }) },
+    })!;
+    expect(await timeout.verifySubject(timeout.currentAccount()!)).toBe(false);
+  });
+
   it("fails verification when the server names a different account", async () => {
     const fetchImpl = vi.fn(async () =>
       new Response(

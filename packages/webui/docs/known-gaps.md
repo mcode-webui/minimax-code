@@ -4,8 +4,8 @@ Capabilities the WebUI does not have, verified against the tree. Each entry says
 how, and what remains unverified. "Not implemented" and "not decided" are different states and are
 kept apart here; the undecided ones are also in `open-questions.md`.
 
-Last verified: 2026-10-27, against `webui` at `d9593276` with the Mini App hosting stack
-from `origin/webui` at `ba946c06`. This list covers capabilities; open
+Last verified: 2026-12-10, against `webui` at `68e45fb4` for the PTC entry (§13); the
+rest of the list keeps its 2026-10-27 verification against `d9593276`. This list covers capabilities; open
 decisions are in [`open-questions.md`](open-questions.md).
 
 The numbering has a hole where an entry stopped being true: §7 ("there is no scheduled-task
@@ -331,10 +331,12 @@ existing-row bytes, the settings↔session consistency path and the browser spec
 are part of the normal gates.
 
 **Still unverified, and deliberately not claimed:** a real sign-in / sign-out /
-account-switch cycle through the WebUI auth session (the environment has one
-shared credential and copying it into an isolated data directory is not an
-allowed substitute), and the server's explicit Bearer↔realUserID cross-check on
-a test account. Plan §4.2's restart assertion is covered in-process by a fresh
+account-switch cycle through the WebUI auth session. This machine has one shared
+production credential; the authorization for this work excludes disclosing or
+copying credentials and modifying the owner's shared login state, so neither a
+second account's device-code login nor a real sign-out can run here. The
+in-process cases cover only the port contract (an epoch change, a signed-out
+context, and per-subject overlay isolation), which is not the same claim. Plan §4.2's restart assertion is covered in-process by a fresh
 restorer over persisted history; a real process restart is not exercised.
 
 **Where the code lives:** `runtime/ptc-default-reader.ts` (authenticated read and

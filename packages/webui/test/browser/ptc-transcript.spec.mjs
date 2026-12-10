@@ -122,3 +122,29 @@ test("a live PTC program still running shows the running program row", async ({ 
   // replaces it rather than sitting beside it.
   await expect(page.locator('[data-webui-tool-call="run_code"]')).toHaveCount(0);
 });
+
+test("a PTC media note renders one attachment and adds no second row", async ({ page }) => {
+  // §4.3 item 4: the note is text the model reads, not another attachment. The
+  // projection test pins the parts; this pins what the reader actually sees.
+  await configureFixture(page, () =>
+    window.__fixture.setPage("A", {
+      messages: [
+        {
+          msgId: "ptc-media-note",
+          role: "assistant",
+          msgContent:
+            '看这张图\n<media src="https://example.invalid/a.png" name="a.png" />\n[Image: original 100x100, displayed at 50x50. Context.]',
+          timestamp: 1_700_000_000_010,
+        },
+      ],
+      hasMore: false,
+    }),
+  );
+  await openApp(page, "#session=A");
+  await expect(page.getByTestId("delivered-assets-list")).toHaveCount(1);
+  await expect(page.locator(".webui-delivered-asset")).toHaveCount(1);
+  // The dimension note stays text: it neither becomes a second asset nor a
+  // second delivered-assets list.
+  await expect(page.getByText("original 100x100", { exact: false })).toHaveCount(1);
+  await expect(page.getByTestId("delivered-assets-list")).toHaveCount(1);
+});

@@ -422,6 +422,7 @@
       "packages/webui/test/integration/loopback-harness-path.test.ts",
       "packages/webui/test/integration/ptc-session-mode.test.ts",
       "packages/webui/test/integration/ptc-real-turn.test.ts",
+      "packages/webui/test/integration/ptc-host-restart.test.ts",
       "packages/local-runtime-v2/src/application/session/ptc-webui-default-compaction.test.ts",
       "packages/local-runtime-v2/src/application/session/ptc-webui-default-multiprocess.test.ts",
       "packages/local-runtime-v2/src/application/session/ptc-webui-default-policy.test.ts",

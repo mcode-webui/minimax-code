@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import spawnCommand from "cross-spawn";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
+import { PTC_PACKAGED_FILES } from "./lib/webui-packaged-ptc.mjs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { once } from "node:events";
 import { request as httpRequest } from "node:http";
@@ -105,6 +106,7 @@ await withCleanup(async () => {
   const manifest = JSON.parse(readFileSync(path.join(installed, "package.json"), "utf8"));
   const publishedId = readPublishedIds(path.join(installed, "bin", "store-extension-ids.json")).chrome;
   if (!publishedId) throw new Error("The installed WebUI package carries no published extension identity");
+  await verifyPtcWorker(installed);
   if (process.platform === "win32") {
     const digest = createHash("sha512").update(readFileSync(archive)).digest("base64");
     console.log(`Testing installed ${manifest.name}@${manifest.version} on Windows, sha512-${digest}`);
@@ -226,6 +228,56 @@ await withCleanup(async () => {
   }
   rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
 });
+
+/**
+ * The packaged PTC QuickJS Worker, checked the way run_code uses it.
+ *
+ * run_code resolves its Worker beside the bundled runtime
+ * (defaultPtcWorkerUrl -> "./quickjs-worker.js"), and the Worker loads
+ * "emscripten-module.wasm" next to itself. A package without either file
+ * installs and starts, and only fails when the first program runs, so the
+ * installed package is asked to run one here.
+ */
+async function verifyPtcWorker(installed) {
+  const worker = path.join(installed, "server", "quickjs-worker.js");
+  const wasm = path.join(installed, "server", "emscripten-module.wasm");
+  for (const required of PTC_PACKAGED_FILES) {
+    if (!existsSync(path.join(installed, required)))
+      throw new Error(`The installed WebUI package is missing ${required}; run_code cannot start without it.`);
+  }
+  const { Worker } = await import("node:worker_threads");
+  const instance = new Worker(pathToFileURL(worker));
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("The packaged PTC QuickJS Worker did not answer in time")), 20_000);
+      instance.once("error", (error) => { clearTimeout(timer); reject(error); });
+      instance.on("message", (message) => {
+        if (message.type === "ready") {
+          instance.postMessage({
+            type: "start",
+            code: "const r = await tools.echo({ n: 41 }); return r.n + 1;",
+            toolNames: ["echo"],
+            limits: { maxConsoleBytes: 1024, maxHeapBytes: 32 * 1024 * 1024, maxComputeMs: 5000, maxToolCalls: 4 },
+          });
+          return;
+        }
+        if (message.type === "tool_call") {
+          instance.postMessage({ type: "tool_result", requestId: message.requestId, resultJson: message.argsJson });
+          return;
+        }
+        if (message.type === "completed" || message.type === "failed") {
+          clearTimeout(timer);
+          resolve(message);
+        }
+      });
+    });
+    if (result.type !== "completed" || result.valueJson !== "42") {
+      throw new Error(`The packaged PTC QuickJS Worker did not run a program: ${JSON.stringify(result).slice(0, 200)}`);
+    }
+  } finally {
+    await instance.terminate();
+  }
+}
 
 async function availablePort() {
   const probe = createServer();

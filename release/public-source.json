@@ -6695,6 +6695,7 @@
     "scripts/lib/webui-native-project-journey.mjs",
     "scripts/lib/webui-native-project-launch.mjs",
     "scripts/lib/webui-overlay-inventory.json",
+    "scripts/lib/webui-packaged-ptc.mjs",
     "scripts/lib/webui-presentation-coverage.d.mts",
     "scripts/lib/webui-presentation-coverage.mjs",
     "scripts/lib/webui-presentation-inventory.json",

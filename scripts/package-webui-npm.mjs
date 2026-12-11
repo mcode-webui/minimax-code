@@ -2,12 +2,14 @@ import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { extensionIdFromPublicKey, readStoreExtensionIds } from "./lib/extension-identity.mjs";
 import { copyLocalRuntimeAssets } from "./lib/local-runtime-assets.mjs";
@@ -16,6 +18,7 @@ import { readExtraction } from "./lib/release-metadata.mjs";
 import { createWorkspaceSourcesPlugin } from "./lib/workspace-sources-plugin.mjs";
 import { recordBuildIntegrity } from "./lib/webui-build-integrity.mjs";
 import { checkWebuiBuild } from "./lib/webui-build-check.mjs";
+import { PTC_PACKAGED_FILES, PTC_WORKER_ENTRY } from "./lib/webui-packaged-ptc.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const args = process.argv.slice(2);
@@ -70,6 +73,12 @@ const server = await build({
       root,
       "packages/local-runtime-v2/src/service/miniapp/process/node-runtime/host-runner.ts",
     ),
+    // run_code resolves its PTC Worker beside the bundled caller
+    // (defaultPtcWorkerUrl -> "./quickjs-worker.js" next to import.meta.url),
+    // so the Worker has to be a real file in server/ as well. Without it
+    // every run_code call in an installed package fails with
+    // ERR_MODULE_NOT_FOUND before the program ever starts.
+    "quickjs-worker": path.join(root, PTC_WORKER_ENTRY),
   },
   bundle: true,
   format: "esm",
@@ -134,6 +143,23 @@ copyLocalRuntimeAssets({ repositoryRoot: root, outputDir: outdir, filter: () => 
 // the asset tree there as well; without it the packaged CLI cannot find
 // assets/agents and aborts at startup.
 cpSync(path.join(outdir, "assets"), path.join(outdir, "server/assets"), { recursive: true });
+
+// The PTC QuickJS Worker's wasm travels with the Worker.
+//
+// run_code's Worker (getQuickJS -> the release-sync variant) loads
+// "emscripten-module.wasm" next to itself, and the Worker sits in server/ as
+// server/quickjs-worker.js, so the wasm has to sit in server/ too. A package
+// without it starts the Worker and then fails inside QuickJS, which is a
+// worse failure than a missing file.
+const quickJsRequire = createRequire(
+  createRequire(path.join(root, "packages/harness/package.json")).resolve(
+    "quickjs-emscripten",
+  ),
+);
+cpSync(
+  quickJsRequire.resolve("@jitl/quickjs-wasmfile-release-sync/wasm"),
+  path.join(outdir, "server/emscripten-module.wasm"),
+);
 await copyMcodeToolsArtifact(root, path.join(outdir, "server"));
 cpSync(path.join(root, "packages/tui/src/cli/mcode-tools-launchers"), path.join(outdir, "server/internal-bin"), { recursive: true });
 cpSync(path.join(root, "LICENSE"), path.join(outdir, "LICENSE"));
@@ -206,6 +232,15 @@ const metafile = { inputs: { ...server.metafile.inputs, ...client.metafile.input
 metafile.artifactRoot = path.relative(root, outdir);
 metafile.integrity = recordBuildIntegrity(root, metafile);
 checkWebuiBuild(root, metafile, { packaged: true });
+
+// The PTC Worker and its wasm are load-bearing for run_code, so their absence
+// fails the build here instead of the first run_code call in an installed
+// package. The Worker sits beside the bundled runtime; the wasm sits beside
+// the Worker because that is where the QuickJS variant looks for it.
+for (const required of PTC_PACKAGED_FILES) {
+  if (!existsSync(path.join(outdir, required)))
+    throw new Error(`The packaged WebUI is missing ${required}; run_code cannot start without it.`);
+}
 console.log(`Packed ${packageJson.name}@${version} at ${outdir}`);
 
 /**

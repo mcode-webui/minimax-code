@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import spawnCommand from "cross-spawn";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
-import { PTC_PACKAGED_FILES } from "./lib/webui-packaged-ptc.mjs";
+import { PACKAGED_SERVER_ASSETS } from "./lib/webui-packaged-assets.mjs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
@@ -107,6 +107,7 @@ await withCleanup(async () => {
   const publishedId = readPublishedIds(path.join(installed, "bin", "store-extension-ids.json")).chrome;
   if (!publishedId) throw new Error("The installed WebUI package carries no published extension identity");
   await verifyPtcWorker(installed);
+  verifyImageProcessorAsset(installed);
   if (process.platform === "win32") {
     const digest = createHash("sha512").update(readFileSync(archive)).digest("base64");
     console.log(`Testing installed ${manifest.name}@${manifest.version} on Windows, sha512-${digest}`);
@@ -241,7 +242,7 @@ await withCleanup(async () => {
 async function verifyPtcWorker(installed) {
   const worker = path.join(installed, "server", "quickjs-worker.js");
   const wasm = path.join(installed, "server", "emscripten-module.wasm");
-  for (const required of PTC_PACKAGED_FILES) {
+  for (const required of PACKAGED_SERVER_ASSETS) {
     if (!existsSync(path.join(installed, required)))
       throw new Error(`The installed WebUI package is missing ${required}; run_code cannot start without it.`);
   }
@@ -277,6 +278,33 @@ async function verifyPtcWorker(installed) {
   } finally {
     await instance.terminate();
   }
+}
+
+/**
+ * The image processor's wasm, checked the way the processor loads it.
+ *
+ * The packaged image processor (photon) is CommonJS inside the ESM bundle
+ * and reads "photon_rs_bg.wasm" from __dirname, which the packaging banner
+ * points at the bundle's own directory. A package without the file (or with
+ * a bundle that has no __dirname) starts and installs cleanly, and only
+ * fails later, with every attached image replaced by an "image processor
+ * unavailable" note.
+ */
+function verifyImageProcessorAsset(installed) {
+  const server = path.join(installed, "server");
+  const wasmPath = path.join(server, "photon_rs_bg.wasm");
+  if (!existsSync(wasmPath))
+    throw new Error("The installed WebUI package is missing server/photon_rs_bg.wasm; the image processor cannot load without it.");
+  // The wasm has to be a loadable module, not merely a file with the right
+  // name.
+  new WebAssembly.Module(readFileSync(wasmPath));
+  // The bundle must carry both halves of the path: the __dirname the
+  // processor reads through, and the file name it looks for.
+  const bundle = readFileSync(path.join(server, "runtime.js"), "utf8");
+  if (!/const __dirname\s*=/.test(bundle))
+    throw new Error("The packaged WebUI bundle defines no __dirname; the bundled image processor cannot find its wasm.");
+  if (!bundle.includes("photon_rs_bg.wasm"))
+    throw new Error("The packaged WebUI bundle carries no image processor; its wasm would never be loaded.");
 }
 
 async function availablePort() {

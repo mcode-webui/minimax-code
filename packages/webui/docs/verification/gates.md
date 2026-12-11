@@ -28,6 +28,13 @@ which workflows are active, which are archived, and what a green WebUI run there
 | `pnpm test:webui-browser` | Every Playwright spec collected under `packages/webui/test/browser/`: the built client and deterministic in-page transport, plus explicit real-browser bridge and production-host/native-PTY harnesses. The screenshot comparisons run against the font files committed under `packages/webui/test/browser/fonts/`, so their result does not depend on the fonts the machine has installed | Behaviour change in the built bundle, a real bridge path, or native lifecycle |
 | `pnpm check:source` | `release/public-source.json` lists exactly the delivered files | A new, moved or deleted file without inventory regeneration |
 
+The packaged runtime loads three kinds of file by path rather than by import: the run_code QuickJS
+Worker and its wasm, the image processor's wasm, and the Browser program Worker. `pnpm
+test:webui-package` checks the first by running a program in the installed package's Worker, and the
+second by loading the shipped wasm and confirming the bundle resolves it; `scripts/package-webui-npm.mjs`
+fails the build when any of them is missing, so a package that would install and start but fail at the
+first use never reaches an install.
+
 To check a specific npm release, pass its tarball to `node scripts/verify-webui-package.mjs --archive <file.tgz>`.
 On Windows the installed launcher opens its default Edge or Chrome browser. The gate chooses a new
 folder from the home page, cancels a second selection, creates a session, then reloads and finds the

@@ -27,7 +27,7 @@ import { extensionIdFromPublicKey, parseExtensionIdList, readStoreExtensionIds }
 import { validateExceptionLedger, sourceFingerprint } from '../scripts/lib/webui-dependency-rules.mjs';
 import { createNativeDirectoryPicker, nativeDirectoryPickerEligible, nativeDirectoryLaunchUrl } from '../release/webui-npm/bin/native-directory-picker.mjs';
 import { browserOpenEnabled, handoffDesktopLaunchUrl } from '../release/webui-npm/bin/desktop-launch.mjs';
-import { PTC_PACKAGED_FILES, PTC_WORKER_ENTRY } from '../scripts/lib/webui-packaged-ptc.mjs';
+import { PACKAGED_SERVER_ASSETS, PTC_WORKER_ENTRY } from '../scripts/lib/webui-packaged-assets.mjs';
 
 test('public WebUI CI verifies the source inventory and WebUI checks and cannot publish packages', () => {
   const activeWorkflows = readdirSync(new URL('../.github/workflows/', import.meta.url))
@@ -265,23 +265,32 @@ test('the published identities a package carries come from the store public keys
   assert.deepEqual(parseExtensionIdList(undefined), []);
 });
 
-test('the packaged WebUI carries the PTC QuickJS worker and its wasm', () => {
+test('the packaged WebUI carries the files its runtime loads by path', () => {
   // run_code starts its Worker from a path beside the bundled runtime and the
   // Worker loads its wasm from beside itself, so both are files in the
   // package. The packaging script has to emit them and the acceptance has to
   // ask the installed package to run a program; a package that starts and
   // installs cleanly while every run_code call fails is the failure this
   // guards against.
-  assert.deepEqual(PTC_PACKAGED_FILES, [
+  //
+  // The image processor's wasm is in the same list for the same reason: the
+  // bundled processor reads it through __dirname, so a package that lacks it
+  // drops every attached image as "image processor unavailable".
+  assert.deepEqual(PACKAGED_SERVER_ASSETS, [
     "server/quickjs-worker.js",
     "server/emscripten-module.wasm",
+    "server/photon_rs_bg.wasm",
+    "server/browser-program-worker.js",
   ]);
   assert.ok(existsSync(new URL(`../${PTC_WORKER_ENTRY}`, import.meta.url)), PTC_WORKER_ENTRY);
   const packaging = readFileSync(new URL("../scripts/package-webui-npm.mjs", import.meta.url), "utf8");
   assert.match(packaging, /"quickjs-worker": path\.join\(root, PTC_WORKER_ENTRY\)/);
   assert.match(packaging, /emscripten-module\.wasm/);
+  assert.match(packaging, /photon_rs_bg\.wasm/);
+  assert.match(packaging, /const __dirname =/);
   const acceptance = readFileSync(new URL("../scripts/verify-webui-package.mjs", import.meta.url), "utf8");
-  assert.match(acceptance, /PTC_PACKAGED_FILES/);
+  assert.match(acceptance, /PACKAGED_SERVER_ASSETS/);
+  assert.match(acceptance, /verifyImageProcessorAsset/);
 });
 
 test('WebUI exception ledgers require rationale, ownership and unique edges', () => {

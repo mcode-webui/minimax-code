@@ -18,7 +18,7 @@ import { readExtraction } from "./lib/release-metadata.mjs";
 import { createWorkspaceSourcesPlugin } from "./lib/workspace-sources-plugin.mjs";
 import { recordBuildIntegrity } from "./lib/webui-build-integrity.mjs";
 import { checkWebuiBuild } from "./lib/webui-build-check.mjs";
-import { PTC_PACKAGED_FILES, PTC_WORKER_ENTRY } from "./lib/webui-packaged-ptc.mjs";
+import { PACKAGED_SERVER_ASSETS, PTC_WORKER_ENTRY } from "./lib/webui-packaged-assets.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const args = process.argv.slice(2);
@@ -79,6 +79,17 @@ const server = await build({
     // every run_code call in an installed package fails with
     // ERR_MODULE_NOT_FOUND before the program ever starts.
     "quickjs-worker": path.join(root, PTC_WORKER_ENTRY),
+    // The Browser program Worker (resolveBrowserProgramWorkerPath looks for
+    // "browser-program-worker.js" beside the module that starts it, which is
+    // the bundled runtime in server/). The CLI package ships the same file
+    // for the same reason.
+    "browser-program-worker": path.join(
+      root,
+      "packages/local-runtime-v2/src/service/browser-use/program/browser-program-worker.ts",
+    ),
+    // The built-in Matrix MCP stdio child is deliberately NOT here: its
+    // source is a CLI entry point, and the WebUI boundary forbids bundling
+    // it. The WebUI runtime never enables that server either.
   },
   bundle: true,
   format: "esm",
@@ -92,7 +103,17 @@ const server = await build({
   // real require so those calls resolve instead of throwing
   // "Dynamic require of X is not supported".
   banner: {
-    js: 'import { createRequire as __webuiCreateRequire } from "node:module";\nconst require = __webuiCreateRequire(import.meta.url);',
+    js: [
+      'import { createRequire as __webuiCreateRequire } from "node:module";',
+      "const require = __webuiCreateRequire(import.meta.url);",
+      // Bundled CommonJS that reads a file next to itself reaches for
+      // __dirname, which an ESM bundle does not have. Without this the image
+      // processor (photon) throws while loading and every attached image is
+      // dropped as "image processor unavailable".
+      'import { dirname as __webuiDirname } from "node:path";',
+      'import { fileURLToPath as __webuiFileURLToPath } from "node:url";',
+      "const __dirname = __webuiDirname(__webuiFileURLToPath(import.meta.url));",
+    ].join("\n"),
   },
   plugins: [workspacePlugin],
   logLevel: "info",
@@ -159,6 +180,20 @@ const quickJsRequire = createRequire(
 cpSync(
   quickJsRequire.resolve("@jitl/quickjs-wasmfile-release-sync/wasm"),
   path.join(outdir, "server/emscripten-module.wasm"),
+);
+
+// The image processor's wasm travels with the bundle that loads it.
+//
+// The bundled image processor (photon) is CommonJS and reads
+// "photon_rs_bg.wasm" from __dirname, which the banner above points at the
+// bundle's own directory (server/). The CLI package ships the same file next
+// to its bundle for the same reason.
+const piRequire = createRequire(
+  path.join(root, "third_party/pi-mono/packages/coding-agent/package.json"),
+);
+cpSync(
+  piRequire.resolve("@silvia-odwyer/photon-node/photon_rs_bg.wasm"),
+  path.join(outdir, "server/photon_rs_bg.wasm"),
 );
 await copyMcodeToolsArtifact(root, path.join(outdir, "server"));
 cpSync(path.join(root, "packages/tui/src/cli/mcode-tools-launchers"), path.join(outdir, "server/internal-bin"), { recursive: true });
@@ -233,13 +268,12 @@ metafile.artifactRoot = path.relative(root, outdir);
 metafile.integrity = recordBuildIntegrity(root, metafile);
 checkWebuiBuild(root, metafile, { packaged: true });
 
-// The PTC Worker and its wasm are load-bearing for run_code, so their absence
-// fails the build here instead of the first run_code call in an installed
-// package. The Worker sits beside the bundled runtime; the wasm sits beside
-// the Worker because that is where the QuickJS variant looks for it.
-for (const required of PTC_PACKAGED_FILES) {
+// The files the runtime loads by path are load-bearing, so their absence
+// fails the build here instead of the first run_code call (or the first
+// attached image) in an installed package.
+for (const required of PACKAGED_SERVER_ASSETS) {
   if (!existsSync(path.join(outdir, required)))
-    throw new Error(`The packaged WebUI is missing ${required}; run_code cannot start without it.`);
+    throw new Error(`The packaged WebUI is missing ${required}; the feature behind it cannot start without it.`);
 }
 console.log(`Packed ${packageJson.name}@${version} at ${outdir}`);
 

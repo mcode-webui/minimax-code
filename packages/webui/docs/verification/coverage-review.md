@@ -12,7 +12,7 @@ It is not complete because:
 
 | Question | Count |
 | --- | --- |
-| Client UI modules classified | 168 |
+| Client UI modules classified | 167 |
 | Modules with a pending contract decision | 0 |
 | Floating layers inventoried | 45 |
 | Floating layers managed by the coordinator | 43 |

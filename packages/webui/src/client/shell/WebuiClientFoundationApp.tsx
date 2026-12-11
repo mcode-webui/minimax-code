@@ -49,7 +49,7 @@ import {
   type WebuiPluginManagementArea,
   type WebuiShellSurfaceCommand,
 } from "../features/shell/projection/shell-surface.js";
-import { ConversationUsageBanner } from "../features/account/ui/ConversationUsageBanner.js";
+import { formatUsageResetLabel } from "../features/account/projection/usage.public.js";
 import { PluginCatalogue } from "../features/plugins/ui/PluginCatalogue.js";
 import { WebuiComposer } from "../features/composer/ui/WebuiComposer.js";
 import { WebuiExternalDeletionNotice } from "../features/sessions/ui/ExternalDeletionDraftNotice.public.js";
@@ -431,9 +431,6 @@ export function WebuiClientFoundationApp(
     useSessionTeamMode(browserStorage);
   const pageError = catalog.flat.error;
   const setPageError = sessionWorkflows.setError;
-  const [dismissedUsageNoticeKey, setDismissedUsageNoticeKey] = useState<
-    string | undefined
-  >();
   // The rail's own state (collapse, search, pins and project names) and its
   // row actions live in `./use-session-rail-actions.js`; it is called below,
   // once the session it acts on is resolved.
@@ -539,26 +536,32 @@ export function WebuiClientFoundationApp(
     () => deriveConversationUsageNotice(usageQuota),
     [usageQuota],
   );
+  // One global notice for every quota window. The notice is an event, not a
+  // state: it is said once through the shared toast (ADR 0030), which is drawn
+  // over the client and takes no room from the conversation. The key is what
+  // the effect watches, so a repeated answer from the same window does not say
+  // it again, and a new window (or a new reset time) does.
+  const { show: showToast } = useWebuiToast();
   const usageNoticeKey = usageNotice
     ? `${usageNotice.kind}:${usageNotice.messageKey}:${usageNotice.resetAtMs ?? ""}`
     : undefined;
-  const visibleUsageNotice =
-    usageNoticeKey && usageNoticeKey === dismissedUsageNoticeKey
-      ? null
-      : usageNotice;
-  const { show: showToast } = useWebuiToast();
-  const fiveHourUsageNoticeKey =
-    visibleUsageNotice?.kind === "five_hour"
-      ? `${visibleUsageNotice.kind}:${visibleUsageNotice.messageKey}`
-      : undefined;
   useEffect(() => {
-    if (!fiveHourUsageNoticeKey) return;
+    if (!usageNotice || !usageNoticeKey) return;
+    const message =
+      usageNotice.kind === "weekly"
+        ? "本周配额接近上限。"
+        : usageNotice.kind === "five_hour"
+          ? "五小时配额接近上限。"
+          : "本周期视频配额已用尽。";
+    const resetLabel = formatUsageResetLabel(usageNotice.resetAtMs ?? undefined);
     showToast({
       tone: "warning",
-      message: "五小时配额接近上限。",
+      message,
+      ...(resetLabel === undefined ? {} : { description: resetLabel }),
       testId: "conversation-usage-toast",
+      dataAttributes: { "data-notice-kind": usageNotice.kind },
     });
-  }, [fiveHourUsageNoticeKey, showToast]);
+  }, [usageNotice, usageNoticeKey, showToast]);
   const selectedSession = selectedSessionId ? catalog.entities.get(selectedSessionId) : undefined;
   const {
     newTaskWorkspaceDir,
@@ -1272,19 +1275,6 @@ export function WebuiClientFoundationApp(
                 if (!progressPanelFits) return;
                 setProgressPanelOpen((open) => !open);
               }}
-              usageBanner={
-                visibleUsageNotice && visibleUsageNotice.kind !== "five_hour" ? (
-                  <ConversationUsageBanner
-                    notice={visibleUsageNotice}
-                    messageText={
-                      visibleUsageNotice.kind === "weekly"
-                        ? "本周配额接近上限。"
-                        : "本周期视频配额已用尽。"
-                    }
-                    onDismiss={() => setDismissedUsageNoticeKey(usageNoticeKey)}
-                  />
-                ) : null
-              }
               connectionStatus={<ConnectionStatus
                 sessionId={selectedSessionId} hideWhenConnected onRetry={retrySessionStream}
                 className="w-full max-w-[743px] justify-center rounded-lg border border-border_default bg-bg_default_secondary px-spacing_8 py-spacing_4"

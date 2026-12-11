@@ -1,7 +1,7 @@
 /*
  * Styles for the standalone transcript widgets
  * (ActivityIndicator, TurnNavigator, OutputError, MessageAttachments,
- *  TranscriptSkeletons, ConversationUsageBanner).
+ *  TranscriptSkeletons).
  *
  * These utility classes are declared here because no generated utility covers
  * them. Declaring them locally means the WebUI's `pnpm build:webui` stylesheet
@@ -29,19 +29,6 @@
 .shadow-s1 {
   box-shadow:
     0 4px 16px #0000000f;
-}
-
-/*
- * Soft card shadow for the conversation-usage banner. The value is
- * `box-shadow: 0 0 20px rgba(10,10,10,0.08)`; a Tailwind arbitrary-value class
- * (`shadow-[0_0_20px_rgba(10,10,10,0.08)]`) compiles to a `--tw-shadow-color`
- * reference that never resolves in the WebUI's stylesheet, which trips
- * `webui-design-tokens.test.ts`. Keep this as a hand-written utility so the
- * compiled stylesheet contains a literal `box-shadow` rule with no missing
- * variable references.
- */
-.transcript-shadow-banner-soft {
-  box-shadow: var(--elevation_glow);
 }
 
 /*

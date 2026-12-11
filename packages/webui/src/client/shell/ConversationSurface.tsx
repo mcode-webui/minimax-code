@@ -18,7 +18,6 @@ export function ConversationSurface(props: {
   readonly headerTools?: ReactNode;
   readonly onOpenBrowser: () => void;
   readonly onToggleProgress: () => void;
-  readonly usageBanner?: ReactNode;
   readonly connectionStatus: ReactNode;
   readonly composerAndTranscript: ReactNode;
   readonly progressPanel: ReactNode;
@@ -123,7 +122,6 @@ export function ConversationSurface(props: {
                     </WebuiStack>
                   </div>
                 ) : null}
-                {props.usageBanner}
                 {props.connectionStatus}
                 <div
                   className={

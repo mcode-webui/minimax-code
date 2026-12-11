@@ -52,10 +52,19 @@ and marks the control `aria-invalid`. A toast is not addressable by a control an
 disappears on its own, so a field error moved into one would be lost to the user
 who is still typing in the field it is about.
 
-**A state that stays.** A quota banner, a goal banner, the notice about a
+**A state that stays.** A goal banner, the notice about a
 session deleted on another device, a warning inside a message body: these state a
 fact that is true until the fact changes. They are states, they belong to the
 surface that owns them, and they are drawn in place.
+
+> **Partly superseded (quota banner).** The quota banner no longer belongs to
+> this list. The cloud-quota notice (weekly, five-hour and video windows) is now
+> said through the shared toast, like the five-hour window already was, because
+> it is an event about a window rather than a state of the conversation: it
+> arrives with an answer from the account service, names a reset time, and has
+> nothing to act on in place. `features/account/ui/ConversationUsageBanner.tsx`
+> was removed with the inline banner slot in the shell. The rest of this clause
+> still stands for the states it names.
 
 **A read that failed** is different from both, and this decision moves it. When
 the content a surface was going to show could not be read, the surface says so

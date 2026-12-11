@@ -5,8 +5,8 @@ It exists because the same data reaches the client through several endpoints wit
 and because the credential path is not the one the CLI leaves on disk.
 
 The WebUI's projection is `src/runtime/usage-quota-projection.ts` with types in
-`src/shared/contracts/usage-quota.ts`; the surfaces are `features/account/ui/{UserMenuUsage,UserMenuSignin,ConversationUsageBanner}.tsx`
-behind `features/account/contracts/account-port.ts`. The TUI is the reference implementation of the
+`src/shared/contracts/usage-quota.ts`; the surfaces are `features/account/ui/{UserMenuUsage,UserMenuSignin}.tsx`
+behind `features/account/contracts/account-port.ts` (the shell's quota-limit notice is a global toast, not an inline banner). The TUI is the reference implementation of the
 gateway: `packages/tui/src/account/matrix-account-client.ts` (endpoints, caching, 401 handling) and
 `packages/tui/src/checkin/http-gateway.ts`. Read those before inventing a client.
 

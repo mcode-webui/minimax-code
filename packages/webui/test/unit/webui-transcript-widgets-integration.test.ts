@@ -12,6 +12,7 @@ import { shellElement } from "./support/shell-fixture.js";
 import type { WebuiClientMessage, WebuiClientMessagePage } from "../../src/client/features/transcript/contracts/message-view.js";
 
 import { createWebuiSessionStore } from "../../src/client/application/session-store.js";
+import { readWebuiSource, squashWhitespace } from "./support/source-text.js";
 import type { WebuiUsageQuotaResult } from "../../src/shared/contracts/usage-quota.js";
 
 const SESSION_ID = "session-widgets";
@@ -132,10 +133,9 @@ const assistantWithAttachments: WebuiClientMessage[] = [
   },
 ];
 
-// The banner belongs to the weekly window. A five-hour window near its limit is
-// announced through the shared warning toast instead (see the usage-notice
-// effect in `WebuiClientFoundationApp`), so the header slot is driven by the
-// window that still owns it.
+// Every window over its line earns the same global warning toast (see the
+// usage-notice effect in `WebuiClientFoundationApp`). The weekly window is the
+// one this fixture drives.
 const quotaHighUsage: WebuiUsageQuotaResult = {
   signedIn: true,
   quota: {
@@ -231,40 +231,30 @@ describe("WebUI transcript widget wiring", () => {
     expect(html).toContain('data-testid="chat-skeleton"');
   });
 
-  it("renders ConversationUsageBanner at the session top when quota is high", () => {
+  it("draws no inline usage banner: the quota notice is a global toast", () => {
     const html = sessionShell({ quota: quotaHighUsage });
-    expect(html).toContain('data-testid="conversation-usage-banner"');
+    // The notice is an event, not a state: it is said once through the shared
+    // toast (ADR 0030), which is raised in an effect and drawn over the
+    // client, so a server render never shows it. What this render proves is
+    // that the old inline banner no longer takes room in the conversation.
+    expect(html).not.toContain('data-testid="conversation-usage-banner"');
   });
 
-  it("suppresses ConversationUsageBanner when the high-usage window is unlimited", () => {
-    // Same percentages as `quotaHighUsage`; only `unlimited` differs. The notice
-    // projection skips unlimited windows, so the banner must not appear —
-    // without this, `unlimited: false` above reads as an arbitrary fixture key.
-    const quotaUnlimited: WebuiUsageQuotaResult = {
-      signedIn: true,
-      quota: {
-        fiveHour: {
-          usedPercent: 0,
-          totalPercent: 100,
-          resetAtMs: Date.now() + 3600_000,
-          unlimited: true,
-        },
-        weekly: {
-          usedPercent: 80,
-          totalPercent: 100,
-          resetAtMs: Date.now() + 7 * 86_400_000,
-          unlimited: true,
-        },
-        video: {
-          usedCount: 0,
-          totalCount: 100,
-          resetAtMs: Date.now() + 86_400_000,
-          unlimited: true,
-        },
-      },
-    };
-    const html = sessionShell({ quota: quotaUnlimited });
-    expect(html).not.toContain('data-testid="conversation-usage-banner"');
+  it("routes every quota window through the one global toast", () => {
+    // The toast is raised in an effect, which a server render never runs, so
+    // the shell's own source is what pins that each window kind (weekly,
+    // five-hour, video) is said through the same notice rather than drawn in
+    // place. The projection's threshold rules stay covered by
+    // `conversation-usage-notice.test.ts`.
+    const source = squashWhitespace(
+      readWebuiSource("shell/WebuiClientFoundationApp.tsx"),
+    );
+    expect(source).toContain("deriveConversationUsageNotice(usageQuota)");
+    expect(source).toContain('testId: "conversation-usage-toast"');
+    expect(source).toContain("本周配额接近上限。");
+    expect(source).toContain("五小时配额接近上限。");
+    expect(source).toContain("本周期视频配额已用尽。");
+    expect(source).not.toContain("ConversationUsageBanner");
   });
 
   it("renders ActivityIndicator while streaming and no assistant text yet", () => {

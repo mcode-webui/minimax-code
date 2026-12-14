@@ -76,7 +76,7 @@ describe("the injected page capability list", () => {
     // Honoured as a watch over the runtime's settled turns, so a page stops treating
     // its task list as unsupported.
     expect(has("agent.observe")).toBe(true);
-    expect(has("speech.transcribe")).toBe(false);
+    expect(has("speech.transcribe")).toBe(true);
     // Honoured as a floating box inside this page, so the page stops treating its
     // window features as unsupported.
     expect(has("window")).toBe(true);
@@ -315,5 +315,106 @@ describe("the Mini App route shim", () => {
     expect(window.localStorage.getItem("theme")).toBe("dark");
     expect(window.localStorage.length).toBe(1);
     expect(Object.keys(window.localStorage)).toEqual(["theme"]);
+  });
+});
+
+describe("the page speech channel", () => {
+  function run(fetchImpl: typeof fetch) {
+    const window = { mcode: {}, parent: {}, addEventListener: vi.fn() };
+    const surface = {
+      style: {
+        getPropertyValue: () => "",
+        getPropertyPriority: () => "",
+        setProperty: () => undefined,
+        removeProperty: () => undefined,
+      },
+      classList: { contains: () => false, toggle: () => undefined },
+    };
+    class MutationObserverStub {
+      observe() {}
+      disconnect() {}
+    }
+    const document = { documentElement: surface, body: surface };
+    runInNewContext(miniAppPageBridge("fixture.miniapp").script, {
+      window,
+      fetch: fetchImpl,
+      TextDecoder,
+      TextEncoder,
+      AbortController,
+      Uint8Array,
+      Map,
+      Math,
+      Date,
+      Promise,
+      Error,
+      JSON,
+      document,
+      MutationObserver: MutationObserverStub,
+      WeakMap,
+    });
+    return window.mcode as {
+      miniapp: {
+        speech: {
+          transcribe(
+            audio: Uint8Array,
+            options?: { readonly onPartial?: (text: string) => void },
+          ): Promise<string>;
+        };
+      };
+    };
+  }
+
+  function sse(body: string): typeof fetch {
+    return (async () => ({
+      ok: true,
+      status: 200,
+      body: {
+        getReader() {
+          const chunks = [new TextEncoder().encode(body)];
+          return {
+            read: async () =>
+              chunks.length > 0 ? { done: false, value: chunks.shift()! } : { done: true, value: undefined },
+          };
+        },
+      },
+    })) as unknown as typeof fetch;
+  }
+
+  it("posts the PCM and resolves the final transcript with partials", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetchImpl = ((url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return sse(
+        'data: {"text":"你好","final":false}\n\n' +
+          'data: {"text":"你好世界","final":true}\n\n',
+      )(url, init);
+    }) as typeof fetch;
+    const page = run(fetchImpl);
+    const partials: string[] = [];
+
+    await expect(
+      page.miniapp.speech.transcribe(new Uint8Array([1, 2]), {
+        onPartial: (text) => partials.push(text),
+      }),
+    ).resolves.toBe("你好世界");
+    expect(partials).toEqual(["你好"]);
+    expect(calls[0]!.url).toBe("/__miniapp/fixture.miniapp/speech/transcribe");
+    expect((calls[0]!.init.headers as Record<string, string>)["content-type"]).toBe(
+      "application/octet-stream",
+    );
+  });
+
+  it("maps an oversized upload and an error frame", async () => {
+    const tooLarge = run(
+      (async () => ({ ok: false, status: 413, body: null })) as unknown as typeof fetch,
+    );
+    await expect(
+      tooLarge.miniapp.speech.transcribe(new Uint8Array([1])),
+    ).rejects.toMatchObject({ code: "audio_too_large" });
+
+    const failed = run(sse('data: {"error":{"code":"transcription_failed"}}\n\n'));
+    await expect(
+      failed.miniapp.speech.transcribe(new Uint8Array([1])),
+    ).rejects.toMatchObject({ code: "transcription_failed" });
   });
 });

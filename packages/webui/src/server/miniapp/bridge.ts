@@ -102,7 +102,8 @@ const SCRIPT = `(function () {
     "agent.sessions",
     "agent.session",
     "agent.observe",
-    "window"
+    "window",
+    "speech.transcribe"
   ];
   mcode.miniapp.capabilities = mcode.miniapp.capabilities || {};
   mcode.miniapp.capabilities.has = function (name) {
@@ -489,6 +490,92 @@ const SCRIPT = `(function () {
       };
     }
   };
+  // ---------------------------------------------------------------------
+  // Speech: window.mcode.miniapp.speech.transcribe(pcm, options).
+  //
+  // The upload is the page's own recording: 16-bit PCM at 16 kHz, one utterance.
+  // The proxy owns the Host route; this half only frames the request and reads
+  // the partial/final SSE frames back. Partial text reaches onPartial, the
+  // promise resolves with the final transcript.
+  // ---------------------------------------------------------------------
+  var SPEECH_PATH = "__WEBUI_SPEECH_PATH__";
+  var speechController = null;
+  function speechFailure(code) {
+    var error = new Error(code);
+    error.code = code;
+    return error;
+  }
+  mcode.miniapp.speech = {
+    transcribe: function (audio, options) {
+      var setting = options || {};
+      if (!audio || typeof audio.byteLength !== "number" || audio.byteLength === 0)
+        return Promise.reject(speechFailure("invalid_request"));
+      if (speechController) return Promise.reject(speechFailure("busy"));
+      var controller = typeof AbortController === "function" ? new AbortController() : null;
+      speechController = controller;
+      if (setting.signal) {
+        if (setting.signal.aborted) {
+          speechController = null;
+          return Promise.reject(speechFailure("transcription_failed"));
+        }
+        setting.signal.addEventListener(
+          "abort",
+          function () {
+            if (controller) controller.abort();
+          },
+          { once: true }
+        );
+      }
+      return fetch(SPEECH_PATH, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: audio,
+        ...(controller ? { signal: controller.signal } : {})
+      })
+        .then(function (response) {
+          if (!response.ok || !response.body)
+            throw speechFailure(response.status === 413 ? "audio_too_large" : "transcription_failed");
+          var reader = response.body.getReader();
+          var decoder = new TextDecoder();
+          var buffer = "";
+          var finalText = "";
+          function feed(line) {
+            var trimmed = line.trim();
+            if (!trimmed || trimmed.indexOf("data:") !== 0) return;
+            var payload;
+            try {
+              payload = JSON.parse(trimmed.slice(5).trim());
+            } catch (ignored) {
+              return;
+            }
+            if (payload && payload.error) throw speechFailure(payload.error.code || "transcription_failed");
+            if (payload && typeof payload.text === "string") {
+              finalText = payload.text;
+              if (payload.final === true) return;
+              if (typeof setting.onPartial === "function") setting.onPartial(payload.text);
+            }
+          }
+          function pump() {
+            return reader.read().then(function (result) {
+              if (result.done) {
+                buffer += decoder.decode();
+                if (buffer.trim()) feed(buffer);
+                return finalText;
+              }
+              buffer += decoder.decode(result.value, { stream: true });
+              var lines = buffer.split(/\\r?\\n/);
+              buffer = lines.pop() || "";
+              for (var index = 0; index < lines.length; index += 1) feed(lines[index]);
+              return pump();
+            });
+          }
+          return pump();
+        })
+        .finally(function () {
+          if (speechController === controller) speechController = null;
+        });
+    }
+  };
 })();
 `;
 
@@ -501,8 +588,9 @@ const SCRIPT = `(function () {
  * The shim comes first, so it is in place before the page's own scripts run.
  */
 export function miniAppPageBridge(pluginId: string): MiniAppPageBridge {
+  const speechPath = `/__miniapp/${encodeURIComponent(pluginId)}/speech/transcribe`;
   return {
     path: webuiMiniAppBridgePath(pluginId),
-    script: `${miniAppRouteShim(pluginId)}\n${SCRIPT}`,
+    script: `${miniAppRouteShim(pluginId)}\n${SCRIPT.replace("__WEBUI_SPEECH_PATH__", speechPath)}`,
   };
 }

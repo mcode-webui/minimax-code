@@ -3,6 +3,7 @@ import net from 'node:net';
 import { type Readable } from 'node:stream';
 
 import { isWebuiMiniAppOpenPath } from "../../shared/contracts/miniapp.js";
+import { MINIAPP_SPEECH_MAX_AUDIO_BYTES } from "@mavis/shared/miniapp-speech";
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
 import { isLoopbackHost } from "../access-policy.js";
@@ -68,9 +69,28 @@ export interface MiniAppPageBridge {
  * The target is what the runtime issued for this launch; the bridge is the
  * script the proxy injects into the document it serves for this plugin.
  */
+export interface MiniAppSpeechRequest {
+  readonly pluginId: string;
+  readonly pcm: Uint8Array;
+  readonly signal: AbortSignal;
+  readonly onPartial: (text: string) => void;
+}
+
+/**
+ * The Host ASR path behind the proxy's speech route.
+ *
+ * The proxy owns the page's origin and credential gate; the handler owns the
+ * provider, the microphone switch and the size ceiling's policy. A handler that
+ * refuses throws with a `code` the page can act on.
+ */
+export interface MiniAppSpeechHandler {
+  transcribe(input: MiniAppSpeechRequest): Promise<string>;
+}
+
 export interface MiniAppProxyRegistration {
   readonly target: MiniAppProxyTarget;
   readonly bridge?: MiniAppPageBridge;
+  readonly speech?: MiniAppSpeechHandler;
 }
 
 /**
@@ -115,6 +135,7 @@ interface MiniAppRoute {
   readonly credential: string;
   readonly credentialHeader: string;
   readonly bridge?: MiniAppPageBridge;
+  readonly speech?: MiniAppSpeechHandler;
 }
 
 /**
@@ -238,6 +259,11 @@ export async function startMiniAppProxyHost(
       response
         .writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' })
         .end(bridge.script);
+      return;
+    }
+    const speech = speechRequest(segments, bySegment);
+    if (speech) {
+      void handleSpeechRequest(request, response, speech, sockets);
       return;
     }
     const resolved = resolveRoute(request, url, segments, bySegment, byPlugin);
@@ -417,6 +443,7 @@ export async function startMiniAppProxyHost(
         credential: target.credential,
         credentialHeader: target.credentialHeader,
         ...(registration.bridge ? { bridge: registration.bridge } : {}),
+        ...(registration.speech ? { speech: registration.speech } : {}),
       };
       bySegment.set(segment, route);
       byPlugin.set(target.pluginId, route);
@@ -458,6 +485,119 @@ export async function startMiniAppProxyHost(
  * The script is served per Mini App, because it carries that Mini App's name:
  * the routes and the storage it namespaces are its own.
  */
+/** The speech route one Mini App owns on the proxy origin. */
+function speechRequest(
+  segments: readonly string[],
+  bySegment: ReadonlyMap<string, MiniAppRoute>,
+): MiniAppRoute | undefined {
+  if (segments.length !== 4) return undefined;
+  if (segments[0] !== BRIDGE_SEGMENT || segments[2] !== 'speech' || segments[3] !== 'transcribe')
+    return undefined;
+  const route = bySegment.get(segments[1]);
+  return route?.speech ? route : undefined;
+}
+
+function writeSpeechFrame(response: http.ServerResponse, frame: Record<string, unknown>): void {
+  if (response.writableEnded) return;
+  response.write(`data: ${JSON.stringify(frame)}\n\n`);
+}
+
+/**
+ * Read one PCM upload, transcribe it and stream the partial/final frames.
+ *
+ * The content length is checked first, then the stream is bounded as it is read:
+ * a chunked upload cannot claim a small length and then send a large body. The
+ * response is SSE so a partial transcript reaches the page before the final one.
+ */
+function handleSpeechRequest(
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  route: MiniAppRoute,
+  sockets: Set<{ destroy(): void }>,
+): void {
+  const speech = route.speech;
+  if (!speech) {
+    response.writeHead(404, { 'content-type': 'text/plain' });
+    response.end('No speech handler for this Mini App');
+    return;
+  }
+  if (request.method !== 'POST') {
+    response.writeHead(405, { allow: 'POST' });
+    response.end();
+    return;
+  }
+  const declared = Number(request.headers['content-length'] ?? 0);
+  if (Number.isFinite(declared) && declared > MINIAPP_SPEECH_MAX_AUDIO_BYTES) {
+    response.writeHead(413, { 'content-type': 'text/plain' });
+    response.end('Audio too large');
+    return;
+  }
+  const controller = new AbortController();
+  const chunks: Buffer[] = [];
+  let received = 0;
+  let settled = false;
+  const abort = () => {
+    if (!settled) controller.abort(new DOMException('speech request aborted', 'AbortError'));
+  };
+  request.on('aborted', abort);
+  response.on('close', () => {
+    if (!response.writableEnded) abort();
+  });
+
+  request.on('data', (chunk: Buffer | string) => {
+    if (settled) return;
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    received += bytes.byteLength;
+    if (received > MINIAPP_SPEECH_MAX_AUDIO_BYTES) {
+      settled = true;
+      response.writeHead(413, { 'content-type': 'text/plain' });
+      response.end('Audio too large');
+      request.destroy();
+      return;
+    }
+    chunks.push(bytes);
+  });
+  request.on('end', () => {
+    if (settled) return;
+    response.writeHead(200, {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-store',
+      connection: 'keep-alive',
+    });
+    void speech
+      .transcribe({
+        pluginId: route.pluginId,
+        pcm: Buffer.concat(chunks),
+        signal: controller.signal,
+        onPartial: (text) => writeSpeechFrame(response, { text, final: false }),
+      })
+      .then((text) => {
+        writeSpeechFrame(response, { text, final: true });
+      })
+      .catch((error: unknown) => {
+        const code =
+          error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
+            ? (error as { code: string }).code
+            : 'transcription_failed';
+        writeSpeechFrame(response, { error: { code } });
+      })
+      .finally(() => {
+        settled = true;
+        response.end();
+      });
+  });
+  request.on('error', () => {
+    if (!settled) {
+      settled = true;
+      response.destroy();
+    }
+  });
+  sockets.add(request.socket as unknown as { destroy(): void });
+  request.once('close', () => {
+    sockets.delete(request.socket as unknown as { destroy(): void });
+  });
+}
+
 function bridgeRequest(
   segments: readonly string[],
   bySegment: ReadonlyMap<string, MiniAppRoute>,

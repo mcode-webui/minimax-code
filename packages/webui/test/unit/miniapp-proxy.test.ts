@@ -156,6 +156,31 @@ function send(
   });
 }
 
+function post(
+  port: number,
+  path: string,
+  body: Buffer,
+  headers: Record<string, string> = {},
+): Promise<Result> {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      { host: '127.0.0.1', port, method: 'POST', path, headers, agent: false },
+      (response) => {
+        let text = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk: string) => {
+          text += chunk;
+        });
+        response.on('end', () =>
+          resolve({ status: response.statusCode ?? 0, body: text, headers: response.headers }),
+        );
+      },
+    );
+    request.on('error', reject);
+    request.end(body);
+  });
+}
+
 async function registerFirst(): Promise<{ readonly viewUrl: string; readonly port: number }> {
   return host.register({
     target: {
@@ -663,5 +688,66 @@ describe('the Mini App proxy websocket', () => {
     expect(seen.at(-1)?.url).toBe('/socket');
     expect(seen.at(-1)?.headers[CREDENTIAL_HEADER]).toBe(CREDENTIAL);
     expect(seen.at(-1)?.headers.host).toBe(`127.0.0.1:${upstreamPort}`);
+  });
+});
+
+describe('the speech route', () => {
+  it('streams partial and final frames through the proxy', async () => {
+    const registered = await host.register({
+      target: {
+        pluginId: 'speech.miniapp',
+        upstreamOrigin: `http://127.0.0.1:${upstreamPort}`,
+        surfacePath: '/page',
+        credential: CREDENTIAL,
+        credentialHeader: CREDENTIAL_HEADER,
+      },
+      speech: {
+        transcribe: async ({ onPartial }) => {
+          onPartial('你好');
+          return '你好世界';
+        },
+      },
+    });
+    const port = registered.port;
+    const result = await post(
+      port,
+      '/__miniapp/speech.miniapp/speech/transcribe',
+      Buffer.from([1, 2, 3, 4]),
+      { 'content-type': 'application/octet-stream' },
+    );
+
+    expect(result.status).toBe(200);
+    expect(result.headers['content-type']).toContain('text/event-stream');
+    expect(result.body).toContain('"text":"你好","final":false');
+    expect(result.body).toContain('"text":"你好世界","final":true');
+  });
+
+  it('refuses an oversized body and an unknown Mini App', async () => {
+    const registered = await host.register({
+      target: {
+        pluginId: 'speech.limit',
+        upstreamOrigin: `http://127.0.0.1:${upstreamPort}`,
+        surfacePath: '/page',
+        credential: CREDENTIAL,
+        credentialHeader: CREDENTIAL_HEADER,
+      },
+      speech: { transcribe: async () => 'unused' },
+    });
+    const port = registered.port;
+
+    const large = await post(
+      port,
+      '/__miniapp/speech.limit/speech/transcribe',
+      Buffer.alloc(8),
+      { 'content-length': String(16_000_001) },
+    );
+    expect(large.status).toBe(413);
+
+    const missing = await post(
+      port,
+      '/__miniapp/not.registered/speech/transcribe',
+      Buffer.from([1]),
+    );
+    expect(missing.status).toBe(404);
   });
 });

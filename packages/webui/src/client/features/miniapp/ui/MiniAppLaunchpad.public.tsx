@@ -19,6 +19,9 @@ import type {
 
 const POLL_MS = 5_000;
 
+/** Desktop's confirmed external publish page for Mini Apps (create menu → publish). */
+const PUBLISH_URL = "https://agent-plugins.org/specification";
+
 const STATUS_TEXT: Record<WebuiMiniAppCreationSummary["status"], string> = {
   building: "创建中",
   waiting: "等待你的回答",
@@ -125,6 +128,16 @@ export function MiniAppLaunchpadSection(): ReactElement | null {
           onClick={() => setOpen((value) => !value)}
         >
           {open ? "收起" : "用一句话创建"}
+        </WebuiButton>
+        <WebuiButton
+          variant="plain"
+          size="compact"
+          data-testid="miniapp-launchpad-publish"
+          onClick={() => {
+            void window.open(PUBLISH_URL, "_blank", "noopener,noreferrer");
+          }}
+        >
+          发布 Mini App
         </WebuiButton>
       </header>
       {open ? (

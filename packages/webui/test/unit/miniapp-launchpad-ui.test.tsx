@@ -39,6 +39,7 @@ describe("the Launchpad section", () => {
 
     expect(html).toContain('data-testid="miniapp-launchpad"');
     expect(html).toContain('data-testid="miniapp-launchpad-open"');
+    expect(html).toContain('data-testid="miniapp-launchpad-publish"');
   });
 
   it("renders nothing when the host has no Launchpad cell", () => {

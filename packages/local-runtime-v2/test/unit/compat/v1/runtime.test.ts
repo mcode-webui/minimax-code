@@ -1295,6 +1295,23 @@ function deferred() {
 }
 
 describe("v1 plugin marketplace release gate", () => {
+  it("passes forbidden and onlyOfficial plugin policy through the same getter", () => {
+    const host = createdHost({
+      configGetter: () => ({
+        plugins: { forbidden: ["blocked"], onlyOfficial: true },
+        beta: { pluginMarketplaces: true },
+      }),
+    });
+    const services = createCompatibility().createServiceCompatibility(host, {
+      dataDir: "/tmp/runtime",
+    } as CreateLocalRuntimeHostOptions);
+
+    expect(services.plugin.configGetter?.().plugins).toEqual({
+      forbidden: ["blocked"],
+      onlyOfficial: true,
+    });
+  });
+
   beforeEach(resetRuntimeCompatibilityMocks);
 
   it("hands the resolved beta.pluginMarketplaces to the plugin compatibility", () => {

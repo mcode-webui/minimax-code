@@ -53,6 +53,21 @@ function miniAppTokenOverrides(
 }
 
 /** Assembles the Desktop Plugin service over narrow v1 compatibility ports. */
+/**
+ * Whether this process may use user-added marketplaces.
+ *
+ * The release flag is necessary but not sufficient: a configuration that only
+ * allows official Plugins must not be able to add a marketplace whose entries
+ * would then be refused at install time.
+ */
+export function isPluginMarketplaceEnabled(
+  config:
+    | ReturnType<NonNullable<PluginServiceCompatibility["configGetter"]>>
+    | undefined,
+): boolean {
+  return config?.beta?.pluginMarketplaces === true && config?.plugins?.onlyOfficial !== true;
+}
+
 export function initializePluginService(
   compatibility: PluginServiceCompatibility,
   turnCapabilities: Pick<AgentHostTurnCapabilityLifecycle, "attach">,
@@ -213,7 +228,7 @@ export function initializePluginService(
         }
       },
     },
-    isEnabled: () => compatibility.configGetter?.().beta?.pluginMarketplaces === true,
+    isEnabled: () => isPluginMarketplaceEnabled(compatibility.configGetter?.()),
     logger: {
       info: (message, fields) => compatibility.logger.info(fields ?? {}, message),
       warn: (message, fields) => compatibility.logger.warn(fields ?? {}, message),

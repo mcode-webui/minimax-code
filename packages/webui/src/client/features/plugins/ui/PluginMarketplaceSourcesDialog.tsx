@@ -108,6 +108,8 @@ export function PluginMarketplaceSourcesDialog({
   const [removing, setRemoving] = useState<string | undefined>();
   const [confirming, setConfirming] = useState<string | undefined>();
   const added = sources.filter((item) => item.builtIn !== true);
+  // A folder source ignores ref/sparse; showing them would suggest they apply.
+  const directoryLike = /^(?:~[/\\]|[/\\]|[A-Za-z]:[\\/])/u.test(source.trim());
   const submit = async (): Promise<void> => {
     const value = source.trim();
     if (!value) return;
@@ -148,7 +150,7 @@ export function PluginMarketplaceSourcesDialog({
               void onRefresh();
             }}
           >
-            检查全部更新
+            刷新全部市场源
           </WebuiButton>
         </>
       }
@@ -166,9 +168,10 @@ export function PluginMarketplaceSourcesDialog({
             />
           )}
         />
-        <WebuiField
-          className="wide"
-          label="分支或标签（可选）"
+        {directoryLike ? null : (
+          <WebuiField
+            className="wide"
+            label="分支或标签（可选）"
           control={(props) => (
             <WebuiTextInput
               {...props}
@@ -177,10 +180,12 @@ export function PluginMarketplaceSourcesDialog({
               placeholder="main"
             />
           )}
-        />
-        <WebuiField
-          className="wide"
-          label="稀疏目录（可选，逗号分隔）"
+          />
+        )}
+        {directoryLike ? null : (
+          <WebuiField
+            className="wide"
+            label="稀疏目录（可选，逗号分隔）"
           control={(props) => (
             <WebuiTextInput
               {...props}
@@ -189,7 +194,8 @@ export function PluginMarketplaceSourcesDialog({
               placeholder="plugins/team"
             />
           )}
-        />
+          />
+        )}
         <div className="webui-plugin-import-body-actions">
           <WebuiButton
             variant="primary"
@@ -239,7 +245,7 @@ export function PluginMarketplaceSourcesDialog({
                       />
                     ) : null}
                     <WebuiIconButton
-                      label={`检查 ${item.name} 的更新`}
+                      label={`刷新 ${item.name}`}
                       disabled={busy}
                       onClick={() => {
                         void onRefresh(item.name);

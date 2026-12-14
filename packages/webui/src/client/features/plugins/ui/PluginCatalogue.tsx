@@ -339,10 +339,38 @@ export function PluginCatalogue({
       workflows?.refreshPluginMarketplaces(name ? { marketplaceName: name } : {}) ??
       Promise.resolve(),
     ).then(() => undefined);
-  const removeSource = (name: string): Promise<void> =>
-    changeSources(() =>
-      workflows?.removePluginMarketplace({ marketplaceName: name }) ?? Promise.resolve(),
-    ).then(() => undefined);
+  const removeSource = async (name: string): Promise<void> => {
+    setSourcesBusy(true);
+    setSourcesError("");
+    try {
+      const result = (await workflows?.removePluginMarketplace({
+        marketplaceName: name,
+      })) as
+        | {
+            readonly removed?: boolean;
+            readonly failedPlugins?: readonly {
+              readonly pluginId?: string;
+              readonly errorCode?: string;
+            }[];
+          }
+        | undefined;
+      await loadSources();
+      if (result?.removed === false) {
+        const failed = result.failedPlugins ?? [];
+        setSourcesError(
+          failed.length > 0
+            ? `有 ${String(failed.length)} 个插件卸载失败，市场源已保留：${failed
+                .map((item) => item.pluginId ?? "未知插件")
+                .join("、")}`
+            : "移除失败，市场源已保留。",
+        );
+      }
+    } catch (cause) {
+      setSourcesError(sourcesFailure(cause));
+    } finally {
+      setSourcesBusy(false);
+    }
+  };
   const setSourceAutoUpdate = (name: string, autoUpdate: boolean): Promise<void> =>
     changeSources(() =>
       workflows?.setPluginMarketplaceAutoUpdate({ marketplaceName: name, autoUpdate }) ??

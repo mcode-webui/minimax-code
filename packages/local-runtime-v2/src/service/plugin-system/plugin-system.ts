@@ -1,5 +1,5 @@
 import type { McpAuthRequiredError } from '@mavis/mcp';
-import { LOCAL_PLUGIN_MARKETPLACE, type PluginId } from '@mavis/shared';
+import type { PluginId } from '@mavis/shared';
 import path from 'node:path';
 
 import type {

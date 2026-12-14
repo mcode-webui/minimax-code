@@ -11,6 +11,9 @@
 // real one, and asks the real wire for the built-in marketplaces. The MCP half
 // proves the authorization facade is reachable through the same operation.
 
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -19,6 +22,8 @@ import {
   closeAllBootedHosts,
   connect,
   expectAnswered,
+  publishLocalPackage,
+  waitFor,
 } from "./miniapp-real-flow-support.js";
 
 const originalBuildEnv = process.env.MAVIS_BUILD_ENV;
@@ -77,5 +82,108 @@ describe("MCP authorization entry against the real host", () => {
     });
     expect(started.kind).toBe("error");
     expect(started.code).toBe("MCP_OAUTH_TARGET_NOT_FOUND");
+  }, 60_000);
+
+  it("adds, lists, refreshes and removes a directory marketplace", async () => {
+    const host = await bootRealHost();
+    const client = await connect(host.url);
+    const folder = join(host.dataDir, "team-market");
+    await mkdir(join(folder, ".agents", "plugins"), { recursive: true });
+    await writeFile(
+      join(folder, ".agents", "plugins", "marketplace.json"),
+      JSON.stringify({
+        name: "team-tools",
+        metadata: { displayName: "Team Tools" },
+        plugins: [
+          { name: "review", source: "./review" },
+          { name: "notes", source: "./notes" },
+        ],
+      }),
+      "utf8",
+    );
+
+    const added = expectAnswered(
+      await client.call("pluginManagement", {
+        action: "addPluginMarketplace",
+        input: { source: folder },
+      }),
+    );
+    expect(bodyOf(added).marketplace).toMatchObject({
+      name: "team-tools",
+      displayName: "Team Tools",
+      builtIn: false,
+      pluginCount: 2,
+      installedPlugins: [],
+    });
+
+    const listed = expectAnswered(
+      await client.call("pluginManagement", { action: "listPluginMarketplaces" }),
+    );
+    const names = (bodyOf(listed).marketplaces as { name?: unknown }[]).map((item) => item.name);
+    expect(names).toEqual(expect.arrayContaining(["official", "local", "team-tools"]));
+
+    const refreshed = expectAnswered(
+      await client.call("pluginManagement", {
+        action: "refreshPluginMarketplaces",
+        input: { marketplaceName: "team-tools" },
+      }),
+    );
+    expect(
+      (bodyOf(refreshed).marketplaces as { name?: unknown }[]).map((item) => item.name),
+    ).toEqual(["team-tools"]);
+
+    const removed = expectAnswered(
+      await client.call("pluginManagement", {
+        action: "removePluginMarketplace",
+        input: { marketplaceName: "team-tools" },
+      }),
+    );
+    expect(bodyOf(removed)).toMatchObject({
+      removed: true,
+      uninstalledPlugins: [],
+      failedPlugins: [],
+    });
+    const after = expectAnswered(
+      await client.call("pluginManagement", { action: "listPluginMarketplaces" }),
+    );
+    expect(
+      (bodyOf(after).marketplaces as { name?: unknown }[]).map((item) => item.name),
+    ).not.toContain("team-tools");
+  }, 60_000);
+
+  it("keeps the installed list's keyword search working through the real facade", async () => {
+    const host = await bootRealHost();
+    const client = await connect(host.url);
+    const pluginName = "flow.miniapp";
+    await publishLocalPackage(host.dataDir, pluginName);
+
+    await waitFor(
+      async () => {
+        const listed = expectAnswered(
+          await client.call("pluginManagement", { action: "listInstalledPlugins", input: {} }),
+        );
+        const plugins = bodyOf(listed).plugins as { name?: unknown }[];
+        return plugins.find((item) => item.name === pluginName);
+      },
+      `${pluginName} to appear in the installed list`,
+    );
+
+    const hit = expectAnswered(
+      await client.call("pluginManagement", {
+        action: "listInstalledPlugins",
+        input: { keyword: "FLOW" },
+      }),
+    );
+    expect(
+      (bodyOf(hit).plugins as { name?: unknown }[]).map((item) => item.name),
+    ).toContain(pluginName);
+
+    const miss = expectAnswered(
+      await client.call("pluginManagement", {
+        action: "listInstalledPlugins",
+        input: { keyword: "no-such-plugin" },
+      }),
+    );
+    expect(bodyOf(miss).plugins).toEqual([]);
   }, 60_000);
 });

@@ -705,8 +705,17 @@ export function createV1RuntimeCompatibility(
           // setting; without this hand-off the plugin compatibility sees no
           // config and every marketplace operation is disabled.
           configGetter: () => {
-            const config = host.apiHost.configGetter();
-            return { ...(config.beta ? { beta: config.beta } : {}) };
+            // The host's local-runtime projection omits `plugins` from its type,
+            // but the resolved config it returns is the same object the plugin
+            // system's disable rules were written against. Read it when present;
+            // a host that does not carry it keeps the previous behaviour.
+            const config = host.apiHost.configGetter() as ReturnType<
+              NonNullable<PluginServiceCompatibility["configGetter"]>
+            >;
+            return {
+              ...(config.plugins ? { plugins: config.plugins } : {}),
+              ...(config.beta ? { beta: config.beta } : {}),
+            };
           },
           authContextGetter: options.authContextGetter ?? (() => undefined),
           fetchImpl: options.fetchImpl ?? globalThis.fetch,

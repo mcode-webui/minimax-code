@@ -1061,4 +1061,37 @@
     font-size: var(--size_12);
     font-weight: normal;
   }
+  .webui-plugin-wish-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_6);
+    font-size: var(--size_14);
+  }
+
+  .webui-plugin-wish-textarea {
+    min-height: 120px;
+    padding: var(--spacing_8);
+    border: 0.5px solid var(--border_default);
+    border-radius: var(--radius_8);
+    background: var(--bg_input);
+    color: var(--text_default_primary);
+    font: inherit;
+    resize: vertical;
+  }
+
+  .webui-plugin-wish-message {
+    margin: var(--spacing_8) 0 0;
+    font-size: var(--size_13);
+    color: var(--text_status_green);
+  }
+
+  .webui-plugin-wish-message.is-error {
+    color: var(--text_status_error);
+  }
+
+  .webui-plugin-wish-tip {
+    margin: var(--spacing_6) 0 0;
+    font-size: var(--size_12);
+    color: var(--text_default_tertiary);
+  }
 }

@@ -193,6 +193,11 @@ interface PluginServiceFacade {
   enablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   disablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   updatePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
+  submitPluginWish(input: { readonly description: string }): Promise<{
+    readonly ticketId: string;
+    readonly status?: string;
+    readonly createdAt?: string;
+  }>;
   listPluginMarketplaces(
     req: ListPluginMarketplacesInput,
   ): Promise<ListPluginMarketplacesResult>;

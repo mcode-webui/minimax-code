@@ -13,6 +13,7 @@ import { initializeHostConnectorSystem } from "../host-connector-system/index.js
 import { ConnectorCloudClient } from "./app/cloud-client.js";
 import { DesktopConnectorRuntime } from "./app/runtime.js";
 import { PluginSystemCloudTransport } from "./cloud-transport.js";
+import { submitPluginWish } from "./plugin/runtime/plugin-wish.js";
 import type {
   InitializedPluginService,
   PluginServiceCompatibility,
@@ -256,6 +257,11 @@ export function initializePluginService(
     waitForOfficialAuth: () => officialAuthBarrier.waitUntilReady(),
     githubImporter,
     marketplaces,
+    submitWish: (description) =>
+      submitPluginWish(cloudTransport, {
+        description,
+        ...(compatibility.appVersion ? { appVersion: compatibility.appVersion } : {}),
+      }),
     metrics: metricTags,
   });
   let readyPromise: Promise<void> | undefined;

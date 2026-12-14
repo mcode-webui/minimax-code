@@ -566,6 +566,19 @@ describe("MCP authorization entry against the real host", () => {
     expect(row.marketplace).toBe("rollback-tools");
   }, 90_000);
 
+  it("answers a plugin wish through the real facade", async () => {
+    const host = await bootRealHost();
+    const client = await connect(host.url);
+    const answered = await client.call("pluginManagement", {
+      action: "submitPluginWish",
+      input: { description: "每天汇总飞书待办" },
+    });
+    // No real cloud account in this test: the refusal must be a clear plugin
+    // error rather than an unhandled transport failure.
+    expect(answered.kind).toBe("error");
+    expect(["PLUGIN_AUTH_REQUIRED", "PLUGIN_WISH_FAILED"]).toContain(answered.code);
+  }, 60_000);
+
   it("keeps the installed list's keyword search working through the real facade", async () => {
     const host = await bootRealHost();
     const client = await connect(host.url);

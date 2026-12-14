@@ -567,3 +567,23 @@ describe("MCP authorization disconnect", () => {
     expect(calls).toContain("listMarketplacePlugins");
   });
 });
+
+describe("plugin wish submission", () => {
+  it("sends submitPluginWish with the description", async () => {
+    const calls: { action: string; input?: unknown }[] = [];
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: async (request) => {
+          calls.push({ action: request.action, input: request.input });
+          return { ticketId: "ticket-1" };
+        },
+      },
+    });
+
+    await workflows.submitPluginWish({ description: "每天汇总飞书待办" });
+
+    expect(calls).toEqual([
+      { action: "submitPluginWish", input: { description: "每天汇总飞书待办" } },
+    ]);
+  });
+});

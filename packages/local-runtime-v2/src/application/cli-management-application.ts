@@ -16,6 +16,7 @@ export type CliPluginManagementAction =
   | "enablePlugin"
   | "disablePlugin"
   | "updatePlugin"
+  | "submitPluginWish"
   | "refreshPlugins"
   | "listEnabledPlugins"
   | "listPluginMarketplaces"
@@ -149,6 +150,7 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
     required: { pluginName: "string" },
     optional: { source: "number", marketplace: "string" },
   },
+  submitPluginWish: { required: { description: "string" } },
   listRuntimeSkills: {
     optional: {
       agentName: "string",
@@ -356,6 +358,10 @@ async function pluginManagement(
         ...(typeof input.marketplace === "string" && input.marketplace.trim()
           ? { marketplace: input.marketplace.trim() }
           : {}),
+      });
+    case "submitPluginWish":
+      return options.application.plugins.submitPluginWish({
+        description: required("description"),
       });
     case "refreshPlugins":
       return options.application.plugins.refresh();

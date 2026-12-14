@@ -51,6 +51,7 @@
       "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/registry.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin-marketplace-gate.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/auto-sync.test.ts",
+      "packages/local-runtime-v2/src/service/plugin-system/plugin/runtime/plugin-wish.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/package-copy.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/keyword-match.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/auto-updater.test.ts",

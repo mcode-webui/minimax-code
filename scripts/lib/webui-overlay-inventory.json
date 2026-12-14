@@ -103,6 +103,10 @@
       "disposition": "managed",
       "note": "a modal layer; a dismissal closes it"
     },
+    "features/plugins/ui/PluginWishDialog.tsx": {
+      "disposition": "managed",
+      "note": "the plugin wish form dialog; a dismissal or the close button closes it"
+    },
     "features/plugins/ui/PluginItemDialog.tsx": {
       "disposition": "managed",
       "note": "the plugin editor and the MCP dialog, one layer each mount"

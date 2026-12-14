@@ -15,6 +15,7 @@ import {
   type WebuiPluginRow as Row,
 } from "../contracts/plugin-rows.js";
 import { PluginImportDialog } from "./PluginImportDialog.js";
+import { PluginWishDialog } from "./PluginWishDialog.js";
 import { PluginItemDialog } from "./PluginItemDialog.js";
 import {
   PluginMarketplaceSourcesDialog,
@@ -131,6 +132,7 @@ export function PluginCatalogue({
   const [pluginUrl, setPluginUrl] = useState("");
   const [pluginPreview, setPluginPreview] = useState<Row | undefined>();
   const [pluginImportDialog, setPluginImportDialog] = useState(false);
+  const [pluginWishDialog, setPluginWishDialog] = useState(false);
 
   const attachItemDialog = (): number => {
     dialogAttachmentRef.current += 1;
@@ -644,6 +646,14 @@ export function PluginCatalogue({
                 <WebuiMenuItem
                   onClick={() => {
                     setCreateMenuOpen(false);
+                    setPluginWishDialog(true);
+                  }}
+                >
+                  许愿新插件
+                </WebuiMenuItem>
+                <WebuiMenuItem
+                  onClick={() => {
+                    setCreateMenuOpen(false);
                     window.open(publishPluginUrl, "_blank", "noopener,noreferrer");
                   }}
                 >
@@ -934,6 +944,13 @@ export function PluginCatalogue({
           {...(onChatWithAgent ? { onChatWithAgent } : {})}
           onClose={detachItemDialog}
         />
+      <PluginWishDialog
+        open={pluginWishDialog}
+        onClose={() => setPluginWishDialog(false)}
+        onSubmit={async (description) => {
+          await workflows?.submitPluginWish({ description });
+        }}
+      />
       <PluginImportDialog
           open={pluginImportDialog}
           url={pluginUrl}

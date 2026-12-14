@@ -15,6 +15,8 @@ import { FeedbackBusy } from "../../../ui/feedback.js";
 import type { WebuiMcpAuthFlowState } from "../application/mcp-auth-controller.js";
 
 export interface McpAuthDialogProps {
+  /** Unique per mounted surface: the plugin manager and the session notice own one each. */
+  readonly id?: string;
   readonly state: WebuiMcpAuthFlowState;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
@@ -23,6 +25,7 @@ export interface McpAuthDialogProps {
 }
 
 export function McpAuthDialog({
+  id = "plugin-mcp-auth-dialog",
   state,
   onConfirm,
   onCancel,
@@ -50,7 +53,7 @@ export function McpAuthDialog({
   };
   return (
     <WebuiDialog
-      id="plugin-mcp-auth-dialog"
+      id={id}
       open={open}
       title={state.phase === "confirming" ? "确认授权来源" : "MCP 授权"}
       description={

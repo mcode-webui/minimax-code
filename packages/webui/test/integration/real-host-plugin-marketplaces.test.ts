@@ -55,6 +55,21 @@ describe("plugin marketplaces against the real host", () => {
     );
   }, 60_000);
 
+  it("honours an explicit beta.pluginMarketplaces:false in production", async () => {
+    process.env.MAVIS_REGION = "cn";
+    process.env.MAVIS_BUILD_ENV = "prod";
+    const host = await bootRealHost({
+      configYaml: "beta:\n  pluginMarketplaces: false\n",
+    });
+    const client = await connect(host.url);
+
+    const answered = await client.call("pluginManagement", {
+      action: "listPluginMarketplaces",
+    });
+    expect(answered.kind).toBe("error");
+    expect(answered.code).toBe("PLUGIN_MARKETPLACE_DISABLED");
+  }, 60_000);
+
   it("lists the built-in marketplaces instead of reporting the feature disabled", async () => {
     // The WebUI's own dev launcher resolves the environment as `dev`; that is
     // the channel where Desktop's internal-only marketplace rollout is on.

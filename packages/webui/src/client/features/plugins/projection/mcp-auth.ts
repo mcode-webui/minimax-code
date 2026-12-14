@@ -88,6 +88,8 @@ const MCP_AUTH_ERROR_TEXT: Readonly<Record<string, string>> = {
   MCP_OAUTH_PKCE_UNSUPPORTED: "授权服务器不支持安全校验方式",
   MCP_OAUTH_CIMD_CLIENT_ID: "授权服务器不接受动态客户端标识",
   MCP_OAUTH_UNSAFE_URL: "授权地址不安全，已取消",
+  MCP_OAUTH_CONFIRMATION_MISSING: "该服务器的来源需要确认，但运行时没有提供来源信息，已取消授权",
+  MCP_OAUTH_ATTEMPT_EXPIRED: "授权尝试已过期，请重试",
   MCP_OAUTH_POPUP_BLOCKED: "浏览器拦截了授权窗口，请手动打开链接",
   MCP_OAUTH_FAILED: "授权失败，请重试",
 };

@@ -125,6 +125,7 @@ export function createWebuiMcpAuthAttention(): WebuiMcpAuthAttention {
             target,
             state: authState,
             ...(typeof event.payload.reason === "string" ? { reason: event.payload.reason } : {}),
+            ...scopeOf(target),
             atMs: event.timestamp,
           });
           return;
@@ -137,6 +138,7 @@ export function createWebuiMcpAuthAttention(): WebuiMcpAuthAttention {
             ...(typeof event.payload.errorCode === "string"
               ? { reason: event.payload.errorCode }
               : {}),
+            ...scopeOf(target),
             atMs: event.timestamp,
           });
         }
@@ -178,6 +180,11 @@ export function createWebuiMcpAuthAttention(): WebuiMcpAuthAttention {
       notices = [];
     },
   };
+}
+
+/** A project target names its session; user and plugin notices stay global. */
+function scopeOf(target: McpAuthTarget): { readonly sessionId?: string } {
+  return target.kind === "project" ? { sessionId: target.sessionId } : {};
 }
 
 function isAttentionState(state: McpAuthStateView["authState"]): state is WebuiMcpAuthNoticeState {

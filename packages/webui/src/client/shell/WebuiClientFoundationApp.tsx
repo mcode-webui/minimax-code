@@ -1281,7 +1281,10 @@ export function WebuiClientFoundationApp(
                 className="w-full max-w-[743px] justify-center rounded-lg border border-border_default bg-bg_default_secondary px-spacing_8 py-spacing_4"
               />}
               composerAndTranscript={<>
-                <McpAuthNotice sessionId={selectedSessionId} />
+                <McpAuthNotice
+                  sessionId={selectedSessionId}
+                  workspaceRoot={selectedSession?.workspaceDir}
+                />
                 <WebuiExternalDeletionNotice
                   drafts={retainedDeletionDrafts}
                   onCopy={(sessionId) => {

@@ -72,6 +72,27 @@ describe("MCP authorization attention", () => {
     });
   });
 
+  it("keeps a project update scoped to the session the target names", () => {
+    const attention = createWebuiMcpAuthAttention();
+    attention.applyEvent(
+      event("mcp.auth_updated", {
+        target: {
+          kind: "project",
+          serverName: "db",
+          sessionId: "s1",
+          workspaceRoot: "/workspace",
+        },
+        authState: "needs_reauth",
+        reason: "reauth_required",
+      }),
+    );
+
+    expect(attention.getSnapshot()[0]).toMatchObject({
+      state: "needs_reauth",
+      sessionId: "s1",
+    });
+  });
+
   it("keys targets exactly: case is part of the identity", () => {
     const attention = createWebuiMcpAuthAttention();
     attention.applyEvent(

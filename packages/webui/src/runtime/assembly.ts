@@ -33,6 +33,9 @@
 // factory; tests inject a stub that records the options and reports
 // the policy's observable effect without driving the host.
 
+import { join } from "node:path";
+
+import { readExplicitBetaFeature } from "@mavis/config";
 import { getDefaultLocalRuntimeConfig } from "@mavis/local-runtime-v2";
 import { createWebuiPtcDefaultPort } from "./ptc-default-reader.js";
 import type { CreateLocalRuntimeHostOptions } from "@mavis/local-runtime-v2/process-local";
@@ -400,9 +403,15 @@ export async function createWebuiRuntimeHost(
           // client, not the Desktop's internal-release experiment: a public
           // WebUI build would otherwise resolve the internal-only rollout to
           // false and could not opt in, because its configurable visibility is
-          // also internal. The Desktop's source parsing, name policy and
-          // confirmation rules still apply unchanged.
-          pluginMarketplaces: true,
+          // also internal. An operator's explicit `beta.pluginMarketplaces:
+          // false` still wins, so a deployment can close the surface without a
+          // code change. Source parsing, name policy and confirmation rules
+          // still apply unchanged.
+          pluginMarketplaces:
+            readExplicitBetaFeature(
+              "pluginMarketplaces",
+              join(options.dataDir, "config.yaml"),
+            ) ?? true,
         },
       };
     },

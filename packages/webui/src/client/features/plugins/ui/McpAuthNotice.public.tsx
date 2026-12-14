@@ -17,13 +17,19 @@ import {
   webuiMcpAuthNoticeLabel,
   webuiMcpAuthNoticeServer,
 } from "../bindings/use-mcp-auth.js";
+import { webuiMcpAuthTargetKey } from "../application/mcp-auth-attention.js";
 import { McpAuthDialog } from "./McpAuthDialog.public.js";
 
 export interface McpAuthNoticeProps {
   readonly sessionId?: string;
+  /** The selected session's workspace: project bindings need both to be read. */
+  readonly workspaceRoot?: string;
 }
 
-export function McpAuthNotice({ sessionId }: McpAuthNoticeProps): ReactElement | null {
+export function McpAuthNotice({
+  sessionId,
+  workspaceRoot,
+}: McpAuthNoticeProps): ReactElement | null {
   const workflows = useWebuiPluginWorkflows();
   const attention = useWebuiMcpAuthAttention();
   const toast = useWebuiToast();
@@ -42,7 +48,10 @@ export function McpAuthNotice({ sessionId }: McpAuthNoticeProps): ReactElement |
     if (!workflows || !sessionId) return;
     let cancelled = false;
     void workflows
-      .listMcpAuthStates({ sessionId })
+      .listMcpAuthStates({
+        sessionId,
+        ...(workspaceRoot ? { workspaceRoot } : {}),
+      })
       .then((result) => {
         if (cancelled) return;
         const states = (result as { states?: unknown }).states;
@@ -59,7 +68,7 @@ export function McpAuthNotice({ sessionId }: McpAuthNoticeProps): ReactElement |
     };
     // The attention methods are stable per application instance.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workflows, sessionId]);
+  }, [workflows, sessionId, workspaceRoot]);
 
   const notices = attention.notices.filter(
     (notice) => notice.sessionId === undefined || notice.sessionId === sessionId,
@@ -75,9 +84,7 @@ export function McpAuthNotice({ sessionId }: McpAuthNoticeProps): ReactElement |
           </div>
           <ul>
             {notices.map((notice) => (
-              <li
-                key={`${notice.target.kind}:${webuiMcpAuthNoticeServer(notice)}`}
-              >
+              <li key={webuiMcpAuthTargetKey(notice.target)}>
                 <span className="webui-mcp-auth-notice-server">
                   {webuiMcpAuthNoticeServer(notice)}
                 </span>
@@ -93,12 +100,20 @@ export function McpAuthNotice({ sessionId }: McpAuthNoticeProps): ReactElement |
                 >
                   授权
                 </WebuiButton>
+                <WebuiButton
+                  variant="quiet-secondary"
+                  size="compact"
+                  onClick={() => attention.forget(notice.target)}
+                >
+                  忽略
+                </WebuiButton>
               </li>
             ))}
           </ul>
         </section>
       ) : null}
       <McpAuthDialog
+        id="session-mcp-auth-dialog"
         state={state}
         onConfirm={() => controller?.confirm()}
         onCancel={() => {

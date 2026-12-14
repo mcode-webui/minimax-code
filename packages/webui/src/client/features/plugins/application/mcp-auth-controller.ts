@@ -70,6 +70,8 @@ export interface WebuiMcpAuthControllerDeps {
   readonly onAuthorized?: (target: McpAuthTarget) => void;
   readonly popup?: WebuiMcpAuthPopup;
   readonly pollIntervalMs?: number;
+  /** Test seam for the attempt deadline. */
+  readonly now?: () => number;
 }
 
 export interface WebuiMcpAuthController {
@@ -94,17 +96,26 @@ export const IDLE_MCP_AUTH_FLOW: WebuiMcpAuthFlowState = {
 };
 
 const DEFAULT_POLL_INTERVAL_MS = 1_500;
+/** The runtime's OAuth attempt window; a wait longer than this is stale. */
+export const MCP_AUTH_ATTEMPT_TTL_MS = 10 * 60_000;
+/** Consecutive polls without a matching attempt before the wait is stale. */
+const MISSING_STATE_LIMIT = 4;
 
 export function createWebuiMcpAuthController(
   deps: WebuiMcpAuthControllerDeps,
 ): WebuiMcpAuthController {
   const popup = deps.popup ?? ABSENT_POPUP;
   const pollIntervalMs = deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+  const now = deps.now ?? Date.now;
   let state: WebuiMcpAuthFlowState = IDLE_MCP_AUTH_FLOW;
   let sessionId: string | undefined;
   let reservedTab: Window | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   let disposed = false;
+  /** Bumped by every new attempt and by cancel/dispose; late replies are dropped. */
+  let generation = 0;
+  let attemptStartedAt = 0;
+  let missingStates = 0;
   const listeners = new Set<() => void>();
 
   const set = (next: WebuiMcpAuthFlowState): void => {
@@ -136,6 +147,7 @@ export function createWebuiMcpAuthController(
     attemptId?: string,
   ): void => {
     stopPolling();
+    closeTab();
     set({
       phase: "failed",
       ...(target ? { target } : {}),
@@ -156,16 +168,37 @@ export function createWebuiMcpAuthController(
   const settle = async (): Promise<void> => {
     const target = state.target;
     if (!target) return;
+    const mine = generation;
+    if (attemptStartedAt > 0 && now() - attemptStartedAt > MCP_AUTH_ATTEMPT_TTL_MS) {
+      failWith(target, "MCP_OAUTH_ATTEMPT_EXPIRED", state.attemptId);
+      return;
+    }
+    // The runtime lists project bindings only when both the session and its
+    // workspace are named; a session-only read can never settle a project
+    // target.
+    const input =
+      target.kind === "project"
+        ? { sessionId: target.sessionId, workspaceRoot: target.workspaceRoot }
+        : sessionId
+          ? { sessionId }
+          : {};
     let states: readonly McpAuthStateView[];
     try {
-      states = (await deps.port.listStates(sessionId ? { sessionId } : {})).states;
+      states = (await deps.port.listStates(input)).states;
     } catch {
       // A transient read failure keeps the wait going; the next tick retries.
       return;
     }
+    if (mine !== generation || disposed) return;
     const key = webuiMcpAuthTargetKey(target);
     const view = states.find((item) => webuiMcpAuthTargetKey(item.target) === key);
-    if (!view) return;
+    if (!view) {
+      missingStates += 1;
+      if (missingStates >= MISSING_STATE_LIMIT) {
+        failWith(target, "MCP_OAUTH_ATTEMPT_NOT_FOUND", state.attemptId);
+      }
+      return;
+    }
     if (
       view.authState === "authorized" ||
       view.authState === "static" ||
@@ -175,17 +208,32 @@ export function createWebuiMcpAuthController(
       return;
     }
     if (view.authState === "failed") {
-      failWith(target, view.lastAttemptErrorCode ?? view.reason ?? "MCP_OAUTH_FAILED", state.attemptId);
+      failWith(
+        target,
+        view.lastAttemptErrorCode ?? view.reason ?? "MCP_OAUTH_FAILED",
+        state.attemptId,
+      );
       return;
     }
-    if (
-      state.phase === "waiting" &&
-      state.attemptId !== undefined &&
-      view.attemptId !== undefined &&
-      view.attemptId !== state.attemptId
-    ) {
-      failWith(target, "MCP_OAUTH_ATTEMPT_NOT_FOUND", state.attemptId);
+    if (state.phase === "waiting" && state.attemptId !== undefined) {
+      if (view.attemptId !== undefined && view.attemptId !== state.attemptId) {
+        failWith(target, "MCP_OAUTH_ATTEMPT_NOT_FOUND", state.attemptId);
+        return;
+      }
+      if (
+        view.attemptId === undefined &&
+        (view.authState === "needs_auth" || view.authState === "needs_reauth")
+      ) {
+        // The attempt finished without landing on this target (cancelled or
+        // expired server-side): the wait cannot complete.
+        missingStates += 1;
+        if (missingStates >= MISSING_STATE_LIMIT) {
+          failWith(target, "MCP_OAUTH_ATTEMPT_NOT_FOUND", state.attemptId);
+        }
+        return;
+      }
     }
+    missingStates = 0;
   };
 
   const poll = async (): Promise<void> => {
@@ -193,13 +241,21 @@ export function createWebuiMcpAuthController(
     await settle();
   };
 
-  const begin = (target: McpAuthTarget, force: boolean): void => {
+  const begin = (target: McpAuthTarget, force: boolean, mine: number): void => {
     void (async () => {
       let result: StartMcpAuthResult;
       try {
         result = await deps.port.start(target, force ? { force: true } : undefined);
       } catch (error) {
-        failWith(target, errorCodeOf(error));
+        if (mine === generation && !disposed) failWith(target, errorCodeOf(error));
+        return;
+      }
+      if (mine !== generation || disposed) {
+        // The person cancelled or the surface went away while `start` was in
+        // flight; the attempt it created must not open a page or a timer.
+        if (result.status === "pending") {
+          await deps.port.cancel(result.attemptId).catch(() => undefined);
+        }
         return;
       }
       if (result.status === "already_authorized") {
@@ -217,6 +273,11 @@ export function createWebuiMcpAuthController(
         failWith(target, "MCP_OAUTH_UNSAFE_URL", result.attemptId);
         return;
       }
+      if (result.requiresConfirmation && !result.confirmation) {
+        await deps.port.cancel(result.attemptId).catch(() => undefined);
+        failWith(target, "MCP_OAUTH_CONFIRMATION_MISSING", result.attemptId);
+        return;
+      }
       if (result.requiresConfirmation && result.confirmation) {
         closeTab();
         set({
@@ -229,11 +290,19 @@ export function createWebuiMcpAuthController(
         });
         return;
       }
-      openAuthorization(target, result.attemptId, result.authUrl);
+      openAuthorization(target, result.attemptId, result.authUrl, mine);
     })();
   };
 
-  const openAuthorization = (target: McpAuthTarget, attemptId: string, authUrl: string): void => {
+  const openAuthorization = (
+    target: McpAuthTarget,
+    attemptId: string,
+    authUrl: string,
+    mine: number,
+  ): void => {
+    if (mine !== generation || disposed) return;
+    attemptStartedAt = now();
+    missingStates = 0;
     if (reservedTab) {
       popup.navigate(reservedTab, authUrl);
       set({ phase: "waiting", target, attemptId, authUrl, popupBlocked: false });
@@ -260,7 +329,11 @@ export function createWebuiMcpAuthController(
     },
     authorize: (target, targetSessionId) => {
       if (disposed) return;
+      generation += 1;
+      const mine = generation;
       sessionId = targetSessionId;
+      attemptStartedAt = 0;
+      missingStates = 0;
       closeTab();
       stopPolling();
       // Only a trusted target can skip the confirmation, so only that path
@@ -268,17 +341,20 @@ export function createWebuiMcpAuthController(
       const trusted = target.kind === "user";
       reservedTab = trusted ? popup.openBlank() : null;
       set({ phase: "starting", target, popupBlocked: false });
-      begin(target, false);
+      begin(target, false, mine);
     },
     confirm: () => {
       if (state.phase !== "confirming" || !state.target || !state.attemptId || !state.authUrl) {
         return;
       }
       reservedTab = popup.openBlank();
-      openAuthorization(state.target, state.attemptId, state.authUrl);
+      openAuthorization(state.target, state.attemptId, state.authUrl, generation);
     },
     cancel: async () => {
+      generation += 1;
       const attemptId = state.attemptId;
+      attemptStartedAt = 0;
+      missingStates = 0;
       stopPolling();
       closeTab();
       set(IDLE_MCP_AUTH_FLOW);
@@ -288,8 +364,10 @@ export function createWebuiMcpAuthController(
       const target = state.target;
       const attemptId = state.attemptId;
       if (!target || !attemptId) return;
+      const mine = generation;
       try {
         const result = await deps.port.complete(attemptId, callbackUrl.trim());
+        if (mine !== generation || disposed) return;
         if (result.errorCode) {
           set({
             ...state,
@@ -319,20 +397,27 @@ export function createWebuiMcpAuthController(
     retry: () => {
       const target = state.target;
       if (!target) return;
+      generation += 1;
+      const mine = generation;
       const targetSession = sessionId;
+      attemptStartedAt = 0;
+      missingStates = 0;
       closeTab();
       stopPolling();
       set({ phase: "starting", target, popupBlocked: false });
       reservedTab = target.kind === "user" ? popup.openBlank() : null;
-      begin(target, true);
       sessionId = targetSession;
+      begin(target, true, mine);
     },
     pollNow: poll,
     dispose: () => {
+      generation += 1;
+      const attemptId = state.attemptId;
       disposed = true;
       stopPolling();
       closeTab();
       listeners.clear();
+      if (attemptId) void deps.port.cancel(attemptId).catch(() => undefined);
     },
   };
 }

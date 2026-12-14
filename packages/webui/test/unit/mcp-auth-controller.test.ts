@@ -265,3 +265,192 @@ describe("MCP authorization controller", () => {
     }
   });
 });
+
+describe("MCP authorization contract edges", () => {
+  it("asks for a project target's workspace when polling, so it can settle", async () => {
+    vi.useFakeTimers();
+    try {
+      const { popup } = fakePopup();
+      const inputs: unknown[] = [];
+      let settled = false;
+      const listStates = vi.fn(async (input: unknown) => {
+        inputs.push(input);
+        return {
+          states: settled
+            ? [
+                {
+                  target: {
+                    kind: "project",
+                    serverName: "db",
+                    sessionId: "s1",
+                    workspaceRoot: "/workspace",
+                  },
+                  authState: "authorized",
+                } as McpAuthStateView,
+              ]
+            : [],
+        };
+      });
+      const onAuthorized = vi.fn();
+      const controller = createWebuiMcpAuthController({
+        port: port({
+          listStates,
+          start: async () => ({
+            status: "pending",
+            attemptId: "p1",
+            authUrl: "https://auth.example.com/project",
+            requiresConfirmation: true,
+            confirmation: {
+              sourceLabel: ".mcp.json",
+              serverOrigin: "https://mcp.example.com",
+              issuer: "https://auth.example.com",
+              clientId: "client",
+            },
+          }),
+        }),
+        popup,
+        onAuthorized,
+      });
+
+      controller.authorize(
+        {
+          kind: "project",
+          serverName: "db",
+          sessionId: "s1",
+          workspaceRoot: "/workspace",
+        },
+        "s1",
+      );
+      await flush();
+      controller.confirm();
+      settled = true;
+      await vi.advanceTimersByTimeAsync(1_500);
+
+      expect(inputs).toContainEqual({ sessionId: "s1", workspaceRoot: "/workspace" });
+      expect(onAuthorized).toHaveBeenCalledWith({
+        kind: "project",
+        serverName: "db",
+        sessionId: "s1",
+        workspaceRoot: "/workspace",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels an attempt that says it needs confirmation but gives no source details", async () => {
+    vi.useFakeTimers();
+    try {
+      const { popup } = fakePopup();
+      const cancel = vi.fn(async () => true);
+      const controller = createWebuiMcpAuthController({
+        port: port({
+          start: async () => ({
+            status: "pending",
+            attemptId: "a9",
+            authUrl: "https://auth.example.com/unknown",
+            requiresConfirmation: true,
+          }),
+          cancel,
+        }),
+        popup,
+      });
+
+      controller.authorize({ kind: "user", serverName: "remote" });
+      await flush();
+
+      expect(cancel).toHaveBeenCalledWith("a9");
+      expect(controller.getSnapshot()).toMatchObject({
+        phase: "failed",
+        errorCode: "MCP_OAUTH_CONFIRMATION_MISSING",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("expires a wait that outlives the runtime attempt window", async () => {
+    vi.useFakeTimers();
+    try {
+      const { popup } = fakePopup();
+      let nowMs = 1_000;
+      const controller = createWebuiMcpAuthController({
+        port: port(),
+        popup,
+        now: () => nowMs,
+      });
+      controller.authorize({ kind: "user", serverName: "remote" });
+      await flush();
+      expect(controller.getSnapshot().phase).toBe("waiting");
+
+      nowMs += 10 * 60_000 + 1;
+      await vi.advanceTimersByTimeAsync(1_500);
+
+      expect(controller.getSnapshot()).toMatchObject({
+        phase: "failed",
+        errorCode: "MCP_OAUTH_ATTEMPT_EXPIRED",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops an in-flight attempt when the person cancels", async () => {
+    vi.useFakeTimers();
+    try {
+      const { popup, opened, navigated } = fakePopup();
+      let resolveStart: (value: StartMcpAuthResult) => void = () => undefined;
+      const cancel = vi.fn(async () => true);
+      const controller = createWebuiMcpAuthController({
+        port: port({
+          start: () =>
+            new Promise((resolve) => {
+              resolveStart = resolve;
+            }),
+          cancel,
+        }),
+        popup,
+      });
+
+      controller.authorize({ kind: "user", serverName: "remote" });
+      await controller.cancel();
+      resolveStart({
+        status: "pending",
+        attemptId: "late",
+        authUrl: "https://auth.example.com/late",
+        requiresConfirmation: false,
+      });
+      await flush();
+
+      expect(controller.getSnapshot().phase).toBe("idle");
+      expect(navigated).toEqual([]);
+      expect(cancel).toHaveBeenCalledWith("late");
+      expect(opened.every((tab) => (tab as unknown as { closed: boolean }).closed)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes the reserved tab when a start fails", async () => {
+    vi.useFakeTimers();
+    try {
+      const { popup, opened } = fakePopup();
+      const controller = createWebuiMcpAuthController({
+        port: port({
+          start: async () => {
+            throw new Error("unreachable");
+          },
+        }),
+        popup,
+      });
+
+      controller.authorize({ kind: "user", serverName: "remote" });
+      await flush();
+
+      expect(controller.getSnapshot().phase).toBe("failed");
+      expect((opened[0] as unknown as { closed: boolean }).closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

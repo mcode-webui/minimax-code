@@ -64,7 +64,9 @@ const EXPECTED: Record<
   ],
   design: ["version", "getDesignState", "applyDesignAction", "designStandaloneUrl", "designAssetUrl", "designSessionUrl"],
   miniapp: [
-    "listMiniApps", "openMiniApp", "stopMiniApp",
+    "listMiniApps", "listMiniAppLaunchpad", "getMiniAppCreation",
+    "startMiniAppCreation", "stopMiniAppCreation", "removeMiniAppCreation",
+    "openMiniApp", "stopMiniApp",
     // Restart and update are lifecycle mutations of the framed package: the same
     // business that opens a page owns replacing the process behind it.
     "restartMiniApp", "updateMiniApp",

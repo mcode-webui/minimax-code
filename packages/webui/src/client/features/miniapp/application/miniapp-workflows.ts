@@ -57,6 +57,11 @@ import {
 export type WebuiMiniAppPortSlice = Pick<
   MiniAppPort,
   | "listMiniApps"
+  | "listMiniAppLaunchpad"
+  | "getMiniAppCreation"
+  | "startMiniAppCreation"
+  | "stopMiniAppCreation"
+  | "removeMiniAppCreation"
   | "listMiniAppPermissions"
   | "setMiniAppPermission"
   | "watchMiniAppPresenter"

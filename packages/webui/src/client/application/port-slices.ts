@@ -323,6 +323,11 @@ const SSH_KEYS = [
 const MINIAPP_KEYS = [
   "watchMiniAppPresenter",
   "listMiniApps",
+  "listMiniAppLaunchpad",
+  "getMiniAppCreation",
+  "startMiniAppCreation",
+  "stopMiniAppCreation",
+  "removeMiniAppCreation",
   "openMiniApp",
   "stopMiniApp",
   "restartMiniApp",

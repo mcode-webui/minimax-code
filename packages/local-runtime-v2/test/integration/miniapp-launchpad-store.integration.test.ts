@@ -76,6 +76,25 @@ describe('the Launchpad creation records', () => {
     });
   });
 
+  it('keeps deployments apart even on one database', async () => {
+    const client = await setup();
+    const china = initializeMiniAppLaunchpad(client.db, 'cn-prod');
+    const global = initializeMiniAppLaunchpad(client.db, 'global-prod');
+
+    await china.transaction('alice', { kind: 'id', id: 'creation-1' }, async (state) => {
+      (state.creations as MiniAppCreation[]).push(creation());
+      await china.write('alice', state);
+    });
+
+    expect(china.summaries('alice')).toHaveLength(1);
+    expect(global.summaries('alice')).toEqual([]);
+    // The same account in another deployment is a different scope, not a leak.
+    const read = await global.transaction('alice', { kind: 'create', id: 'creation-2' }, (state) =>
+      Promise.resolve(state.capacity),
+    );
+    expect(read).toEqual({ unfinished: 0, building: 0 });
+  });
+
   it('observes an end status once, and only when it was observed', async () => {
     const client = await setup();
     const observations: MiniAppCreationObservation[] = [];

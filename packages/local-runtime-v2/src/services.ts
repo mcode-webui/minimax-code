@@ -710,7 +710,13 @@ export async function createRuntimeServices(
    * facade: the authoring prompt, the stream and the published package are the
    * runtime's, and this class only records what happened.
    */
-  const miniAppLaunchpad = new MiniAppLaunchpadApplication(
+  // Desktop composes the Launchpad only on hosts that own the surface. WebUI is
+  // that surface here; Electron keeps parity; a CLI/TUI runtime must not expose a
+  // creation history it has no page for.
+  const ownsMiniAppLaunchpad =
+    options.ownerPolicy.kind === "webui" || options.ownerPolicy.kind === "electron";
+  const miniAppLaunchpad = ownsMiniAppLaunchpad
+    ? new MiniAppLaunchpadApplication(
     owners.miniAppLaunchpadStore,
     () => options.compatibility.plugin.authContextGetter?.()?.realUserID,
     new MiniAppCreationWorkflow(owners.miniAppLaunchpadStore, {
@@ -775,7 +781,8 @@ export async function createRuntimeServices(
       listAvailableApps: () => owners.plugin.listAvailableMiniApps(),
       nowMs: options.nowMs ?? Date.now,
     }),
-  );
+      )
+    : undefined;
   const application = composeProcessLocalApplication({
     eventBus: options.eventBus,
     usageCommits: sessionSystem.usage.commits,
@@ -789,7 +796,7 @@ export async function createRuntimeServices(
     miniAppApprovals: owners.miniAppComposition.services.miniAppToolApprovals,
     // The composed facade carries the client-facing agent operations, never the gateway itself.
     miniAppAgent: owners.miniAppAgent,
-    miniAppLaunchpad,
+    ...(miniAppLaunchpad ? { miniAppLaunchpad } : {}),
     planEntryEnabled,
     sessionReports: sessionSystem.reporting,
     instructions: {

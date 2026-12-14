@@ -61,6 +61,9 @@ const VIEW_PLUGIN = "operation.miniapp.view";
 const REPLACE_PLUGIN = "operation.miniapp.replace";
 const STOP_PLUGIN = "operation.miniapp.stop";
 const UNREACHABLE_PLUGIN = "operation.miniapp.unreachable";
+const RESTART_PLUGIN = "operation.miniapp.restart";
+const UPDATE_PLUGIN = "operation.miniapp.update";
+const NO_UPDATE_PLUGIN = "operation.miniapp.no-update";
 
 interface Seen {
   readonly headers: http.IncomingHttpHeaders;
@@ -100,6 +103,8 @@ afterAll(async () => {
 interface FacadeCalls {
   readonly opened: Array<{ readonly pluginId: string; readonly signal?: AbortSignal }>;
   readonly stopped: string[];
+  readonly restarted: string[];
+  readonly updated: Array<{ readonly pluginId: string; readonly signal?: AbortSignal }>;
   /** Every session id the lease asked about. */
   readonly sessions: string[];
   /** Makes the next open of this plugin answer with a fresh credential. */
@@ -118,6 +123,8 @@ type SessionAnswer = "live" | "missing" | "broken";
 function createFacade(): { readonly port: WebuiOperationPort; readonly calls: FacadeCalls } {
   const opened: Array<{ pluginId: string; signal?: AbortSignal }> = [];
   const stopped: string[] = [];
+  const restarted: string[] = [];
+  const updated: Array<{ pluginId: string; signal?: AbortSignal }> = [];
   const sessions: string[] = [];
   const sessionAnswers = new Map<string, SessionAnswer>();
   const credentials = new Map<string, string>();
@@ -146,6 +153,16 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
     async stopMiniApp(request: { pluginId: string }) {
       stopped.push(request.pluginId);
     },
+    async restartMiniApp(request: { pluginId: string }) {
+      restarted.push(request.pluginId);
+    },
+    async updateMiniApp(request: { pluginId: string }) {
+      updated.push(request);
+      if (request.pluginId === NO_UPDATE_PLUGIN)
+        throw Object.assign(new Error("Mini App has no pending update"), {
+          code: "MINIAPP_NO_UPDATE",
+        });
+    },
     async getSession(request: { id: string }) {
       sessions.push(request.id);
       const answer = sessionAnswers.get(request.id) ?? "live";
@@ -164,6 +181,8 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
     calls: {
       opened,
       stopped,
+      restarted,
+      updated,
       sessions,
       rotateCredential: (pluginId, credential) => credentials.set(pluginId, credential),
       setSession: (sessionId, answer) => sessionAnswers.set(sessionId, answer),
@@ -624,6 +643,76 @@ describe("stopMiniApp", () => {
       // asked, and there is no listener to close.
       expect(await handle("stopMiniApp", { pluginId: STOP_PLUGIN })).toEqual({ success: true });
       expect(calls.stopped).toEqual([STOP_PLUGIN, STOP_PLUGIN]);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+});
+
+describe("restartMiniApp / updateMiniApp", () => {
+  it("restarts the runtime, then re-opens the proxy for the new generation", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    const viewPath = `/${segmentOf(RESTART_PLUGIN)}${SURFACE_PATH}`;
+    try {
+      const body = (await handle("restartMiniApp", { pluginId: RESTART_PLUGIN })) as {
+        readonly viewUrl: string;
+      };
+      expect(calls.restarted).toEqual([RESTART_PLUGIN]);
+      expect(starter.records).toHaveLength(1);
+      expect(body.viewUrl).toBe(`http://127.0.0.1:${starter.port()}${viewPath}`);
+      expect(JSON.stringify(body)).not.toContain(CREDENTIAL);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("applies an update and answers with the re-opened view", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      const body = (await handle("updateMiniApp", { pluginId: UPDATE_PLUGIN })) as {
+        readonly viewUrl: string;
+      };
+      expect(calls.updated.map((request) => request.pluginId)).toEqual([UPDATE_PLUGIN]);
+      expect(body.viewUrl).toContain(`/${segmentOf(UPDATE_PLUGIN)}${SURFACE_PATH}`);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("keeps the runtime's no-update refusal and starts nothing", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      const failure = await handle("updateMiniApp", { pluginId: NO_UPDATE_PLUGIN }).catch(
+        (error: unknown) => error,
+      );
+      expect((failure as { readonly code?: unknown }).code).toBe("MINIAPP_NO_UPDATE");
+      expect(calls.updated.map((request) => request.pluginId)).toEqual([NO_UPDATE_PLUGIN]);
+      expect(starter.records).toHaveLength(0);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("validates the plugin id before the runtime is asked", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      for (const name of ["restartMiniApp", "updateMiniApp"]) {
+        for (const body of [undefined, {}, { pluginId: "" }, { pluginId: 7 }]) {
+          const failure = await handle(name, body).catch((error: unknown) => error);
+          expect((failure as Error).message).toContain(`rejected: ${name} body`);
+        }
+      }
+      expect(calls.restarted).toEqual([]);
+      expect(calls.updated).toEqual([]);
+      expect(starter.records).toHaveLength(0);
     } finally {
       await starter.closeAll();
     }

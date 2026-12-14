@@ -28,8 +28,10 @@ import {
   watchMiniAppToolApprovalsOperation,
   listMiniAppPermissionsOperation,
   openMiniAppOperation,
+  restartMiniAppOperation,
   setMiniAppPermissionOperation,
   stopMiniAppOperation,
+  updateMiniAppOperation,
   watchMiniAppPresentationOperation,
   watchMiniAppPresenterOperation,
 } from "../miniapp.js";
@@ -79,6 +81,25 @@ interface MiniAppCapability {
   readonly list: NonNullable<WebuiOperationPort["listMiniApps"]>;
   readonly open: NonNullable<WebuiOperationPort["openMiniApp"]>;
   readonly stop: NonNullable<WebuiOperationPort["stopMiniApp"]>;
+}
+
+/**
+ * The lifecycle members, or the same refusal.
+ *
+ * Separate from the trio because a host can serve the catalogue and the launch
+ * while its runtime predates restart/update; only those two operations refuse.
+ */
+function requireMiniAppLifecycle(port: WebuiOperationPort): {
+  readonly restart: NonNullable<WebuiOperationPort["restartMiniApp"]>;
+  readonly update: NonNullable<WebuiOperationPort["updateMiniApp"]>;
+} {
+  const { restartMiniApp, updateMiniApp } = port;
+  if (typeof restartMiniApp !== "function" || typeof updateMiniApp !== "function")
+    throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+  return {
+    restart: (input) => restartMiniApp.call(port, input),
+    update: (input) => updateMiniApp.call(port, input),
+  };
 }
 
 /**
@@ -423,51 +444,91 @@ export function createMiniAppHandlerEntries(
     return { stream: { ok: true as const, source: source as AsyncIterable<Record<string, unknown>> } };
   };
 
+  /**
+   * The launch shared by `open`, `restart` and `update`: start if needed, replace
+   * the proxy, and register the new generation.
+   *
+   * Callers already hold the plugin's slot, so this never serialises again — a
+   * nested wait on the same key would deadlock.
+   */
+  const openAndBind = async (
+    context: WebuiOperationContext,
+    body: { readonly pluginId: string; readonly path?: string },
+  ) => {
+    const miniApps = requireMiniApps(port);
+    const launch = await miniApps.open.call(port, {
+      pluginId: body.pluginId,
+      signal: context.signal,
+    });
+    try {
+      const proxy = await replaceProxy({
+        pluginId: launch.miniApp.pluginId,
+        upstreamOrigin: launch.launch.origin,
+        surfacePath: launch.launch.surfacePath,
+        credential: launch.launch.credential,
+        credentialHeader: launch.launch.credentialHeader,
+        // The Agent may name the page inside the Mini App it wants. The proxy
+        // resolves it against the Mini App's own origin, so the page the client
+        // frames is the page the Mini App serves.
+        ...(body.path !== undefined ? { path: body.path } : {}),
+      });
+      // The response is the proxy's URL, the plugin it belongs to, and the
+      // generation this start issued. The runtime's origin, surface path,
+      // credential and process generation stay in this frame of reference.
+      const binding = connections.register({
+        pluginId: launch.miniApp.pluginId,
+        runId: launch.launch.runId,
+      });
+      return {
+        body: {
+          pluginId: launch.miniApp.pluginId,
+          viewUrl: proxy.viewUrl,
+          connection: binding.connection,
+        },
+      };
+    } catch (error) {
+      // The runtime started something the client cannot reach. Stopping it is
+      // better than leaving a process running with no way into it, and the
+      // original failure is what the caller needs to see.
+      await miniApps.stop
+        .call(port, { pluginId: body.pluginId, signal: context.signal })
+        .catch(() => undefined);
+      throw error;
+    }
+  };
+
   const openMiniApp: DedicatedHandler<typeof openMiniAppOperation> = async (
     context: WebuiOperationContext,
     body,
+  ) => serialised(body.pluginId, () => openAndBind(context, body));
+
+  /**
+   * Restart and update both mutate the runtime and then need the new launch.
+   *
+   * The restart replaces the process generation, and the proxy holds the
+   * generation's credential; reusing the old registration would leave a page
+   * asking with a credential the replacement does not accept. Re-opening is
+   * therefore part of the mutation, not a client follow-up.
+   */
+  const restartMiniApp: DedicatedHandler<typeof restartMiniAppOperation> = async (
+    context: WebuiOperationContext,
+    body,
   ) => {
-    const miniApps = requireMiniApps(port);
+    const lifecycle = requireMiniAppLifecycle(port);
     return serialised(body.pluginId, async () => {
-      const launch = await miniApps.open.call(port, {
-        pluginId: body.pluginId,
-        signal: context.signal,
-      });
-      try {
-        const proxy = await replaceProxy({
-          pluginId: launch.miniApp.pluginId,
-          upstreamOrigin: launch.launch.origin,
-          surfacePath: launch.launch.surfacePath,
-          credential: launch.launch.credential,
-          credentialHeader: launch.launch.credentialHeader,
-          // The Agent may name the page inside the Mini App it wants. The proxy
-          // resolves it against the Mini App's own origin, so the page the client
-          // frames is the page the Mini App serves.
-          ...(body.path !== undefined ? { path: body.path } : {}),
-        });
-        // The response is the proxy's URL, the plugin it belongs to, and the
-        // generation this start issued. The runtime's origin, surface path,
-        // credential and process generation stay in this frame of reference.
-        const binding = connections.register({
-          pluginId: launch.miniApp.pluginId,
-          runId: launch.launch.runId,
-        });
-        return {
-          body: {
-            pluginId: launch.miniApp.pluginId,
-            viewUrl: proxy.viewUrl,
-            connection: binding.connection,
-          },
-        };
-      } catch (error) {
-        // The runtime started something the client cannot reach. Stopping it is
-        // better than leaving a process running with no way into it, and the
-        // original failure is what the caller needs to see.
-        await miniApps.stop
-          .call(port, { pluginId: body.pluginId, signal: context.signal })
-          .catch(() => undefined);
-        throw error;
-      }
+      await lifecycle.restart({ pluginId: body.pluginId, signal: context.signal });
+      return openAndBind(context, body);
+    });
+  };
+
+  const updateMiniApp: DedicatedHandler<typeof updateMiniAppOperation> = async (
+    context: WebuiOperationContext,
+    body,
+  ) => {
+    const lifecycle = requireMiniAppLifecycle(port);
+    return serialised(body.pluginId, async () => {
+      await lifecycle.update({ pluginId: body.pluginId, signal: context.signal });
+      return openAndBind(context, body);
     });
   };
 
@@ -666,6 +727,20 @@ export function createMiniAppHandlerEntries(
       {
         operation: stopMiniAppOperation,
         handle: stopMiniApp as WebuiOperationHandler<unknown>,
+      },
+    ],
+    [
+      restartMiniAppOperation.name,
+      {
+        operation: restartMiniAppOperation,
+        handle: restartMiniApp as WebuiOperationHandler<unknown>,
+      },
+    ],
+    [
+      updateMiniAppOperation.name,
+      {
+        operation: updateMiniAppOperation,
+        handle: updateMiniApp as WebuiOperationHandler<unknown>,
       },
     ],
     [

@@ -5,9 +5,11 @@
 import { useState, type ReactElement } from "react";
 import {
   IconDots,
+  IconDownload,
   IconExternalLink,
   IconPlayerPlay,
   IconPlayerStop,
+  IconRefresh,
   IconShieldLock,
   IconTrash,
 } from "@tabler/icons-react";
@@ -321,6 +323,35 @@ export function MiniAppAppsList({
                         >
                           停止
                         </WebuiMenuItem>
+                        <WebuiMenuItem
+                          icon={<IconRefresh size={18} stroke={1.7} />}
+                          data-testid={`miniapp-app-restart-${row.pluginId}`}
+                          disabled={row.ownedElsewhere || state.opening === row.pluginId}
+                          title={
+                            row.ownedElsewhere
+                              ? `另一个客户端${row.ownerClient ? `（${row.ownerClient}）` : ""}正在运行此 Mini App`
+                              : undefined
+                          }
+                          onClick={() => {
+                            setOpenMenuKey(undefined);
+                            void workflows?.restart(row.pluginId);
+                          }}
+                        >
+                          重启
+                        </WebuiMenuItem>
+                        {row.updateAvailable ? (
+                          <WebuiMenuItem
+                            icon={<IconDownload size={18} stroke={1.7} />}
+                            data-testid={`miniapp-app-update-${row.pluginId}`}
+                            disabled={row.ownedElsewhere || state.opening === row.pluginId}
+                            onClick={() => {
+                              setOpenMenuKey(undefined);
+                              void workflows?.update(row.pluginId);
+                            }}
+                          >
+                            更新
+                          </WebuiMenuItem>
+                        ) : null}
                         <WebuiMenuItem
                           icon={<IconShieldLock size={18} stroke={1.7} />}
                           data-testid={`miniapp-app-permissions-${row.pluginId}`}

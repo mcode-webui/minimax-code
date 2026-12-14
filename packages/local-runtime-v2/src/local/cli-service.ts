@@ -302,6 +302,26 @@ export class CliService {
     return this.requireCapability("miniApps", "Mini App").listInstalled();
   }
 
+  /**
+   * Restarts one Mini App in place.
+   *
+   * A stopped app starts; a running one is replaced without a stop/start gap.
+   * The runtime publishes the replacement, so a page keeps its address.
+   */
+  restartMiniApp(input: { readonly pluginId: string; readonly signal?: AbortSignal }) {
+    return this.requireCapability("miniApps", "Mini App").restart(input);
+  }
+
+  /**
+   * Applies a pending package update.
+   *
+   * A refusal is the runtime's `MINIAPP_NO_UPDATE` when the accepted package is
+   * already current; nothing is restarted in that case.
+   */
+  updateMiniApp(input: { readonly pluginId: string; readonly signal?: AbortSignal }) {
+    return this.requireCapability("miniApps", "Mini App").update(input);
+  }
+
   /** Declared Mini App permissions of one package with their stored switches. */
   listMiniAppPermissions(pluginId: string) {
     return this.requireCapability("miniApps", "Mini App").listPermissions(pluginId);

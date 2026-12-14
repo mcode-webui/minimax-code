@@ -30,8 +30,10 @@ import {
   LIST_MINI_APPS_OPERATION_NAME,
   LIST_MINI_APP_PERMISSIONS_OPERATION_NAME,
   OPEN_MINI_APP_OPERATION_NAME,
+  RESTART_MINI_APP_OPERATION_NAME,
   SET_MINI_APP_PERMISSION_OPERATION_NAME,
   STOP_MINI_APP_OPERATION_NAME,
+  UPDATE_MINI_APP_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTATION_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTER_OPERATION_NAME,
 } from "../../shared/operation-names.js";
@@ -159,6 +161,37 @@ export const stopMiniAppOperation: WebuiOperation<
 > = {
   name: STOP_MINI_APP_OPERATION_NAME,
   validate: (body) => validatePluginId(STOP_MINI_APP_OPERATION_NAME, body),
+};
+
+/**
+ * Restarts one Mini App.
+ *
+ * The server re-opens the proxy afterwards, because the replacement process is a
+ * new generation with its own launch credential; the client frames the answer the
+ * same way it frames an open. Answers `success` for the same reason `stop` does:
+ * the mutation has no payload of its own.
+ */
+export const restartMiniAppOperation: WebuiOperation<
+  { readonly pluginId: string },
+  WebuiMiniAppView
+> = {
+  name: RESTART_MINI_APP_OPERATION_NAME,
+  validate: (body) => validatePluginId(RESTART_MINI_APP_OPERATION_NAME, body),
+};
+
+/**
+ * Applies a pending package update to one Mini App.
+ *
+ * Like restart, it re-opens the proxy on the new package. The runtime refuses with
+ * `MINIAPP_NO_UPDATE` when the accepted package is already current; that refusal
+ * reaches the client as the runtime's own code, never as a silent restart.
+ */
+export const updateMiniAppOperation: WebuiOperation<
+  { readonly pluginId: string },
+  WebuiMiniAppView
+> = {
+  name: UPDATE_MINI_APP_OPERATION_NAME,
+  validate: (body) => validatePluginId(UPDATE_MINI_APP_OPERATION_NAME, body),
 };
 
 /** One package's declared Mini App permissions with the stored switches. */

@@ -62,7 +62,9 @@ export {
 export {
   listMiniAppsOperation,
   openMiniAppOperation,
+  restartMiniAppOperation,
   stopMiniAppOperation,
+  updateMiniAppOperation,
   watchMiniAppPresentationOperation,
   watchMiniAppPresenterOperation,
 } from "./miniapp.js";

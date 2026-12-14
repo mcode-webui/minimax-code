@@ -57,6 +57,14 @@ export interface WebuiMiniAppSummary {
    * rather than leaving the surface to guess.
    */
   readonly source?: "official" | "local";
+  /**
+   * The marketplace carries a newer package than this client accepted.
+   *
+   * Copied field by field from the runtime's summary: absent means "nothing to
+   * update", which is the same answer as "current". The row's update action is
+   * offered only when the runtime says there is somewhere to go.
+   */
+  readonly updateAvailable?: boolean;
   readonly runtime: {
     readonly kind: "process";
     readonly status: WebuiMiniAppRuntimeStatus;

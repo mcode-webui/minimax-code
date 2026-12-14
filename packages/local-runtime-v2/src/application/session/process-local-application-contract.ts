@@ -279,6 +279,21 @@ export interface LocalRuntimeApplication {
       readonly pluginId: string;
       readonly signal?: AbortSignal;
     }): Promise<ProcessLocalMiniAppLaunch>;
+    /** Restart one Mini App in place; a stopped app starts, a running one is replaced. */
+    restart(input: {
+      readonly pluginId: string;
+      readonly signal?: AbortSignal;
+    }): Promise<void>;
+    /**
+     * Apply the newest available package to an accepted Mini App.
+     *
+     * Refused with the runtime's own code when there is no pending update, so a
+     * caller can tell "updated" from "already current".
+     */
+    update(input: {
+      readonly pluginId: string;
+      readonly signal?: AbortSignal;
+    }): Promise<void>;
     stop(input: {
       readonly pluginId: string;
       readonly signal?: AbortSignal;

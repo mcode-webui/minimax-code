@@ -657,6 +657,18 @@ export interface WebuiRuntimeCliService {
     request: WebuiHostRequest<"stopMiniApp">,
   ): Promise<HostResult<"stopMiniApp">>;
   /**
+   * Restart and update mutate the runtime's publication and nothing more.
+   *
+   * Optional with the same absent-member rule as the rest of the cell: a host whose
+   * runtime predates them refuses only these two operations.
+   */
+  restartMiniApp?(
+    input: { readonly pluginId: string; readonly signal?: AbortSignal },
+  ): Promise<void>;
+  updateMiniApp?(
+    input: { readonly pluginId: string; readonly signal?: AbortSignal },
+  ): Promise<void>;
+  /**
    * One package's declared Mini App permissions with the stored switches.
    *
    * Optional on its own: the adapter refuses only the permission operations when

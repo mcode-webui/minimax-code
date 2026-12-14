@@ -94,6 +94,25 @@ export interface MiniAppPort {
     readonly pluginId: string;
   }) => Promise<{ readonly success: true }>;
   /**
+   * Restarts one Mini App in place.
+   *
+   * The answer is a fresh view: the replacement is a new runtime generation, and
+   * the server re-opens the proxy so the frame the client shows carries a URL the
+   * new generation accepts.
+   */
+  readonly restartMiniApp?: (request: {
+    readonly pluginId: string;
+  }) => Promise<WebuiMiniAppView>;
+  /**
+   * Applies a pending package update and answers with the view on the new package.
+   *
+   * The runtime refuses `MINIAPP_NO_UPDATE` when nothing is pending; the business
+   * reports that code instead of pretending it updated.
+   */
+  readonly updateMiniApp?: (request: {
+    readonly pluginId: string;
+  }) => Promise<WebuiMiniAppView>;
+  /**
    * Declares this document as the standalone presentation of one Mini App, and
    * holds the lease until the returned function is called.
    *

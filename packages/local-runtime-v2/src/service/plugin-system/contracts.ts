@@ -217,6 +217,16 @@ export interface AvailableMiniAppDefinition {
    * package so a management surface can offer to enable it.
    */
   readonly enabled?: boolean;
+  /**
+   * The marketplace carries a newer package than the one this client accepted.
+   *
+   * Absent means "no update this surface can offer": a package this client never
+   * accepted is installed, not outdated, and one whose candidate still matches is
+   * current. The flag is the row's reason to show an update action; the update
+   * itself still goes through `applyUpdateMiniApp`, which refuses when nothing
+   * changed between the read and the click.
+   */
+  readonly updateAvailable?: boolean;
 }
 
 export interface WorkspaceMiniAppInitializationResult {
@@ -261,6 +271,17 @@ export interface MiniAppPluginControl {
     readonly signal?: AbortSignal;
   }): Promise<void>;
   restartMiniApp(input: {
+    readonly pluginId: string;
+    readonly signal?: AbortSignal;
+  }): Promise<void>;
+  /**
+   * Switches an accepted official Mini App to its newest available package.
+   *
+   * Refused with `MINIAPP_NO_UPDATE` when the accepted candidate already matches
+   * the available one, and with `MINIAPP_NOT_AVAILABLE` when the package is no
+   * longer enabled; the restart itself is the ordinary publication transaction.
+   */
+  applyUpdateMiniApp(input: {
     readonly pluginId: string;
     readonly signal?: AbortSignal;
   }): Promise<void>;

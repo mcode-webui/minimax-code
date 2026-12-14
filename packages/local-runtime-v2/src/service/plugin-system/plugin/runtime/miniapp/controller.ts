@@ -28,6 +28,7 @@ import {
   miniAppCandidateFromPackage,
   sameMiniAppCandidate,
   type AcceptedMiniApp,
+  type MiniAppDefinition,
   type PluginMiniAppCandidate,
 } from './candidate.js';
 import {
@@ -150,6 +151,37 @@ export class PluginMiniAppPublicationController {
       currentSnapshot: () => host.currentSnapshot,
       setDesiredSnapshot: this.options.setDesiredSnapshot,
       prepare: (snapshot, options) => this.prepareSnapshotPublication(snapshot, options),
+    });
+  }
+
+  /**
+   * Restarts an accepted official Mini App on the newest available package.
+   *
+   * `activate` already resolves the newest package; this method's job is to say
+   * *no* when there is nothing to update, so a client can tell "updated" from
+   * "was already current" instead of restarting a running app on the same files.
+   */
+  async applyUpdate(input: MiniAppRestartInput): Promise<void> {
+    this.requireParticipant();
+    input.signal?.throwIfAborted();
+    const accepted = this.listAcceptedMiniApps().find(
+      ({ candidate }) => candidate.pluginId === input.pluginId,
+    );
+    const available = (await this.listAvailableDefinitions()).find(
+      ({ candidate }) => candidate.pluginId === input.pluginId,
+    );
+    if (!available) {
+      throw new PluginSystemError(
+        'MINIAPP_NOT_AVAILABLE',
+        'Enabled MiniApp definition is not available',
+      );
+    }
+    if (!accepted || sameMiniAppCandidate(accepted.candidate, available.candidate)) {
+      throw new PluginSystemError('MINIAPP_NO_UPDATE', 'Mini App has no pending update');
+    }
+    await this.activate({
+      pluginId: input.pluginId,
+      ...(input.signal ? { signal: input.signal } : {}),
     });
   }
 
@@ -348,28 +380,66 @@ export class PluginMiniAppPublicationController {
     });
   }
 
-  async listAvailableMiniApps(): Promise<readonly AvailableMiniAppDefinition[]> {
+  private async listInstalledDefinitions(): Promise<
+    readonly (MiniAppDefinition & { readonly enabled: boolean })[]
+  > {
     await this.options.host.initialize();
     this.options.host.assertUsable();
     return this.options.host.runExclusive(async () =>
-      listEnabledMiniAppDefinitions(await this.options.readAvailableSnapshot()).map(
-        ({ candidate, ...metadata }) => ({ pluginId: candidate.pluginId, ...metadata }),
-      ),
+      listInstalledMiniAppDefinitions(await this.options.readAvailableSnapshot()),
     );
   }
 
-  async listInstalledMiniApps(): Promise<readonly AvailableMiniAppDefinition[]> {
-    await this.options.host.initialize();
-    this.options.host.assertUsable();
-    return this.options.host.runExclusive(async () =>
-      listInstalledMiniAppDefinitions(await this.options.readAvailableSnapshot()).map(
-        ({ candidate, enabled, ...metadata }) => ({
-          pluginId: candidate.pluginId,
-          enabled,
-          ...metadata,
-        }),
-      ),
+  private async listAvailableDefinitions(): Promise<
+    readonly (MiniAppDefinition & { readonly enabled: true })[]
+  > {
+    return (await this.listInstalledDefinitions()).filter(
+      (definition): definition is MiniAppDefinition & { readonly enabled: true } =>
+        definition.enabled,
     );
+  }
+
+  /**
+   * The update flag each row carries.
+   *
+   * An accepted package whose available candidate differs is one the marketplace
+   * already replaced on disk: the row can offer "update" because the runtime has
+   * somewhere to go. A package this client never accepted is not an update — it
+   * is simply installed — and an accepted one with no available candidate is
+   * current.
+   */
+  private updateAvailableFor(
+    candidate: PluginMiniAppCandidate,
+    accepted: ReadonlyMap<string, PluginMiniAppCandidate>,
+  ): { readonly updateAvailable?: true } {
+    const current = accepted.get(candidate.pluginId);
+    return current && !sameMiniAppCandidate(current, candidate) ? { updateAvailable: true } : {};
+  }
+
+  private acceptedCandidates(): ReadonlyMap<string, PluginMiniAppCandidate> {
+    return new Map(
+      this.listAcceptedMiniApps().map(({ candidate }) => [candidate.pluginId, candidate]),
+    );
+  }
+
+  async listAvailableMiniApps(): Promise<readonly AvailableMiniAppDefinition[]> {
+    const definitions = await this.listAvailableDefinitions();
+    const accepted = this.acceptedCandidates();
+    return definitions.map(({ candidate, enabled: _enabled, ...metadata }) => ({
+      pluginId: candidate.pluginId,
+      ...metadata,
+      ...this.updateAvailableFor(candidate, accepted),
+    }));
+  }
+
+  async listInstalledMiniApps(): Promise<readonly AvailableMiniAppDefinition[]> {
+    const definitions = await this.listInstalledDefinitions();
+    const accepted = this.acceptedCandidates();
+    return definitions.map(({ candidate, ...metadata }) => ({
+      pluginId: candidate.pluginId,
+      ...metadata,
+      ...this.updateAvailableFor(candidate, accepted),
+    }));
   }
 
   async activate(input: MiniAppActivationInput): Promise<void> {

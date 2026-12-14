@@ -263,6 +263,7 @@ export function initializePluginService(
     publishWorkspaceMiniApp: (input) =>
       system.miniAppPublication.publishWorkspace(input),
     restartMiniApp: (input) => system.miniAppPublication.restart(input),
+    applyUpdateMiniApp: (input) => system.miniAppPublication.applyUpdate(input),
     stopMiniApp: (input) => system.miniAppPublication.stop(input),
     verifyMiniAppCandidate: (candidate) =>
       system.miniAppPublication.verifyCandidate(candidate),

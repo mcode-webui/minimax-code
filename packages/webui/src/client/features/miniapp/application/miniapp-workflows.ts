@@ -62,6 +62,8 @@ export type WebuiMiniAppPortSlice = Pick<
   | "watchMiniAppPresenter"
   | "openMiniApp"
   | "stopMiniApp"
+  | "restartMiniApp"
+  | "updateMiniApp"
   | "watchMiniAppPresentation"
   | "miniappStandaloneUrl"
   | "watchMiniAppAgentTurn"
@@ -286,6 +288,20 @@ export interface WebuiMiniAppWorkflows {
   readonly refreshInline: (pluginId: string) => Promise<void>;
   /** Stop one Mini App and clear its view, recording why. */
   readonly stop: (pluginId: string) => Promise<void>;
+  /**
+   * Restart one Mini App and adopt the replacement's view.
+   *
+   * The runtime swaps the process; the server answers with the re-opened proxy, so
+   * the frame this document shows is reloaded on the new generation. `false` means
+   * the runtime refused and the reason is on the row.
+   */
+  readonly restart: (pluginId: string) => Promise<boolean>;
+  /**
+   * Apply a pending package update and adopt the new package's view.
+   *
+   * `MINIAPP_NO_UPDATE` is a refusal here, not a success: nothing was replaced.
+   */
+  readonly update: (pluginId: string) => Promise<boolean>;
   /**
    * Reconcile the open views with the runtime's own answer.
    *
@@ -622,12 +638,19 @@ export function createWebuiMiniAppWorkflows(deps: {
     }
   };
 
-  const open = async (
+  /**
+   * One lifecycle call that ends in a framed view: open, restart or update.
+   *
+   * They differ only in the runtime mutation; the presentation record, the
+   * permission read that precedes a new document, and the failure handling are
+   * one path, so a restart cannot behave differently from an open on the same
+   * refusal.
+   */
+  const startPresentation = async (
     pluginId: string,
-    path?: string,
+    perform: () => Promise<{ readonly viewUrl: string; readonly connection?: number }>,
     isInterested: () => boolean = () => !disposed,
   ): Promise<boolean> => {
-    if (disposed || !available || !port.openMiniApp) return false;
     const revision = revise(pluginId);
     const isCurrent = (): boolean => currentOperation(pluginId, revision) && isInterested();
     set((current) => ({ ...current, opening: pluginId }));
@@ -639,13 +662,7 @@ export function createWebuiMiniAppWorkflows(deps: {
     // `loadPermissions` keeps its own failure: a host that cannot answer must not
     // stop the app from opening.
     try {
-      const [view] = await Promise.all([
-        port.openMiniApp({
-          pluginId,
-          ...(path !== undefined ? { path } : {}),
-        }),
-        loadPermissions(pluginId),
-      ]);
+      const [view] = await Promise.all([perform(), loadPermissions(pluginId)]);
       if (!isCurrent()) return false;
       setPresentation(pluginId, {
         kind: "open",
@@ -671,8 +688,8 @@ export function createWebuiMiniAppWorkflows(deps: {
       const refusal = refusalOf(error);
       setPresentation(pluginId, { kind: "failed", refusal });
       setRefusal(pluginId, refusal);
-      // The runtime refused to start, so the row it refused about is stale: a
-      // capacity refusal names the running apps, and those names come from here.
+      // The runtime refused, so the row it refused about is stale: a capacity
+      // refusal names the running apps, and those names come from here.
       await loadListing(true);
       if (!isCurrent()) return false;
       setRefusal(pluginId, refusal);
@@ -690,6 +707,29 @@ export function createWebuiMiniAppWorkflows(deps: {
         return next;
       });
     }
+  };
+
+  const open = (pluginId: string, path?: string, isInterested?: () => boolean): Promise<boolean> => {
+    if (disposed || !available || !port.openMiniApp) return Promise.resolve(false);
+    return startPresentation(
+      pluginId,
+      () =>
+        port.openMiniApp!({
+          pluginId,
+          ...(path !== undefined ? { path } : {}),
+        }),
+      isInterested,
+    );
+  };
+
+  const restart = (pluginId: string): Promise<boolean> => {
+    if (disposed || !available || !port.restartMiniApp) return Promise.resolve(false);
+    return startPresentation(pluginId, () => port.restartMiniApp!({ pluginId }));
+  };
+
+  const update = (pluginId: string): Promise<boolean> => {
+    if (disposed || !available || !port.updateMiniApp) return Promise.resolve(false);
+    return startPresentation(pluginId, () => port.updateMiniApp!({ pluginId }));
   };
 
   const refreshInline = async (pluginId: string, isCurrent: () => boolean = () => !disposed): Promise<void> => {
@@ -1364,6 +1404,8 @@ export function createWebuiMiniAppWorkflows(deps: {
     loadPermissions,
     setPermission,
     open,
+    restart,
+    update,
     refreshInline,
     stop,
     syncPresentations,

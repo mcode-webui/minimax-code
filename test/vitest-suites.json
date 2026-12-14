@@ -91,6 +91,7 @@
       "packages/local-runtime-v2/test/unit/miniapp/miniapp-tool-application.test.ts",
       "packages/local-runtime-v2/test/unit/miniapp/miniapp-actions-inspect-diagnostics.test.ts",
       "packages/local-runtime-v2/test/unit/miniapp/miniapp-supervisor-diagnostics.test.ts",
+      "packages/local-runtime-v2/test/unit/miniapp/miniapp-update.test.ts",
       "packages/agent-extension/test/miniapp.test.ts",
       "packages/local-runtime-v2/test/unit/turn-system/miniapp-approval-gate.test.ts",
       "packages/local-runtime-v2/test/integration/miniapp-purpose-reservation.integration.test.ts",

@@ -180,6 +180,10 @@ export const SET_PTC_SWITCH_OPERATION_NAME = "setPtcSwitch" as const;
 export const LIST_MINI_APPS_OPERATION_NAME = "listMiniApps" as const;
 export const OPEN_MINI_APP_OPERATION_NAME = "openMiniApp" as const;
 export const STOP_MINI_APP_OPERATION_NAME = "stopMiniApp" as const;
+/** Restarts one Mini App in place; the server re-opens its proxy for the new generation. */
+export const RESTART_MINI_APP_OPERATION_NAME = "restartMiniApp" as const;
+/** Applies a pending package update; the server re-opens the proxy on the new package. */
+export const UPDATE_MINI_APP_OPERATION_NAME = "updateMiniApp" as const;
 /** The declared permissions of one Mini App, with the stored switches. */
 export const LIST_MINI_APP_PERMISSIONS_OPERATION_NAME = "listMiniAppPermissions" as const;
 /** Stores one Mini App permission switch and answers the same list. */
@@ -993,6 +997,21 @@ export interface OperationSpec {
   stopMiniApp: {
     request: { readonly pluginId: string };
     response: { readonly success: true };
+  };
+  /**
+   * Restarts one Mini App in place and answers with the re-opened view.
+   *
+   * The replacement is a new generation, so the response carries a fresh proxy
+   * URL rather than only an acknowledgement.
+   */
+  restartMiniApp: {
+    request: { readonly pluginId: string };
+    response: WebuiMiniAppView;
+  };
+  /** Applies a pending package update and answers with the new package's view. */
+  updateMiniApp: {
+    request: { readonly pluginId: string };
+    response: WebuiMiniAppView;
   };
   /**
    * One package's declared Mini App permissions with their stored switches.

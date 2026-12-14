@@ -187,6 +187,29 @@ export function createProcessLocalMiniAppApplication(
     },
     open: ({ pluginId, signal }) => open(pluginId, signal),
     /**
+     * Restarts one Mini App.
+     *
+     * Restart is the publication transaction, not stop+start: a running app is
+     * replaced in place, so its page keeps its address and the swap is the
+     * runtime's own. A package this host does not serve is `NOT_FOUND` before
+     * anything is prepared.
+     */
+    restart: async ({ pluginId, signal }) => {
+      await requireDefinition(pluginId);
+      await plugins.restartMiniApp({ pluginId, ...(signal ? { signal } : {}) });
+    },
+    /**
+     * Applies a pending package update.
+     *
+     * The runtime refuses with `MINIAPP_NO_UPDATE` when the accepted package is
+     * already current, which is what lets a client say "up to date" instead of
+     * restarting on unchanged files.
+     */
+    update: async ({ pluginId, signal }) => {
+      await requireDefinition(pluginId);
+      await plugins.applyUpdateMiniApp({ pluginId, ...(signal ? { signal } : {}) });
+    },
+    /**
      * Stops one Mini App, whichever client is running it.
      *
      * A Mini App this client owns is stopped through its publication. One that
@@ -231,6 +254,7 @@ function summary(
     ...(miniApp.displayName ? { displayName: miniApp.displayName } : {}),
     ...(miniApp.description ? { description: miniApp.description } : {}),
     ...(miniApp.iconPath ? { iconUrl: localIconUrl(miniApp.iconPath) } : {}),
+    ...(miniApp.updateAvailable ? { updateAvailable: true } : {}),
     runtime: {
       kind: 'process',
       status: runtimeStatus,

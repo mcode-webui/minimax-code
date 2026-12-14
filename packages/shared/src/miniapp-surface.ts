@@ -30,6 +30,14 @@ export interface MiniAppSurfaceSummary {
    * offer to enable it instead of a start the runtime would refuse.
    */
   readonly enabled?: boolean;
+  /**
+   * The marketplace carries a newer package than the one this client accepted.
+   *
+   * The runtime compares its accepted candidate with the newest available one, so
+   * a row can offer "update" without the client re-deriving a package identity it
+   * does not hold. Absent when there is nothing newer to apply.
+   */
+  readonly updateAvailable?: boolean;
   readonly runtime: {
     readonly kind: 'process';
     readonly status: MiniAppRuntimeStatus;

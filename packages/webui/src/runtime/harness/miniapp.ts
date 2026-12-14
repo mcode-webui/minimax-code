@@ -90,6 +90,7 @@ export function toWebuiMiniAppSummary(
     ...(summary.displayName !== undefined ? { displayName: summary.displayName } : {}),
     ...(summary.description !== undefined ? { description: summary.description } : {}),
     ...(summary.iconUrl !== undefined ? { iconUrl: summary.iconUrl } : {}),
+    ...(summary.updateAvailable === true ? { updateAvailable: true } : {}),
     runtime: {
       kind: summary.runtime.kind,
       status: summary.runtime.status,
@@ -135,6 +136,8 @@ export function createMiniAppAdapter(
   | "listMiniApps"
   | "openMiniApp"
   | "stopMiniApp"
+  | "restartMiniApp"
+  | "updateMiniApp"
   | "listMiniAppPermissions"
   | "setMiniAppPermission"
   | "miniAppToolCall"
@@ -159,6 +162,20 @@ export function createMiniAppAdapter(
 
     async stopMiniApp(request) {
       await requireMiniApps(host).stopMiniApp(request);
+    },
+
+    async restartMiniApp(request) {
+      const restart = requireCliService(host).restartMiniApp;
+      if (typeof restart !== "function")
+        throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+      await restart.call(requireCliService(host), request);
+    },
+
+    async updateMiniApp(request) {
+      const update = requireCliService(host).updateMiniApp;
+      if (typeof update !== "function")
+        throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+      await update.call(requireCliService(host), request);
     },
 
     /**

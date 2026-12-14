@@ -325,6 +325,8 @@ const MINIAPP_KEYS = [
   "listMiniApps",
   "openMiniApp",
   "stopMiniApp",
+  "restartMiniApp",
+  "updateMiniApp",
   "watchMiniAppPresentation",
   "miniappStandaloneUrl",
   "pluginManagement",

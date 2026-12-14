@@ -62,6 +62,13 @@ export interface WebuiMiniAppRow {
    * knows which one a package is.
    */
   readonly source?: "official" | "local";
+  /**
+   * The marketplace carries a newer package than the one this client accepted.
+   *
+   * The row offers "update" only when the runtime says there is somewhere to go;
+   * absent means current, never "unknown".
+   */
+  readonly updateAvailable: boolean;
   /** The runtime guard confirms another client owns this plugin's process. */
   readonly ownedElsewhere: boolean;
   /** Owner's client label, when the live process lease exposes it. */
@@ -123,6 +130,7 @@ export function webuiMiniAppRows(
         miniApp.runtime.status === "starting" ||
         miniApp.runtime.ownership === "other-client",
       enabled,
+      updateAvailable: miniApp.updateAvailable === true,
       ownedElsewhere: miniApp.runtime.ownership === "other-client",
       ...(ownerClient && ownerClient !== "其他客户端" ? { ownerClient } : {}),
       detached: miniApp.detached,

@@ -481,6 +481,19 @@ describe("the Mini App business", () => {
     expect(byId.get("idle")?.canStop).toBe(false);
   });
 
+  it("offers an update only on the row the runtime flagged", () => {
+    const rows = webuiMiniAppRows([
+      miniApp("fresh", "running", { updateAvailable: true }),
+      miniApp("current", "running"),
+    ]);
+    const byId = new Map(rows.map((row) => [row.pluginId, row]));
+
+    expect(byId.get("fresh")?.updateAvailable).toBe(true);
+    // Absent is "current", never "unknown": a row that guessed would offer an
+    // action the runtime refuses.
+    expect(byId.get("current")?.updateAvailable).toBe(false);
+  });
+
   it("is unavailable rather than empty when the host has no Mini App cell", () => {
     const workflows = createWebuiMiniAppWorkflows({ port: {} });
     expect(workflows.available).toBe(false);

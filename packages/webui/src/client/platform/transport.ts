@@ -187,7 +187,9 @@ import {
   GET_BROWSER_INSTALLATION_KEY_OPERATION_NAME,
   LIST_MINI_APPS_OPERATION_NAME,
   OPEN_MINI_APP_OPERATION_NAME,
+  RESTART_MINI_APP_OPERATION_NAME,
   STOP_MINI_APP_OPERATION_NAME,
+  UPDATE_MINI_APP_OPERATION_NAME,
   LIST_MINI_APP_PERMISSIONS_OPERATION_NAME,
   SET_MINI_APP_PERMISSION_OPERATION_NAME,
   CALL_MINI_APP_TOOL_OPERATION_NAME,
@@ -377,6 +379,8 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     listMiniApps: () => request(LIST_MINI_APPS_OPERATION_NAME, undefined),
     openMiniApp: (body) => request(OPEN_MINI_APP_OPERATION_NAME, body),
     stopMiniApp: (body) => request(STOP_MINI_APP_OPERATION_NAME, body),
+    restartMiniApp: (body) => request(RESTART_MINI_APP_OPERATION_NAME, body),
+    updateMiniApp: (body) => request(UPDATE_MINI_APP_OPERATION_NAME, body),
     listMiniAppPermissions: (pluginId) =>
       request(LIST_MINI_APP_PERMISSIONS_OPERATION_NAME, { pluginId }),
     setMiniAppPermission: (body) => request(SET_MINI_APP_PERMISSION_OPERATION_NAME, body),

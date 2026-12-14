@@ -695,6 +695,27 @@ export interface WebuiHarnessPort {
     readonly signal?: AbortSignal;
   }): Promise<void>;
   /**
+   * Restarts one Mini App in place.
+   *
+   * The replacement is a new runtime generation with its own launch credential,
+   * so the server re-opens the proxy around this call; the member itself only
+   * forwards the mutation.
+   */
+  restartMiniApp?(request: {
+    readonly pluginId: string;
+    readonly signal?: AbortSignal;
+  }): Promise<void>;
+  /**
+   * Applies a pending package update.
+   *
+   * Refused by the runtime with `MINIAPP_NO_UPDATE` when the accepted package is
+   * already current; the server keeps that code so the client can say so.
+   */
+  updateMiniApp?(request: {
+    readonly pluginId: string;
+    readonly signal?: AbortSignal;
+  }): Promise<void>;
+  /**
    * One package's declared Mini App permissions with the stored switches.
    *
    * Optional with the rest of the cell, and refused separately: a host that serves

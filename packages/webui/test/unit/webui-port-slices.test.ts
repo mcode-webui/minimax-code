@@ -65,6 +65,9 @@ const EXPECTED: Record<
   design: ["version", "getDesignState", "applyDesignAction", "designStandaloneUrl", "designAssetUrl", "designSessionUrl"],
   miniapp: [
     "listMiniApps", "openMiniApp", "stopMiniApp",
+    // Restart and update are lifecycle mutations of the framed package: the same
+    // business that opens a page owns replacing the process behind it.
+    "restartMiniApp", "updateMiniApp",
     // ADR 0020's standalone presentation: the lease this document holds, and the
     // deep link that opens one. Both belong to this business because both are
     // Mini App presentation facts, not layout ones.

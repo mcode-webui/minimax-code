@@ -148,6 +148,8 @@ export type WebuiOperationPort = Pick<
   | "listMiniApps"
   | "openMiniApp"
   | "stopMiniApp"
+  | "restartMiniApp"
+  | "updateMiniApp"
   | "listMiniAppPermissions"
   | "setMiniAppPermission"
   | "miniAppToolCall"

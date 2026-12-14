@@ -57,7 +57,8 @@ async function openSkill(page, row) {
   const panel = page.getByTestId("plugin-management");
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "技能" }).first().click();
-  await panel.getByRole("button", { name: "详情" }).first().click();
+  // The entry's name is the control, as the reference opens on the card.
+  await panel.getByTestId("plugin-open-detail").first().click();
   return page.getByTestId("plugin-skill-detail-dialog");
 }
 
@@ -70,6 +71,7 @@ test("the body the row already carries is what the preview shows", async ({ page
   // Present content means no download offer.
   await expect(dialog.getByTestId("plugin-skill-detail-download")).toHaveCount(0);
   // The header facts the list drops.
+  await expect(dialog.getByText("作者")).toBeVisible();
   await expect(dialog.getByText("MiniMax")).toBeVisible();
   await expect(dialog.getByText("12 次")).toBeVisible();
   await capture(page, "plugin-skill-detail-preview");

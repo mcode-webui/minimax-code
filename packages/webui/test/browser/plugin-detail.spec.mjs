@@ -44,6 +44,8 @@ async function capture(page, name, dialog) {
       const style = getComputedStyle(element);
       const rect = element.getBoundingClientRect();
       return {
+        className: element.className,
+        parentClass: element.parentElement?.className ?? "",
         width: Math.round(rect.width),
         height: Math.round(rect.height),
         fontSize: style.fontSize,
@@ -139,18 +141,22 @@ async function openDetail(page, detail, permissions) {
   await page.getByRole("button", { name: "插件" }).first().click();
   const panel = page.getByTestId("plugin-management");
   await expect(panel).toBeVisible();
-  await panel.getByRole("button", { name: "详情" }).first().click();
+  // The entry's name is the control, as the reference opens on the card.
+  await panel.getByTestId("plugin-open-detail").first().click();
   return page.getByTestId("plugin-detail-dialog");
 }
 
 test("a pending App never disables the install action", async ({ page }) => {
   const dialog = await openDetail(page, DETAIL);
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("开发者 MiniMax")).toBeVisible();
   await expect(dialog.getByText("待连接")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "安装" })).toBeEnabled();
   await expect(dialog.getByTestId("plugin-detail-apps")).toBeVisible();
   await expect(dialog.getByTestId("plugin-detail-skills")).toBeVisible();
-  await expect(dialog.getByTestId("plugin-detail-examples")).toBeVisible();
+  // The reference's detail has no 示例问题 section; the case pill carries the
+  // prompt, and the section that used to repeat it is gone.
+  await expect(dialog.getByTestId("plugin-detail-examples")).toHaveCount(0);
   // The shell supplied the conversation route, so the case is a live control.
   await expect(dialog.getByRole("button", { name: /分析这次失败的 GitHub Actions 日志/ })).toBeEnabled();
   await capture(page, "plugin-detail-uninstalled", dialog);
@@ -237,6 +243,34 @@ test("a failed permission read is an error with a retry, not an empty list", asy
   await expect(section.getByTestId("plugin-detail-permissions-retry")).toBeVisible();
   // The one thing it must never say is that the package declares nothing.
   await expect(section.getByText("这个 Mini App 没有声明额外权限")).toHaveCount(0);
+});
+
+test("a failed permission read recovers when the retry succeeds", async ({ page }) => {
+  // The refusal is lifted after the first read, so the retry's answer is a real
+  // list: the error has to be gone and the switches have to appear.
+  await page.addInitScript(() => {
+    window.__WEBUI_FIXTURE_SETUP__ ??= [];
+    window.__WEBUI_FIXTURE_SETUP__.push(() => {
+      window.__fixture.setMiniAppPermissions("github", {
+        items: [{ id: "device.microphone", enabled: true }],
+      });
+      window.__fixture.refuseOperation(
+        "listMiniAppPermissions",
+        "harness_error",
+        "Mini App permission read failed",
+      );
+      // One refusal only: the next read is allowed.
+      const original = window.__fixture.allowOperation;
+      window.__fixture.allowOperationOnce = () => original("listMiniAppPermissions");
+    });
+  });
+  const dialog = await openDetail(page, MINIAPP_DETAIL);
+  const section = dialog.getByTestId("plugin-detail-miniapp-permissions");
+  await expect(section.getByText(/无法读取这个 Mini App 的权限/)).toBeVisible();
+  await page.evaluate(() => window.__fixture.allowOperationOnce());
+  await section.getByTestId("plugin-detail-permissions-retry").click();
+  await expect(section.getByRole("switch", { name: "麦克风" })).toBeVisible();
+  await expect(section.getByText(/无法读取这个 Mini App 的权限/)).toHaveCount(0);
 });
 
 test("Escape closes the detail", async ({ page }) => {

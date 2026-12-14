@@ -25,8 +25,10 @@
 // empty preview.
 
 import { lookup } from "node:dns/promises";
+import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { createRequire } from "node:module";
+import { Readable } from "node:stream";
 
 const require = createRequire(import.meta.url);
 
@@ -66,11 +68,32 @@ export type SkillPackageAddressLookup = (
   hostname: string,
 ) => Promise<readonly { readonly address: string }[]>;
 
+/** The one address a hop is allowed to connect to, pinned after validation. */
+export interface PinnedAddress {
+  readonly address: string;
+  readonly family: number;
+}
+
+/**
+ * One hop's transport, given the address it must connect to.
+ *
+ * Separate from the URL on purpose: the socket is bound to the address the guard
+ * validated, so a second DNS answer (rebinding) cannot move the connection
+ * between the check and the request.
+ */
+export type SkillPackageHopRequest = (
+  url: URL,
+  pinned: PinnedAddress,
+  signal: AbortSignal,
+) => Promise<Response>;
+
 export interface SkillPackageContentDeps {
   /** Injected so a test never reaches the network. */
   readonly fetchImpl?: typeof fetch;
   /** Injected so a test can say what a host resolves to without touching DNS. */
   readonly resolveHost?: SkillPackageAddressLookup;
+  /** Injected so a test can watch the pinned address a hop receives. */
+  readonly pinnedRequest?: SkillPackageHopRequest;
   readonly timeoutMs?: number;
   readonly maxBytes?: number;
 }
@@ -169,14 +192,14 @@ async function fetchAndExtractOnce(
 ): Promise<string> {
   const maxBytes = deps.maxBytes ?? SKILL_PACKAGE_MAX_BYTES;
   const timeoutMs = deps.timeoutMs ?? SKILL_PACKAGE_TIMEOUT_MS;
-  const fetchImpl = deps.fetchImpl ?? fetch;
   const resolveHost = deps.resolveHost ?? defaultResolveHost;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let bytes: Buffer;
   try {
     const response = await fetchFollowingRedirects(url, {
-      fetchImpl,
+      fetchImpl: deps.fetchImpl,
+      pinnedRequest: deps.pinnedRequest,
       resolveHost,
       signal: controller.signal,
     });
@@ -204,20 +227,25 @@ async function fetchAndExtractOnce(
 async function fetchFollowingRedirects(
   url: URL,
   deps: {
-    readonly fetchImpl: typeof fetch;
+    readonly fetchImpl: typeof fetch | undefined;
+    readonly pinnedRequest: SkillPackageHopRequest | undefined;
     readonly resolveHost: SkillPackageAddressLookup;
     readonly signal: AbortSignal;
   },
 ): Promise<Response> {
   let current = url;
-  for (let hop = 0; hop <= SKILL_PACKAGE_MAX_REDIRECTS; hop += 1) {
-    await assertPublicHost(current, deps.resolveHost);
+  // A hop's transport is the pinned one unless a caller injected a plain fetch
+  // (tests). Both receive the address the guard approved.
+  const hop: SkillPackageHopRequest =
+    deps.pinnedRequest ??
+    (deps.fetchImpl
+      ? (target, _pinned, signal) => deps.fetchImpl!(target, { signal, redirect: "manual" })
+      : pinnedHttpsRequest);
+  for (let hopIndex = 0; hopIndex <= SKILL_PACKAGE_MAX_REDIRECTS; hopIndex += 1) {
+    const pinned = await assertPublicHost(current, deps.resolveHost);
     let response: Response;
     try {
-      response = await deps.fetchImpl(current, {
-        signal: deps.signal,
-        redirect: "manual",
-      });
+      response = await hop(current, pinned, deps.signal);
     } catch {
       throw new SkillPackageContentError(
         deps.signal.aborted ? "REQUEST_TIMEOUT" : "FETCH_FAILED",
@@ -275,7 +303,7 @@ async function fetchFollowingRedirects(
 async function assertPublicHost(
   url: URL,
   resolveHost: SkillPackageAddressLookup,
-): Promise<void> {
+): Promise<PinnedAddress> {
   const hostname = url.hostname.replace(/^\[|\]$/gu, "");
   if (isIP(hostname) !== 0) {
     if (isBlockedAddress(hostname)) {
@@ -284,7 +312,7 @@ async function assertPublicHost(
         "Skill package URL resolves to a private or local address.",
       );
     }
-    return;
+    return { address: hostname, family: isIP(hostname) };
   }
   if (isBlockedHostname(hostname)) {
     throw new SkillPackageContentError(
@@ -315,6 +343,58 @@ async function assertPublicHost(
       );
     }
   }
+  const chosen = addresses[0]!;
+  return { address: chosen.address, family: isIP(chosen.address) };
+}
+
+/**
+ * The production hop: one HTTPS request whose socket is pinned to `pinned`.
+ *
+ * `lookup` is replaced with one that answers the validated address and nothing
+ * else, and `servername`/`Host` keep the TLS identity and the virtual host the URL
+ * names — so the certificate still has to match the name, while the connection
+ * cannot be redirected to a second DNS answer between check and connect.
+ */
+async function pinnedHttpsRequest(
+  url: URL,
+  pinned: PinnedAddress,
+  signal: AbortSignal,
+): Promise<Response> {
+  return new Promise<Response>((resolve, reject) => {
+    const request = httpsRequest(
+      url,
+      {
+        method: "GET",
+        signal,
+        servername: url.hostname,
+        headers: { host: url.host, "user-agent": "mcode-webui-skill-package" },
+        lookup: (_hostname, _options, callback) => {
+          callback(null, pinned.address, pinned.family);
+        },
+      },
+      (response) => {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(response.headers)) {
+          if (value === undefined) continue;
+          if (Array.isArray(value)) for (const item of value) headers.append(key, item);
+          else headers.set(key, value);
+        }
+        const body =
+          response.statusCode === 204 || response.statusCode === 304
+            ? null
+            : (Readable.toWeb(response) as ReadableStream<Uint8Array>);
+        resolve(
+          new Response(body, {
+            status: response.statusCode ?? 0,
+            ...(response.statusMessage ? { statusText: response.statusMessage } : {}),
+            headers,
+          }),
+        );
+      },
+    );
+    request.on("error", reject);
+    request.end();
+  });
 }
 
 const BLOCKED_HOSTNAMES = new Set(["localhost", "localhost.localdomain", "metadata"]);
@@ -325,27 +405,112 @@ function isBlockedHostname(hostname: string): boolean {
 }
 
 /**
- * Whether one address is unreachable on purpose: loopback, private, link-local,
- * carrier-grade NAT, unique-local IPv6, multicast, or an IPv4 form embedded in
- * IPv6.
+ * Whether one address is unreachable on purpose.
+ *
+ * The IPv6 forms are parsed into bytes rather than matched as text: a URL is
+ * normalised before it reaches this function (`https://[::ffff:127.0.0.1]`
+ * becomes `[::ffff:7f00:1]`), so a text match on the dotted spelling misses
+ * exactly the case an attacker would choose. Every way IPv4 can be carried
+ * inside IPv6 is unwrapped and judged as the IPv4 address it stands for —
+ * v4-mapped (`::ffff:0:0/96`), IPv4-compatible (`::/96`), NAT64 (`64:ff9b::/96`
+ * and `64:ff9b:1::/48`), 6to4 (`2002::/16`) and Teredo (`2001::/32`, whose client
+ * address is stored inverted).
  */
 export function isBlockedAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 4) return isBlockedIpv4(address);
   if (family === 6) {
-    const lower = address.toLowerCase();
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/u.exec(lower);
-    if (mapped) return isBlockedIpv4(mapped[1]!);
-    if (lower === "::1" || lower === "::") return true;
-    const first = Number.parseInt(lower.split(":")[0] || "0", 16);
+    const bytes = ipv6ToBytes(address);
+    if (!bytes) return true;
+    if (bytes.every((byte) => byte === 0)) return true; // ::
+    if (bytes.slice(0, 15).every((byte) => byte === 0) && bytes[15] === 1) return true; // ::1
+    const first = bytes[0]!;
     // fc00::/7 unique-local, fe80::/10 link-local, ff00::/8 multicast.
-    if ((first & 0xfe00) === 0xfc00) return true;
-    if ((first & 0xffc0) === 0xfe80) return true;
-    if ((first & 0xff00) === 0xff00) return true;
+    if ((first & 0xfe) === 0xfc) return true;
+    if (first === 0xfe && (bytes[1]! & 0xc0) === 0x80) return true;
+    if (first === 0xff) return true;
+    // ::ffff:0:0/96 and ::/96 carry an IPv4 address in the low 32 bits.
+    const zeroPrefix = bytes.slice(0, 10).every((byte) => byte === 0);
+    if (zeroPrefix && bytes[10] === 0xff && bytes[11] === 0xff) {
+      return isBlockedIpv4(embeddedIpv4(bytes, 12));
+    }
+    if (bytes.slice(0, 12).every((byte) => byte === 0) && isBlockedIpv4(embeddedIpv4(bytes, 12))) {
+      return true;
+    }
+    // ::ffff:0:0:0/96 is v4-mapped without a port; already covered by the pair below.
+    // 64:ff9b::/96 and 64:ff9b:1::/48 (NAT64).
+    if (
+      bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b &&
+      (bytes.slice(4, 12).every((byte) => byte === 0) ||
+        (bytes[4] === 0x00 && bytes[5] === 0x01))
+    ) {
+      return isBlockedIpv4(embeddedIpv4(bytes, 12));
+    }
+    // 2002::/16 (6to4): the IPv4 address is bytes 2..5.
+    if (bytes[0] === 0x20 && bytes[1] === 0x02) {
+      if (isBlockedIpv4(embeddedIpv4(bytes, 2))) return true;
+    }
+    // 2001:0000::/32 (Teredo): the client's IPv4 is bytes 12..15, inverted.
+    if (
+      bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] === 0x00 && bytes[3] === 0x00
+    ) {
+      const inverted = bytes.slice(12, 16).map((byte) => byte ^ 0xff);
+      if (isBlockedIpv4(embeddedIpv4(inverted, 0))) return true;
+    }
     return false;
   }
   // Not an address at all: refuse rather than treat it as public.
   return true;
+}
+
+function embeddedIpv4(bytes: Uint8Array, offset: number): string {
+  return `${bytes[offset]}.${bytes[offset + 1]}.${bytes[offset + 2]}.${bytes[offset + 3]}`;
+}
+
+/**
+ * One IPv6 address as sixteen bytes, including `::` compression.
+ *
+ * Written out rather than delegated so the caller can reason about the exact
+ * bytes a guard sees; `isIP` has already established that the text is an IPv6
+ * address, so a failure here is treated as blocked.
+ */
+function ipv6ToBytes(address: string): Uint8Array | undefined {
+  let text = address.toLowerCase();
+  const zone = text.indexOf("%");
+  if (zone >= 0) text = text.slice(0, zone);
+  if (text.includes("%")) return undefined;
+  // A resolver may answer the dotted-mapped spelling (`::ffff:127.0.0.1`) while a
+  // URL arrives in hex (`::ffff:7f00:1`); both are the same sixteen bytes, so the
+  // dotted tail is rewritten into two groups before parsing.
+  const dotted = /(^|:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(text);
+  if (dotted) {
+    const octets = dotted.slice(2, 6).map((part) => Number(part));
+    if (octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return undefined;
+    const high = ((octets[0]! << 8) | octets[1]!).toString(16);
+    const low = ((octets[2]! << 8) | octets[3]!).toString(16);
+    text = `${dotted[1] === ":" ? text.slice(0, dotted.index + 1) : ""}${high}:${low}`;
+  }
+  const halves = text.split("::");
+  if (halves.length > 2) return undefined;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const tail = [...left, ...right];
+  const bytes: number[] = [];
+  const writeGroup = (group: string): boolean => {
+    if (!/^[0-9a-f]{1,4}$/u.test(group)) return false;
+    const value = Number.parseInt(group, 16);
+    bytes.push((value >> 8) & 0xff, value & 0xff);
+    return true;
+  };
+  for (const group of left) if (!writeGroup(group)) return undefined;
+  const leftBytes = bytes.length;
+  const compressed = halves.length === 2 ? 16 - leftBytes - right.length * 2 : 0;
+  if (compressed < 0) return undefined;
+  for (let index = 0; index < compressed; index += 1) bytes.push(0);
+  for (const group of right) if (!writeGroup(group)) return undefined;
+  if (bytes.length !== 16 && tail.length !== 0) return undefined;
+  if (bytes.length !== 16) return undefined;
+  return Uint8Array.from(bytes);
 }
 
 function isBlockedIpv4(address: string): boolean {

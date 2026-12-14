@@ -88,6 +88,29 @@ const sameSelection = (
  * The hub's `source_type` is a number in the wire DTO; unmapped stays absent so
  * the header shows no source rather than a number pretending to be a name.
  */
+/**
+ * The words a permission switch shows.
+ *
+ * The runtime names a permission by its id (`agent.session.run`, `tool.call`, …)
+ * and the reference shows a localised phrase. An id outside this map keeps its own
+ * spelling rather than being guessed at: a wrong label on a permission is worse
+ * than a technical one.
+ */
+const PERMISSION_LABELS: Readonly<Record<string, string>> = {
+  "agent.session.run": "运行会话",
+  "agent.session.read": "读取会话",
+  "host.navigation": "页面导航",
+  "tool.call": "调用工具",
+  "device.microphone": "麦克风",
+  "device.camera": "摄像头",
+  "device.notifications": "通知",
+  "connector.access": "访问连接器",
+};
+
+function permissionLabel(id: string): string {
+  return PERMISSION_LABELS[id] ?? id;
+}
+
 function skillSourceLabel(sourceType: number | undefined): string | undefined {
   switch (sourceType) {
     case 1:
@@ -1020,7 +1043,7 @@ export function PluginCatalogue({
           ? {
               permissions: permissionSlice.items.map((item) => ({
                 id: item.id,
-                label: item.id,
+                label: permissionLabel(item.id),
                 enabled: item.enabled,
               })),
               permissionsLoading: permissionSlice.loading,
@@ -1041,11 +1064,16 @@ export function PluginCatalogue({
             kind: "installPlugin",
             pluginName: detail.name,
             ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
-          }).then((accepted) => {
-            // The open dialog is a read of the state the mutation just changed; a
-            // stale label here let the same install be clicked twice.
-            if (accepted && detailTarget) openPluginDetail(detailTarget);
-          });
+          }).then(
+            (accepted) => {
+              // The open dialog is a read of the state the mutation just changed;
+              // a stale label here let the same install be clicked twice.
+              if (accepted && detailTarget) openPluginDetail(detailTarget);
+            },
+            // A failed mutation is reported by the owner's own error line; this
+            // chain must not reject into nothing.
+            () => undefined,
+          );
         }}
         onReinstall={() => {
           if (!detail) return;
@@ -1053,9 +1081,12 @@ export function PluginCatalogue({
             kind: "installPlugin",
             pluginName: detail.name,
             ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
-          }).then((accepted) => {
-            if (accepted && detailTarget) openPluginDetail(detailTarget);
-          });
+          }).then(
+            (accepted) => {
+              if (accepted && detailTarget) openPluginDetail(detailTarget);
+            },
+            () => undefined,
+          );
         }}
         onUninstall={() => {
           if (!detail) return;
@@ -1063,9 +1094,12 @@ export function PluginCatalogue({
             kind: "uninstallPlugin",
             pluginName: detail.name,
             ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
-          }).then((accepted) => {
-            if (accepted && detailTarget) openPluginDetail(detailTarget);
-          });
+          }).then(
+            (accepted) => {
+              if (accepted && detailTarget) openPluginDetail(detailTarget);
+            },
+            () => undefined,
+          );
         }}
         {...(onStartConversation
           ? {
@@ -1132,12 +1166,15 @@ export function PluginCatalogue({
                   kind: "installSkill",
                   url,
                   ...(skillHeader ? { displayName: skillHeader.displayName } : {}),
-                }).then((accepted) => {
-                  if (!accepted || !skillHeader) return;
-                  // 已添加 is a fact the mutation just made true; the open dialog
-                  // re-renders it instead of offering the same install again.
-                  setSkillHeader({ ...skillHeader, installed: true });
-                });
+                }).then(
+                  (accepted) => {
+                    if (!accepted || !skillHeader) return;
+                    // 已添加 is a fact the mutation just made true; the open dialog
+                    // re-renders it instead of offering the same install again.
+                    setSkillHeader({ ...skillHeader, installed: true });
+                  },
+                  () => undefined,
+                );
               },
             }
           : { installDisabledReason: "这个技能没有可安装的包地址" })}

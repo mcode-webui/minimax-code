@@ -98,6 +98,7 @@ export function SkillDetailDialog({
       open={open}
       loading={loading}
       width="compact"
+      widthPx={602}
       portalTarget={portalTarget}
       dismissOnEscape
       onClose={onClose}

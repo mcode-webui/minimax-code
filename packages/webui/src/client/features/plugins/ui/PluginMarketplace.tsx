@@ -126,19 +126,28 @@ function PluginMarketCard({
         )}
       </PluginRowIcon>
       <PluginRowCopy>
-        <h2>{read(item, "displayName", "display_name") || name}</h2>
+        {/*
+          The reference opens the entry when its card is clicked. A card-wide click
+          region would nest under the install button, so the entry point is the
+          name itself: one button, one action, and the install button stays a
+          sibling rather than a child of a click target.
+        */}
+        <h2>
+          {onOpenDetail ? (
+            <button
+              type="button"
+              className="webui-plugin-row-open"
+              data-testid="plugin-open-detail"
+              onClick={() => onOpenDetail(row)}
+            >
+              {read(item, "displayName", "display_name") || name}
+            </button>
+          ) : (
+            read(item, "displayName", "display_name") || name
+          )}
+        </h2>
         <p>{row.description || read(item, "transport")}</p>
       </PluginRowCopy>
-      {onOpenDetail ? (
-        <WebuiButton
-          variant="quiet-secondary"
-          size="compact"
-          className="webui-plugin-open-detail"
-          onClick={() => onOpenDetail(row)}
-        >
-          详情
-        </WebuiButton>
-      ) : null}
       {area === "plugins" ? (
         <WebuiButton
           variant="secondary"

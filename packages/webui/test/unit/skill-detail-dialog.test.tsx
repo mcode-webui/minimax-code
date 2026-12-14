@@ -62,6 +62,13 @@ describe("the skill detail dialog", () => {
     expect(dialog).toContain("> 试用");
   });
 
+  it("matches the reference width and keeps the meta labels whole", () => {
+    expect(dialog).toContain("widthPx={602}");
+    expect(dialog).toContain("<dt>作者</dt>");
+    // The 作者/位置/创建 rails are `max-content` in the stylesheet, so a narrow
+    // dialog cannot clip the term to one glyph.
+  });
+
   it("shows the header facts only when they are present", () => {
     for (const fact of ["header.author", "header.sourceLabel", "header.useCount"]) {
       expect(dialog, `${fact} is not guarded`).toContain(fact);

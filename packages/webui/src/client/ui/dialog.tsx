@@ -54,6 +54,17 @@ export interface WebuiDialogProps {
   /** Defaults to true; pass false when dismissal must be blocked. */
   readonly dismissOnBackdrop?: boolean;
   readonly width?: WebuiDialogWidth;
+  /**
+   * The exact width a ported surface has to match.
+   *
+   * A business that ports a reference window owns the number the reference
+   * measures, and the size recipes above are the shell's approximations of it.
+   * Passing it here keeps the shell in charge of the clamp and the small-screen
+   * behaviour while the surface says what it is matching; reaching into the
+   * shell's own size classes from business CSS would instead make that business
+   * the second owner of the shell's geometry.
+   */
+  readonly widthPx?: number;
   readonly portalTarget: HTMLElement | null;
   readonly testId?: string;
   readonly dataAttributes?: Readonly<Record<string, string>>;
@@ -73,6 +84,7 @@ interface DialogPresentationSnapshot {
   readonly bodyClassName: string | undefined;
   readonly footerClassName: string | undefined;
   readonly width: WebuiDialogWidth;
+  readonly widthPx: number | undefined;
   readonly testId: string | undefined;
   readonly dataAttributes: Readonly<Record<string, string>> | undefined;
   readonly role: "dialog" | "alertdialog";
@@ -111,6 +123,7 @@ export function WebuiDialog({
   dismissOnEscape = false,
   dismissOnBackdrop = true,
   width = "standard",
+  widthPx,
   portalTarget,
   testId,
   dataAttributes,
@@ -135,6 +148,7 @@ export function WebuiDialog({
     bodyClassName,
     footerClassName,
     width,
+    widthPx,
     testId,
     dataAttributes,
     role,
@@ -238,6 +252,13 @@ export function WebuiDialog({
         {...(presentation.dataAttributes ?? {})}
         data-webui-dialog-has-body={hasBody ? "true" : "false"}
         className={`webui-dialog-surface webui-dialog-surface--${presentation.width}`}
+        {...(presentation.widthPx === undefined
+          ? {}
+          : {
+              // `min` keeps the shell's small-screen clamp; the number is the
+              // reference's own width.
+              style: { width: `min(${presentation.widthPx}px, calc(100vw - 32px))` },
+            })}
         role={presentation.role}
         aria-modal="true"
         aria-hidden={!open || undefined}

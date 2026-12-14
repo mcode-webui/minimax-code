@@ -272,6 +272,111 @@ describe("the download's address guard", () => {
     expect(isBlockedAddress(address)).toBe(false);
   });
 
+  it.each([
+    // The URL normalises ::ffff:127.0.0.1 to this hex form before the guard sees it.
+    ["::ffff:7f00:1"],
+    ["::ffff:a9fe:a9fe"],
+    ["::127.0.0.1"],
+    ["::7f00:1"],
+    // NAT64 well-known and local-use prefixes.
+    ["64:ff9b::7f00:1"],
+    ["64:ff9b::a9fe:a9fe"],
+    ["64:ff9b:1::7f00:1"],
+    // 6to4 carries the IPv4 address in bytes 2..5.
+    ["2002:7f00:1::1"],
+    ["2002:a9fe:a9fe::1"],
+    // Teredo stores the client's IPv4 inverted.
+    ["2001:0:80ff:fffe::1"],
+    ["2001:0:5601:5601::1"],
+  ])("treats the embedded form %s as unreachable", (address) => {
+    expect(isBlockedAddress(address)).toBe(true);
+  });
+
+  it.each([
+    ["::ffff:808:808"],
+    ["64:ff9b::808:808"],
+    ["2002:808:808::1"],
+    ["2001:4860:4860::8888"],
+  ])("treats the embedded form %s as public", (address) => {
+    expect(isBlockedAddress(address)).toBe(false);
+  });
+
+  it("refuses the URL forms of those embedded addresses without connecting", async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return new Response(new Uint8Array(zipOf([{ path: "SKILL.md", body: "# x" }])));
+    }) as unknown as typeof fetch;
+    for (const sourceUrl of [
+      // `[::ffff:127.0.0.1]` becomes `[::ffff:7f00:1]` in the URL.
+      "https://[::ffff:127.0.0.1]/skill.zip",
+      "https://[::ffff:a9fe:a9fe]/skill.zip",
+      "https://[64:ff9b::7f00:1]/skill.zip",
+      "https://[2002:7f00:1::1]/skill.zip",
+    ]) {
+      await expect(read(sourceUrl, { fetchImpl })).rejects.toMatchObject({
+        code: "PRIVATE_ADDRESS",
+      });
+    }
+    expect(calls).toBe(0);
+  });
+
+  it("binds each hop to the address it validated", async () => {
+    // What pins the connection: the hop receives the resolved address, not the
+    // name, so a second DNS answer cannot move the socket after the check.
+    const archive = zipOf([{ path: "SKILL.md", body: "# pinned" }]);
+    const hops: { readonly url: string; readonly address: string; readonly family: number }[] = [];
+    await expect(
+      readSkillPackageContent(
+        { sourceUrl: "https://skill-pin.example.invalid/skill.zip" },
+        {
+          resolveHost: async () => [{ address: "203.0.113.10" }],
+          pinnedRequest: async (url, pinned, signal) => {
+            expect(signal).toBeInstanceOf(AbortSignal);
+            hops.push({ url: url.href, address: pinned.address, family: pinned.family });
+            return new Response(new Uint8Array(archive), {
+              status: 200,
+              headers: { "content-length": String(archive.byteLength) },
+            });
+          },
+        },
+      ),
+    ).resolves.toBe("# pinned");
+    expect(hops).toEqual([
+      {
+        url: "https://skill-pin.example.invalid/skill.zip",
+        address: "203.0.113.10",
+        family: 4,
+      },
+    ]);
+
+    // A redirect re-resolves and re-pins, rather than reusing the first answer.
+    clearSkillPackageContentCache();
+    const resolved: string[] = [];
+    const repinned: string[] = [];
+    await readSkillPackageContent(
+      { sourceUrl: "https://skill-pin.example.invalid/skill.zip" },
+      {
+        resolveHost: async (hostname) => {
+          resolved.push(hostname);
+          return [{ address: hostname === "cdn2.example.invalid" ? "203.0.113.11" : "203.0.113.10" }];
+        },
+        pinnedRequest: async (url, pinned) => {
+          repinned.push(pinned.address);
+          if (repinned.length === 1) {
+            return new Response(null, {
+              status: 302,
+              headers: { location: "https://cdn2.example.invalid/skill.zip" },
+            });
+          }
+          return new Response(new Uint8Array(archive), { status: 200 });
+        },
+      },
+    );
+    expect(resolved).toEqual(["skill-pin.example.invalid", "cdn2.example.invalid"]);
+    expect(repinned).toEqual(["203.0.113.10", "203.0.113.11"]);
+  });
+
   it("refuses a literal private host without fetching it", async () => {
     let calls = 0;
     const fetchImpl = (async () => {
@@ -292,6 +397,7 @@ describe("the download's address guard", () => {
   });
 
   it("refuses localhost and a name that resolves to a private address", async () => {
+    clearSkillPackageContentCache();
     let calls = 0;
     const fetchImpl = (async () => {
       calls += 1;

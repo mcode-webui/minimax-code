@@ -178,19 +178,22 @@ export function PluginManagementList({
                 )}
               </PluginRowIcon>
               <PluginRowCopy>
-                <h2>{read(item, "displayName", "display_name") || name}</h2>
+                <h2>
+                  {onOpenDetail && (area === "plugins" || area === "skills") ? (
+                    <button
+                      type="button"
+                      className="webui-plugin-row-open"
+                      data-testid="plugin-open-detail"
+                      onClick={() => onOpenDetail(row)}
+                    >
+                      {read(item, "displayName", "display_name") || name}
+                    </button>
+                  ) : (
+                    read(item, "displayName", "display_name") || name
+                  )}
+                </h2>
                 <p>{row.description || read(item, "transport")}</p>
               </PluginRowCopy>
-              {onOpenDetail && (area === "plugins" || area === "skills") ? (
-                <WebuiButton
-                  variant="quiet-secondary"
-                  size="compact"
-                  className="webui-plugin-open-detail"
-                  onClick={() => onOpenDetail(row)}
-                >
-                  详情
-                </WebuiButton>
-              ) : null}
               {area === "apps" ? (
                 <span className="text-text_default_tertiary">
                   {row.appStatus}

@@ -106,6 +106,7 @@ export function PluginDetailDialog({
       open={open}
       loading={loading}
       width="wide"
+      widthPx={687}
       portalTarget={portalTarget}
       dismissOnEscape
       onClose={onClose}
@@ -263,12 +264,22 @@ export function PluginDetailDialog({
                       )}
                     </span>
                     <span className="webui-plugin-detail-row-name">{app.displayName}</span>
-                    <span
+                    {/*
+                      The reference's App row ends in a 32px rounded control. This
+                      one is the same control in the same place and is disabled:
+                      connecting a provider is the Apps surface's command, and a
+                      button here would offer an action this dialog cannot perform.
+                    */}
+                    <button
+                      type="button"
                       className="webui-plugin-detail-status"
                       data-app-status={app.status ?? "unknown"}
+                      disabled
+                      aria-disabled="true"
+                      title="连接与断开在「应用」页处理"
                     >
                       {app.statusLabel}
-                    </span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -398,23 +409,6 @@ export function PluginDetailDialog({
                   这个 Mini App 没有声明额外权限
                 </p>
               )}
-            </section>
-          ) : null}
-
-          {detail.exampleQueries.length > 0 ? (
-            <section
-              className="webui-plugin-detail-section"
-              aria-label="示例问题"
-              data-testid="plugin-detail-examples"
-            >
-              <h3 className="webui-plugin-detail-section-title">示例问题</h3>
-              <ul className="webui-plugin-detail-rows">
-                {detail.exampleQueries.map((example) => (
-                  <li className="webui-plugin-detail-row" key={example}>
-                    <span className="webui-plugin-detail-row-name">{example}</span>
-                  </li>
-                ))}
-              </ul>
             </section>
           ) : null}
 

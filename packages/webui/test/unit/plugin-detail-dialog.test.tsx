@@ -74,14 +74,7 @@ describe("the plugin detail dialog", () => {
   });
 
   it("omits a section whose row list is empty", () => {
-    for (const section of [
-      "apps",
-      "skills",
-      "mcpServers",
-      "agents",
-      "showcase",
-      "exampleQueries",
-    ]) {
+    for (const section of ["apps", "skills", "mcpServers", "agents", "showcase"]) {
       expect(dialog, `${section} is not length-guarded`).toContain(
         `detail.${section}.length > 0`,
       );
@@ -90,9 +83,20 @@ describe("the plugin detail dialog", () => {
     expect(dialog).toContain("detail.miniapp && onSetPermission");
   });
 
-  it("shows the hook count and the example questions the detail carries", () => {
+  it("shows the hook count and no example-question section the reference lacks", () => {
     expect(dialog).toContain("detail.hookCount > 0");
-    expect(dialog).toContain("plugin-detail-examples");
+    // The reference's detail has no 示例问题 section: `exampleQueries` is the
+    // prompt source for 试用, not a section repeated under the showcase.
+    expect(dialog).not.toContain("plugin-detail-examples");
+  });
+
+  it("matches the reference geometry: 687 wide, 44 rows, a 32px App control", () => {
+    expect(dialog).toContain("widthPx={687}");
+    // The App row's control is the reference's 32px rounded button, disabled
+    // because connecting belongs to the Apps surface.
+    expect(dialog).toContain("data-app-status");
+    expect(dialog).toContain("disabled");
+    expect(dialog).toContain("连接与断开在「应用」页处理");
   });
 
   it("dispatches the post-install action by its kind", () => {

@@ -868,8 +868,21 @@
 
   /* ---------------------------------------------------------------- detail */
 
-  .webui-plugin-open-detail {
-    flex: none;
+  /* The entry's name as the control: it looks like the heading it is, and only
+   * the pointer and the focus ring say it opens something. */
+  .webui-plugin-row-open {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .webui-plugin-row-open:hover {
+    text-decoration: underline;
   }
 
   .webui-plugin-detail-title {
@@ -938,11 +951,15 @@
     align-items: center;
     padding: var(--spacing_24) var(--spacing_20);
     border-radius: var(--radius_12);
-    /* The reference band is a brand gradient. WebUI has no gradient token, so
-     * the two stops are the product's own blue ramp — the same substitution the
-     * other ported surfaces make for a Desktop-only color, declared rather than
-     * invented. */
-    background: linear-gradient(135deg, var(--blue_200) 0%, var(--blue_400) 100%);
+    /* The reference band is a brand gradient: pale cyan into the product blue.
+     * WebUI has no gradient token, so the two stops are the product's own blue
+     * ramp, with the light end mixed toward white to match the reference's pale
+     * top — declared rather than copied as a literal colour. */
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--blue_200) 55%, white) 0%,
+      var(--blue_400) 100%
+    );
   }
 
   /* 44 tall, as the reference's case pills measure. */
@@ -1008,12 +1025,13 @@
     list-style: none;
   }
 
-  /* 44 tall: a 24px icon, a 20px line and 10px above and below. */
+  /* 44 tall: the reference's row height, which a 32px control also fits inside. */
   .webui-plugin-detail-row {
     display: flex;
+    min-height: 44px;
     align-items: center;
     gap: var(--spacing_12);
-    padding: 10px var(--spacing_12);
+    padding: 6px var(--spacing_12);
     border-radius: var(--radius_8);
     background: var(--bg_grouped_tertiary);
   }
@@ -1069,14 +1087,29 @@
     text-align: start;
   }
 
+  /* The reference's App row control: 32 tall, rounded, on the row's own fill. */
   .webui-plugin-detail-status {
+    display: inline-flex;
+    min-width: 72px;
+    height: 32px;
     flex: none;
-    padding: var(--spacing_2) var(--spacing_8);
+    align-items: center;
+    justify-content: center;
+    padding: 0 var(--spacing_12);
+    border: 1px solid var(--border_default);
     border-radius: var(--radius_8);
-    background: var(--bg_default_primary);
-    color: var(--text_default_tertiary);
+    background: var(--bg_grouped_secondary);
+    color: var(--text_default_secondary);
+    font: inherit;
     font-size: var(--size_12);
     line-height: var(--line_height_16);
+  }
+
+  .webui-plugin-detail-status:disabled {
+    /* It is disabled because the command belongs elsewhere, not because it is
+     * unavailable: the label keeps the reference's contrast. */
+    cursor: default;
+    opacity: 1;
   }
 
   .webui-plugin-detail-meta {
@@ -1133,7 +1166,13 @@
     flex: 1 1 auto;
   }
 
-  .webui-dialog-actions > .webui-mavis-button:not(.webui-plugin-detail-primary) {
+  /* The reference's footer action is 48 tall; the shell's dialog recipe is 37, so
+   * the height is set on this business's own class rather than on the shell's. */
+  .webui-dialog-footer > .webui-plugin-detail-primary {
+    height: 48px;
+  }
+
+  .webui-dialog-footer > .webui-mavis-button:not(.webui-plugin-detail-primary) {
     flex: none;
     white-space: nowrap;
   }
@@ -1146,14 +1185,25 @@
     gap: var(--spacing_16);
   }
 
+  /* `max-content` for the term: the reference shows 「作者」 whole, and an `auto`
+   * track let the column shrink to one glyph under the dialog's content width. */
   .webui-plugin-skill-meta {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: max-content 1fr;
+    align-items: baseline;
     gap: var(--spacing_4) var(--spacing_12);
     margin: 0;
     color: var(--text_default_tertiary);
     font-size: var(--size_12);
     line-height: var(--line_height_16);
+  }
+
+  .webui-plugin-skill-meta dt {
+    white-space: nowrap;
+  }
+
+  .webui-plugin-skill-meta-path {
+    overflow-wrap: anywhere;
   }
 
   .webui-plugin-skill-meta dd {

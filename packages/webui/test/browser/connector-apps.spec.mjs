@@ -259,6 +259,7 @@ test("connecting an OAuth app opens the server-issued URL and polls to connected
   await expect(apps.getByTestId("connector-app-status")).toContainText("已连接", {
     timeout: 10_000,
   });
+  await capture(page, "connector-app-connected");
   const start = await page.evaluate(() =>
     window.__fixture.requests.filter(
       (request) => request.operation === "connectorApps" && request.body?.action === "connect",
@@ -328,6 +329,7 @@ test("a credential provider asks for its fields and connects without keeping the
     .click();
   const dialog = page.getByTestId("connector-credential-dialog");
   await expect(dialog).toBeVisible();
+  await capture(page, "connector-credential-dialog");
   await dialog.getByTestId("connector-credential-field-GITLAB_API_URL").fill("https://gitlab.example.com/team");
   await dialog.getByTestId("connector-credential-field-TOKEN").fill("synthetic-token-value");
   await dialog.getByRole("button", { name: "提交连接" }).click();

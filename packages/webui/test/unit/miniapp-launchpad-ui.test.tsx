@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { MiniAppLaunchpadSection } from "../../src/client/features/miniapp/ui/MiniAppLaunchpad.public.js";
 import { WebuiPortSlicesProvider } from "../../src/client/bindings/port-slices-context.js";
+import { webuiMiniAppPublishUrl } from "../../src/shared/miniapp-links.js";
 import type { WebuiPortSlices } from "../../src/client/application/port-slices.js";
 
 const command = async () => undefined as never;
@@ -19,6 +20,20 @@ const command = async () => undefined as never;
 function slices(miniapp: Record<string, unknown>): WebuiPortSlices {
   return { miniapp } as unknown as WebuiPortSlices;
 }
+
+describe("the Mini App publish link", () => {
+  it("uses the agent site of the account's region, not one global URL", () => {
+    expect(webuiMiniAppPublishUrl(undefined)).toBe(
+      "https://agent.minimax.cn/docs/code/agents/miniapp-overview",
+    );
+    expect(webuiMiniAppPublishUrl("cn")).toBe(
+      "https://agent.minimax.cn/docs/code/agents/miniapp-overview",
+    );
+    expect(webuiMiniAppPublishUrl("en")).toBe(
+      "https://agent.minimax.io/docs/code/agents/miniapp-overview",
+    );
+  });
+});
 
 describe("the Launchpad section", () => {
   it("renders the creation entry when the host exposes the commands", () => {

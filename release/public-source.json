@@ -6141,6 +6141,7 @@
     "packages/webui/src/shared/design/tools.d.mts",
     "packages/webui/src/shared/design/tools.mjs",
     "packages/webui/src/shared/envelope.ts",
+    "packages/webui/src/shared/miniapp-links.ts",
     "packages/webui/src/shared/operation-codecs.ts",
     "packages/webui/src/shared/operation-names.ts",
     "packages/webui/src/shared/plugin-management.ts",

@@ -5,7 +5,10 @@
 // the catalogue uses; a host without the Launchpad simply renders nothing.
 import { useEffect, useState, useSyncExternalStore, type ReactElement } from "react";
 
-import { useWebuiMiniAppLaunchpad } from "../bindings/use-miniapp-launchpad.js";
+import {
+  useWebuiMiniAppLaunchpad,
+  useWebuiMiniAppPublishUrl,
+} from "../bindings/use-miniapp-launchpad.js";
 import {
   getLaunchpadRevision,
   subscribeLaunchpadRevision,
@@ -18,9 +21,6 @@ import type {
 } from "../../../../shared/contracts/miniapp-launchpad.js";
 
 const POLL_MS = 5_000;
-
-/** Desktop's confirmed external publish page for Mini Apps (create menu → publish). */
-const PUBLISH_URL = "https://agent-plugins.org/specification";
 
 const STATUS_TEXT: Record<WebuiMiniAppCreationSummary["status"], string> = {
   building: "创建中",
@@ -39,6 +39,7 @@ const STATUS_TEXT: Record<WebuiMiniAppCreationSummary["status"], string> = {
  */
 export function MiniAppLaunchpadSection(): ReactElement | null {
   const launchpad = useWebuiMiniAppLaunchpad();
+  const publishUrl = useWebuiMiniAppPublishUrl();
   const available = launchpad !== undefined;
 
   const [open, setOpen] = useState(false);
@@ -134,7 +135,7 @@ export function MiniAppLaunchpadSection(): ReactElement | null {
           size="compact"
           data-testid="miniapp-launchpad-publish"
           onClick={() => {
-            void window.open(PUBLISH_URL, "_blank", "noopener,noreferrer");
+            void window.open(publishUrl, "_blank", "noopener,noreferrer");
           }}
         >
           发布 Mini App

@@ -85,6 +85,7 @@ import { WebuiPortSlicesProvider } from "../bindings/port-slices-context.js";
 import { WebuiSshOwnerProvider } from "../bindings/ssh-owner-context.js";
 import { WebuiRemoteControlOwnerProvider } from "../bindings/remote-control-owner-context.js";
 import { createPortal } from "react-dom";
+import { getPluginPreparationReadiness } from "@mavis/shared/questionnaire";
 import { SettingsModal } from "../features/settings/ui/SettingsModal.public.js";
 import { RemoteControlPairingDialogHost } from "../features/remote-control/ui/RemoteControlPanel.public.js";
 import { WebuiApplicationProvider } from "../bindings/application-context.js";
@@ -1324,6 +1325,18 @@ export function WebuiClientFoundationApp(
                       .dismissPluginRecommendation({ pluginName })
                       .then(() => undefined)
                   }
+                  onCheckPluginReadiness={async (pluginName, requiredApps) => {
+                    const response = (await pluginWorkflows.getMarketplacePlugin({
+                      pluginName,
+                      // InstalledPluginSource.OFFICIAL
+                      source: 1,
+                    })) as {
+                      plugin?: Parameters<typeof getPluginPreparationReadiness>[0];
+                    };
+                    return response.plugin
+                      ? getPluginPreparationReadiness(response.plugin, requiredApps)
+                      : "unknown";
+                  }}
                   onSessionCreated={handleSessionCreatedViewEffect}
                 /></WebuiZoneBoundary></Composer>
                 {selectedSessionId && loadMessages ? <Transcript><WebuiZoneBoundary

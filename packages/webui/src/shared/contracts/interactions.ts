@@ -50,6 +50,14 @@ export interface WebuiQuestionnaireStep {
   readonly required: boolean;
 }
 
+/** Readiness of an inline Plugin recommendation card, mirrored from the runtime. */
+export type WebuiPluginPreparationReadiness =
+  | "needs-install"
+  | "needs-enable"
+  | "needs-app-connection"
+  | "ready"
+  | "unknown";
+
 export interface WebuiQuestionnaireRequest {
   readonly schemaVersion: number;
   readonly id: string;

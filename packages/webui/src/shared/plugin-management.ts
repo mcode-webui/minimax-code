@@ -1,6 +1,7 @@
 export type WebuiPluginManagementAction =
   | "listApps"
   | "listMarketplacePlugins"
+  | "getMarketplacePlugin"
   | "listInstalledPlugins"
   | "previewGithubPlugin"
   | "importGithubPlugin"

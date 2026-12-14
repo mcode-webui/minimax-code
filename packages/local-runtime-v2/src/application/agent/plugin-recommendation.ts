@@ -81,6 +81,8 @@ export function createPluginRecommendationExtension(
   options: PluginRecommendationExtensionOptions,
 ): AgentExtension {
   const enabled = (): boolean => options.config()?.pluginRecommendation?.enabled !== false;
+  // Desktop's server-side cap: at most two distinct cards per Turn.
+  const cardsByTurn = new Map<string, Set<string>>();
   const dismissed = (): Set<string> =>
     new Set(options.config()?.pluginRecommendation?.dismissedPlugins ?? []);
 
@@ -160,6 +162,14 @@ export function createPluginRecommendationExtension(
         toolCallId?: string;
         agentName?: string;
       };
+      const turnCards = cardsByTurn.get(turnContext.turnId) ?? new Set<string>();
+      if (!turnCards.has(pluginName) && turnCards.size >= MAX_CARDS_PER_TURN) {
+        return toolText(REQUEST_TOOL, {
+          card: 'not_created',
+          reason: 'turn_limit',
+          message: 'At most two plugin cards can be offered in one reply.',
+        });
+      }
       const pending = await readPendingPreparation(questionnaires, {
         sessionId: turnContext.sessionId,
         agentName: turnContext.agentName ?? 'mavis',
@@ -197,9 +207,12 @@ export function createPluginRecommendationExtension(
         ...(turnContext.toolCallId ? { callId: turnContext.toolCallId } : {}),
         pluginName,
         reason,
+        readiness,
         ...(input.required_apps ? { requiredApps: input.required_apps } : {}),
         title: `安装 ${detail.summary.displayName ?? pluginName}`,
       });
+      turnCards.add(pluginName);
+      cardsByTurn.set(turnContext.turnId, turnCards);
       return toolText(REQUEST_TOOL, {
         card: 'created',
         plugin_name: pluginName,

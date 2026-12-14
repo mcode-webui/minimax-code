@@ -17,6 +17,8 @@ import type {
   ListEnabledPluginsResult as ListEnabledPluginsResp,
   ListInstalledPluginsInput as ListInstalledPluginsReq,
   ListInstalledPluginsResult as ListInstalledPluginsResp,
+  GetMarketplacePluginInput as GetMarketplacePluginReq,
+  GetMarketplacePluginResult as GetMarketplacePluginResp,
   ListMarketplacePluginsInput as ListMarketplacePluginsReq,
   ListMarketplacePluginsResult as ListMarketplacePluginsResp,
   PreviewGithubPluginInput as PreviewGithubPluginReq,
@@ -209,6 +211,9 @@ export interface LocalRuntimeApplication {
     listMarketplacePlugins(
       req: ListMarketplacePluginsReq,
     ): Promise<ListMarketplacePluginsResp>;
+    getMarketplacePlugin(
+      req: GetMarketplacePluginReq,
+    ): Promise<GetMarketplacePluginResp>;
     listInstalledPlugins(
       req: ListInstalledPluginsReq,
     ): Promise<ListInstalledPluginsResp>;

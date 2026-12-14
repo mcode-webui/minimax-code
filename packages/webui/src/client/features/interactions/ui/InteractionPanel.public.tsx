@@ -10,6 +10,7 @@ import {
 } from "../projection/questionnaire-state.js";
 import { WebuiPlanSurface } from "./PlanModeCards.js";
 import { WebuiPluginPreparationCard } from "./PluginPreparationCard.js";
+import type { WebuiPluginPreparationReadiness } from "../../../../shared/contracts/interactions.js";
 import { useWebuiToastError } from "../../../ui/toast.js";
 import type {
   WebuiPendingPermission,
@@ -31,6 +32,7 @@ export function WebuiInteractionPanel({
   interactionError,
   onOpenPluginManagement,
   onDismissPluginRecommendation,
+  onCheckPluginReadiness,
 }: {
   readonly sessionId: string;
   readonly permissions: readonly WebuiPendingPermission[];
@@ -47,6 +49,10 @@ export function WebuiInteractionPanel({
   readonly interactionError?: string;
   readonly onOpenPluginManagement?: (area: "plugins" | "skills") => void;
   readonly onDismissPluginRecommendation?: (pluginName: string) => Promise<void>;
+  readonly onCheckPluginReadiness?: (
+    pluginName: string,
+    requiredApps?: readonly string[],
+  ) => Promise<WebuiPluginPreparationReadiness>;
 }): ReactElement {
   const [selections, setSelections] = useState<
     Readonly<Record<string, readonly string[]>>
@@ -243,6 +249,9 @@ export function WebuiInteractionPanel({
             : {})}
           {...(onDismissPluginRecommendation
             ? { onDismissPlugin: onDismissPluginRecommendation }
+            : {})}
+          {...(onCheckPluginReadiness
+            ? { onCheckReadiness: onCheckPluginReadiness }
             : {})}
         />
       ) : null}

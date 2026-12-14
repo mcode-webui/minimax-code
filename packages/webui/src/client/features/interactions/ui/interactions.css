@@ -176,6 +176,12 @@
     justify-content: flex-end;
   }
 
+  .webui-plugin-preparation-hint {
+    margin: 0;
+    font-size: var(--size_13);
+    color: var(--text_default_secondary);
+  }
+
   .webui-plugin-preparation-error {
     font-size: var(--size_13);
     color: var(--text_status_error);

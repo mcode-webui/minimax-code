@@ -8,6 +8,7 @@ import type { LocalRuntimeApplication } from "./session/process-local-applicatio
 export type CliPluginManagementAction =
   | "listApps"
   | "listMarketplacePlugins"
+  | "getMarketplacePlugin"
   | "listInstalledPlugins"
   | "previewGithubPlugin"
   | "importGithubPlugin"
@@ -96,6 +97,10 @@ const queryFields = {
 } as const;
 const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   listApps: {},
+  getMarketplacePlugin: {
+    required: { pluginName: "string" },
+    optional: { source: "number", marketplace: "string" },
+  },
   listMarketplacePlugins: {
     optional: {
       ...queryFields,
@@ -311,6 +316,16 @@ async function pluginManagement(
         },
       });
     }
+    case "getMarketplacePlugin":
+      return options.application.plugins.getMarketplacePlugin({
+        pluginName: required("pluginName"),
+        ...(pluginSource(input) !== undefined
+          ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
+      });
     case "installPlugin":
       return options.application.plugins.installPlugin({
         pluginName: required("pluginName"),

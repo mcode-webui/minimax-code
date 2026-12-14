@@ -61,7 +61,9 @@ function harness(options: {
           },
         ],
       }),
-      getMarketplacePlugin: async () => ({ plugin: options.plugin ?? detail('feishu') }),
+      getMarketplacePlugin: async (request: { pluginName: string }) => ({
+        plugin: options.plugin ?? detail(request.pluginName),
+      }),
     }),
     questionnaires: () => ({
       getPending: async () => options.pending ?? null,
@@ -145,5 +147,68 @@ describe('plugin recommendation extension', () => {
   it('does not register recommendation tools while the setting is off', () => {
     const { tools } = harness({ recommendation: { enabled: false } });
     expect(tools).toHaveLength(0);
+  });
+});
+
+describe("plugin recommendation per-turn cap", () => {
+  it("offers at most two distinct cards per turn and resets on the next turn", async () => {
+    const { tools, beginPluginPreparation } = harness({});
+    const request = tools.find((tool) => tool.def.name === "request_plugin")!;
+    const call = (turnId: string, pluginName: string) =>
+      request.impl.execute({ ...context, turnId }, { plugin_name: pluginName, reason: "r" });
+
+    await call("turn-1", "feishu");
+    await call("turn-1", "notion");
+    const third = await call("turn-1", "github");
+
+    expect(JSON.parse(String(third.text))).toMatchObject({
+      card: "not_created",
+      reason: "turn_limit",
+    });
+    expect(beginPluginPreparation).toHaveBeenCalledTimes(2);
+
+    await call("turn-2", "github");
+    expect(beginPluginPreparation).toHaveBeenCalledTimes(3);
+  });
+});
+
+
+describe("plugin recommendation app readiness", () => {
+  it("creates a card when a required app is not connected", async () => {
+    const plugin = detail("feishu", { installExists: true, enabled: true });
+    plugin.apps = [{ provider: "feishu", status: "needs_auth" } as never];
+    const { tools, beginPluginPreparation } = harness({ plugin });
+    const request = tools.find((tool) => tool.def.name === "request_plugin")!;
+
+    const result = await request.impl.execute(context, {
+      plugin_name: "feishu",
+      reason: "r",
+      required_apps: ["feishu"],
+    });
+
+    expect(JSON.parse(String(result.text))).toMatchObject({
+      card: "created",
+      readiness: "needs-app-connection",
+    });
+    expect(beginPluginPreparation).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not create a card when every required app is connected", async () => {
+    const plugin = detail("feishu", { installExists: true, enabled: true });
+    plugin.apps = [{ provider: "feishu", status: "connected" } as never];
+    const { tools, beginPluginPreparation } = harness({ plugin });
+    const request = tools.find((tool) => tool.def.name === "request_plugin")!;
+
+    const result = await request.impl.execute(context, {
+      plugin_name: "feishu",
+      reason: "r",
+      required_apps: ["feishu"],
+    });
+
+    expect(JSON.parse(String(result.text))).toMatchObject({
+      card: "not_needed",
+      readiness: "ready",
+    });
+    expect(beginPluginPreparation).not.toHaveBeenCalled();
   });
 });

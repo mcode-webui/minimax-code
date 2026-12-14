@@ -182,6 +182,8 @@ export interface PluginPreparationRequest {
   reason: string;
   /** App providers the task needs; omitted means every app of the plugin. */
   requiredApps?: string[];
+  /** Server-projected readiness at creation; the card re-checks before continue. */
+  readiness?: PluginPreparationReadiness;
   /** Server-projected from the row status; never model-authored or stored. */
   outcome?: 'ready' | 'declined';
 }

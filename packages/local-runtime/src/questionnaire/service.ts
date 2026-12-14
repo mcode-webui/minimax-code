@@ -102,12 +102,14 @@ export class LocalQuestionnaireService extends GoalQuestionnaireService {
     readonly pluginName: string;
     readonly reason: string;
     readonly requiredApps?: readonly string[];
+    readonly readiness?: PluginPreparationRequest['readiness'];
     readonly title?: string;
   }): Promise<BeginQuestionnaireResult> {
     const request: PluginPreparationRequest = {
       pluginName: input.pluginName,
       reason: input.reason,
       ...(input.requiredApps ? { requiredApps: [...input.requiredApps] } : {}),
+      ...(input.readiness ? { readiness: input.readiness } : {}),
     };
     const toolInput = pluginPreparationToolInput({
       title: input.title ?? `安装 ${input.pluginName}`,

@@ -196,6 +196,7 @@ export function WebuiComposer({
   workspaceDir,
   onOpenPluginManagement,
   onDismissPluginRecommendation,
+  onCheckPluginReadiness,
   seedAttachment,
 }: {
   readonly sessionId?: string;
@@ -255,6 +256,10 @@ export function WebuiComposer({
   readonly workspaceDir?: string;
   readonly onOpenPluginManagement?: (area: "plugins" | "skills") => void;
   readonly onDismissPluginRecommendation?: (pluginName: string) => Promise<void>;
+  readonly onCheckPluginReadiness?: (
+    pluginName: string,
+    requiredApps?: readonly string[],
+  ) => Promise<import("../../../../shared/contracts/interactions.js").WebuiPluginPreparationReadiness>;
 }): ReactElement {
 
   const { dom } = useWebuiBrowserCapabilities();
@@ -838,6 +843,9 @@ export function WebuiComposer({
             : {})}
           {...(onDismissPluginRecommendation
             ? { onDismissPluginRecommendation }
+            : {})}
+          {...(onCheckPluginReadiness
+            ? { onCheckPluginReadiness }
             : {})}
         />
       ) : null}

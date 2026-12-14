@@ -11,6 +11,7 @@ const ACTIONS = new Set<WebuiPluginManagementRequest["action"]>([
   "previewGithubPlugin",
   "importGithubPlugin",
   "listMarketplacePlugins",
+  "getMarketplacePlugin",
   "listInstalledPlugins",
   "installPlugin",
   "uninstallPlugin",
@@ -69,6 +70,10 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
     listApps: {},
     previewGithubPlugin: { required: { url: "string" } },
     importGithubPlugin: { required: { source: "object" } },
+    getMarketplacePlugin: {
+      required: { pluginName: "string" },
+      optional: { source: "number", marketplace: "string" },
+    },
     listMarketplacePlugins: {
       optional: {
         ...queryFields,

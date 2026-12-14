@@ -520,6 +520,7 @@
       "packages/webui/test/unit/personalization-settings.test.tsx",
       "packages/webui/test/unit/plugin-action-inventory.test.ts",
       "packages/webui/test/unit/plugin-dialog-hosting.test.ts",
+      "packages/webui/test/unit/plugin-preparation-projection.test.ts",
       "packages/webui/test/unit/plugin-preparation-card.test.tsx",
       "packages/webui/test/unit/plugin-market-catalogue.test.tsx",
       "packages/webui/test/unit/marketplace-links.test.ts",

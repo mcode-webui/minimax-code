@@ -199,7 +199,7 @@ export function PluginManagementList({
                   {row.appStatus}
                 </span>
               ) : null}
-              <PluginRowActions>
+              <PluginRowActions className="webui-plugin-row-action">
                 <ToggleSwitch
                   checked={isOn}
                   label={`启用 ${name}`}

@@ -83,11 +83,15 @@ describe("the plugin detail dialog", () => {
     expect(dialog).toContain("detail.miniapp && onSetPermission");
   });
 
-  it("shows the hook count and no example-question section the reference lacks", () => {
+  it("names the sections the reference names, and shows 案例 only without a band", () => {
     expect(dialog).toContain("detail.hookCount > 0");
-    // The reference's detail has no 示例问题 section: `exampleQueries` is the
-    // prompt source for 试用, not a section repeated under the showcase.
-    expect(dialog).not.toContain("plugin-detail-examples");
+    // Desktop's own copy for these sections: 应用 / MCP / 技能 / 子 Agent / 案例.
+    expect(dialog).toContain("子 Agent");
+    expect(dialog).toContain("MCP {detail.mcpServers.length}");
+    // 案例 is Desktop's section too, but the case band already shows the prompts,
+    // so the list section renders only when there is no band.
+    expect(dialog).toContain("detail.showcase.length === 0 && detail.exampleQueries.length > 0");
+    expect(dialog).toContain('data-testid="plugin-detail-examples"');
   });
 
   it("matches the reference geometry: 687 wide, 44 rows, a 32px App control", () => {
@@ -112,10 +116,24 @@ describe("the plugin detail dialog", () => {
     expect(dialog).toContain("aria-disabled");
   });
 
-  it("states a failed read with a retry, and an empty answer differently", () => {
-    expect(dialog).toContain("<FeedbackError message={error} />");
+  it("states a failed read with Desktop's copy and a retry", () => {
+    expect(dialog).toContain("插件详情加载失败");
     expect(dialog).toContain("重试");
     expect(dialog).toContain("该插件暂无详情");
+  });
+
+  it("keeps a failed 试用 in the dialog, as Desktop's try_failed does", () => {
+    expect(dialog).toContain("插件准备失败，请重试");
+    expect(dialog).toContain('data-testid="plugin-detail-trial-error"');
+    // The dialog closes only once the conversation actually started.
+    expect(catalogue).toContain("() => closePluginDetail()");
+  });
+
+  it("uses Desktop's permission section title and applies switches without a restart", () => {
+    expect(dialog).toContain("轻应用权限");
+    expect(catalogue).toContain("修改立即生效，无需重启");
+    expect(catalogue).toContain("发起 Agent 任务");
+    expect(catalogue).toContain("使用麦克风");
   });
 });
 

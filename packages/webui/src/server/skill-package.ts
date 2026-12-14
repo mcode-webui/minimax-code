@@ -25,7 +25,7 @@
 // empty preview.
 
 import { lookup } from "node:dns/promises";
-import { request as httpsRequest } from "node:https";
+import { request as nodeHttpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { createRequire } from "node:module";
 import { Readable } from "node:stream";
@@ -57,8 +57,9 @@ export class SkillPackageContentError extends Error {
   constructor(
     readonly code: SkillPackageContentFailureCode,
     message: string,
+    options?: { readonly cause?: unknown } | Error,
   ) {
-    super(message);
+    super(message, options as ErrorOptions | undefined);
     this.name = "SkillPackageContentError";
   }
 }
@@ -67,6 +68,9 @@ export class SkillPackageContentError extends Error {
 export type SkillPackageAddressLookup = (
   hostname: string,
 ) => Promise<readonly { readonly address: string }[]>;
+
+/** `node:https`'s request function, narrowed to what this module passes it. */
+export type HttpsRequestFn = typeof nodeHttpsRequest;
 
 /** The one address a hop is allowed to connect to, pinned after validation. */
 export interface PinnedAddress {
@@ -94,6 +98,14 @@ export interface SkillPackageContentDeps {
   readonly resolveHost?: SkillPackageAddressLookup;
   /** Injected so a test can watch the pinned address a hop receives. */
   readonly pinnedRequest?: SkillPackageHopRequest;
+  /**
+   * Injected so a test can drive the production transport itself.
+   *
+   * `pinnedHttpsRequest` is the one path no fake can stand in for — its lookup
+   * contract is what makes the address binding real — so it takes the request
+   * function as a seam and a test supplies one that records what it was given.
+   */
+  readonly httpsRequest?: HttpsRequestFn;
   readonly timeoutMs?: number;
   readonly maxBytes?: number;
 }
@@ -200,6 +212,7 @@ async function fetchAndExtractOnce(
     const response = await fetchFollowingRedirects(url, {
       fetchImpl: deps.fetchImpl,
       pinnedRequest: deps.pinnedRequest,
+      httpsRequest: deps.httpsRequest,
       resolveHost,
       signal: controller.signal,
     });
@@ -229,6 +242,7 @@ async function fetchFollowingRedirects(
   deps: {
     readonly fetchImpl: typeof fetch | undefined;
     readonly pinnedRequest: SkillPackageHopRequest | undefined;
+    readonly httpsRequest: HttpsRequestFn | undefined;
     readonly resolveHost: SkillPackageAddressLookup;
     readonly signal: AbortSignal;
   },
@@ -240,21 +254,28 @@ async function fetchFollowingRedirects(
     deps.pinnedRequest ??
     (deps.fetchImpl
       ? (target, _pinned, signal) => deps.fetchImpl!(target, { signal, redirect: "manual" })
-      : pinnedHttpsRequest);
+      : (target, pinned, signal) =>
+          pinnedHttpsRequest(target, pinned, signal, deps.httpsRequest ?? nodeHttpsRequest));
   for (let hopIndex = 0; hopIndex <= SKILL_PACKAGE_MAX_REDIRECTS; hopIndex += 1) {
     const pinned = await assertPublicHost(current, deps.resolveHost);
     let response: Response;
     try {
       response = await hop(current, pinned, deps.signal);
-    } catch {
+    } catch (cause) {
+      // The refusal stays generic for the client, while the cause stays attached
+      // for this process's diagnostics.
       throw new SkillPackageContentError(
         deps.signal.aborted ? "REQUEST_TIMEOUT" : "FETCH_FAILED",
         deps.signal.aborted
           ? "Skill package download timed out."
           : "Skill package download failed.",
+        { cause },
       );
     }
     if (response.status >= 300 && response.status < 400) {
+      // The body of a redirect is of no interest and would otherwise hold the
+      // socket open until the timeout.
+      await response.body?.cancel().catch(() => undefined);
       const location = response.headers.get("location");
       if (!location) {
         throw new SkillPackageContentError(
@@ -359,16 +380,31 @@ async function pinnedHttpsRequest(
   url: URL,
   pinned: PinnedAddress,
   signal: AbortSignal,
+  httpsRequest: HttpsRequestFn,
 ): Promise<Response> {
+  // `url.hostname` keeps an IPv6 literal's brackets; SNI and certificate
+  // matching take the bare address.
+  const servername = url.hostname.replace(/^\[|\]$/gu, "");
   return new Promise<Response>((resolve, reject) => {
     const request = httpsRequest(
       url,
       {
         method: "GET",
         signal,
-        servername: url.hostname,
+        servername,
         headers: { host: url.host, "user-agent": "mcode-webui-skill-package" },
-        lookup: (_hostname, _options, callback) => {
+        // A dedicated connection: a keep-alive socket from the shared agent could
+        // already be bound to another address, which would defeat the pinning.
+        agent: false,
+        // Node asks with `{ all: true }` and expects an array; the single-answer
+        // form is kept for callers that ask the other way. Returning the string
+        // form for an `all` question is `ERR_INVALID_IP_ADDRESS`, which is how the
+        // production path used to fail on every real download.
+        lookup: (_hostname, options, callback) => {
+          if (options && typeof options === "object" && (options as { all?: boolean }).all) {
+            callback(null, [{ address: pinned.address, family: pinned.family }]);
+            return;
+          }
           callback(null, pinned.address, pinned.family);
         },
       },

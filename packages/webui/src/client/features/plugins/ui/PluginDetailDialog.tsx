@@ -56,6 +56,7 @@ export interface PluginDetailDialogProps {
   readonly permissions?: readonly WebuiPluginPermissionRow[];
   readonly permissionsLoading?: boolean;
   readonly permissionsError?: string;
+  readonly permissionsApplyHint?: string;
   readonly onReloadPermissions?: (() => void) | undefined;
   readonly onInstall: () => void;
   /** Reinstall, from the header's overflow menu, when the plugin is installed. */
@@ -69,6 +70,8 @@ export interface PluginDetailDialogProps {
   readonly onOpenSkill: (skill: WebuiPluginSkillRow) => void;
   readonly onSetPermission?: ((permission: string, enabled: boolean) => void) | undefined;
   readonly onRetry?: (() => void) | undefined;
+  /** A failed prepare, stated where the person was (Desktop's `detail.try_failed`). */
+  readonly trialError?: string;
   readonly onClose: () => void;
 }
 
@@ -81,6 +84,7 @@ export function PluginDetailDialog({
   permissions,
   permissionsLoading = false,
   permissionsError,
+  permissionsApplyHint,
   onReloadPermissions,
   onInstall,
   onReinstall,
@@ -91,6 +95,7 @@ export function PluginDetailDialog({
   onOpenSkill,
   onSetPermission,
   onRetry,
+  trialError,
   onClose,
 }: PluginDetailDialogProps): ReactElement {
   const headingId = useId();
@@ -196,9 +201,14 @@ export function PluginDetailDialog({
         ) : undefined
       }
     >
+      {trialError ? (
+        <div className="webui-plugin-detail-error" data-testid="plugin-detail-trial-error">
+          <FeedbackError message={`插件准备失败，请重试：${trialError}`} />
+        </div>
+      ) : null}
       {error ? (
         <div className="webui-plugin-detail-error">
-          <FeedbackError message={error} />
+          <FeedbackError message={`插件详情加载失败：${error}`} />
           {onRetry ? (
             <WebuiButton variant="secondary" size="compact" onClick={onRetry}>
               重试
@@ -321,7 +331,7 @@ export function PluginDetailDialog({
               data-testid="plugin-detail-mcp"
             >
               <h3 className="webui-plugin-detail-section-title">
-                MCP 服务 {detail.mcpServers.length}
+                MCP {detail.mcpServers.length}
               </h3>
               <ul className="webui-plugin-detail-rows">
                 {detail.mcpServers.map((server) => (
@@ -337,11 +347,11 @@ export function PluginDetailDialog({
           {detail.agents.length > 0 ? (
             <section
               className="webui-plugin-detail-section"
-              aria-label={`子代理 ${detail.agents.length}`}
+              aria-label={`子 Agent ${detail.agents.length}`}
               data-testid="plugin-detail-agents"
             >
               <h3 className="webui-plugin-detail-section-title">
-                子代理 {detail.agents.length}
+                子 Agent {detail.agents.length}
               </h3>
               <ul className="webui-plugin-detail-rows">
                 {detail.agents.map((agent) => (
@@ -365,16 +375,19 @@ export function PluginDetailDialog({
           {detail.miniapp && onSetPermission ? (
             <section
               className="webui-plugin-detail-section"
-              aria-label="Mini App 权限"
+              aria-label="轻应用权限"
               data-testid="plugin-detail-miniapp-permissions"
             >
-              <h3 className="webui-plugin-detail-section-title">Mini App 权限</h3>
+              <h3 className="webui-plugin-detail-section-title">轻应用权限</h3>
+              {permissionsApplyHint ? (
+                <p className="webui-plugin-detail-row-copy">{permissionsApplyHint}</p>
+              ) : null}
               {permissionsLoading ? (
                 <p className="webui-plugin-detail-row-copy">读取中…</p>
               ) : permissionsError ? (
                 <div className="webui-plugin-detail-error">
                   <p className="webui-plugin-detail-row-copy">
-                    无法读取这个 Mini App 的权限：{permissionsError}
+                    无法读取轻应用权限：{permissionsError}
                   </p>
                   {onReloadPermissions ? (
                     <WebuiButton
@@ -409,6 +422,28 @@ export function PluginDetailDialog({
                   这个 Mini App 没有声明额外权限
                 </p>
               )}
+            </section>
+          ) : null}
+
+          {/*
+            Desktop has a 案例 section too (`detail.examples`); it is the case list
+            without the band's presentation, so it renders only when no case band
+            does — otherwise the same prompts would appear twice.
+          */}
+          {detail.showcase.length === 0 && detail.exampleQueries.length > 0 ? (
+            <section
+              className="webui-plugin-detail-section"
+              aria-label="案例"
+              data-testid="plugin-detail-examples"
+            >
+              <h3 className="webui-plugin-detail-section-title">案例</h3>
+              <ul className="webui-plugin-detail-rows">
+                {detail.exampleQueries.map((example) => (
+                  <li className="webui-plugin-detail-row" key={example}>
+                    <span className="webui-plugin-detail-row-name">{example}</span>
+                  </li>
+                ))}
+              </ul>
             </section>
           ) : null}
 

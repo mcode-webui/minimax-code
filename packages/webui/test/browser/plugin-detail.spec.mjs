@@ -56,8 +56,18 @@ async function capture(page, name, dialog) {
         background: style.backgroundColor,
       };
     };
+    const own = root.getBoundingClientRect();
     return {
-      dialog: measure("[role=dialog], .webui-dialog-surface") ?? measure(":scope"),
+      dialog: {
+        width: Math.round(own.width),
+        height: Math.round(own.height),
+        fontSize: getComputedStyle(root).fontSize,
+        lineHeight: getComputedStyle(root).lineHeight,
+        borderRadius: getComputedStyle(root).borderRadius,
+        padding: getComputedStyle(root).padding,
+        color: "",
+        background: getComputedStyle(root).backgroundColor,
+      },
       headerIcon: measure(".webui-plugin-detail-icon"),
       title: measure(".webui-plugin-detail-name"),
       description: measure(".webui-plugin-detail-description"),
@@ -109,6 +119,35 @@ const DETAIL = {
   },
 };
 
+/**
+ * The shape the user's screenshot shows: three showcase cases, one App, one Skill
+ * and no MCP server. Geometry is only comparable like for like.
+ */
+const REFERENCE_SHAPE = {
+  plugin: {
+    summary: {
+      name: "github",
+      display_name: "GitHub",
+      author: "MiniMax",
+      description: "读取 GitHub Issue、通过 MCP 提交修复并管理 PR，分析已有 Actions 日志。",
+      install_exists: false,
+      enabled: false,
+      capabilities: { app_count: 1, mcp_server_count: 0, skill_count: 1 },
+    },
+    apps: [{ provider: "github", display_name: "GitHub", status: "disconnected" }],
+    mcp_servers: [],
+    skills: [{ name: "github-workflow", description: "PR flow", content: "# GitHub Workflow\n" }],
+    example_queries: ["分析这次失败的 GitHub Actions 日志"],
+    showcase_config: {
+      items: [
+        { id: "c1", text: "分析这次失败的 GitHub Actions 日志", query: "分析这次失败的 GitHub Actions 日志" },
+        { id: "c2", text: "根据这个 GitHub Issue 提交最小修复并创建 PR", query: "根据这个 GitHub Issue 提交最小修复并创建 PR" },
+        { id: "c3", text: "根据已合并 PR 起草发布说明", query: "根据已合并 PR 起草发布说明" },
+      ],
+    },
+  },
+};
+
 /** A detail that ships a Mini App, which is what gives it a permission section. */
 const MINIAPP_DETAIL = {
   plugin: {
@@ -154,12 +193,29 @@ test("a pending App never disables the install action", async ({ page }) => {
   await expect(dialog.getByRole("button", { name: "安装" })).toBeEnabled();
   await expect(dialog.getByTestId("plugin-detail-apps")).toBeVisible();
   await expect(dialog.getByTestId("plugin-detail-skills")).toBeVisible();
-  // The reference's detail has no 示例问题 section; the case pill carries the
-  // prompt, and the section that used to repeat it is gone.
+  // The band already shows the cases, so the 案例 list section is not repeated.
   await expect(dialog.getByTestId("plugin-detail-examples")).toHaveCount(0);
   // The shell supplied the conversation route, so the case is a live control.
   await expect(dialog.getByRole("button", { name: /分析这次失败的 GitHub Actions 日志/ })).toBeEnabled();
   await capture(page, "plugin-detail-uninstalled", dialog);
+});
+
+test("the reference-shaped detail is measured against 687×680", async ({ page }) => {
+  const dialog = await openDetail(page, REFERENCE_SHAPE);
+  await expect(dialog).toBeVisible();
+  await capture(page, "plugin-detail-reference-shape", dialog);
+  const geometry = await dialog.evaluate((root) => {
+    const box = root.getBoundingClientRect();
+    return {
+      width: Math.round(box.width),
+      height: Math.round(box.height),
+      band: Math.round((root.querySelector(".webui-plugin-detail-showcase")?.getBoundingClientRect().height ?? 0)),
+    };
+  });
+  expect(geometry.width).toBe(687);
+  // The reference window is 687×680 for this content; the assertions are the
+  // numbers, so a padding or gap change that drifts from it fails here.
+  expect(geometry.height).toBe(680);
 });
 
 test("installing sends the install command for that row", async ({ page }) => {
@@ -205,13 +261,14 @@ test("an answer that carries no detail says so", async ({ page }) => {
 
 test("a Mini App's declared permissions are the switches the detail shows", async ({ page }) => {
   const dialog = await openDetail(page, MINIAPP_DETAIL, {
-    items: [{ id: "microphone", enabled: true }, { id: "camera", enabled: false }],
+    // Desktop's own permission ids, so the labels are the ones it shows.
+    items: [{ id: "device.microphone", enabled: true }, { id: "device.camera", enabled: false }],
   });
   const section = dialog.getByTestId("plugin-detail-miniapp-permissions");
   await expect(section).toBeVisible();
   // The rows are the package's own declarations, not an empty-by-default list.
-  await expect(section.getByRole("switch", { name: "microphone" })).toBeVisible();
-  await expect(section.getByRole("switch", { name: "camera" })).toBeVisible();
+  await expect(section.getByRole("switch", { name: "使用麦克风" })).toBeVisible();
+  await expect(section.getByRole("switch", { name: "使用摄像头" })).toBeVisible();
   await expect(section.getByText("这个 Mini App 没有声明额外权限")).toHaveCount(0);
 });
 
@@ -239,7 +296,7 @@ test("a failed permission read is an error with a retry, not an empty list", asy
   const dialog = await openDetail(page, MINIAPP_DETAIL, undefined);
   const section = dialog.getByTestId("plugin-detail-miniapp-permissions");
   await expect(section).toBeVisible();
-  await expect(section.getByText(/无法读取这个 Mini App 的权限/)).toBeVisible();
+  await expect(section.getByText(/无法读取轻应用权限/)).toBeVisible();
   await expect(section.getByTestId("plugin-detail-permissions-retry")).toBeVisible();
   // The one thing it must never say is that the package declares nothing.
   await expect(section.getByText("这个 Mini App 没有声明额外权限")).toHaveCount(0);
@@ -266,11 +323,11 @@ test("a failed permission read recovers when the retry succeeds", async ({ page 
   });
   const dialog = await openDetail(page, MINIAPP_DETAIL);
   const section = dialog.getByTestId("plugin-detail-miniapp-permissions");
-  await expect(section.getByText(/无法读取这个 Mini App 的权限/)).toBeVisible();
+  await expect(section.getByText(/无法读取轻应用权限/)).toBeVisible();
   await page.evaluate(() => window.__fixture.allowOperationOnce());
   await section.getByTestId("plugin-detail-permissions-retry").click();
-  await expect(section.getByRole("switch", { name: "麦克风" })).toBeVisible();
-  await expect(section.getByText(/无法读取这个 Mini App 的权限/)).toHaveCount(0);
+  await expect(section.getByRole("switch", { name: "使用麦克风" })).toBeVisible();
+  await expect(section.getByText(/无法读取轻应用权限/)).toHaveCount(0);
 });
 
 test("Escape closes the detail", async ({ page }) => {
@@ -278,4 +335,25 @@ test("Escape closes the detail", async ({ page }) => {
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+});
+
+test("the exact width clamps on a narrow screen and keeps focus inside", async ({ page }) => {
+  const dialog = await openDetail(page, REFERENCE_SHAPE);
+  await expect(dialog).toBeVisible();
+  // Resize after opening: at 360 the rail is a drawer and would need opening first.
+  await page.setViewportSize({ width: 360, height: 720 });
+  const geometry = await dialog.evaluate((root) => {
+    const box = root.getBoundingClientRect();
+    return { width: Math.round(box.width), viewport: window.innerWidth };
+  });
+  // The shell's clamp is what a ported width must not defeat.
+  expect(geometry.width).toBeLessThanOrEqual(geometry.viewport - 32);
+  // The first Tab lands inside the dialog rather than behind it.
+  await page.keyboard.press("Tab");
+  const focusedInside = await page.evaluate(() => {
+    const active = document.activeElement;
+    const surface = document.querySelector('[data-webui-dialog-shell="true"]');
+    return !!active && !!surface && surface.contains(active);
+  });
+  expect(focusedInside).toBe(true);
 });

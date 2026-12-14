@@ -150,6 +150,7 @@ function PluginMarketCard({
       </PluginRowCopy>
       {area === "plugins" ? (
         <WebuiButton
+          className="webui-plugin-row-action"
           variant="secondary"
           size="compact"
           disabled={item.installed === true}
@@ -159,6 +160,7 @@ function PluginMarketCard({
         </WebuiButton>
       ) : (
         <WebuiButton
+          className="webui-plugin-row-action"
           variant="secondary"
           size="compact"
           disabled={

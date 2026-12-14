@@ -868,8 +868,28 @@
 
   /* ---------------------------------------------------------------- detail */
 
-  /* The entry's name as the control: it looks like the heading it is, and only
-   * the pointer and the focus ring say it opens something. */
+  /* The entry's name as the control, stretched over the card.
+   *
+   * The reference opens on a click anywhere in the card. Nesting the install
+   * button inside a clickable card would be interactive content inside an
+   * interactive element, so the name is the control and its overlay reaches the
+   * card's edges; the action sits above the overlay with its own stacking. */
+  .webui-plugin-row {
+    position: relative;
+  }
+
+  .webui-plugin-row-open::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .webui-plugin-row-action {
+    position: relative;
+    z-index: 1;
+  }
+
   .webui-plugin-row-open {
     margin: 0;
     padding: 0;
@@ -930,10 +950,12 @@
     white-space: nowrap;
   }
 
+  /* 24 between blocks: the reference's section rhythm, measured from its band
+   * to the first section and between sections. */
   .webui-plugin-detail {
     display: flex;
     flex-direction: column;
-    gap: var(--spacing_20);
+    gap: var(--spacing_24);
   }
 
   .webui-plugin-detail-description {
@@ -943,26 +965,25 @@
     line-height: var(--line_height_22);
   }
 
-  /* The showcase band: one gradient block, one pill per case, centred. */
+  /* The showcase band: one gradient block, one pill per case, centred.
+   *
+   * The gradient's stops are the reference's own, sampled from the user's
+   * screenshot at four corners (#34cbfe top-left → #33b0ff bottom-right, palest
+   * patch #7bd7fc on the upper left). WebUI has no gradient token and the
+   * reference's colours are not in the ramp, so the measured values are stated
+   * as the reference's geometry rather than approximated with product colours. */
   .webui-plugin-detail-showcase {
     display: flex;
     flex-direction: column;
-    gap: var(--spacing_12);
+    /* 16 between cases and 25 above and below: the reference band measures 215
+     * for three 44px cases, which is those three numbers. */
+    gap: var(--spacing_16);
     align-items: center;
-    padding: var(--spacing_24) var(--spacing_20);
+    padding: 25px var(--spacing_20);
     border-radius: var(--radius_12);
-    /* The reference band is a brand gradient: pale cyan into the product blue.
-     * WebUI has no gradient token, so the two stops are the product's own blue
-     * ramp, with the light end mixed toward white to match the reference's pale
-     * top — declared rather than copied as a literal colour. */
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--blue_200) 55%, white) 0%,
-      var(--blue_400) 100%
-    );
+    background: linear-gradient(160deg, #34cbfe 0%, #33b0ff 100%);
   }
 
-  /* 44 tall, as the reference's case pills measure. */
   .webui-plugin-showcase-pill {
     display: inline-flex;
     max-width: 100%;

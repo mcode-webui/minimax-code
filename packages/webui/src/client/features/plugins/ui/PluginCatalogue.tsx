@@ -97,14 +97,17 @@ const sameSelection = (
  * than a technical one.
  */
 const PERMISSION_LABELS: Readonly<Record<string, string>> = {
-  "agent.session.run": "运行会话",
-  "agent.session.read": "读取会话",
-  "host.navigation": "页面导航",
-  "tool.call": "调用工具",
-  "device.microphone": "麦克风",
-  "device.camera": "摄像头",
-  "device.notifications": "通知",
-  "connector.access": "访问连接器",
+  // Desktop's own copy for these ids (`plugin_detail.miniapp_permissions.*` in its
+  // i18n catalogue), so a switch reads the same words on both clients.
+  "agent.session.run": "发起 Agent 任务",
+  "agent.session.read": "读取你的对话",
+  "host.navigation.read": "感知 Host 页面切换",
+  "host.navigation": "感知 Host 页面切换",
+  "tool.call": "调用你安装的工具",
+  "connector.use": "使用连接器",
+  "device.microphone": "使用麦克风",
+  "device.camera": "使用摄像头",
+  "device.notifications": "发送系统通知",
 };
 
 function permissionLabel(id: string): string {
@@ -177,6 +180,8 @@ export function PluginCatalogue({
   const [detail, setDetail] = useState<WebuiPluginDetailView | undefined>();
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+  /** A failed 试用/案例 prepare, shown in the dialog rather than after it closed. */
+  const [detailTrialError, setDetailTrialError] = useState("");
   const [skillTarget, setSkillTarget] = useState<
     { readonly skillName: string; readonly locationUri?: string; readonly installUrl?: string; readonly added: boolean } | null
   >(null);
@@ -375,6 +380,7 @@ export function PluginCatalogue({
     setDetailTarget(target);
     setDetail(undefined);
     setDetailError("");
+    setDetailTrialError("");
     setDetailLoading(true);
     if (!workflows) {
       setDetailLoading(false);
@@ -411,6 +417,7 @@ export function PluginCatalogue({
     setDetailTarget(null);
     setDetail(undefined);
     setDetailError("");
+    setDetailTrialError("");
     setDetailLoading(false);
   };
   /**
@@ -1041,6 +1048,7 @@ export function PluginCatalogue({
         busy={busy || snapshot.mutating}
         {...(permissionSlice
           ? {
+              permissionsApplyHint: "修改立即生效，无需重启",
               permissions: permissionSlice.items.map((item) => ({
                 id: item.id,
                 label: permissionLabel(item.id),
@@ -1055,6 +1063,7 @@ export function PluginCatalogue({
           if (pluginId) void miniAppWorkflows?.loadPermissions(pluginId);
         }}
         onClose={closePluginDetail}
+        {...(detailTrialError ? { trialError: detailTrialError } : {})}
         onRetry={() => {
           if (detailTarget) openPluginDetail(detailTarget);
         }}
@@ -1103,12 +1112,15 @@ export function PluginCatalogue({
         }}
         {...(onStartConversation
           ? {
-              // The conversation starts outside this dialog, so a failure has to
-              // be said here: the catalogue's own error line reports it.
+              // Preparing the conversation is a command that can fail, and the
+              // failure belongs here — Desktop says 插件准备失败，请重试 in place — so
+              // the dialog closes only once the conversation actually starts.
               onUseShowcase: (query: string) => {
-                closePluginDetail();
-                onStartConversation(query).catch((cause: unknown) =>
-                  setLocalError(cause instanceof Error ? cause.message : String(cause)),
+                setDetailTrialError("");
+                onStartConversation(query).then(
+                  () => closePluginDetail(),
+                  (cause: unknown) =>
+                    setDetailTrialError(cause instanceof Error ? cause.message : String(cause)),
                 );
               },
               onTry: () => {
@@ -1116,9 +1128,11 @@ export function PluginCatalogue({
                   detail?.showcase[0]?.query ||
                   detail?.exampleQueries[0] ||
                   `试用插件 ${detail?.displayName ?? ""}`;
-                closePluginDetail();
-                onStartConversation(prompt).catch((cause: unknown) =>
-                  setLocalError(cause instanceof Error ? cause.message : String(cause)),
+                setDetailTrialError("");
+                onStartConversation(prompt).then(
+                  () => closePluginDetail(),
+                  (cause: unknown) =>
+                    setDetailTrialError(cause instanceof Error ? cause.message : String(cause)),
                 );
               },
             }
@@ -1182,9 +1196,11 @@ export function PluginCatalogue({
           ? {
               onTry: () => {
                 const prompt = `试用技能 ${skillHeader.displayName}`;
-                closeSkillDetail();
-                onStartConversation(prompt).catch((cause: unknown) =>
-                  setLocalError(cause instanceof Error ? cause.message : String(cause)),
+                setSkillError("");
+                onStartConversation(prompt).then(
+                  () => closeSkillDetail(),
+                  (cause: unknown) =>
+                    setSkillError(cause instanceof Error ? cause.message : String(cause)),
                 );
               },
             }

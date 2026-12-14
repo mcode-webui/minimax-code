@@ -6,6 +6,9 @@
 // a different one. The archive is built here rather than downloaded, so the cases
 // run without a network and cover shapes a live package would rarely show.
 
+import { EventEmitter } from "node:events";
+import { Readable } from "node:stream";
+
 import { describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 
@@ -491,6 +494,168 @@ describe("the download's address guard", () => {
       read("https://mirror.example.invalid/skill.zip", { fetchImpl: looping }),
     ).rejects.toMatchObject({ code: "TOO_MANY_REDIRECTS" });
     expect(hops).toBe(SKILL_PACKAGE_MAX_REDIRECTS + 1);
+  });
+});
+
+describe("the production transport's lookup contract", () => {
+  /**
+   * A fake `node:https` request: it records what the transport passed and answers
+   * with a real `Readable` body, so the pinned request maps a genuine stream.
+   */
+  function fakeHttpsRequest(options: {
+    readonly status?: number;
+    readonly headers?: Record<string, string>;
+    readonly body?: Buffer;
+    readonly fail?: Error;
+  }) {
+    const calls: {
+      readonly options: Record<string, unknown>;
+      readonly url?: string;
+      readonly lookupAll: unknown;
+      readonly lookupOne: unknown;
+    }[] = [];
+    const request = ((url: URL, init: Record<string, unknown>, onResponse: (message: unknown) => void) => {
+      const call = {
+        options: init,
+        url: String(url),
+        lookupAll: undefined as unknown,
+        lookupOne: undefined as unknown,
+      };
+      calls.push(call);
+      const lookup = init.lookup as (
+        host: string,
+        options: { all?: boolean },
+        callback: (...args: unknown[]) => void,
+      ) => void;
+      lookup("skill-cdn.example.invalid", { all: true }, (...args: unknown[]) => {
+        call.lookupAll = args;
+      });
+      lookup("skill-cdn.example.invalid", {}, (...args: unknown[]) => {
+        call.lookupOne = args;
+      });
+      const emitter = new EventEmitter() as EventEmitter & {
+        end: () => void;
+        destroy: () => void;
+      };
+      emitter.end = () => {
+        if (options.fail) {
+          queueMicrotask(() => emitter.emit("error", options.fail));
+          return;
+        }
+        const message = Readable.from([options.body ?? Buffer.alloc(0)]) as Readable & {
+          statusCode: number;
+          statusMessage: string;
+          headers: Record<string, string>;
+        };
+        message.statusCode = options.status ?? 200;
+        message.statusMessage = "OK";
+        message.headers = options.headers ?? {};
+        queueMicrotask(() => onResponse(message));
+      };
+      emitter.destroy = () => undefined;
+      return emitter;
+    }) as unknown as typeof import("node:https").request;
+    return { request, calls };
+  }
+
+  it("answers Node's `all` lookup with an array and the single one with a string", async () => {
+    // Node 26 asks with `{ all: true }`; answering the string form there raises
+    // ERR_INVALID_IP_ADDRESS, which is how a real download used to fail.
+    const { request, calls } = fakeHttpsRequest({ body: Buffer.alloc(0) });
+    await expect(
+      read(
+        "https://skill-cdn.example.invalid/skill.zip",
+        { httpsRequest: request, resolveHost: async () => [{ address: "203.0.113.10" }] },
+      ),
+    ).rejects.toMatchObject({ code: "PACKAGE_UNREADABLE" });
+
+    const [call] = calls;
+    expect(call?.lookupAll).toEqual([null, [{ address: "203.0.113.10", family: 4 }]]);
+    expect(call?.lookupOne).toEqual([null, "203.0.113.10", 4]);
+  });
+
+  it("pins each request, never shares a socket, and keeps the host name for TLS", async () => {
+    const archive = zipOf([{ path: "SKILL.md", body: "# real" }]);
+    const { request, calls } = fakeHttpsRequest({
+      body: archive,
+      headers: { "content-length": String(archive.byteLength) },
+    });
+    await expect(
+      read("https://skill-cdn.example.invalid/skill.zip", {
+        httpsRequest: request,
+        resolveHost: async () => [{ address: "203.0.113.10" }],
+      }),
+    ).resolves.toBe("# real");
+    expect(calls[0]).toMatchObject({
+      url: "https://skill-cdn.example.invalid/skill.zip",
+      options: {
+        method: "GET",
+        servername: "skill-cdn.example.invalid",
+        agent: false,
+        headers: {
+          host: "skill-cdn.example.invalid",
+          "user-agent": "mcode-webui-skill-package",
+        },
+      },
+    });
+  });
+
+  it("drops an IPv6 literal's brackets before SNI and certificate matching", async () => {
+    const { request, calls } = fakeHttpsRequest({ body: Buffer.alloc(0) });
+    // The guard names the address; the host keeps the literal so the URL is valid.
+    await expect(
+      read("https://[2606:4700:4700::1111]/skill.zip", {
+        httpsRequest: request,
+        resolveHost: async () => [{ address: "2606:4700:4700::1111" }],
+      }),
+    ).rejects.toMatchObject({ code: "PACKAGE_UNREADABLE" });
+    expect(calls[0]?.options.servername).toBe("2606:4700:4700::1111");
+  });
+
+  it("cancels a redirect's body instead of leaving its socket to time out", async () => {
+    const redirectBodies: Readable[] = [];
+    const request = ((url: URL, _init: unknown, onResponse: (message: unknown) => void) => {
+      const emitter = new EventEmitter() as EventEmitter & { end: () => void; destroy: () => void };
+      emitter.end = () => {
+        const host = new URL(String(url)).hostname;
+        if (host === "mirror.example.invalid") {
+          const body = Readable.from([Buffer.from("redirect body nobody reads")]);
+          redirectBodies.push(body);
+          const message = body as Readable & {
+            statusCode: number;
+            statusMessage: string;
+            headers: Record<string, string>;
+          };
+          message.statusCode = 302;
+          message.statusMessage = "Found";
+          message.headers = { location: "https://cdn2.example.invalid/final.zip" };
+          queueMicrotask(() => onResponse(message));
+          return;
+        }
+        const archive = zipOf([{ path: "SKILL.md", body: "# redirected" }]);
+        const body = Readable.from([archive]) as Readable & {
+          statusCode: number;
+          statusMessage: string;
+          headers: Record<string, string>;
+        };
+        body.statusCode = 200;
+        body.statusMessage = "OK";
+        body.headers = { "content-length": String(archive.byteLength) };
+        queueMicrotask(() => onResponse(body));
+      };
+      emitter.destroy = () => undefined;
+      return emitter;
+    }) as unknown as typeof import("node:https").request;
+
+    await expect(
+      read("https://mirror.example.invalid/skill.zip", {
+        httpsRequest: request,
+        resolveHost: async () => [{ address: "203.0.113.10" }],
+      }),
+    ).resolves.toBe("# redirected");
+    // The unread redirect body was released, not left holding its socket.
+    expect(redirectBodies).toHaveLength(1);
+    expect(redirectBodies[0]?.destroyed).toBe(true);
   });
 });
 

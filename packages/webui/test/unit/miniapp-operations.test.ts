@@ -66,6 +66,7 @@ const RESTART_PLUGIN = "operation.miniapp.restart";
 const UPDATE_PLUGIN = "operation.miniapp.update";
 const NO_UPDATE_PLUGIN = "operation.miniapp.no-update";
 const REOPEN_FAIL_PLUGIN = "operation.miniapp.reopen-fail";
+const PROXY_FAIL_PLUGIN = "operation.miniapp.proxy-fail";
 
 interface Seen {
   readonly headers: http.IncomingHttpHeaders;
@@ -744,16 +745,52 @@ describe("restartMiniApp / updateMiniApp", () => {
     }
   });
 
-  it("keeps a committed replacement running when its page cannot re-open", async () => {
+  it("reports a replacement that cannot start as restart_failed", async () => {
     const { port, calls } = createFacade();
     const starter = countingStarter();
     const handle = createHandlers(port, starter.startProxy);
     try {
-      const body = await handle("restartMiniApp", { pluginId: REOPEN_FAIL_PLUGIN });
-      expect(body).toEqual({ success: true, reopenFailed: true });
-      // The update committed: stopping here would turn it into a stopped app.
+      const failure = await handle("restartMiniApp", { pluginId: REOPEN_FAIL_PLUGIN }).catch(
+        (error: unknown) => error,
+      );
+      expect((failure as { readonly code?: unknown }).code).toBe("restart_failed");
+      // A launch that never happened has no custody to release.
       expect(calls.stopped).toEqual([]);
       expect(starter.records).toHaveLength(0);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("reports a proxy that cannot serve the replacement as reopenFailed", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const startProxy = async (registration: MiniAppProxyRegistration) => {
+      if (registration.target.pluginId === PROXY_FAIL_PLUGIN)
+        throw new Error("proxy listener failed");
+      return starter.startProxy(registration);
+    };
+    const handle = createHandlers(port, startProxy);
+    try {
+      const body = await handle("restartMiniApp", { pluginId: PROXY_FAIL_PLUGIN });
+      expect(body).toEqual({ success: true, reopenFailed: true });
+      // The update committed and the app runs; only this service's page is gone.
+      expect(calls.stopped).toEqual([]);
+      expect(starter.records).toHaveLength(0);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("does not stop a start that the runtime refused", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      await expect(handle("openMiniApp", { pluginId: REOPEN_FAIL_PLUGIN })).rejects.toThrow(
+        "proxy could not be re-opened",
+      );
+      expect(calls.stopped).toEqual([]);
     } finally {
       await starter.closeAll();
     }

@@ -781,6 +781,9 @@ export function createWebuiMiniAppWorkflows(deps: {
       setPresentation(pluginId, { kind: "failed", refusal });
       setRefusal(pluginId, refusal);
       await loadListing(true);
+      // A mutation that failed may still have replaced what this document was
+      // observing; restart the read-only clock if the fresh catalogue says so.
+      scheduleObservation();
       return false;
     } finally {
       if (currentOperation(pluginId, revision)) {

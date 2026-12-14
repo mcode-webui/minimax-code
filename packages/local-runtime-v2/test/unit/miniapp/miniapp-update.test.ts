@@ -16,6 +16,7 @@ function snapshot(
   digest?: string,
   clientDigest = "client-digest",
   source: "official" | "local" = "official",
+  agentAccess: readonly string[] = [],
 ) {
   const plugin = {
     name: "fixture.miniapp",
@@ -29,6 +30,9 @@ function snapshot(
       surface: { path: "/surface" },
       runtime: { entry: "node/index.mjs", lifecycle: "on-demand" },
       mcpEndpoints: [],
+      ...(agentAccess.length > 0
+        ? { agentAccess: [...agentAccess], agentConcurrency: 4 }
+        : {}),
     },
   };
   return digest
@@ -46,11 +50,18 @@ function controllerWith(
     readonly availableClientDigest?: string;
     readonly source?: "official" | "local";
     readonly running?: boolean;
+    readonly acceptedAgentAccess?: readonly string[];
+    readonly availableAgentAccess?: readonly string[];
   } = {},
 ) {
   const source = options.source ?? "official";
   const host = {
-    currentSnapshot: snapshot(accepted, options.acceptedClientDigest, source),
+    currentSnapshot: snapshot(
+      accepted,
+      options.acceptedClientDigest,
+      source,
+      options.acceptedAgentAccess,
+    ),
     initialize: async () => undefined,
     assertUsable: () => undefined,
     runExclusive: async <T>(operation: () => Promise<T>) => operation(),
@@ -76,7 +87,7 @@ function controllerWith(
     },
     queuePublication: () => undefined,
     readAvailableSnapshot: async () =>
-      snapshot(available, options.availableClientDigest, source),
+      snapshot(available, options.availableClientDigest, source, options.availableAgentAccess),
     readOfficialInstallations: async () => [],
     readSnapshotBuildInputs: async () => ({}),
     recordLocalMutation: () => undefined,
@@ -133,6 +144,18 @@ describe("applyUpdate", () => {
         updateAvailable: true,
       },
     ]);
+  });
+
+  it("treats an agent-policy change as a restart", async () => {
+    // The running root baked in its grants at start; adding one needs a new root,
+    // so the row must offer the update even though the content digest is stable.
+    const rows = await controllerWith("same-digest", "same-digest", {
+      acceptedAgentAccess: [],
+      availableAgentAccess: ["session.run"],
+      running: true,
+    }).listInstalledMiniApps();
+
+    expect(rows[0]?.updateAvailable).toBe(true);
   });
 
   it("does not call a reuse-class content change an update", async () => {

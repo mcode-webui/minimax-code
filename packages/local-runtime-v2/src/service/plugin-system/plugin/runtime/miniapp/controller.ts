@@ -49,7 +49,7 @@ import {
 } from './permissions.js';
 import type { MiniAppPermissionSource } from '../repository.js';
 import { restartSupervisedMiniAppPublication, type MiniAppRestartInput } from './restart.js';
-import { classifyMiniAppCandidateChange } from '../../../../miniapp/supervisor/supervisor-generation.js';
+import { classifyMiniAppCandidateChange } from '../../../../miniapp/index.js';
 
 interface PluginMiniAppPublicationHost {
   readonly currentSnapshot: PluginSnapshot;
@@ -416,22 +416,31 @@ export class PluginMiniAppPublicationController {
    */
   private updateAvailableFor(
     candidate: PluginMiniAppCandidate,
-    accepted: ReadonlyMap<string, PluginMiniAppCandidate>,
+    accepted: ReadonlyMap<
+      string,
+      { readonly candidate: PluginMiniAppCandidate; readonly source: 'official' | 'local' }
+    >,
     eligible: boolean,
   ): { readonly updateAvailable?: true } {
     const current = accepted.get(candidate.pluginId);
-    if (!current || !eligible) return {};
+    if (!current || current.source !== 'official' || !eligible) return {};
     // A running root only needs replacing when the process contract, client
     // assets or surface moved. A reuse-class change keeps serving the same root,
     // so offering "update" would restart it for nothing.
-    return classifyMiniAppCandidateChange(current, candidate) === 'restart'
+    return classifyMiniAppCandidateChange(current.candidate, candidate) === 'restart'
       ? { updateAvailable: true }
       : {};
   }
 
-  private acceptedCandidates(): ReadonlyMap<string, PluginMiniAppCandidate> {
+  private acceptedCandidates(): ReadonlyMap<
+    string,
+    { readonly candidate: PluginMiniAppCandidate; readonly source: 'official' | 'local' }
+  > {
     return new Map(
-      this.listAcceptedMiniApps().map(({ candidate }) => [candidate.pluginId, candidate]),
+      this.listAcceptedMiniApps().map(({ candidate, source }) => [
+        candidate.pluginId,
+        { candidate, source },
+      ]),
     );
   }
 

@@ -158,7 +158,10 @@ function sameProcessContract(current: MiniAppCandidate, candidate: MiniAppCandid
     current.nodeDigest === candidate.nodeDigest &&
     current.nodeEntry === candidate.nodeEntry &&
     canonicalMcpEndpoints(current) === canonicalMcpEndpoints(candidate) &&
-    canonicalHostConnectorPolicy(current) === canonicalHostConnectorPolicy(candidate)
+    canonicalHostConnectorPolicy(current) === canonicalHostConnectorPolicy(candidate) &&
+    // The agent policy is baked into the running root at start; a grant or
+    // concurrency change needs a replacement root, not the old one serving.
+    canonicalAgentPolicy(current) === canonicalAgentPolicy(candidate)
   );
 }
 
@@ -177,6 +180,13 @@ function canonicalMcpEndpoints(candidate: MiniAppCandidate): string {
       .map((endpoint) => [endpoint.id, endpoint.path] as const)
       .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
   );
+}
+
+function canonicalAgentPolicy(candidate: MiniAppCandidate): string {
+  const policy = candidate.agentPolicy ?? { kind: 'deny-all' };
+  return policy.kind === 'deny-all'
+    ? policy.kind
+    : JSON.stringify([policy.kind, [...policy.capabilities].sort(), policy.maxConcurrent]);
 }
 
 function canonicalHostConnectorPolicy(candidate: MiniAppCandidate): string {

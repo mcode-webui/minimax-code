@@ -452,15 +452,22 @@ export function createMiniAppHandlerEntries(
    * Callers already hold the plugin's slot, so this never serialises again — a
    * nested wait on the same key would deadlock.
    */
-  const bindLaunch = async (
+  /** Start (or find) the runtime generation this operation is about to frame. */
+  const openLaunch = async (
     context: WebuiOperationContext,
     body: { readonly pluginId: string; readonly path?: string },
-  ): Promise<WebuiMiniAppView> => {
-    const miniApps = requireMiniApps(port);
-    const launch = await miniApps.open.call(port, {
+  ) =>
+    requireMiniApps(port).open.call(port, {
       pluginId: body.pluginId,
       signal: context.signal,
     });
+
+  /** Put the launch behind this service's proxy and register its generation. */
+  const bindView = async (
+    context: WebuiOperationContext,
+    body: { readonly pluginId: string; readonly path?: string },
+    launch: Awaited<ReturnType<typeof openLaunch>>,
+  ): Promise<WebuiMiniAppView> => {
     const proxy = await replaceProxy({
       pluginId: launch.miniApp.pluginId,
       upstreamOrigin: launch.launch.origin,
@@ -491,11 +498,12 @@ export function createMiniAppHandlerEntries(
     body,
   ) =>
     serialised(body.pluginId, async () => {
+      // A refused start has no custody to release; only a generation that did
+      // start and then could not be framed is stopped.
+      const launch = await openLaunch(context, body);
       try {
-        return { body: await bindLaunch(context, body) };
+        return { body: await bindView(context, body, launch) };
       } catch (error) {
-        // A start this client cannot reach is stopped rather than left running
-        // with no way into it; an update is different, and has its own handler.
         await requireMiniApps(port)
           .stop.call(port, { pluginId: body.pluginId, signal: context.signal })
           .catch(() => undefined);
@@ -513,10 +521,26 @@ export function createMiniAppHandlerEntries(
   const reopenAfterMutation = async (
     context: WebuiOperationContext,
     body: { readonly pluginId: string },
+    failureCode: "update_failed" | "restart_failed",
   ) => {
+    // The launch itself still has to exist: a replacement that cannot start is a
+    // failed update/restart, not a page this client merely failed to frame.
+    let launch: Awaited<ReturnType<typeof openLaunch>>;
     try {
-      return { body: { success: true as const, view: await bindLaunch(context, body) } };
+      launch = await openLaunch(context, body);
+    } catch (error) {
+      throw Object.assign(
+        new Error(
+          error instanceof Error ? error.message : "Mini App replacement did not start",
+        ),
+        { code: failureCode, cause: error },
+      );
+    }
+    try {
+      return { body: { success: true as const, view: await bindView(context, body, launch) } };
     } catch {
+      // Commit happened and the app is running; only this service's page is
+      // missing. Desktop leaves it to the person to start again.
       return { body: { success: true as const, reopenFailed: true as const } };
     }
   };
@@ -536,7 +560,7 @@ export function createMiniAppHandlerEntries(
     const lifecycle = requireMiniAppLifecycle(port);
     return serialised(body.pluginId, async () => {
       await lifecycle.restart({ pluginId: body.pluginId, signal: context.signal });
-      return reopenAfterMutation(context, body);
+      return reopenAfterMutation(context, body, "restart_failed");
     });
   };
 
@@ -547,7 +571,7 @@ export function createMiniAppHandlerEntries(
     const lifecycle = requireMiniAppLifecycle(port);
     return serialised(body.pluginId, async () => {
       await lifecycle.update({ pluginId: body.pluginId, signal: context.signal });
-      return reopenAfterMutation(context, body);
+      return reopenAfterMutation(context, body, "update_failed");
     });
   };
 

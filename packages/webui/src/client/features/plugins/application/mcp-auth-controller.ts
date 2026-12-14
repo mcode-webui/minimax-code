@@ -411,13 +411,16 @@ export function createWebuiMcpAuthController(
     },
     pollNow: poll,
     dispose: () => {
+      // A surface unmounting is not the person cancelling: keep the runtime
+      // attempt so a browser that is still authorizing can finish, or expire
+      // on its own. Only `cancel` aborts it.
       generation += 1;
-      const attemptId = state.attemptId;
       disposed = true;
       stopPolling();
-      closeTab();
+      // Leave the reserved tab open: the person may still be authorizing in it,
+      // and this surface is going away rather than ending the attempt.
+      reservedTab = null;
       listeners.clear();
-      if (attemptId) void deps.port.cancel(attemptId).catch(() => undefined);
     },
   };
 }

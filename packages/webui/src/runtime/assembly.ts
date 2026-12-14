@@ -33,8 +33,6 @@
 // factory; tests inject a stub that records the options and reports
 // the policy's observable effect without driving the host.
 
-import { join } from "node:path";
-
 import { readExplicitBetaFeature } from "@mavis/config";
 import { getDefaultLocalRuntimeConfig } from "@mavis/local-runtime-v2";
 import { createWebuiPtcDefaultPort } from "./ptc-default-reader.js";
@@ -407,11 +405,7 @@ export async function createWebuiRuntimeHost(
           // false` still wins, so a deployment can close the surface without a
           // code change. Source parsing, name policy and confirmation rules
           // still apply unchanged.
-          pluginMarketplaces:
-            readExplicitBetaFeature(
-              "pluginMarketplaces",
-              join(options.dataDir, "config.yaml"),
-            ) ?? true,
+          pluginMarketplaces: readExplicitBetaFeature("pluginMarketplaces") ?? true,
         },
       };
     },

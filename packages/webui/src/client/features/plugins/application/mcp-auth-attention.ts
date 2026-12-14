@@ -64,6 +64,8 @@ export function webuiMcpAuthTargetKey(target: McpAuthTarget): string {
 export function createWebuiMcpAuthAttention(): WebuiMcpAuthAttention {
   let notices: readonly WebuiMcpAuthNotice[] = [];
   let disposed = false;
+  /** Targets the person hid; an authoritative re-read must not revive them. */
+  const dismissed = new Set<string>();
   const listeners = new Set<() => void>();
 
   const publish = (next: readonly WebuiMcpAuthNotice[]): void => {
@@ -84,6 +86,11 @@ export function createWebuiMcpAuthAttention(): WebuiMcpAuthAttention {
     publish(notices.filter((item) => webuiMcpAuthTargetKey(item.target) !== key));
   };
 
+  const dismiss = (target: McpAuthTarget): void => {
+    dismissed.add(webuiMcpAuthTargetKey(target));
+    remove(target);
+  };
+
   return {
     getSnapshot: () => notices,
     subscribe: (listener) => {
@@ -96,6 +103,8 @@ export function createWebuiMcpAuthAttention(): WebuiMcpAuthAttention {
       if (event.type === "mcp.auth_required") {
         const target = readTarget(event.payload.target);
         if (!target) return;
+        // A fresh requirement is a new fact, not a re-read of the hidden one.
+        dismissed.delete(webuiMcpAuthTargetKey(target));
         upsert({
           target,
           state: event.payload.reason === "reauth_required" ? "needs_reauth" : "needs_auth",
@@ -117,10 +126,12 @@ export function createWebuiMcpAuthAttention(): WebuiMcpAuthAttention {
           authState === "not_required" ||
           authState === "static"
         ) {
+          dismissed.delete(webuiMcpAuthTargetKey(target));
           remove(target);
           return;
         }
         if (authState === "needs_auth" || authState === "needs_reauth") {
+          if (dismissed.has(webuiMcpAuthTargetKey(target))) return;
           upsert({
             target,
             state: authState,
@@ -131,6 +142,7 @@ export function createWebuiMcpAuthAttention(): WebuiMcpAuthAttention {
           return;
         }
         if (authState === "failed") {
+          if (dismissed.has(webuiMcpAuthTargetKey(target))) return;
           upsert({
             target,
             state: "failed",
@@ -156,9 +168,11 @@ export function createWebuiMcpAuthAttention(): WebuiMcpAuthAttention {
       for (const view of states) {
         const key = webuiMcpAuthTargetKey(view.target);
         if (!isAttentionState(view.authState)) {
+          dismissed.delete(key);
           byKey.delete(key);
           continue;
         }
+        if (dismissed.has(key)) continue;
         byKey.set(key, {
           target: view.target,
           state: view.authState,
@@ -170,7 +184,7 @@ export function createWebuiMcpAuthAttention(): WebuiMcpAuthAttention {
       }
       publish([...byKey.values()]);
     },
-    forget: remove,
+    forget: dismiss,
     clearSession: (sessionId) => {
       publish(notices.filter((notice) => notice.sessionId !== sessionId));
     },
@@ -178,6 +192,7 @@ export function createWebuiMcpAuthAttention(): WebuiMcpAuthAttention {
       disposed = true;
       listeners.clear();
       notices = [];
+      dismissed.clear();
     },
   };
 }

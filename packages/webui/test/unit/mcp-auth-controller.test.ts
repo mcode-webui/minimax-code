@@ -454,3 +454,50 @@ describe("MCP authorization contract edges", () => {
     }
   });
 });
+
+describe("MCP authorization lifecycle edges", () => {
+  it("gives up after repeated reads without the attempt", async () => {
+    vi.useFakeTimers();
+    try {
+      const { popup } = fakePopup();
+      const controller = createWebuiMcpAuthController({
+        port: port({ listStates: async () => ({ states: [] }) }),
+        popup,
+      });
+      controller.authorize({ kind: "user", serverName: "remote" });
+      await flush();
+      expect(controller.getSnapshot().phase).toBe("waiting");
+
+      await vi.advanceTimersByTimeAsync(1_500 * 4);
+
+      expect(controller.getSnapshot()).toMatchObject({
+        phase: "failed",
+        errorCode: "MCP_OAUTH_ATTEMPT_NOT_FOUND",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a running attempt alone when only the surface unmounts", async () => {
+    vi.useFakeTimers();
+    try {
+      const { popup, opened } = fakePopup();
+      const cancel = vi.fn(async () => true);
+      const controller = createWebuiMcpAuthController({
+        port: port({ cancel }),
+        popup,
+      });
+      controller.authorize({ kind: "user", serverName: "remote" });
+      await flush();
+
+      controller.dispose();
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      expect(cancel).not.toHaveBeenCalled();
+      expect((opened[0] as unknown as { closed: boolean }).closed).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -93,6 +93,28 @@ describe("MCP authorization attention", () => {
     });
   });
 
+  it("keeps a dismissed notice hidden across authoritative re-reads", () => {
+    const attention = createWebuiMcpAuthAttention();
+    const target = { kind: "user", serverName: "remote" } as const;
+    attention.applyEvent(
+      event("mcp.auth_required", { target, reason: "auth_required" }),
+    );
+    attention.forget(target);
+    expect(attention.getSnapshot()).toEqual([]);
+
+    attention.applyStates(
+      [{ target, authState: "needs_auth", reason: "auth_required" }],
+      undefined,
+    );
+    expect(attention.getSnapshot()).toEqual([]);
+
+    // A genuinely new requirement is a new fact and is shown again.
+    attention.applyEvent(
+      event("mcp.auth_required", { target, reason: "reauth_required", sessionId: "s2" }),
+    );
+    expect(attention.getSnapshot()).toHaveLength(1);
+  });
+
   it("keys targets exactly: case is part of the identity", () => {
     const attention = createWebuiMcpAuthAttention();
     attention.applyEvent(

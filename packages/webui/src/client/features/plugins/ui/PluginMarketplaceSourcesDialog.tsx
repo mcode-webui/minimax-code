@@ -70,7 +70,7 @@ const MARKETPLACE_ERROR_TEXT: Readonly<Record<string, string>> = {
   PLUGIN_MARKETPLACE_UPDATE_UNSUPPORTED: "目录源不支持升级",
   PLUGIN_MARKETPLACE_SYNC_FAILED: "同步失败，请稍后重试",
   PLUGIN_MARKETPLACE_UNINSTALL_FAILED: "有插件卸载失败，市场源已保留",
-  PLUGIN_MARKETPLACE_DISABLED: "当前构建未启用第三方市场源",
+  PLUGIN_MARKETPLACE_DISABLED: "第三方市场源在当前配置或构建中未启用",
   PLUGIN_MARKETPLACE_POLICY_DISABLED: "当前配置只允许官方插件，第三方市场源不可用",
 };
 

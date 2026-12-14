@@ -54,3 +54,32 @@ describe("explicit beta feature reads", () => {
     ).toBeUndefined();
   });
 });
+
+describe("default config path", () => {
+  const previousProfile = process.env.__MAVIS_RUNTIME_PROFILE;
+  const previousDataDir = process.env.__MAVIS_RUNTIME_DATA_DIR;
+  const previousLegacy = process.env.__MAVIS_ALLOW_LEGACY_RUNTIME_ENV;
+  afterEach(() => {
+    if (previousProfile === undefined) delete process.env.__MAVIS_RUNTIME_PROFILE;
+    else process.env.__MAVIS_RUNTIME_PROFILE = previousProfile;
+    if (previousDataDir === undefined) delete process.env.__MAVIS_RUNTIME_DATA_DIR;
+    else process.env.__MAVIS_RUNTIME_DATA_DIR = previousDataDir;
+    if (previousLegacy === undefined) delete process.env.__MAVIS_ALLOW_LEGACY_RUNTIME_ENV;
+    else process.env.__MAVIS_ALLOW_LEGACY_RUNTIME_ENV = previousLegacy;
+  });
+
+  it("reads the profile-scoped config the runtime resolves", async () => {
+    const root = await mkdtemp(join(tmpdir(), "explicit-beta-profile-"));
+    roots.push(root);
+    await writeFile(
+      join(root, "config.yaml"),
+      "beta:\n  pluginMarketplaces: false\n",
+      "utf8",
+    );
+    process.env.__MAVIS_ALLOW_LEGACY_RUNTIME_ENV = "1";
+    process.env.__MAVIS_RUNTIME_PROFILE = "p3-regression";
+    process.env.__MAVIS_RUNTIME_DATA_DIR = root;
+
+    expect(readExplicitBetaFeature("pluginMarketplaces")).toBe(false);
+  });
+});

@@ -218,6 +218,7 @@ export interface LocalRuntimeApplication {
     uninstallPlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
     enablePlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
     disablePlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
+    updatePlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
     listEnabledPlugins(req: ListEnabledPluginsReq): Promise<ListEnabledPluginsResp>;
     listPluginMarketplaces(
       req: ListPluginMarketplacesReq,

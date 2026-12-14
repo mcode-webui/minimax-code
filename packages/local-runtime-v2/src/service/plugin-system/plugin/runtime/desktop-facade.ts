@@ -217,6 +217,11 @@ export class PluginDesktopFacade {
     );
   }
 
+  /** Not supported for official Packages; their updates arrive through reconciliation. */
+  updatePlugin(req: MutatePluginInput): Promise<MutatePluginResult> {
+    return this.mutate(req, 'update');
+  }
+
   async listEnabledPlugins(_req: ListEnabledPluginsInput): Promise<ListEnabledPluginsResult> {
     const names = new Set<string>();
     const plugins = this.options.system.currentSnapshot.enabledPlugins.flatMap((plugin) => {
@@ -431,6 +436,14 @@ export class PluginDesktopFacade {
       await this.options.system.uninstallLocalPluginById(id);
       return { source: InstalledPluginSource.LOCAL, installExists: false, enabled: false };
     }
+    if (action === 'update') {
+      const updated = await this.requireMarketplaces().update(id);
+      return {
+        source: InstalledPluginSource.LOCAL,
+        installExists: true,
+        enabled: updated.enabled,
+      };
+    }
     const result = await this.options.system.setLocalPluginEnabledById(
       id,
       action === 'enable',
@@ -445,6 +458,9 @@ export class PluginDesktopFacade {
   ): Promise<MutatePluginResult> {
     if (req.marketplace?.trim()) {
       return this.mutateUserMarketplace(req, action);
+    }
+    if (action === 'update' && !req.marketplace?.trim()) {
+      throw new PluginDesktopFacadeError('PLUGIN_UPDATE_UNSUPPORTED');
     }
     const source = readSource(req.source);
     const sourceLabel = source === InstalledPluginSource.OFFICIAL ? 'official' : 'local';
@@ -1062,6 +1078,7 @@ function userMarketplaceEntrySummary(entry: MarketplaceEntryView): PluginMarketp
     enabled: entry.enabled,
     category: categoryId(entry.category),
     marketplace: entry.id.marketplace,
+    ...(entry.updateAvailable ? { updateAvailable: true } : {}),
     ...(entry.unavailableReason ? { unavailableReason: entry.unavailableReason } : {}),
   };
 }

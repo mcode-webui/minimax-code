@@ -277,6 +277,13 @@ describe("MCP authorization entry against the real host", () => {
     expect(row.marketplace).toBe("team-tools");
     await access(join(host.dataDir, "plugins", `${entryName}@team-tools`));
 
+    const update = await client.call("pluginManagement", {
+      action: "updatePlugin",
+      input: { pluginName: entryName, marketplace: "team-tools" },
+    });
+    expect(update.kind).toBe("error");
+    expect(update.code).toBe("PLUGIN_MARKETPLACE_UPDATE_UNSUPPORTED");
+
     const uninstalled = expectAnswered(
       await client.call("pluginManagement", {
         action: "uninstallPlugin",

@@ -16,6 +16,7 @@ const ACTIONS = new Set<WebuiPluginManagementRequest["action"]>([
   "uninstallPlugin",
   "enablePlugin",
   "disablePlugin",
+  "updatePlugin",
   "refreshPlugins",
   "listEnabledPlugins",
   "listPluginMarketplaces",
@@ -89,6 +90,10 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
       optional: { source: "number", marketplace: "string" },
     },
     disablePlugin: {
+      required: { pluginName: "string" },
+      optional: { source: "number", marketplace: "string" },
+    },
+    updatePlugin: {
       required: { pluginName: "string" },
       optional: { source: "number", marketplace: "string" },
     },

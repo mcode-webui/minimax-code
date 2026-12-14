@@ -192,6 +192,7 @@ interface PluginServiceFacade {
   uninstallPlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   enablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   disablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
+  updatePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   listPluginMarketplaces(
     req: ListPluginMarketplacesInput,
   ): Promise<ListPluginMarketplacesResult>;

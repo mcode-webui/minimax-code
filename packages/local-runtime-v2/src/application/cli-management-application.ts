@@ -15,6 +15,7 @@ export type CliPluginManagementAction =
   | "uninstallPlugin"
   | "enablePlugin"
   | "disablePlugin"
+  | "updatePlugin"
   | "refreshPlugins"
   | "listEnabledPlugins"
   | "listPluginMarketplaces"
@@ -140,6 +141,10 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
     optional: { source: "number", marketplace: "string" },
   },
   disablePlugin: {
+    required: { pluginName: "string" },
+    optional: { source: "number", marketplace: "string" },
+  },
+  updatePlugin: {
     required: { pluginName: "string" },
     optional: { source: "number", marketplace: "string" },
   },
@@ -332,6 +337,16 @@ async function pluginManagement(
       });
     case "disablePlugin":
       return options.application.plugins.disablePlugin({
+        pluginName: required("pluginName"),
+        ...(pluginSource(input) !== undefined
+          ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
+      });
+    case "updatePlugin":
+      return options.application.plugins.updatePlugin({
         pluginName: required("pluginName"),
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }

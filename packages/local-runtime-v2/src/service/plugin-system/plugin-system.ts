@@ -538,6 +538,90 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
   }
 
   /**
+   * Replaces an installed marketplace entry with the package its source now
+   * holds. The id, not the name, selects the package; the previous root is
+   * staged aside so a failed replacement restores the working copy.
+   */
+  async updateMarketplaceEntry(input: {
+    readonly id: PluginId;
+    readonly sourceRoot: string;
+  }): Promise<{ readonly id: PluginId; readonly rootPath: string; readonly enabled: boolean }> {
+    await this.initialization.promise;
+    this.assertUsable();
+    return this.runExclusive(async () => {
+      const id = input.id;
+      const currentInputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
+      const current = this.marketplacePreview.buildFromInputs(currentInputs);
+      const target = findLocalPluginById(current, id);
+      if (!target) throw new PluginSystemError('PLUGIN_NOT_FOUND', 'Plugin is not installed');
+      const key = normalizedPluginName(id.name);
+      let plugin: ReadPluginPackage;
+      try {
+        plugin = await readImportedPluginPackage(input.sourceRoot, {
+          dataDir: this.options.dataDir,
+          createPluginData: false,
+        });
+      } catch (error) {
+        throw normalizeLocalInstallError(error);
+      }
+      if (!hasInstallableCapability(plugin)) {
+        throw new PluginSystemError(
+          'PLUGIN_NO_SUPPORTED_CAPABILITY',
+          'Plugin contains no valid Skill, MCP, or Hook capability',
+        );
+      }
+      if (normalizedPluginName(plugin.name) !== key) {
+        throw new PluginSystemError(
+          'PLUGIN_ID_MISMATCH',
+          'marketplace entry name and package manifest name disagree',
+        );
+      }
+      const stagingParent = path.join(this.options.dataDir, 'v2', 'plugin-import');
+      await mkdir(stagingParent, { recursive: true });
+      const staging = await mkdtemp(path.join(stagingParent, 'market-update-'));
+      const packageRoot = path.join(staging, 'package');
+      let accepted: Awaited<ReturnType<typeof this.packageStorage.acceptImportedLocalRoot>> | undefined;
+      let stagedOld: Awaited<ReturnType<typeof this.packageStorage.stageAcceptedLocalRoot>> | undefined;
+      try {
+        await cp(input.sourceRoot, packageRoot, {
+          recursive: true,
+          dereference: true,
+          filter: (source) => path.basename(source) !== '.git',
+        });
+        const priorEnabled = this.options.repository.isLocalPluginEnabled(target.rootPath);
+        stagedOld = await this.packageStorage.stageAcceptedLocalRoot(target.rootPath);
+        accepted = await this.packageStorage.acceptImportedLocalRoot(
+          packageRoot,
+          installDirectoryName(id),
+        );
+        const nextInputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
+        const completion = deferred<void>();
+        const next = this.miniAppPublication.buildPublicationSnapshot(nextInputs, {});
+        await this.miniAppPublication.prepareSnapshotPublication(next, {
+          completion,
+          commit: async () =>
+            this.options.repository.setLocalPluginEnabled(accepted!.rootPath, priorEnabled),
+          rollback: async () => {
+            await accepted?.restore();
+            await stagedOld?.restore();
+          },
+        });
+        await stagedOld.discard();
+        stagedOld = undefined;
+        this.localStateRevision += 1;
+        this.marketplacePreview.invalidate();
+        return { id, rootPath: accepted.rootPath, enabled: priorEnabled };
+      } catch (error) {
+        await ignoreFailure(accepted?.restore());
+        await ignoreFailure(stagedOld?.restore());
+        throw error;
+      } finally {
+        await rm(staging, { recursive: true, force: true });
+      }
+    });
+  }
+
+  /**
    * Installs one marketplace entry as an owned local Plugin.
    *
    * The entry's source directory is read and validated first, then copied into

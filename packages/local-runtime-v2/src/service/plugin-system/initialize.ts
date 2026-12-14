@@ -225,9 +225,11 @@ export function initializePluginService(
           id: local.id,
           rootPath: local.rootPath,
           ownership: 'owned' as const,
+          ...(local.version ? { version: local.version } : {}),
         }));
       },
       install: async (input) => system.installMarketplaceEntry(input),
+      update: async (input) => system.updateMarketplaceEntry(input),
       uninstall: async (id) => {
         // The id selects the package: a same-named LOCAL Plugin is not a
         // substitute for a marketplace entry.

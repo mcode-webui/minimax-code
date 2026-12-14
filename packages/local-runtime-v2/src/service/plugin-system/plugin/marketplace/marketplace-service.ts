@@ -1,4 +1,4 @@
-import { pluginIdKey, type PluginId } from '@mavis/shared';
+import { pluginIdKey, samePluginId, type PluginId } from '@mavis/shared';
 
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,7 +17,8 @@ import type {
 } from './contracts.js';
 import { findCatalogEntry } from './catalog.js';
 import { pluginMatchesKeyword } from './keyword-match.js';
-import type { CatalogEntry } from './contracts.js';
+import { checkout as checkoutGit } from '../source/git-checkout.js';
+import type { CatalogEntry, CatalogEntrySourceGit } from './contracts.js';
 import {
   errorCodeOf,
   MarketplaceErrorCode,
@@ -38,6 +39,10 @@ export interface MarketplaceInstallerPort {
     readonly id: PluginId;
     readonly sourceRoot: string;
   }): Promise<MarketplaceInstallResult>;
+  update(input: {
+    readonly id: PluginId;
+    readonly sourceRoot: string;
+  }): Promise<MarketplaceInstallResult>;
 }
 
 export interface InstalledMarketplacePlugin {
@@ -45,6 +50,7 @@ export interface InstalledMarketplacePlugin {
   readonly rootPath: string;
   readonly ownership: 'owned' | 'linked';
   readonly enabled?: boolean;
+  readonly version?: string;
 }
 
 export interface PluginMarketplaceLogger {
@@ -66,6 +72,14 @@ export interface PluginMarketplaceServiceOptions {
   readonly logger: PluginMarketplaceLogger;
   readonly metrics: PluginMarketplaceMetrics;
   readonly now?: () => number;
+  /** Test seam: the Desktop checkout used to materialize Git entries. */
+  readonly checkoutEntry?: (source: CatalogEntrySourceGit) => Promise<GitMaterializedEntry>;
+}
+
+export interface GitMaterializedEntry {
+  readonly sourceRoot: string;
+  readonly commitSha: string;
+  discard(): Promise<void>;
 }
 
 export interface AddedMarketplaceView {
@@ -103,6 +117,7 @@ export interface PluginMarketplaceService {
     query: { readonly cursor?: string; readonly limit?: number; readonly keyword?: string },
   ): Promise<MarketplaceEntryPage>;
   install(id: PluginId): Promise<MarketplaceInstallResult>;
+  update(id: PluginId): Promise<MarketplaceInstallResult>;
   start(): void;
   dispose(): Promise<void>;
 }
@@ -249,11 +264,28 @@ class MarketplaceService implements PluginMarketplaceService {
     this.assertUsable();
     return this.exclusive(async () => {
       const { record, entry } = await this.requireEntry(id);
+      if (entry.source.kind === 'git') {
+        let materialized: GitMaterializedEntry;
+        try {
+          materialized = await this.materializeGitEntry(entry, entry.source);
+        } catch (error) {
+          throw normalizeMarketplaceError(error);
+        }
+        try {
+          const installed = await this.options.installer.install({
+            id,
+            sourceRoot: materialized.sourceRoot,
+          });
+          return { ...installed, version: entry.version ?? materialized.commitSha };
+        } finally {
+          await materialized.discard();
+        }
+      }
       if (entry.source.kind !== 'relative') {
         throw marketplaceError(
           MarketplaceErrorCode.ENTRY_UNAVAILABLE,
-          'Only folder marketplace entries are installable in this build',
-          'GIT_SOURCE_PENDING',
+          'Marketplace entry has no materializable source',
+          'UNSUPPORTED_SOURCE',
         );
       }
       const root = this.registry.rootOf(record);
@@ -279,6 +311,56 @@ class MarketplaceService implements PluginMarketplaceService {
     });
   }
 
+  async update(id: PluginId): Promise<MarketplaceInstallResult> {
+    this.assertUsable();
+    return this.exclusive(async () => {
+      const installed = (await this.options.installer.listInstalled()).find((item) =>
+        samePluginId(item.id, id),
+      );
+      if (!installed) throw new PluginSystemError('PLUGIN_NOT_FOUND', 'Plugin is not installed');
+      const { record, entry } = await this.requireEntry(id);
+      if (record.source.kind === 'directory' || entry.source.kind !== 'git') {
+        throw marketplaceError(
+          MarketplaceErrorCode.UPDATE_UNSUPPORTED,
+          'Folder marketplaces load in place and are not upgraded',
+        );
+      }
+      let materialized: GitMaterializedEntry;
+      try {
+        materialized = await this.materializeGitEntry(entry, entry.source);
+      } catch (error) {
+        throw normalizeMarketplaceError(error);
+      }
+      try {
+        const updated = await this.options.installer.update({
+          id,
+          sourceRoot: materialized.sourceRoot,
+        });
+        return { ...updated, version: entry.version ?? materialized.commitSha };
+      } finally {
+        await materialized.discard();
+      }
+    });
+  }
+
+  private async materializeGitEntry(
+    entry: CatalogEntry,
+    source: CatalogEntrySourceGit,
+  ): Promise<GitMaterializedEntry> {
+    if (this.options.checkoutEntry) return this.options.checkoutEntry(source);
+    const checkout = await checkoutGit(source.remote, {
+      stagingParent: path.join(this.options.dataDir, 'v2', 'marketplace-staging'),
+      ...(source.sha ? { sha: source.sha } : source.ref ? { ref: source.ref } : {}),
+      ...(source.subPath ? { subPath: source.subPath } : {}),
+      depth: 1,
+    });
+    return {
+      sourceRoot: checkout.path,
+      commitSha: checkout.commitSha,
+      discard: checkout.discard,
+    };
+  }
+
   private entryView(
     record: StoredMarketplace,
     entry: CatalogEntry,
@@ -294,6 +376,9 @@ class MarketplaceService implements PluginMarketplaceService {
       capabilities: capabilityCounts(entry),
       installExists: installed !== undefined,
       enabled: installed?.enabled === true,
+      ...(installed?.version && entry.version && installed.version !== entry.version
+        ? { updateAvailable: true }
+        : {}),
       ...(entry.unavailableReason
         ? { unavailableReason: entry.unavailableReason }
         : entry.source.kind !== 'relative'

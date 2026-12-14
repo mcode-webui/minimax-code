@@ -158,6 +158,7 @@ export interface MarketplaceEntryView {
   };
   readonly installExists: boolean;
   readonly enabled: boolean;
+  readonly updateAvailable?: boolean;
   readonly unavailableReason?: string;
 }
 

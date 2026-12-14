@@ -49,6 +49,7 @@ export interface WebuiMarketplaceEntry {
   };
   readonly installExists?: boolean;
   readonly enabled?: boolean;
+  readonly updateAvailable?: boolean;
   readonly unavailableReason?: string;
 }
 

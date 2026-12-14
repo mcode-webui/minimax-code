@@ -4,10 +4,11 @@ import { join } from 'node:path';
 
 import type { PluginId } from '@mavis/shared';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createPluginMarketplaceService,
+  type GitMaterializedEntry,
   type InstalledMarketplacePlugin,
   type PluginMarketplaceServiceOptions,
 } from './marketplace-service.js';
@@ -49,6 +50,7 @@ function service(
     readonly installed?: readonly InstalledMarketplacePlugin[];
     readonly uninstall?: (id: PluginId) => Promise<void>;
     readonly policyBlocked?: boolean;
+    readonly checkoutEntry?: PluginMarketplaceServiceOptions['checkoutEntry'];
   } = {},
 ) {
   const warnings: string[] = [];
@@ -61,6 +63,10 @@ function service(
         return { id: input.id, rootPath: `/tmp/${input.id.name}@${input.id.marketplace}`, enabled: true };
       },
       listInstalled: async () => options.installed ?? [],
+      update: async (input) => {
+        calls.push(`update:${input.id.name}@${input.id.marketplace}`);
+        return { id: input.id, rootPath: `/tmp/${input.id.name}@${input.id.marketplace}`, enabled: true };
+      },
       uninstall: async (id) => {
         calls.push(`uninstall:${id.name}@${id.marketplace}`);
         if (options.uninstall) await options.uninstall(id);
@@ -75,8 +81,39 @@ function service(
       },
     },
     metrics: { incr: () => undefined, latency: () => undefined },
+    ...(options.checkoutEntry ? { checkoutEntry: options.checkoutEntry } : {}),
   };
   return { marketplaces: createPluginMarketplaceService(settings), calls, warnings };
+}
+
+async function writeGitMarketplaceRegistry(
+  dataDir: string,
+  catalog: Record<string, unknown>,
+): Promise<void> {
+  const stateDir = join(dataDir, 'v2', 'plugin-marketplaces');
+  const snapshot = '11111111-1111-4111-8111-111111111111';
+  await mkdir(join(stateDir, 'snapshots', snapshot, '.agents', 'plugins'), { recursive: true });
+  await writeFile(
+    join(stateDir, 'snapshots', snapshot, '.agents', 'plugins', 'marketplace.json'),
+    JSON.stringify(catalog),
+    'utf8',
+  );
+  await writeFile(
+    join(stateDir, 'registry.json'),
+    JSON.stringify({
+      version: 1,
+      marketplaces: [
+        {
+          name: catalog.name,
+          source: { kind: 'git', url: 'https://github.com/example/remote.git' },
+          autoUpdate: true,
+          snapshot,
+          lastSyncedAtMs: 1,
+        },
+      ],
+    }),
+    'utf8',
+  );
 }
 
 describe('plugin marketplace service', () => {
@@ -193,29 +230,72 @@ describe('plugin marketplace service', () => {
     expect(installed).toMatchObject({ enabled: true });
   });
 
-  it('refuses a Git entry with a pending-materializer reason', async () => {
+  it('materializes a Git entry for install and update, discarding the checkout', async () => {
     const root = await tempRoot();
-    const folder = join(root, 'git-market');
-    await mkdir(join(folder, '.agents', 'plugins'), { recursive: true });
-    await writeFile(
-      join(folder, '.agents', 'plugins', 'marketplace.json'),
-      JSON.stringify({
-        name: 'git-tools',
-        plugins: [
-          {
-            name: 'remote',
-            source: { source: 'github', repo: 'example/remote' },
-          },
-        ],
+    const dataDir = join(root, 'data');
+    await writeGitMarketplaceRegistry(dataDir, {
+      name: 'git-tools',
+      plugins: [
+        {
+          name: 'remote',
+          version: '2.0.0',
+          source: { source: 'github', repo: 'example/remote', ref: 'main' },
+        },
+      ],
+    });
+    let discarded = 0;
+    const checkoutEntry = vi.fn(
+      async (): Promise<GitMaterializedEntry> => ({
+        sourceRoot: join(root, 'checkout'),
+        commitSha: 'a'.repeat(40),
+        discard: async () => {
+          discarded += 1;
+        },
       }),
-      'utf8',
     );
-    const { marketplaces } = service(join(root, 'data'));
+    const installed: InstalledMarketplacePlugin[] = [
+      {
+        id: { name: 'remote', marketplace: 'git-tools' },
+        rootPath: '/tmp/remote',
+        ownership: 'owned',
+        enabled: true,
+        version: '1.0.0',
+      },
+    ];
+    const { marketplaces, calls } = service(dataDir, {
+      installed,
+      checkoutEntry,
+    });
+
+    const page = await marketplaces.listEntries('git-tools', {});
+    expect(page.entries[0]).toMatchObject({ updateAvailable: true });
+
+    await marketplaces.install({ name: 'remote', marketplace: 'git-tools' });
+    await marketplaces.update({ name: 'remote', marketplace: 'git-tools' });
+
+    expect(checkoutEntry).toHaveBeenCalledTimes(2);
+    expect(calls).toContain('install:remote@git-tools');
+    expect(calls).toContain('update:remote@git-tools');
+    expect(discarded).toBe(2);
+  });
+
+  it('refuses to update a folder marketplace entry', async () => {
+    const root = await tempRoot();
+    const folder = await catalogFolder(root);
+    const installed: InstalledMarketplacePlugin[] = [
+      {
+        id: { name: 'one', marketplace: 'team-tools' },
+        rootPath: '/tmp/one',
+        ownership: 'owned',
+        enabled: true,
+      },
+    ];
+    const { marketplaces } = service(join(root, 'data'), { installed });
     await marketplaces.add({ source: folder });
 
     await expect(
-      marketplaces.install({ name: 'remote', marketplace: 'git-tools' }),
-    ).rejects.toMatchObject({ code: 'PLUGIN_MARKETPLACE_ENTRY_UNAVAILABLE' });
+      marketplaces.update({ name: 'one', marketplace: 'team-tools' }),
+    ).rejects.toMatchObject({ code: 'PLUGIN_MARKETPLACE_UPDATE_UNSUPPORTED' });
   });
 
   it('uninstalls the marketplace entries before forgetting it', async () => {

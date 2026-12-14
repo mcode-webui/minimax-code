@@ -8,6 +8,7 @@ export type WebuiPluginManagementAction =
   | "uninstallPlugin"
   | "enablePlugin"
   | "disablePlugin"
+  | "updatePlugin"
   | "refreshPlugins"
   | "listEnabledPlugins"
   | "listPluginMarketplaces"

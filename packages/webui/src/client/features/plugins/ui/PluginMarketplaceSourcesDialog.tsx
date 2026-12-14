@@ -98,6 +98,7 @@ export function PluginMarketplaceSourcesDialog({
   browsing,
   onCloseBrowse,
   onInstallEntry,
+  onUpdateEntry,
   onClose,
 }: {
   readonly open: boolean;
@@ -119,6 +120,7 @@ export function PluginMarketplaceSourcesDialog({
   readonly onBrowse: (name: string) => void;
   readonly onCloseBrowse: () => void;
   readonly onInstallEntry: (name: string) => Promise<void>;
+  readonly onUpdateEntry: (name: string) => Promise<void>;
   readonly onClose: () => void;
 }): ReactElement {
   const { dom } = useWebuiBrowserCapabilities();
@@ -219,6 +221,18 @@ export function PluginMarketplaceSourcesDialog({
                       ) : null}
                     </div>
                     <div className="webui-plugin-source-actions">
+                      {entry.installExists && entry.updateAvailable ? (
+                        <WebuiButton
+                          variant="primary"
+                          size="compact"
+                          disabled={Boolean(unavailable) || browsing.loading}
+                          onClick={() => {
+                            void onUpdateEntry(entry.name);
+                          }}
+                        >
+                          更新
+                        </WebuiButton>
+                      ) : null}
                       <WebuiButton
                         variant="secondary"
                         size="compact"

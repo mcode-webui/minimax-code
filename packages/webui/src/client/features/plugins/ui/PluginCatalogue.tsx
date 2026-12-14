@@ -389,6 +389,21 @@ export function PluginCatalogue({
       });
     }
   };
+  const updateEntry = async (name: string): Promise<void> => {
+    if (!browsing) return;
+    const marketplace = browsing.name;
+    try {
+      await workflows?.updatePlugin({ pluginName: name, marketplace });
+      await loadSources();
+      await browseSource(marketplace);
+    } catch (cause) {
+      setBrowsing({
+        ...browsing,
+        loading: false,
+        error: sourcesFailure(cause),
+      });
+    }
+  };
   const installEntry = async (name: string): Promise<void> => {
     if (!browsing) return;
     const marketplace = browsing.name;
@@ -933,6 +948,7 @@ export function PluginCatalogue({
         browsing={browsing}
         onCloseBrowse={() => setBrowsing(undefined)}
         onInstallEntry={installEntry}
+        onUpdateEntry={updateEntry}
         onClose={() => {
           setBrowsing(undefined);
           setSourcesOpen(false);

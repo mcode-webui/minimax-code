@@ -91,6 +91,7 @@ import { WebuiApplicationProvider } from "../bindings/application-context.js";
 import { useWebuiBrowserCapabilities } from "../bindings/browser-capabilities.js";
 import { useWebuiApplicationOptional } from "../bindings/application-context.js";
 import { WebuiMiniAppWorkflowsProvider } from "../features/miniapp/bindings/use-miniapp-workflows.js";
+import { WebuiConnectorWorkflowsProvider } from "../features/connectors/bindings/use-connectors.js";
 import {
   WebuiPluginWorkflowsProvider,
   WebuiSessionWorkflowsProvider,
@@ -301,6 +302,7 @@ export function WebuiClientFoundationApp(
     void settingsWorkflows.loadVersion();
   }, [runtimeVersion, settingsWorkflows]);
   const pluginWorkflows = application.pluginWorkflows;
+  const connectorWorkflows = application.connectorWorkflows;
   // The Mini App business's owner: the catalogue, the views and the bridge's host
   // half. Provided at the root because two surfaces read it — the plugin
   // catalogue's apps area and the workspace panel's launcher — and neither may
@@ -1099,6 +1101,7 @@ export function WebuiClientFoundationApp(
     <WebuiModelsWorkflowsProvider workflows={modelsWorkflows}>
     <WebuiSettingsWorkflowsProvider workflows={settingsWorkflows}>
     <WebuiMiniAppWorkflowsProvider workflows={miniAppWorkflows}>
+    <WebuiConnectorWorkflowsProvider workflows={connectorWorkflows}>
     <WebuiPluginWorkflowsProvider workflows={pluginWorkflows}>
     <WebuiSessionWorkflowsProvider workflows={sessionWorkflows}>
     <WebuiApplicationProvider application={application}>
@@ -1423,6 +1426,7 @@ export function WebuiClientFoundationApp(
     </WebuiApplicationProvider>
     </WebuiSessionWorkflowsProvider>
     </WebuiPluginWorkflowsProvider>
+    </WebuiConnectorWorkflowsProvider>
     </WebuiMiniAppWorkflowsProvider>
     </WebuiSettingsWorkflowsProvider>
     </WebuiModelsWorkflowsProvider>

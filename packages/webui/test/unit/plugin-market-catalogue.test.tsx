@@ -265,7 +265,7 @@ describe("plugin catalogue pure view projection", () => {
         },
       ],
       query: "",
-      area: "apps",
+      area: "miniapps",
       view: "personal",
       pluginTotal: 0,
       skillTotal: null,

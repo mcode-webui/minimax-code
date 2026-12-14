@@ -97,6 +97,7 @@ export type WebuiOperationPort = Pick<
   | "runCronTaskNow"
   | "listCronTaskRuns"
   | "pluginManagement"
+  | "connectorApps"
   | "getPermissionMode"
   | "setPermissionMode"
   | "getSessionUsage"
@@ -287,7 +288,7 @@ export interface RuntimeGroups {
     | "runCronTaskNow"
     | "listCronTaskRuns"
   >;
-  readonly plugins: Pick<WebuiHarnessPort, "pluginManagement">;
+  readonly plugins: Pick<WebuiHarnessPort, "pluginManagement" | "connectorApps">;
   /**
    * The 接入 IM surface.
    *

@@ -7,6 +7,7 @@
     "pending": "not migrated yet; the reason is recorded"
   },
   "files": {
+    "features/connectors/ui/ConnectorAppsPage.public.tsx": { "disposition": "managed", "note": "the read-only application detail is one shared dialog; layering, escape and backdrop dismissal are the dialog coordinator's" },
     "features/design/ui/DesignPrompt.tsx": { "disposition": "managed", "note": "the caret reference list uses the shared dropdown coordinator without stealing the editable prompt focus" },
     "features/design/ui/DesignNodeParams.tsx": { "disposition": "managed", "note": "model, parameter and count chips own distinct shared dropdown layers above their triggers" },
     "features/design/ui/DesignToolPanel.tsx": { "disposition": "managed", "note": "media tool forms and the clip editor use shared dropdown coordination at their source button or card" },

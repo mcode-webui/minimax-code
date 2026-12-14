@@ -4,7 +4,7 @@ import {
 } from "../contracts/plugin-rows.js";
 import { describeWebuiMcpServerStatus } from "./mcp-status.js";
 
-export type WebuiPluginArea = "plugins" | "skills" | "apps" | "mcp" | "agents";
+export type WebuiPluginArea = "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
 
 export interface WebuiPluginCatalogueRow {
   readonly source: WebuiPluginRow;

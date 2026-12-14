@@ -1,0 +1,45 @@
+/* connectors — the 应用 page's own spacing. Rows reuse the plugin management
+ * row; only the read-only detail body is new. */
+@layer components {
+
+  .webui-connector-apps {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .webui-connector-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_20);
+  }
+
+  .webui-connector-detail-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_8);
+  }
+
+  .webui-connector-detail-note {
+    margin: 0;
+    color: var(--text_default_tertiary);
+    font-size: var(--size_12);
+    line-height: var(--line_height_20);
+  }
+
+  .webui-connector-detail-tools {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--size_12);
+    line-height: var(--line_height_20);
+  }
+
+  .webui-connector-detail-tool-name {
+    color: var(--text_default_primary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}

@@ -195,6 +195,10 @@ export function initializePluginService(
     // The catalogue a declared App is decorated from. Its read is the Connector
     // client's, and its failure is decoration loss, never a detail failure.
     connectorCatalog: { listConnectors: () => connectorClient.listConnectors() },
+    // The management page's application reads. Same client, different budget:
+    // the page's reads fail visibly and are retried, where the decoration's
+    // drop silently.
+    connectorApps: connectorClient,
     listStandaloneSkills: (input) => compatibility.skill.listSkills(input),
     standaloneSkillIdentities: compatibility.standaloneSkillIdentities,
     waitForOfficialAuth: () => officialAuthBarrier.waitUntilReady(),

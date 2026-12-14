@@ -5,6 +5,9 @@ import type {
   LocalSkillService,
 } from "@mavis/local-runtime";
 import type {
+  ConnectorAppInfo,
+  ConnectorAppStatus,
+  ConnectorToolInfo,
   GetMarketplacePluginInput,
   GetMarketplacePluginResult,
   ListEnabledPluginsInput,
@@ -190,6 +193,20 @@ interface PluginServiceFacade {
   importGithubPlugin(
     req: ImportGithubPluginInput,
   ): Promise<ImportGithubPluginResult>;
+  /**
+   * The Connector application reads, forwarded to the same facade the plugin
+   * detail uses. Kept on this view because the composition root composes the
+   * process-local application from it; the reads stay read-only here.
+   */
+  listConnectedConnectorApps(input?: {
+    readonly keyword?: string;
+  }): Promise<readonly ConnectorAppInfo[]>;
+  getConnectorApp(provider: string): Promise<ConnectorAppInfo>;
+  getConnectorAppStatus(provider: string): Promise<ConnectorAppStatus>;
+  listConnectorAppTools(
+    provider: string,
+    input?: { readonly includeDisabled?: boolean },
+  ): Promise<readonly ConnectorToolInfo[]>;
 }
 
 export interface EnabledPluginSkillSummary {
@@ -228,6 +245,30 @@ export interface ConnectorAppSummary {
  */
 export interface ConnectorAppCatalog {
   listConnectors(): Promise<readonly ConnectorAppSummary[]>;
+}
+
+/**
+ * The Connector application reads the management surface owns.
+ *
+ * Read-only on purpose: starting or ending a connection needs the OAuth
+ * completion surface/origin parameters and the cloud's acceptance of them, so
+ * the write half is a separate lane. Everything here is a read the page and the
+ * plugin detail can perform signed in.
+ */
+export interface ConnectorAppsClient {
+  /** The account's connected applications, filtered server-side by `keyword`. */
+  listConnected(input?: {
+    readonly keyword?: string;
+  }): Promise<readonly ConnectorAppInfo[]>;
+  /** One provider's detail: branding, connection, auth method and fields. */
+  getDetail(provider: string): Promise<ConnectorAppInfo>;
+  /** One provider's connection status; an unstated status reads as `unknown`. */
+  getStatus(provider: string): Promise<ConnectorAppStatus>;
+  /** The tools the provider exposes, for the read-only detail. */
+  listTools(
+    provider: string,
+    input?: { readonly includeDisabled?: boolean },
+  ): Promise<readonly ConnectorToolInfo[]>;
 }
 
 /** Enabled, validated package definition; it does not imply an accepted runtime generation. */

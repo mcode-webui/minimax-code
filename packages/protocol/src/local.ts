@@ -1178,6 +1178,54 @@ export interface ConnectorConnectionView {
   statusReason?: string;
 }
 
+/**
+ * One Connector application as the management surface reads it.
+ *
+ * Wider than {@link PluginAppInfo} (the decoration an App row joins by
+ * `provider`): the detail adds the sign-in method and, for a credential
+ * provider, the fields its form is built from. Absent fields stay absent —
+ * "not stated by the read" is not the same as "false".
+ */
+export interface ConnectorAppInfo {
+  provider: string;
+  displayName?: string;
+  logoUrl?: string;
+  darkLogoUrl?: string;
+  description?: string;
+  /** `connected` | `needs_reconnect` | `error` | any provider-owned state. */
+  status?: string;
+  connection?: ConnectorConnectionView;
+  actions?: ConnectorActionState;
+  /** `oauth_mcp` | `platform_managed` | `credential_mcp`. */
+  authType?: string;
+  credentialFields?: readonly ConnectorCredentialField[];
+  permissions?: readonly string[];
+}
+
+export interface ConnectorCredentialField {
+  name: string;
+  label?: string;
+  type?: string;
+  required?: boolean;
+  placeholder?: string;
+}
+
+/** The status read: a connection state, without the surrounding app detail. */
+export interface ConnectorAppStatus {
+  status: string;
+  connection?: ConnectorConnectionView;
+  actions?: ConnectorActionState;
+  statusReason?: string;
+}
+
+/** One tool a provider exposes, as the read-only detail lists it. */
+export interface ConnectorToolInfo {
+  name: string;
+  displayName?: string;
+  description?: string;
+  inputSchemaJson?: string;
+}
+
 export interface ReviewRequest {
   scope: string;
 }

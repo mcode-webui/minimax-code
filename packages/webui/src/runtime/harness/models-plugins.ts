@@ -26,6 +26,7 @@ export function createModelsPluginsAdapter(
   | "selectModel"
   | "listSkills"
   | "pluginManagement"
+  | "connectorApps"
   | "listUserModelProviders"
   | "createUserModelProvider"
   | "updateUserModelProvider"
@@ -85,6 +86,10 @@ export function createModelsPluginsAdapter(
 
     async pluginManagement(request) {
       return requireCliService(host).pluginManagement(request);
+    },
+
+    async connectorApps(request) {
+      return requireCliService(host).connectorApps(request);
     },
 
     async listUserModelProviders() {

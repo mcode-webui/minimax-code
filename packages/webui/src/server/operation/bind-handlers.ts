@@ -125,6 +125,7 @@ import {
   updateChannelMessageFilterOperation,
 } from "./channel.js";
 import { pluginManagementOperation } from "./plugin-management.js";
+import { connectorAppsOperation } from "./connector-apps.js";
 import {
   getPermissionModeOperation,
   setPermissionModeOperation,
@@ -709,6 +710,15 @@ export const WEBUI_OPERATION_BINDINGS = {
     missing: optionalPolicy(
       "pluginManagement",
       "runtime host does not expose plugin management",
+    ),
+  }),
+  connectorApps: bind("plugins")("connectorApps")("connectorApps")({
+    operation: connectorAppsOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "connectorApps",
+      "runtime host does not expose connector applications",
     ),
   }),
 

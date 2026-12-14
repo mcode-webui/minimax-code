@@ -121,6 +121,7 @@ export const LIST_MODELS_OPERATION_NAME = "listModels" as const;
 export const SELECT_MODEL_OPERATION_NAME = "selectModel" as const;
 export const LIST_SKILLS_OPERATION_NAME = "listSkills" as const;
 export const PLUGIN_MANAGEMENT_OPERATION_NAME = "pluginManagement" as const;
+export const CONNECTOR_APPS_OPERATION_NAME = "connectorApps" as const;
 export const GET_PERMISSION_MODE_OPERATION_NAME = "getPermissionMode" as const;
 export const SET_PERMISSION_MODE_OPERATION_NAME = "setPermissionMode" as const;
 export const GET_SESSION_USAGE_OPERATION_NAME = "getSessionUsage" as const;
@@ -487,6 +488,7 @@ import type {
   WebuiRunCommandResult,
 } from "./contracts/terminal.js";
 import type { WebuiPluginManagementRequest } from "./plugin-management.js";
+import type { WebuiConnectorAppsRequest } from "./connector-apps.js";
 import type {
   WebuiMiniAppCatalogue,
   WebuiMiniAppPermissionList,
@@ -837,6 +839,10 @@ export interface OperationSpec {
   };
   pluginManagement: {
     request: WebuiPluginManagementRequest;
+    response: unknown;
+  };
+  connectorApps: {
+    request: WebuiConnectorAppsRequest;
     response: unknown;
   };
   getPermissionMode: { request: Record<string, never>; response: unknown };

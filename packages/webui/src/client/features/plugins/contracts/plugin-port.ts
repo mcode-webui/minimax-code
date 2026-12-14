@@ -16,9 +16,19 @@
 // business needs — a published skill's `SKILL.md`, which only the server can fetch.
 
 import type { WebuiPluginManagementRequest } from "../../../../shared/plugin-management.js";
+import type { WebuiConnectorAppsRequest } from "../../../../shared/connector-apps.js";
 
 export interface PluginPort {
   readonly pluginManagement?: (request: WebuiPluginManagementRequest) => Promise<unknown>;
+  /**
+   * The read-only Connector application surface.
+   *
+   * Separate from `pluginManagement` because it is a different business with a
+   * different truth (the cloud's connection state, not the local plugin
+   * catalogue). Absent means this host has no Connector client; the page says
+   * so instead of rendering an empty list.
+   */
+  readonly connectorApps?: (request: WebuiConnectorAppsRequest) => Promise<unknown>;
   /**
    * One published skill package's `SKILL.md` body.
    *

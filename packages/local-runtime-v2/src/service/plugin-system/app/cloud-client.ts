@@ -1,7 +1,10 @@
 import { AgentToolMode } from '@mavis/protocol';
 import type {
   ConnectorActionState,
+  ConnectorAppInfo,
+  ConnectorAppStatus,
   ConnectorConnectionView,
+  ConnectorToolInfo,
 } from '@mavis/protocol/local';
 
 import type {
@@ -9,6 +12,12 @@ import type {
   HostProcessConnectorCloudClient,
 } from '../../host-connector-system/index.js';
 import { PluginSystemCloudTransport, PluginSystemCloudTransportError } from '../cloud-transport.js';
+import {
+  readConnectedAppsResponse,
+  readConnectorAppDetailResponse,
+  readConnectorStatusResponse,
+  readConnectorToolsResponse,
+} from './connector-apps-response.js';
 
 const CONNECTOR_BASE = '/minimax-cloud/api/v1/connectors';
 // Tool discovery runs before every Desktop turn. It is fail-open in the
@@ -23,6 +32,15 @@ const CONNECTOR_TOOL_LIST_TIMEOUT_MS = 5_000;
  * open. Five seconds matches the reference client's own bound.
  */
 const CONNECTOR_CATALOG_TIMEOUT_MS = 5_000;
+/**
+ * The management page's read budget.
+ *
+ * The page is a surface of its own, not a decoration: a slow answer is shown as
+ * a failed read with a retry, and the retry is what the person sees rather than
+ * a dialog held open indefinitely. Ten seconds matches one page load on a slow
+ * link.
+ */
+const CONNECTOR_APP_READ_TIMEOUT_MS = 10_000;
 const CONNECTOR_TOOL_CALL_TIMEOUT_MS = 10 * 60 * 1000;
 
 export interface ConnectedConnectorTool {
@@ -111,6 +129,74 @@ export class ConnectorCloudClient {
       timeoutMs: CONNECTOR_CATALOG_TIMEOUT_MS,
     });
     return readConnectorListResponse(payload);
+  }
+
+  /**
+   * The Connector applications this account has connected, with their state.
+   *
+   * Desktop's App tab reads `GET /connectors/connected/list`; the page shows the
+   * rows and their connection state, so this is a page read rather than a
+   * decoration. `keyword` is the same server-side filter the tab's search box
+   * uses, so the filtering stays in one place.
+   */
+  async listConnected(
+    input: { readonly keyword?: string } = {},
+  ): Promise<readonly ConnectorAppInfo[]> {
+    const payload = await this.transport.request({
+      method: 'GET',
+      path: `${CONNECTOR_BASE}/connected/list`,
+      ...(input.keyword ? { query: { keyword: input.keyword } } : {}),
+      auth: 'required',
+      timeoutMs: CONNECTOR_APP_READ_TIMEOUT_MS,
+    });
+    return readConnectedAppsResponse(payload);
+  }
+
+  /**
+   * One Connector's detail: branding, connection state, sign-in method and the
+   * credential fields a provider's form is built from.
+   */
+  async getDetail(provider: string): Promise<ConnectorAppInfo> {
+    const payload = await this.transport.request({
+      method: 'GET',
+      path: `${CONNECTOR_BASE}/${encodeURIComponent(provider)}`,
+      auth: 'required',
+      timeoutMs: CONNECTOR_APP_READ_TIMEOUT_MS,
+    });
+    return readConnectorAppDetailResponse(payload);
+  }
+
+  /**
+   * One Connector's current connection status.
+   *
+   * The status the answer does not state is kept as `unknown` by the reader:
+   * this client never reports a connection the cloud did not name.
+   */
+  async getStatus(provider: string): Promise<ConnectorAppStatus> {
+    const payload = await this.transport.request({
+      method: 'GET',
+      path: `${CONNECTOR_BASE}/${encodeURIComponent(provider)}/status`,
+      auth: 'required',
+      timeoutMs: CONNECTOR_APP_READ_TIMEOUT_MS,
+    });
+    return readConnectorStatusResponse(payload);
+  }
+
+  /** The tools a Connector provider exposes, for the read-only detail. */
+  async listTools(
+    provider: string,
+    input: { readonly includeDisabled?: boolean } = {},
+  ): Promise<readonly ConnectorToolInfo[]> {
+    const payload = await this.transport.request({
+      method: 'GET',
+      path: `${CONNECTOR_BASE}/${encodeURIComponent(provider)}/tools`,
+      ...(input.includeDisabled === undefined
+        ? {}
+        : { query: { include_disabled: String(input.includeDisabled) } }),
+      auth: 'required',
+      timeoutMs: CONNECTOR_APP_READ_TIMEOUT_MS,
+    });
+    return readConnectorToolsResponse(payload);
   }
 
   callTool(input: CallConnectorToolInput): Promise<CallConnectorToolResult> {

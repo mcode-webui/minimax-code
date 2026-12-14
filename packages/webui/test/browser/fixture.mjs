@@ -146,6 +146,10 @@ export function installFixtureTransport() {
    * without a case here the client only ever saw "no declared permissions".
    */
   const miniAppPermissions = {};
+  // Per-action answers for the Connector reads. Same shape as the plugin
+  // results: a test stages the exact listing/detail it wants and every other
+  // action keeps the empty default.
+  const connectorAppsResults = {};
   const pluginManagementResults = {
     // The composer's skill pool is the runtime ROSTER, which the composer
     // reads through this facade's `listRuntimeSkills` action. One synthetic
@@ -717,6 +721,10 @@ export function installFixtureTransport() {
       const action = typeof body?.action === "string" ? body.action : "";
       return pluginManagementResults[action] ?? {};
     }
+    if (operation === "connectorApps") {
+      const action = typeof body?.action === "string" ? body.action : "";
+      return connectorAppsResults[action] ?? {};
+    }
     if (operation === "dismissQuestionnaire") return { ok: true };
     if (operation === "replyQuestionnaire") return { ok: true };
     if (operation === "listQueueMessages") return { items: [] };
@@ -1051,6 +1059,9 @@ export function installFixtureTransport() {
     },
     setPluginManagementResult(action, result) {
       pluginManagementResults[action] = result === undefined ? undefined : clone(result);
+    },
+    setConnectorAppsResult(action, result) {
+      connectorAppsResults[action] = result === undefined ? undefined : clone(result);
     },
     // Kill every live socket (the "server went away" moment) and/or decide
     // whether new connections may form. Between a dropAll() and reopening

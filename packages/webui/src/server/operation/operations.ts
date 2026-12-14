@@ -19,6 +19,7 @@ export {
   updateCronTaskOperation,
 } from "./scheduling.js";
 export { pluginManagementOperation } from "./plugin-management.js";
+export { connectorAppsOperation } from "./connector-apps.js";
 export {
   checkChannelConfigOperation,
   connectChannelOperation,
@@ -290,6 +291,7 @@ export function createOperationRegistry(
   registerOperation(registry, entry("selectModel"));
   registerOperation(registry, entry("listSkills"));
   registerOperation(registry, entry("pluginManagement"));
+  registerOperation(registry, entry("connectorApps"));
   registerOperation(registry, entry("getPermissionMode"));
   registerOperation(registry, entry("setPermissionMode"));
   registerOperation(registry, entry("getGlobalInstructions"));

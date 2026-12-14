@@ -13,6 +13,9 @@ import type { MiniAppToolAnswer } from "../../service/miniapp/tool-sessions.js";
 import type { LocalMcpPublicFacade, McpAuthFacade } from "../../service/mcp/index.js";
 import type { AdvisorSelectionView, SelectAdvisorInput } from "./model-provider-contracts.js";
 import type {
+  ConnectorAppInfo,
+  ConnectorAppStatus,
+  ConnectorToolInfo,
   GetMarketplacePluginInput as GetMarketplacePluginReq,
   GetMarketplacePluginResult as GetMarketplacePluginResp,
   ListInstalledPluginsInput as ListInstalledPluginsReq,
@@ -220,6 +223,23 @@ export interface LocalRuntimeApplication {
     uninstallPlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
     enablePlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
     disablePlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
+    /**
+     * The Connector applications the management page reads.
+     *
+     * A read-only surface of its own: connected applications, one provider's
+     * detail and status, and the tools it exposes. Starting or ending a
+     * connection is not here — it needs the OAuth completion parameters the
+     * cloud has not accepted yet, so it is a later lane.
+     */
+    listConnectedConnectorApps(input?: {
+      readonly keyword?: string;
+    }): Promise<readonly ConnectorAppInfo[]>;
+    getConnectorApp(provider: string): Promise<ConnectorAppInfo>;
+    getConnectorAppStatus(provider: string): Promise<ConnectorAppStatus>;
+    listConnectorAppTools(
+      provider: string,
+      input?: { readonly includeDisabled?: boolean },
+    ): Promise<readonly ConnectorToolInfo[]>;
   };
   readonly miniApps?: {
     list(): Promise<{ readonly miniApps: readonly MiniAppSurfaceSummary[] }>;

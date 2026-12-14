@@ -46,8 +46,26 @@ export interface CliPluginManagementRequest {
   readonly input?: Record<string, unknown>;
 }
 
+/**
+ * The Connector application reads the management page owns.
+ *
+ * Read-only: `connect`/`disconnect` and credential submission are deliberately
+ * absent until the OAuth completion surface is closed with the cloud (D5/D7).
+ */
+export type CliConnectorAppsAction =
+  | "listConnected"
+  | "getDetail"
+  | "getStatus"
+  | "listTools";
+
+export interface CliConnectorAppsRequest {
+  readonly action: CliConnectorAppsAction;
+  readonly input?: Record<string, unknown>;
+}
+
 export interface CliManagementApplication {
   pluginManagement(request: CliPluginManagementRequest): Promise<unknown>;
+  connectorApps(request: CliConnectorAppsRequest): Promise<unknown>;
   readWorkspaceFile(input: {
     workspaceDir: string;
     path: string;
@@ -66,6 +84,7 @@ export function createCliManagementApplication(options: {
 }): CliManagementApplication {
   return {
     pluginManagement: (request) => pluginManagement(options, request),
+    connectorApps: (request) => connectorApps(options, request),
     readWorkspaceFile: ({ workspaceDir, path }) =>
       readWorkspaceFile(workspaceDir, path),
     readCanvas: (input) => options.canvas.read(input),
@@ -496,6 +515,89 @@ function projectSkillFileContent(
   content: string | undefined,
 ): { readonly content?: string } {
   return content === undefined ? {} : { content };
+}
+
+const connectorInputShapes: Readonly<
+  Record<CliConnectorAppsAction, InputShape>
+> = {
+  listConnected: { optional: { keyword: "string" } },
+  getDetail: { required: { provider: "string" } },
+  getStatus: { required: { provider: "string" } },
+  listTools: {
+    required: { provider: "string" },
+    optional: { includeDisabled: "boolean" },
+  },
+};
+
+async function connectorApps(
+  options: Parameters<typeof createCliManagementApplication>[0],
+  request: CliConnectorAppsRequest,
+): Promise<unknown> {
+  const input = validateConnectorRequest(request);
+  const plugins = options.application.plugins;
+  switch (request.action) {
+    case "listConnected": {
+      const keyword = input.keyword;
+      return {
+        apps: await plugins.listConnectedConnectorApps(
+          typeof keyword === "string" && keyword.trim() ? { keyword: keyword.trim() } : {},
+        ),
+      };
+    }
+    case "getDetail":
+      return { app: await plugins.getConnectorApp(requiredString(input, "provider")) };
+    case "getStatus":
+      return plugins.getConnectorAppStatus(requiredString(input, "provider"));
+    case "listTools":
+      return {
+        tools: await plugins.listConnectorAppTools(requiredString(input, "provider"), {
+          ...(typeof input.includeDisabled === "boolean"
+            ? { includeDisabled: input.includeDisabled }
+            : {}),
+        }),
+      };
+  }
+}
+
+function validateConnectorRequest(
+  request: CliConnectorAppsRequest,
+): Record<string, unknown> {
+  if (!request || !Object.hasOwn(connectorInputShapes, request.action)) {
+    throw new Error("Unsupported connector apps action.");
+  }
+  const input = request.input ?? {};
+  if (!isRecord(input)) throw new Error("Connector apps input must be an object.");
+  const shape = connectorInputShapes[request.action];
+  const allowed = { ...shape.required, ...shape.optional } as Record<
+    string,
+    FieldKind
+  >;
+  for (const [key, value] of Object.entries(input)) {
+    const kind = allowed[key];
+    if (
+      !kind ||
+      (kind === "object" ? !isRecord(value) : typeof value !== kind)
+    ) {
+      throw new Error(`Connector apps input is invalid for ${request.action}.`);
+    }
+  }
+  for (const [key, kind] of Object.entries(shape.required ?? {})) {
+    const value = input[key];
+    if (
+      !(key in input) ||
+      (kind === "object" ? !isRecord(value) : typeof value !== kind) ||
+      (kind === "string" && !(value as string).trim())
+    ) {
+      throw new Error(
+        `Connector apps input requires ${key} for ${request.action}.`,
+      );
+    }
+  }
+  return input;
+}
+
+function requiredString(input: Record<string, unknown>, key: string): string {
+  return input[key] as string;
 }
 
 function validateRequest(

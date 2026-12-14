@@ -88,6 +88,11 @@ test("the body the row already carries is what the preview shows", async ({ page
   await expect(dialog.getByText("MiniMax")).toBeVisible();
   // The reported reference width, measured on the mounted surface.
   expect(await dialog.evaluate((root) => Math.round(root.getBoundingClientRect().width))).toBe(602);
+  // Desktop's own window: `h-[min(614px,calc(100vh-40px))]`.
+  expect(await dialog.evaluate((root) => Math.round(root.getBoundingClientRect().height))).toBe(614);
+  await expect(dialog).toHaveScreenshot("plugin-skill-detail-preview.png", {
+    maxDiffPixels: 8,
+  });
   await expect(dialog.getByText("12 次")).toBeVisible();
   await capture(page, "plugin-skill-detail-preview", dialog);
 });
@@ -138,9 +143,8 @@ test("the modal's height follows the skill's body, and the body scrolls", async 
     };
   });
   expect(geometry.width).toBe(602);
-  // Content-driven: taller than the short-body case (414) and capped so the dialog
-  // itself does not exceed the viewport, with the body scrolling instead.
-  expect(geometry.height).toBeGreaterThan(414);
-  expect(geometry.height).toBeLessThanOrEqual(900);
+  // The reference window is a fixed 614 with the body scrolling inside it, so a
+  // long body does not grow the modal.
+  expect(geometry.height).toBe(614);
   expect(geometry.scrolls).toBe(true);
 });

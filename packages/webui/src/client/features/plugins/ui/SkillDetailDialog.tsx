@@ -99,6 +99,9 @@ export function SkillDetailDialog({
       loading={loading}
       width="compact"
       widthPx={602}
+      // The reference window: `h-[min(614px,calc(100vh-40px))]`, and the body
+      // inside it scrolls.
+      heightPx={614}
       portalTarget={portalTarget}
       dismissOnEscape
       onClose={onClose}

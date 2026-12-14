@@ -1,0 +1,8 @@
+{
+  "capturedWith": "host fontconfig (the browser gate's committed subset is not used)",
+  "command": "node /tmp/real-font-capture.mjs (Playwright chromium against packages/webui/test/browser/server.mjs)",
+  "headingText": "开发者 MiniMax",
+  "headingWidthPx": 99,
+  "finding": "The heading renders 开发者 MiniMax whole with a font that has U+8005; the harness subset used for pixel baselines lacks that glyph, which is why the baseline capture shows 开发.",
+  "notAcceptance": "Evidence for the glyph question only; the pixel baselines are the committed snapshots."
+}

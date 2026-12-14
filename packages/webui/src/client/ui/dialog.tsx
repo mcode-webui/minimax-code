@@ -65,6 +65,13 @@ export interface WebuiDialogProps {
    * the second owner of the shell's geometry.
    */
   readonly widthPx?: number;
+  /**
+   * The exact height a ported surface has to match.
+   *
+   * Same reasoning as `widthPx`, and clamped the same way: a reference window
+   * names `min(614px, calc(100vh - 40px))`, and the body inside it scrolls.
+   */
+  readonly heightPx?: number;
   readonly portalTarget: HTMLElement | null;
   readonly testId?: string;
   readonly dataAttributes?: Readonly<Record<string, string>>;
@@ -85,6 +92,7 @@ interface DialogPresentationSnapshot {
   readonly footerClassName: string | undefined;
   readonly width: WebuiDialogWidth;
   readonly widthPx: number | undefined;
+  readonly heightPx: number | undefined;
   readonly testId: string | undefined;
   readonly dataAttributes: Readonly<Record<string, string>> | undefined;
   readonly role: "dialog" | "alertdialog";
@@ -124,6 +132,7 @@ export function WebuiDialog({
   dismissOnBackdrop = true,
   width = "standard",
   widthPx,
+  heightPx,
   portalTarget,
   testId,
   dataAttributes,
@@ -149,6 +158,7 @@ export function WebuiDialog({
     footerClassName,
     width,
     widthPx,
+    heightPx,
     testId,
     dataAttributes,
     role,
@@ -252,12 +262,19 @@ export function WebuiDialog({
         {...(presentation.dataAttributes ?? {})}
         data-webui-dialog-has-body={hasBody ? "true" : "false"}
         className={`webui-dialog-surface webui-dialog-surface--${presentation.width}`}
-        {...(presentation.widthPx === undefined
+        {...(presentation.widthPx === undefined && presentation.heightPx === undefined
           ? {}
           : {
-              // `min` keeps the shell's small-screen clamp; the number is the
-              // reference's own width.
-              style: { width: `min(${presentation.widthPx}px, calc(100vw - 32px))` },
+              // `min` keeps the shell's small-screen clamps; the numbers are the
+              // reference's own.
+              style: {
+                ...(presentation.widthPx === undefined
+                  ? {}
+                  : { width: `min(${presentation.widthPx}px, calc(100vw - 32px))` }),
+                ...(presentation.heightPx === undefined
+                  ? {}
+                  : { height: `min(${presentation.heightPx}px, calc(100vh - 40px))` }),
+              },
             })}
         role={presentation.role}
         aria-modal="true"

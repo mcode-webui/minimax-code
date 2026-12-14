@@ -55,12 +55,17 @@ describe("the plugin detail dialog", () => {
     expect(dialog).toContain("disabled={busy || !detail.canInstall}");
   });
 
-  it("offers reinstall and uninstall from the header menu, only once installed", () => {
+  it("offers the header menu in both states, with the installed items once installed", () => {
+    // The reference's menu exists on an uninstalled entry too; its installed
+    // items are the two actions, and its uninstalled item is the author the data
+    // carries (报告问题 needs a share code this client is not given).
     expect(dialog).toContain("headerActions={");
-    expect(dialog).toContain("detail && installed ? (");
+    expect(dialog).toContain("detail ? (");
+    expect(dialog).toContain("installed ? (");
     expect(dialog).toContain("<WebuiMenuItem");
     expect(dialog).toContain("重新安装");
     expect(dialog).toContain("卸载");
+    expect(dialog).toContain("detail.authorLine");
   });
 
   it("never gates the action on an App's connection state", () => {

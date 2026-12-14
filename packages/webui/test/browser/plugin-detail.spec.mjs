@@ -200,6 +200,65 @@ test("a pending App never disables the install action", async ({ page }) => {
   await capture(page, "plugin-detail-uninstalled", dialog);
 });
 
+test("a click anywhere on the card opens the entry, not only its name", async ({ page }) => {
+  await page.addInitScript(
+    ({ row, payload }) => {
+      window.__WEBUI_FIXTURE_SETUP__ ??= [];
+      window.__WEBUI_FIXTURE_SETUP__.push(() => {
+        window.__fixture.setPluginManagementResult("listMarketplacePlugins", {
+          plugins: [row],
+          plugin_total: 1,
+          tag_definitions: [],
+        });
+        window.__fixture.setPluginManagementResult("getMarketplacePlugin", payload);
+      });
+    },
+    { row: MARKET_ROW, payload: DETAIL },
+  );
+  await openApp(page, "#session=A");
+  // The rail opens the catalogue; the panel exists after that.
+  await page.getByRole("button", { name: "插件" }).first().click();
+  const panel = page.getByTestId("plugin-management");
+  await expect(panel).toBeVisible();
+  // The description is inside the card but outside the name and the action. Its
+  // name's overlay is what receives the click, which is the point: a coordinate
+  // click (not an actionability-checked locator click) proves the card is covered.
+  const description = panel.getByText("读取 GitHub Issue、通过 MCP 提交修复并管理 PR。").first();
+  const box = await description.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByTestId("plugin-detail-dialog")).toBeVisible();
+});
+
+test("the shared dialog's own size recipes are unchanged", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__WEBUI_FIXTURE_SETUP__ ??= [];
+  });
+  await openApp(page, "#session=A");
+  await page.getByRole("button", { name: "插件" }).first().click();
+  const panel = page.getByTestId("plugin-management");
+  await expect(panel).toBeVisible();
+  // Management view, then the create menu: the import dialog asks for no exact
+  // width, so it must keep the shell's own recipe with no inline override.
+  await panel.getByTestId("plugin-manage-trigger").click();
+  await panel.getByTestId("plugin-create-trigger").click();
+  await page.getByRole("menuitem", { name: "从 Git 仓库导入插件" }).click();
+  const surface = page.locator("[data-webui-dialog-shell='true']").filter({ hasText: "从 Git 仓库导入插件" }).first();
+  await expect(surface).toBeVisible();
+  const inline = await surface.evaluate((element) => (element).getAttribute("style") ?? "");
+  expect(inline).not.toContain("width");
+  const widthPx = await surface.evaluate((element) => Math.round(element.getBoundingClientRect().width));
+  // The shell's `standard` recipe decides this box; it is not the detail's 687.
+  expect(widthPx).toBeLessThan(687);
+});
+
+test("the uninstalled entry still offers the header menu", async ({ page }) => {
+  const dialog = await openDetail(page, DETAIL);
+  await expect(dialog.getByTestId("plugin-detail-menu")).toBeVisible();
+  await dialog.getByTestId("plugin-detail-menu").click();
+  await expect(page.getByRole("menuitem", { name: /开发者 MiniMax|开发者/ })).toBeVisible();
+});
+
 test("the reference-shaped detail is measured against 687×680", async ({ page }) => {
   const dialog = await openDetail(page, REFERENCE_SHAPE);
   await expect(dialog).toBeVisible();
@@ -216,6 +275,12 @@ test("the reference-shaped detail is measured against 687×680", async ({ page }
   // The reference window is 687×680 for this content; the assertions are the
   // numbers, so a padding or gap change that drifts from it fails here.
   expect(geometry.height).toBe(680);
+  // And the rendered surface is kept as a baseline next to the spec, so the
+  // comparison the user asked for is reviewable in the repository rather than in
+  // a temporary directory nobody keeps.
+  await expect(dialog).toHaveScreenshot("plugin-detail-reference-shape.png", {
+    maxDiffPixels: 8,
+  });
 });
 
 test("installing sends the install command for that row", async ({ page }) => {

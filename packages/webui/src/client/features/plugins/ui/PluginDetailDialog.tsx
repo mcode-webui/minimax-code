@@ -129,7 +129,7 @@ export function PluginDetailDialog({
       }
       description={detail?.authorLine || undefined}
       headerActions={
-        detail && installed ? (
+        detail ? (
           <WebuiDropdown
             managed
             managedLayerId="plugin-detail"
@@ -156,22 +156,38 @@ export function PluginDetailDialog({
               );
             }}
           >
-            <WebuiMenuItem
-              onClick={() => {
-                setMenuOpen(false);
-                onReinstall();
-              }}
-            >
-              重新安装
-            </WebuiMenuItem>
-            <WebuiMenuItem
-              onClick={() => {
-                setMenuOpen(false);
-                onUninstall();
-              }}
-            >
-              卸载
-            </WebuiMenuItem>
+            {/*
+              The reference's menu exists on an entry that is not installed too.
+              Its 报告问题 item appears only for a plugin that has a share code
+              (`plugin_marketplace.report_issue` is built behind that check), which
+              this client's detail data does not carry — so the item is absent rather
+              than pointing at a link nobody supplied, and the author is the item the
+              data does support.
+            */}
+            {installed ? (
+              <>
+                <WebuiMenuItem
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onReinstall();
+                  }}
+                >
+                  重新安装
+                </WebuiMenuItem>
+                <WebuiMenuItem
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onUninstall();
+                  }}
+                >
+                  卸载
+                </WebuiMenuItem>
+              </>
+            ) : detail.authorLine ? (
+              <WebuiMenuItem disabled>{detail.authorLine}</WebuiMenuItem>
+            ) : (
+              <WebuiMenuItem disabled>{detail.displayName}</WebuiMenuItem>
+            )}
           </WebuiDropdown>
         ) : undefined
       }

@@ -6,6 +6,7 @@ import { WebuiField, WebuiTextInput } from "../../../ui/field.js";
 import { FeedbackBusy, FeedbackEmpty } from "../../../ui/feedback.js";
 import { ToggleSwitch } from "../../../ui/ToggleSwitch.js";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
+import { isDirectoryMarketplaceSource } from "../projection/marketplace-sources.js";
 
 /** One added marketplace, as the runtime's list answer carries it. */
 export interface WebuiPluginMarketplaceSource {
@@ -66,6 +67,7 @@ const MARKETPLACE_ERROR_TEXT: Readonly<Record<string, string>> = {
   PLUGIN_MARKETPLACE_SYNC_FAILED: "同步失败，请稍后重试",
   PLUGIN_MARKETPLACE_UNINSTALL_FAILED: "有插件卸载失败，市场源已保留",
   PLUGIN_MARKETPLACE_DISABLED: "当前构建未启用第三方市场源",
+  PLUGIN_MARKETPLACE_POLICY_DISABLED: "当前配置只允许官方插件，第三方市场源不可用",
 };
 
 export function webuiMarketplaceErrorText(code: string | undefined): string {
@@ -109,17 +111,19 @@ export function PluginMarketplaceSourcesDialog({
   const [confirming, setConfirming] = useState<string | undefined>();
   const added = sources.filter((item) => item.builtIn !== true);
   // A folder source ignores ref/sparse; showing them would suggest they apply.
-  const directoryLike = /^(?:~[/\\]|[/\\]|[A-Za-z]:[\\/])/u.test(source.trim());
+  const directoryLike = isDirectoryMarketplaceSource(source);
   const submit = async (): Promise<void> => {
     const value = source.trim();
     if (!value) return;
-    const paths = sparsePaths
-      .split(/[\n,]+/u)
-      .map((item) => item.trim())
-      .filter(Boolean);
+    const paths = isDirectoryMarketplaceSource(value)
+      ? []
+      : sparsePaths
+          .split(/[\n,]+/u)
+          .map((item) => item.trim())
+          .filter(Boolean);
     const addedOk = await onAdd({
       source: value,
-      ...(ref.trim() ? { ref: ref.trim() } : {}),
+      ...(!isDirectoryMarketplaceSource(value) && ref.trim() ? { ref: ref.trim() } : {}),
       ...(paths.length > 0 ? { sparsePaths: paths } : {}),
     });
     if (!addedOk) return;

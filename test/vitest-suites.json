@@ -515,6 +515,7 @@
       "packages/webui/test/unit/plugin-action-inventory.test.ts",
       "packages/webui/test/unit/plugin-dialog-hosting.test.ts",
       "packages/webui/test/unit/plugin-market-catalogue.test.tsx",
+      "packages/webui/test/unit/marketplace-sources.test.ts",
       "packages/webui/test/unit/plugin-mcp-auth-attention.test.ts",
       "packages/webui/test/unit/mcp-auth-controller.test.ts",
       "packages/webui/test/unit/plugin-mcp-status.test.tsx",

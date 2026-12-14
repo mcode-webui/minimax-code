@@ -38,6 +38,7 @@ import type {
 } from "../contracts/plugin-actions.js";
 import { MiniAppAppsList } from "../../miniapp/ui/MiniAppAppsList.public.js";
 import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
+import { describeMarketplaceRemoveFailure } from "../projection/marketplace-sources.js";
 import { useWebuiMcpAuthController } from "../bindings/use-mcp-auth.js";
 import { McpAuthDialog } from "./McpAuthDialog.public.js";
 import { useWebuiMiniAppCatalogueSummary } from "../../miniapp/bindings/use-miniapp-catalogue.public.js";
@@ -343,28 +344,14 @@ export function PluginCatalogue({
     setSourcesBusy(true);
     setSourcesError("");
     try {
-      const result = (await workflows?.removePluginMarketplace({
+      const result = await workflows?.removePluginMarketplace({
         marketplaceName: name,
-      })) as
-        | {
-            readonly removed?: boolean;
-            readonly failedPlugins?: readonly {
-              readonly pluginId?: string;
-              readonly errorCode?: string;
-            }[];
-          }
-        | undefined;
+      });
       await loadSources();
-      if (result?.removed === false) {
-        const failed = result.failedPlugins ?? [];
-        setSourcesError(
-          failed.length > 0
-            ? `有 ${String(failed.length)} 个插件卸载失败，市场源已保留：${failed
-                .map((item) => item.pluginId ?? "未知插件")
-                .join("、")}`
-            : "移除失败，市场源已保留。",
-        );
-      }
+      const failure = describeMarketplaceRemoveFailure(
+        (result as Parameters<typeof describeMarketplaceRemoveFailure>[0]) ?? undefined,
+      );
+      if (failure) setSourcesError(failure);
     } catch (cause) {
       setSourcesError(sourcesFailure(cause));
     } finally {

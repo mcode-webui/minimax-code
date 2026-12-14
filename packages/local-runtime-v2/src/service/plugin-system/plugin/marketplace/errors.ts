@@ -25,6 +25,8 @@ export const MarketplaceErrorCode = {
   UNINSTALL_FAILED: 'PLUGIN_MARKETPLACE_UNINSTALL_FAILED',
   /** `beta.pluginMarketplaces` is off for this build; nothing was attempted. */
   DISABLED: 'PLUGIN_MARKETPLACE_DISABLED',
+  /** The resolved plugin policy only allows official Plugins. */
+  POLICY_DISABLED: 'PLUGIN_MARKETPLACE_POLICY_DISABLED',
 } as const;
 
 export type MarketplaceErrorCodeValue =

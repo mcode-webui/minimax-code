@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import yaml from 'js-yaml';
 
 import { resolveConfigFromRaw } from '../src/config.js';
+import { parsePluginsConfig } from '../src/config-section-parsers.js';
 
 describe('plugins.forbidden config', () => {
   it.each([{}, { plugins: {} }, { plugins: { forbidden: [] } }])(
@@ -106,4 +107,21 @@ notifications:
       );
     },
   );
+});
+
+describe('explicit onlyOfficial policy', () => {
+  it('reads a boolean and refuses other types', () => {
+    expect(parsePluginsConfig({ onlyOfficial: true })).toEqual({
+      forbidden: [],
+      onlyOfficial: true,
+    });
+    expect(parsePluginsConfig({ forbidden: ['blocked'], onlyOfficial: true })).toEqual({
+      forbidden: ['blocked'],
+      onlyOfficial: true,
+    });
+    expect(parsePluginsConfig({ onlyOfficial: false })).toEqual({ forbidden: [] });
+    expect(() => parsePluginsConfig({ onlyOfficial: 'yes' })).toThrowError(
+      /onlyOfficial/u,
+    );
+  });
 });

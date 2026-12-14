@@ -43,6 +43,8 @@ export interface PluginMarketplaceServiceOptions {
   readonly dataDir: string;
   readonly installer: MarketplaceInstallerPort;
   readonly isEnabled: () => boolean;
+  /** The plugin policy forbids third-party Plugins; a diagnostic, not a build gate. */
+  readonly isPolicyBlocked?: () => boolean;
   readonly logger: PluginMarketplaceLogger;
   readonly metrics: PluginMarketplaceMetrics;
   readonly now?: () => number;
@@ -325,12 +327,17 @@ class MarketplaceService implements PluginMarketplaceService {
   }
 
   private assertEnabled(): void {
-    if (!this.options.isEnabled()) {
+    if (this.options.isEnabled()) return;
+    if (this.options.isPolicyBlocked?.()) {
       throw marketplaceError(
-        MarketplaceErrorCode.DISABLED,
-        'Plugin marketplaces are not available in this build',
+        MarketplaceErrorCode.POLICY_DISABLED,
+        'The plugin policy only allows official Plugins',
       );
     }
+    throw marketplaceError(
+      MarketplaceErrorCode.DISABLED,
+      'Plugin marketplaces are not available in this build',
+    );
   }
 
   /** Background sync does nothing after dispose or while the release gate is off. */

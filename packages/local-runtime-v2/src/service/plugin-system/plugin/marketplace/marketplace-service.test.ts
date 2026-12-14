@@ -48,6 +48,7 @@ function service(
     readonly enabled?: boolean;
     readonly installed?: readonly InstalledMarketplacePlugin[];
     readonly uninstall?: (id: PluginId) => Promise<void>;
+    readonly policyBlocked?: boolean;
   } = {},
 ) {
   const warnings: string[] = [];
@@ -62,6 +63,7 @@ function service(
       },
     },
     isEnabled: () => options.enabled ?? true,
+    isPolicyBlocked: () => options.policyBlocked ?? false,
     logger: {
       info: () => undefined,
       warn: (message) => {
@@ -83,6 +85,18 @@ describe('plugin marketplace service', () => {
     });
     await expect(marketplaces.add({ source: root })).rejects.toMatchObject({
       code: 'PLUGIN_MARKETPLACE_DISABLED',
+    });
+  });
+
+  it('reports a policy-blocked marketplace separately from a build gate', async () => {
+    const root = await tempRoot();
+    const { marketplaces } = service(join(root, 'data'), {
+      enabled: false,
+      policyBlocked: true,
+    });
+
+    await expect(marketplaces.list()).rejects.toMatchObject({
+      code: 'PLUGIN_MARKETPLACE_POLICY_DISABLED',
     });
   });
 

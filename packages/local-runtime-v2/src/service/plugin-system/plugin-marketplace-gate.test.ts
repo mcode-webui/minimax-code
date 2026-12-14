@@ -7,7 +7,8 @@ describe('user marketplace availability', () => {
     expect(isPluginMarketplaceEnabled(undefined)).toBe(false);
     expect(isPluginMarketplaceEnabled({})).toBe(false);
     expect(isPluginMarketplaceEnabled({ beta: { pluginMarketplaces: false } })).toBe(false);
-    expect(isPluginMarketplaceEnabled({ beta: { pluginMarketplaces: true } })).toBe(true);
+    // A host that cannot state its plugin policy must not gain a marketplace.
+    expect(isPluginMarketplaceEnabled({ beta: { pluginMarketplaces: true } })).toBe(false);
     expect(
       isPluginMarketplaceEnabled({
         beta: { pluginMarketplaces: true },
@@ -18,6 +19,13 @@ describe('user marketplace availability', () => {
       isPluginMarketplaceEnabled({
         beta: { pluginMarketplaces: true },
         plugins: { forbidden: [], onlyOfficial: false },
+      }),
+    ).toBe(true);
+    // `plugins` without onlyOfficial: the default (official and third-party).
+    expect(
+      isPluginMarketplaceEnabled({
+        beta: { pluginMarketplaces: true },
+        plugins: { forbidden: [] },
       }),
     ).toBe(true);
   });

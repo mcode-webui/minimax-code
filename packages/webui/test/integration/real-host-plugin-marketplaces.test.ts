@@ -70,6 +70,21 @@ describe("plugin marketplaces against the real host", () => {
     expect(answered.code).toBe("PLUGIN_MARKETPLACE_DISABLED");
   }, 60_000);
 
+  it("reports an official-only plugin policy as a policy decision, not a build gate", async () => {
+    process.env.MAVIS_REGION = "cn";
+    process.env.MAVIS_BUILD_ENV = "prod";
+    const host = await bootRealHost({
+      configYaml: "plugins:\n  onlyOfficial: true\n",
+    });
+    const client = await connect(host.url);
+
+    const answered = await client.call("pluginManagement", {
+      action: "listPluginMarketplaces",
+    });
+    expect(answered.kind).toBe("error");
+    expect(answered.code).toBe("PLUGIN_MARKETPLACE_POLICY_DISABLED");
+  }, 60_000);
+
   it("lists the built-in marketplaces instead of reporting the feature disabled", async () => {
     // The WebUI's own dev launcher resolves the environment as `dev`; that is
     // the channel where Desktop's internal-only marketplace rollout is on.
@@ -78,6 +93,33 @@ describe("plugin marketplaces against the real host", () => {
     expect(await marketplaceNames({ action: "listPluginMarketplaces" })).toEqual(
       expect.arrayContaining(["official", "local"]),
     );
+  }, 60_000);
+});
+
+describe("plugin policy against the real host", () => {
+  it("marks a forbidden local Plugin as forbidden in the installed list", async () => {
+    const host = await bootRealHost({
+      configYaml: "plugins:\n  forbidden:\n    - flow.miniapp\n",
+    });
+    const client = await connect(host.url);
+    await publishLocalPackage(host.dataDir, "flow.miniapp");
+
+    const row = await waitFor(
+      async () => {
+        const listed = expectAnswered(
+          await client.call("pluginManagement", { action: "listInstalledPlugins", input: {} }),
+        );
+        const plugins = bodyOf(listed).plugins as {
+          name?: unknown;
+          unavailableReason?: unknown;
+        }[];
+        return plugins.find(
+          (item) => item.name === "flow.miniapp" && item.unavailableReason !== undefined,
+        );
+      },
+      "flow.miniapp to appear as a forbidden local Plugin",
+    );
+    expect(row.unavailableReason).toBe("FORBIDDEN_BY_CONFIG");
   }, 60_000);
 });
 

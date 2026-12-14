@@ -123,7 +123,9 @@ export function initializePluginService(
     dataDir: compatibility.dataDir,
     fetchImpl: compatibility.fetchImpl,
   });
-  const connectorClient = new ConnectorCloudClient(cloudTransport);
+  const connectorClient = new ConnectorCloudClient(cloudTransport, {
+    consoleBaseUrl: resolveCloudBaseUrl(),
+  });
   const hostConnectorSystem = initializeHostConnectorSystem({
     client: connectorClient.asHostProcessClient(),
     credentialGetter: compatibility.authContextGetter,

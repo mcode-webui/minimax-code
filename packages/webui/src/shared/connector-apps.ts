@@ -1,16 +1,18 @@
 // The Connector applications wire shape.
 //
-// Read-only on purpose. The actions here are the reads the management page and
-// the plugin detail perform signed in; starting or ending a connection needs the
-// OAuth completion surface/origin parameters the cloud has not accepted yet, so
-// `connect`/`disconnect`/credential submission are a later lane rather than
-// fields of this request.
+// Reads (listConnected, getDetail, getStatus, listTools) and the first-party
+// writes Desktop performs itself: start a connection (the runtime builds the
+// OAuth completion URL from its own console base, never the browser), submit
+// credential fields, and end a connection.
 
 export type WebuiConnectorAppsAction =
   | "listConnected"
   | "getDetail"
   | "getStatus"
-  | "listTools";
+  | "listTools"
+  | "connect"
+  | "connectWithCredentials"
+  | "disconnect";
 
 export interface WebuiConnectorAppsRequest {
   readonly action: WebuiConnectorAppsAction;

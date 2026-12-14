@@ -15,6 +15,8 @@ import type { AdvisorSelectionView, SelectAdvisorInput } from "./model-provider-
 import type {
   ConnectorAppInfo,
   ConnectorAppStatus,
+  ConnectorConnectOutcome,
+  ConnectorDisconnectOutcome,
   ConnectorToolInfo,
   GetMarketplacePluginInput as GetMarketplacePluginReq,
   GetMarketplacePluginResult as GetMarketplacePluginResp,
@@ -240,6 +242,21 @@ export interface LocalRuntimeApplication {
       provider: string,
       input?: { readonly includeDisabled?: boolean },
     ): Promise<readonly ConnectorToolInfo[]>;
+    connectConnectorApp(input: {
+      readonly provider: string;
+      readonly origin: 'management' | 'plugin';
+      readonly appDisplayName: string;
+      readonly pluginName?: string;
+      readonly pluginDisplayName?: string;
+      readonly clientRequestId: string;
+    }): Promise<ConnectorConnectOutcome>;
+    connectConnectorAppWithCredentials(input: {
+      readonly provider: string;
+      readonly clientRequestId: string;
+      readonly credentials: readonly { readonly name: string; readonly value: string }[];
+      readonly connector?: ConnectorAppInfo;
+    }): Promise<ConnectorConnectOutcome>;
+    disconnectConnectorApp(provider: string): Promise<ConnectorDisconnectOutcome>;
   };
   readonly miniApps?: {
     list(): Promise<{ readonly miniApps: readonly MiniAppSurfaceSummary[] }>;

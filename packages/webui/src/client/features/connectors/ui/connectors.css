@@ -60,6 +60,26 @@
     line-height: var(--line_height_20);
   }
 
+  .webui-connector-credential-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_12);
+  }
+
+  .webui-connector-write-note {
+    margin: 0;
+    color: var(--text_default_tertiary);
+    font-size: var(--size_12);
+    line-height: var(--line_height_20);
+  }
+
+  .webui-connector-detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing_8);
+  }
+
   .webui-connector-detail-tool-name {
     color: var(--text_default_primary);
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

@@ -27,6 +27,7 @@ import {
 import type {
   ConnectorAppRow,
   ConnectorToolRow,
+  ConnectorWriteState,
 } from "../contracts/connector-port.js";
 
 const AUTH_METHOD_LABELS: Readonly<Record<string, string>> = {
@@ -42,12 +43,21 @@ export interface WebuiConnectorAppDetailDialogProps {
   readonly provider: string | undefined;
   readonly open: boolean;
   readonly onClose: () => void;
+  /** Where the connect started: management (the 应用 page) or a plugin detail. */
+  readonly origin?: "management" | "plugin";
+  readonly pluginName?: string;
+  readonly pluginDisplayName?: string;
+  readonly appDisplayName?: string;
 }
 
 export function WebuiConnectorAppDetailDialog({
   provider,
   open,
   onClose,
+  origin = "management",
+  pluginName,
+  pluginDisplayName,
+  appDisplayName,
 }: WebuiConnectorAppDetailDialogProps): ReactElement {
   const workflows = useWebuiConnectorWorkflows();
   const snapshot = useWebuiConnectorWorkflowsState();
@@ -116,7 +126,22 @@ export function WebuiConnectorAppDetailDialog({
           toolsState={detail.toolsState}
           toolsError={detail.toolsError}
           status={detail.status}
+          write={snapshot.write}
           onRetryTools={retry}
+          onConnect={() => {
+            if (provider === undefined) return;
+            void workflows?.beginConnect({
+              provider,
+              origin,
+              appDisplayName: appDisplayName ?? detail.app?.displayName ?? provider,
+              ...(pluginName ? { pluginName } : {}),
+              ...(pluginDisplayName ? { pluginDisplayName } : {}),
+            });
+          }}
+          onDisconnect={() => {
+            if (provider !== undefined) void workflows?.disconnect(provider);
+          }}
+          onCancelWrite={() => workflows?.clearWrite()}
         />
       ) : null}
     </WebuiDialog>
@@ -129,20 +154,45 @@ function ConnectorAppDetailBody({
   toolsState,
   toolsError,
   status,
+  write,
   onRetryTools,
+  onConnect,
+  onDisconnect,
+  onCancelWrite,
 }: {
   readonly app: ConnectorAppRow | undefined;
   readonly tools: readonly ConnectorToolRow[];
   readonly toolsState: string;
   readonly toolsError?: string;
   readonly status: ConnectorStatusView | undefined;
+  readonly write: ConnectorWriteState;
   readonly onRetryTools: () => void;
+  readonly onConnect: () => void;
+  readonly onDisconnect: () => void;
+  readonly onCancelWrite: () => void;
 }): ReactElement {
   const statusView = status ?? readConnectorAppStatus(app ?? { provider: "" });
   const authLabel = app?.authType
     ? (AUTH_METHOD_LABELS[app.authType] ?? app.authType)
     : "未知";
   const shown = tools.slice(0, VISIBLE_TOOLS);
+  const provider = app?.provider;
+  const writeHere = provider !== undefined && write.provider === provider;
+  const busy =
+    writeHere &&
+    (write.state === "connecting" ||
+      write.state === "polling" ||
+      write.state === "disconnecting");
+  const connectedish =
+    statusView.key === "connected" ||
+    statusView.key === "needs_reconnect" ||
+    statusView.key === "error" ||
+    app?.connection?.status === "connected";
+  const canDisconnect = app?.actions?.canDisconnect ?? connectedish;
+  const canConnect = app?.actions?.canConnect ?? statusView.key !== "connected";
+  const connectLabel =
+    app?.actions?.connectButtonText ??
+    (statusView.key === "needs_reconnect" || statusView.key === "error" ? "重新连接" : "连接");
   return (
     <div className="webui-connector-detail">
       <section className="webui-connector-detail-section" aria-label="连接状态">
@@ -154,9 +204,60 @@ function ConnectorAppDetailBody({
         {app?.connection?.statusReason ? (
           <p className="webui-connector-detail-note">{app.connection.statusReason}</p>
         ) : null}
-        <p className="webui-connector-detail-note">
-          当前版本只读：连接、断开与凭据提交尚未开放。
-        </p>
+        <div className="webui-connector-detail-actions">
+          {busy ? (
+            <>
+              <span className="webui-connector-write-note" data-testid="connector-app-write-busy">
+                {write.state === "connecting"
+                  ? "连接中…"
+                  : write.state === "polling"
+                    ? "等待授权完成…"
+                    : "断开中…"}
+              </span>
+              <WebuiButton variant="outline-secondary" size="compact" onClick={onCancelWrite}>
+                取消
+              </WebuiButton>
+            </>
+          ) : (
+            <>
+              {canConnect ? (
+                <WebuiButton
+                  variant="outline-secondary"
+                  size="compact"
+                  disabled={app?.actions?.canConnect === false}
+                  title={app?.actions?.disabledReason}
+                  onClick={onConnect}
+                >
+                  {connectLabel}
+                </WebuiButton>
+              ) : null}
+              {canDisconnect ? (
+                <WebuiButton
+                  variant="outline-secondary"
+                  size="compact"
+                  disabled={app?.actions?.canDisconnect === false}
+                  title={app?.actions?.disabledReason}
+                  onClick={onDisconnect}
+                >
+                  断开
+                </WebuiButton>
+              ) : null}
+            </>
+          )}
+        </div>
+        {writeHere && write.state === "failed" && write.error ? (
+          <FeedbackError testId="connector-app-write-error" message={write.error} />
+        ) : null}
+        {writeHere && write.state === "credential" ? (
+          <p className="webui-connector-detail-note" data-testid="connector-app-write-credential">
+            请在凭据对话框中填写该应用所需的凭证。
+          </p>
+        ) : null}
+        {writeHere && write.state === "succeeded" && write.notice ? (
+          <p className="webui-connector-detail-note" data-testid="connector-app-write-notice">
+            {write.notice}
+          </p>
+        ) : null}
       </section>
       <section className="webui-connector-detail-section" aria-label="授权方式">
         <h3 className="webui-plugin-detail-section-title">授权方式</h3>

@@ -72,6 +72,56 @@ export function readConnectorStatusResponse(payload: unknown): ConnectorAppStatu
   });
 }
 
+/**
+ * The connect answer: `{authorization_url?, status?, connection?, actions?}`.
+ *
+ * A missing field stays absent: whether the caller must open the OAuth URL or
+ * accept a direct status is decided from what the answer actually carries, not
+ * from a default that would look like a finished connection.
+ */
+export function readConnectorConnectResponse(payload: unknown): {
+  readonly authorizationUrl?: string;
+  readonly status?: string;
+  readonly connection?: ConnectorConnectionView;
+  readonly actions?: ConnectorActionState;
+} {
+  const record = requireRecord(payload, 'Connector connect response');
+  const connection = field(record, 'connection', 'connection');
+  const actions = field(record, 'actions', 'actions');
+  return freeze({
+    ...optionalString(record, 'authorization_url', 'authorizationUrl'),
+    ...optionalString(record, 'status', 'status'),
+    ...(connection === undefined || connection === null
+      ? {}
+      : { connection: readConnectionView(requireRecord(connection, 'connection')) }),
+    ...(actions === undefined || actions === null
+      ? {}
+      : { actions: readActionState(requireRecord(actions, 'actions')) }),
+  });
+}
+
+/** The disconnect answer: a status, the GitHub revocation verdict, and state. */
+export function readConnectorDisconnectResponse(payload: unknown): {
+  readonly status: string;
+  readonly revoked?: boolean;
+  readonly connection?: ConnectorConnectionView;
+  readonly actions?: ConnectorActionState;
+} {
+  const record = requireRecord(payload, 'Connector disconnect response');
+  const connection = field(record, 'connection', 'connection');
+  const actions = field(record, 'actions', 'actions');
+  return freeze({
+    status: optionalString(record, 'status', 'status').status ?? CONNECTOR_STATUS_UNKNOWN,
+    ...optionalBoolean(record, 'revoked', 'revoked'),
+    ...(connection === undefined || connection === null
+      ? {}
+      : { connection: readConnectionView(requireRecord(connection, 'connection')) }),
+    ...(actions === undefined || actions === null
+      ? {}
+      : { actions: readActionState(requireRecord(actions, 'actions')) }),
+  });
+}
+
 export function readConnectorToolsResponse(payload: unknown): readonly ConnectorToolInfo[] {
   const record = requireRecord(payload, 'Connector tools response');
   const tools = field(record, 'tools', 'tools');

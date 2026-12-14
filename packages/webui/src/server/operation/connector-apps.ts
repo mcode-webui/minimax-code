@@ -6,17 +6,22 @@ import type {
 } from "../../shared/connector-apps.js";
 import type { WebuiOperation } from "./operation-contract.js";
 
-// The shape of one read. `provider` names the Connector application every read
-// except the list addresses; `keyword` is the list's server-side filter, kept
-// in the runtime so the page does not re-implement matching.
+// The shape of one action. `provider` names the Connector application every
+// action except the list addresses; `keyword` is the list's server-side filter,
+// kept in the runtime so the page does not re-implement matching. The OAuth
+// completion URL is never part of the request: the runtime builds it from its
+// own console base, and the browser names only origin/plugin context.
 const ACTIONS = new Set<WebuiConnectorAppsAction>([
   "listConnected",
   "getDetail",
   "getStatus",
   "listTools",
+  "connect",
+  "connectWithCredentials",
+  "disconnect",
 ]);
 
-type FieldKind = "string" | "boolean";
+type FieldKind = "string" | "boolean" | "array";
 interface InputShape {
   readonly required?: Readonly<Record<string, FieldKind>>;
   readonly optional?: Readonly<Record<string, FieldKind>>;
@@ -30,7 +35,22 @@ const INPUT_SHAPES: Readonly<Record<WebuiConnectorAppsAction, InputShape>> = {
     required: { provider: "string" },
     optional: { includeDisabled: "boolean" },
   },
+  connect: {
+    required: {
+      provider: "string",
+      origin: "string",
+      appDisplayName: "string",
+      clientRequestId: "string",
+    },
+    optional: { pluginName: "string", pluginDisplayName: "string" },
+  },
+  connectWithCredentials: {
+    required: { provider: "string", clientRequestId: "string", credentials: "array" },
+  },
+  disconnect: { required: { provider: "string" } },
 };
+
+const CLIENT_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/u;
 
 /**
  * The read-only Connector application operation.
@@ -79,14 +99,16 @@ export const connectorAppsOperation: WebuiOperation<
       ...shape.required,
       ...shape.optional,
     };
+    const matches = (field: unknown, kind: FieldKind): boolean =>
+      kind === "array" ? Array.isArray(field) : typeof field === kind;
     const invalidField = Object.entries(input).find(([key, field]) => {
       const kind = allowed[key];
-      return kind === undefined || typeof field !== kind;
+      return kind === undefined || !matches(field, kind);
     });
     const missingField = Object.entries(shape.required ?? {}).find(
       ([key, kind]) =>
         !(key in input) ||
-        typeof input[key] !== kind ||
+        !matches(input[key], kind) ||
         (kind === "string" && !(input[key] as string).trim()),
     );
     if (invalidField || missingField)
@@ -95,6 +117,56 @@ export const connectorAppsOperation: WebuiOperation<
         code: WebuiErrorCode.invalidBody,
         message: `connectorApps input is invalid for ${action}`,
       };
+    if (action === "connect") {
+      if (input.origin !== "management" && input.origin !== "plugin")
+        return {
+          ok: false,
+          code: WebuiErrorCode.invalidBody,
+          message: "connectorApps origin is invalid",
+        };
+      if (input.origin === "plugin" && typeof input.pluginName !== "string")
+        return {
+          ok: false,
+          code: WebuiErrorCode.invalidBody,
+          message: "connectorApps plugin origin needs pluginName",
+        };
+      if (!CLIENT_REQUEST_ID.test(input.clientRequestId as string))
+        return {
+          ok: false,
+          code: WebuiErrorCode.invalidBody,
+          message: "connectorApps clientRequestId is invalid",
+        };
+    }
+    if (action === "connectWithCredentials") {
+      if (!CLIENT_REQUEST_ID.test(input.clientRequestId as string))
+        return {
+          ok: false,
+          code: WebuiErrorCode.invalidBody,
+          message: "connectorApps clientRequestId is invalid",
+        };
+      const credentials = input.credentials as unknown[];
+      if (credentials.length === 0)
+        return {
+          ok: false,
+          code: WebuiErrorCode.invalidBody,
+          message: "connectorApps credentials must not be empty",
+        };
+      for (const entry of credentials) {
+        if (
+          entry === null ||
+          typeof entry !== "object" ||
+          Array.isArray(entry) ||
+          typeof (entry as Record<string, unknown>).name !== "string" ||
+          !((entry as Record<string, unknown>).name as string).trim() ||
+          typeof (entry as Record<string, unknown>).value !== "string"
+        )
+          return {
+            ok: false,
+            code: WebuiErrorCode.invalidBody,
+            message: "connectorApps credential entry is invalid",
+          };
+      }
+    }
     return { ok: true, body: { action, ...(value.input ? { input } : {}) } };
   },
 };

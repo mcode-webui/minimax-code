@@ -723,7 +723,13 @@ export function installFixtureTransport() {
     }
     if (operation === "connectorApps") {
       const action = typeof body?.action === "string" ? body.action : "";
-      return connectorAppsResults[action] ?? {};
+      const entry = connectorAppsResults[action];
+      // A staged array is a queue: each call consumes one answer, the last one
+      // repeating, so polling and post-write reloads can be scripted.
+      if (Array.isArray(entry)) {
+        return clone(entry.length > 1 ? entry.shift() : entry[0]);
+      }
+      return entry ?? {};
     }
     if (operation === "dismissQuestionnaire") return { ok: true };
     if (operation === "replyQuestionnaire") return { ok: true };

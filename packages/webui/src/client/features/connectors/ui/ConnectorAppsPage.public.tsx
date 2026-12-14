@@ -25,7 +25,7 @@ import {
   useWebuiConnectorWorkflowsState,
 } from "../bindings/use-connectors.js";
 import { readConnectorAppStatus } from "../projection/connector-view.js";
-import type { ConnectorAppRow } from "../contracts/connector-port.js";
+import type { ConnectorAppRow, ConnectorWriteState } from "../contracts/connector-port.js";
 import { WebuiConnectorAppDetailDialog } from "./ConnectorAppDetailDialog.public.js";
 
 export function WebuiConnectorAppsPage({
@@ -46,11 +46,32 @@ export function WebuiConnectorAppsPage({
   }, [workflows, keyword]);
 
   const listing = snapshot.listing;
+  const write = snapshot.write;
   const unavailable =
     !workflows || !workflows.canRead || listing.state === "unavailable";
 
   return (
     <section className="webui-connector-apps" data-testid="connector-apps-page" aria-label="应用">
+      {write.state === "failed" && write.error ? (
+        <FeedbackError
+          testId="connector-app-write-error"
+          message={write.error}
+          action={
+            <WebuiButton
+              variant="outline-secondary"
+              size="compact"
+              onClick={() => workflows?.clearWrite()}
+            >
+              关闭
+            </WebuiButton>
+          }
+        />
+      ) : null}
+      {write.state === "succeeded" && write.notice ? (
+        <p className="webui-connector-write-note" data-testid="connector-app-write-notice">
+          {write.notice}
+        </p>
+      ) : null}
       {unavailable ? (
         <FeedbackEmpty
           testId="connector-apps-unavailable"
@@ -85,7 +106,16 @@ export function WebuiConnectorAppsPage({
             <ConnectorAppListRow
               key={app.provider}
               app={app}
+              writeState={write}
               onOpen={() => setSelectedProvider(app.provider)}
+              onConnect={() =>
+                void workflows?.beginConnect({
+                  provider: app.provider,
+                  origin: "management",
+                  appDisplayName: app.displayName ?? app.provider,
+                })
+              }
+              onDisconnect={() => void workflows?.disconnect(app.provider)}
             />
           ))}
         </PluginRowList>
@@ -101,10 +131,16 @@ export function WebuiConnectorAppsPage({
 
 function ConnectorAppListRow({
   app,
+  writeState,
   onOpen,
+  onConnect,
+  onDisconnect,
 }: {
   readonly app: ConnectorAppRow;
+  readonly writeState: ConnectorWriteState;
   readonly onOpen: () => void;
+  readonly onConnect: () => void;
+  readonly onDisconnect: () => void;
 }): ReactElement {
   const status = readConnectorAppStatus(app);
   const name = app.displayName ?? app.provider;
@@ -112,6 +148,21 @@ function ConnectorAppListRow({
     app.description ??
     app.connection?.statusReason ??
     "云端没有提供该应用的说明。";
+  const busy =
+    writeState.provider === app.provider &&
+    (writeState.state === "connecting" ||
+      writeState.state === "polling" ||
+      writeState.state === "disconnecting");
+  const connectedish =
+    status.key === "connected" ||
+    status.key === "needs_reconnect" ||
+    status.key === "error" ||
+    app.connection?.status === "connected";
+  const canDisconnect = app.actions?.canDisconnect ?? connectedish;
+  const canConnect = app.actions?.canConnect ?? status.key !== "connected";
+  const connectLabel =
+    app.actions?.connectButtonText ??
+    (status.key === "needs_reconnect" || status.key === "error" ? "重新连接" : "连接");
   return (
     <PluginRow hoverable>
       <PluginRowIcon>
@@ -145,6 +196,40 @@ function ConnectorAppListRow({
         >
           {status.label}
         </span>
+        {busy ? (
+          <span className="webui-connector-write-note" data-testid="connector-app-write-busy">
+            {writeState.state === "connecting"
+              ? "连接中…"
+              : writeState.state === "polling"
+                ? "等待授权…"
+                : "断开中…"}
+          </span>
+        ) : (
+          <>
+            {canConnect ? (
+              <WebuiButton
+                variant="outline-secondary"
+                size="compact"
+                disabled={app.actions?.canConnect === false}
+                title={app.actions?.disabledReason}
+                onClick={onConnect}
+              >
+                {connectLabel}
+              </WebuiButton>
+            ) : null}
+            {canDisconnect ? (
+              <WebuiButton
+                variant="outline-secondary"
+                size="compact"
+                disabled={app.actions?.canDisconnect === false}
+                title={app.actions?.disabledReason}
+                onClick={onDisconnect}
+              >
+                断开
+              </WebuiButton>
+            ) : null}
+          </>
+        )}
         <WebuiButton variant="outline-secondary" size="compact" onClick={onOpen}>
           查看
         </WebuiButton>

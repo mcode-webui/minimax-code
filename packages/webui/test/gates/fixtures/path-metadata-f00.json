@@ -6575,6 +6575,7 @@
     { "path": "client/features/connectors/contracts/connector-port.ts", "layers": ["contracts"], "role": "feature-contracts", "business": "connectors", "home": "target" },
     { "path": "client/features/connectors/projection/connector-view.ts", "layers": ["view"], "role": "feature-projection", "business": "connectors", "home": "target" },
     { "path": "client/features/connectors/ui/ConnectorAppDetailDialog.public.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "connectors", "home": "target" },
+    { "path": "client/features/connectors/ui/ConnectorWriteHost.public.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "connectors", "home": "target" },
     { "path": "client/features/connectors/ui/ConnectorAppsPage.public.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "connectors", "home": "target" },
     { "path": "client/features/connectors/ui/connectors.css", "layers": ["bindings"], "role": "feature-ui", "business": "connectors", "home": "target" },
     { "path": "server/operation/connector-apps.ts", "layers": ["server"], "role": "outside", "business": null, "home": "outside" },

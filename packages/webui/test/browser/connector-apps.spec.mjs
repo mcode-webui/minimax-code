@@ -113,9 +113,8 @@ test("a row opens the read-only detail with its tools", async ({ page }) => {
   const tools = dialog.getByTestId("connector-app-detail-tools");
   await expect(tools).toContainText("工具 2");
   await expect(tools).toContainText("search_issues");
-  // The write half is not wired, and the dialog says so rather than offering a
-  // button that could not finish.
-  await expect(dialog.getByText("当前版本只读：连接、断开与凭据提交尚未开放。")).toBeVisible();
+  // The status is connected, so the dialog offers the matching write action.
+  await expect(dialog.getByRole("button", { name: "断开" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "连接" })).toHaveCount(0);
   await capture(page, "connector-app-detail");
   await page.keyboard.press("Escape");
@@ -212,4 +211,177 @@ test("an account with no connections says so", async ({ page }) => {
   const apps = await openConnectorApps(page);
   await expect(apps.getByTestId("connector-apps-empty")).toBeVisible();
   await expect(apps.locator(".webui-plugin-row")).toHaveCount(0);
+});
+
+test("connecting an OAuth app opens the server-issued URL and polls to connected", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__openedUrls = [];
+    window.open = (url) => {
+      window.__openedUrls.push(String(url));
+      return null;
+    };
+  });
+  await stageConnectors(page, {
+    listConnected: [
+      {
+        apps: [
+          {
+            provider: "github",
+            displayName: "GitHub",
+            status: "disconnected",
+            actions: { can_connect: true, can_disconnect: false },
+          },
+        ],
+      },
+      {
+        apps: [
+          {
+            provider: "github",
+            displayName: "GitHub",
+            status: "connected",
+            actions: { can_connect: false, can_disconnect: true },
+          },
+        ],
+      },
+    ],
+    connect: {
+      kind: "oauth",
+      authorizationUrl: "https://cloud.example.invalid/oauth-start",
+      status: "connecting",
+    },
+    getStatus: [{ status: "connecting" }, { status: "connected" }],
+  });
+  const apps = await openConnectorApps(page);
+  await apps.getByRole("button", { name: "连接" }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.__openedUrls))
+    .toEqual(["https://cloud.example.invalid/oauth-start"]);
+  await expect(apps.getByTestId("connector-app-status")).toContainText("已连接", {
+    timeout: 10_000,
+  });
+  const start = await page.evaluate(() =>
+    window.__fixture.requests.filter(
+      (request) => request.operation === "connectorApps" && request.body?.action === "connect",
+    ),
+  );
+  expect(start).toHaveLength(1);
+  expect(start[0].body.input).toMatchObject({
+    provider: "github",
+    origin: "management",
+    appDisplayName: "GitHub",
+  });
+  // The browser never names the cloud return_url or origin parameters.
+  expect(Object.keys(start[0].body.input).sort()).toEqual([
+    "appDisplayName",
+    "clientRequestId",
+    "origin",
+    "provider",
+  ]);
+});
+
+test("a credential provider asks for its fields and connects without keeping the values in the page", async ({
+  page,
+}) => {
+  await stageConnectors(page, {
+    listConnected: [
+      {
+        apps: [
+          {
+            provider: "gitlab",
+            displayName: "GitLab",
+            status: "disconnected",
+            actions: { can_connect: true, can_disconnect: false },
+          },
+        ],
+      },
+      {
+        apps: [
+          {
+            provider: "gitlab",
+            displayName: "GitLab",
+            status: "connected",
+            actions: { can_connect: false, can_disconnect: true },
+          },
+        ],
+      },
+    ],
+    connect: {
+      // The runtime normalises the cloud envelope before the browser sees it;
+      // the fixture answers the runtime's outcome shape.
+      kind: "credential_required",
+      connector: {
+        provider: "gitlab",
+        displayName: "GitLab",
+        authType: "credential_mcp",
+        credentialFields: [
+          { name: "GITLAB_API_URL", label: "GitLab API URL", required: true },
+          { name: "TOKEN", label: "访问令牌", required: true },
+        ],
+      },
+    },
+    connectWithCredentials: { kind: "credential", status: "connected" },
+  });
+  const apps = await openConnectorApps(page);
+  await apps
+    .locator(".webui-plugin-row", { hasText: "GitLab" })
+    .getByRole("button", { name: "连接" })
+    .click();
+  const dialog = page.getByTestId("connector-credential-dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.getByTestId("connector-credential-field-GITLAB_API_URL").fill("https://gitlab.example.com/team");
+  await dialog.getByTestId("connector-credential-field-TOKEN").fill("synthetic-token-value");
+  await dialog.getByRole("button", { name: "提交连接" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(apps.getByTestId("connector-app-status")).toContainText("已连接");
+  const submitted = await page.evaluate(() =>
+    window.__fixture.requests.filter(
+      (request) =>
+        request.operation === "connectorApps" &&
+        request.body?.action === "connectWithCredentials",
+    ),
+  );
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0].body.input.credentials).toEqual([
+    { name: "GITLAB_API_URL", value: "https://gitlab.example.com/team" },
+    { name: "TOKEN", value: "synthetic-token-value" },
+  ]);
+  // The typed secret lives only in the form's local state; after the dialog
+  // closes, the page source carries no copy of it.
+  expect(await page.content()).not.toContain("synthetic-token-value");
+});
+
+test("disconnecting a GitHub app reports an incomplete revocation and reloads the row", async ({
+  page,
+}) => {
+  await stageConnectors(page, {
+    listConnected: [
+      {
+        apps: [
+          {
+            provider: "github",
+            displayName: "GitHub",
+            status: "connected",
+            actions: { can_connect: false, can_disconnect: true },
+          },
+        ],
+      },
+      {
+        apps: [
+          {
+            provider: "github",
+            displayName: "GitHub",
+            status: "disconnected",
+            actions: { can_connect: true, can_disconnect: false },
+          },
+        ],
+      },
+    ],
+    disconnect: { status: "disconnected", revoked: false },
+  });
+  const apps = await openConnectorApps(page);
+  await apps.getByRole("button", { name: "断开" }).click();
+  await expect(apps.getByTestId("connector-app-write-notice")).toContainText("GitHub");
+  await expect(
+    apps.locator(".webui-plugin-row", { hasText: "GitHub" }).getByTestId("connector-app-status"),
+  ).toContainText("待连接");
 });

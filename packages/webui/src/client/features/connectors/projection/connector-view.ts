@@ -9,7 +9,10 @@ import {
   CONNECTOR_STATUS_UNKNOWN,
   type ConnectorActions,
   type ConnectorAppRow,
+  type ConnectorConnectOutcomeView,
   type ConnectorConnection,
+  type ConnectorCredentialFieldRow,
+  type ConnectorDisconnectView,
   type ConnectorToolRow,
 } from "../contracts/connector-port.js";
 
@@ -95,8 +98,46 @@ export function projectConnectorAppList(payload: unknown): readonly ConnectorApp
 export function projectConnectorAppDetail(payload: unknown): ConnectorAppRow | undefined {
   const value = record(payload);
   if (!value) return undefined;
-  const nested = record(value.app);
+  // The cloud envelope is `{connector}`; the server wraps the read as `{app}`.
+  const nested = record(value.connector) ?? record(value.app);
   return readApp(nested ?? value);
+}
+
+/** One connect answer: credential-required, OAuth-pending, or a direct status. */
+export function projectConnectorConnectOutcome(
+  payload: unknown,
+): ConnectorConnectOutcomeView | undefined {
+  const value = record(payload);
+  if (!value) return undefined;
+  const kind = value.kind;
+  if (
+    kind !== "credential_required" &&
+    kind !== "oauth" &&
+    kind !== "platform_managed" &&
+    kind !== "credential"
+  ) {
+    return undefined;
+  }
+  const connection = readConnection(value.connection);
+  const actions = readActions(value.actions);
+  const connector = record(value.connector) ? readApp(value.connector) : undefined;
+  return {
+    kind,
+    ...optional("authorizationUrl", str(value.authorizationUrl)),
+    ...optional("status", str(value.status)),
+    ...(connection ? { connection } : {}),
+    ...(actions ? { actions } : {}),
+    ...(connector ? { connector } : {}),
+  };
+}
+
+/** One disconnect answer; a missing status reads as `unknown`, never `disconnected`. */
+export function projectConnectorDisconnect(payload: unknown): ConnectorDisconnectView {
+  const value = record(payload);
+  return {
+    status: str(value?.status) ?? CONNECTOR_STATUS_UNKNOWN,
+    ...optional("revoked", bool(value?.revoked)),
+  };
 }
 
 export function projectConnectorTools(payload: unknown): readonly ConnectorToolRow[] {
@@ -183,11 +224,25 @@ function readActions(value: unknown): ConnectorActions | undefined {
 
 function credentialFields(
   item: Record<string, unknown>,
-): Pick<ConnectorAppRow, "credentialFieldCount"> {
+): Pick<ConnectorAppRow, "credentialFieldCount" | "credentialFields"> {
   const fields = item.credentialFields;
-  return Array.isArray(fields) && fields.length > 0
-    ? { credentialFieldCount: fields.length }
-    : {};
+  if (!Array.isArray(fields)) return {};
+  const rows = fields
+    .map((value): ConnectorCredentialFieldRow | undefined => {
+      const field = record(value);
+      const name = str(field?.name);
+      if (!name) return undefined;
+      return {
+        name,
+        ...optional("label", str(field?.label)),
+        ...optional("type", str(field?.type)),
+        ...optional("required", bool(field?.required)),
+        ...optional("placeholder", str(field?.placeholder)),
+      };
+    })
+    .filter((value): value is ConnectorCredentialFieldRow => value !== undefined);
+  if (rows.length === 0) return {};
+  return { credentialFieldCount: rows.length, credentialFields: rows };
 }
 
 function permissions(

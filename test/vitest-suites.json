@@ -507,6 +507,7 @@
       "packages/webui/test/unit/skill-package-content.test.ts",
       "packages/local-runtime-v2/test/unit/plugin-system/marketplace-detail.test.ts",
       "packages/local-runtime-v2/test/unit/plugin-system/connector-apps.test.ts",
+      "packages/local-runtime-v2/test/unit/plugin-system/connector-apps-write.test.ts",
       "packages/webui/test/unit/plugin-action-inventory.test.ts",
       "packages/webui/test/unit/plugin-dialog-hosting.test.ts",
       "packages/webui/test/unit/plugin-market-catalogue.test.tsx",
@@ -746,7 +747,8 @@
       "packages/webui/test/integration/design-connector-reference.test.ts",
       "packages/webui/test/unit/connector-workflows.test.ts",
       "packages/webui/test/unit/connector-view.test.ts",
-      "packages/webui/test/unit/connector-apps-page.test.ts"
+      "packages/webui/test/unit/connector-apps-page.test.ts",
+      "packages/webui/test/unit/connector-apps-operation.test.ts"
     ],
     "code-sdk": [
       "packages/code-sdk/test/args.test.ts",

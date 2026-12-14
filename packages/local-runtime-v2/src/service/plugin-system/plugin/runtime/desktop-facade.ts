@@ -4,6 +4,8 @@ import {
   PluginInstallationPolicy,
   type ConnectorAppInfo,
   type ConnectorAppStatus,
+  type ConnectorConnectOutcome,
+  type ConnectorDisconnectOutcome,
   type ConnectorToolInfo,
   type GetMarketplacePluginInput,
   type GetMarketplacePluginResult,
@@ -37,6 +39,10 @@ import type {
   EnabledPluginSkillSummary,
   PluginServiceMetrics,
 } from '../../contracts.js';
+import type {
+  ConnectorConnectInput,
+  ConnectorConnectWithCredentialsInput,
+} from '../../app/cloud-client.js';
 import { withConnectorCatalog } from '../../app/plugin-apps.js';
 import type { OfficialPluginInstallationRecord } from './repository.js';
 import type { PluginSnapshot } from './snapshot-builder.js';
@@ -147,6 +153,23 @@ export class PluginDesktopFacade {
     input: { readonly includeDisabled?: boolean } = {},
   ): Promise<readonly ConnectorToolInfo[]> {
     return this.connectorApps().listTools(provider, input);
+  }
+
+  /** Start a connection; the OAuth return URL is built by the runtime, not the browser. */
+  connectConnectorApp(input: ConnectorConnectInput): Promise<ConnectorConnectOutcome> {
+    return this.connectorApps().connect(input);
+  }
+
+  /** Submit credential fields for a credential provider. */
+  connectConnectorAppWithCredentials(
+    input: ConnectorConnectWithCredentialsInput,
+  ): Promise<ConnectorConnectOutcome> {
+    return this.connectorApps().connectWithCredentials(input);
+  }
+
+  /** End a connection (`DELETE /connectors/{provider}`). */
+  disconnectConnectorApp(provider: string): Promise<ConnectorDisconnectOutcome> {
+    return this.connectorApps().disconnect(provider);
   }
 
   private connectorApps(): ConnectorAppsClient {

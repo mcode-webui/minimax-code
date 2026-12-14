@@ -6,7 +6,8 @@
 // read the initial snapshot and the page renders "no Connector capability",
 // which is the same thing a host without the operation shows.
 
-import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 
 import {
   initialWebuiConnectorWorkflowsState,
@@ -18,6 +19,11 @@ const WebuiConnectorWorkflowsContext = createContext<WebuiConnectorWorkflows | u
   undefined,
 );
 
+/**
+ * Provides the owner and wires the page's focus/visibility signals to the
+ * OAuth poller. The application owner stays DOM-free; this binding layer is the
+ * one place allowed to listen to the browser.
+ */
 export function WebuiConnectorWorkflowsProvider({
   workflows,
   children,
@@ -25,6 +31,23 @@ export function WebuiConnectorWorkflowsProvider({
   readonly workflows: WebuiConnectorWorkflows;
   readonly children: ReactNode;
 }): JSX.Element {
+  const { dom } = useWebuiBrowserCapabilities();
+  useEffect(() => {
+    const onFocus = (): void => workflows.notifyResume();
+    const onBlur = (): void => workflows.notifyBlur();
+    const onVisibility = (): void => {
+      if (dom.isPageHidden()) workflows.notifyBlur();
+      else workflows.notifyResume();
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    const release = dom.listenForVisibilityChange(onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+      release();
+    };
+  }, [dom, workflows]);
   return (
     <WebuiConnectorWorkflowsContext.Provider value={workflows}>
       {children}

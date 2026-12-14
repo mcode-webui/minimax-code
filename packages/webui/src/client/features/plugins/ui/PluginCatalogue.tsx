@@ -48,6 +48,7 @@ import type {
 import { MiniAppAppsList } from "../../miniapp/ui/MiniAppAppsList.public.js";
 import { WebuiConnectorAppsPage } from "../../connectors/ui/ConnectorAppsPage.public.js";
 import { WebuiConnectorAppDetailDialog } from "../../connectors/ui/ConnectorAppDetailDialog.public.js";
+import { WebuiConnectorWriteHost } from "../../connectors/ui/ConnectorWriteHost.public.js";
 import { useWebuiMiniAppCatalogueSummary } from "../../miniapp/bindings/use-miniapp-catalogue.public.js";
 import {
   FeedbackBusy,
@@ -1062,8 +1063,12 @@ export function PluginCatalogue({
       <WebuiConnectorAppDetailDialog
         provider={connectorAppProvider}
         open={connectorAppProvider !== undefined}
+        origin="plugin"
+        {...(detail ? { pluginName: detail.name } : {})}
+        {...(detail ? { pluginDisplayName: detail.displayName } : {})}
         onClose={() => setConnectorAppProvider(undefined)}
       />
+      <WebuiConnectorWriteHost />
       <PluginDetailDialog
         open={detailTarget !== null}
         loading={detailLoading}

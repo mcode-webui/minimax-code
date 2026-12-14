@@ -7,6 +7,8 @@ import type {
 import type {
   ConnectorAppInfo,
   ConnectorAppStatus,
+  ConnectorConnectOutcome,
+  ConnectorDisconnectOutcome,
   ConnectorToolInfo,
   GetMarketplacePluginInput,
   GetMarketplacePluginResult,
@@ -27,6 +29,10 @@ import type {
 import type { AppDb } from "../../infra/db/client.js";
 import type { HostProcessConnectorGateway } from "../host-connector-system/index.js";
 import type { ConnectorRuntimePort } from "./app/runtime.js";
+import type {
+  ConnectorConnectInput,
+  ConnectorConnectWithCredentialsInput,
+} from "./app/cloud-client.js";
 import type { PluginMcpRuntimePort } from "./mcp/runtime.js";
 import type { PluginMcpAuthRequiredEvent, PluginMcpCredentialCleanup } from "./mcp/oauth.js";
 import type { GithubPluginImporter } from "./plugin/import/github-plugin-importer.js";
@@ -207,6 +213,18 @@ interface PluginServiceFacade {
     provider: string,
     input?: { readonly includeDisabled?: boolean },
   ): Promise<readonly ConnectorToolInfo[]>;
+  /**
+   * The write half: start a connection, submit credential fields, or end one.
+   *
+   * The OAuth completion URL is built server-side from the configured console
+   * base; the browser names only the origin/plugin context. Disconnect keeps
+   * Desktop's github/gitlab rule that the answer must report disconnected.
+   */
+  connectConnectorApp(input: ConnectorConnectInput): Promise<ConnectorConnectOutcome>;
+  connectConnectorAppWithCredentials(
+    input: ConnectorConnectWithCredentialsInput,
+  ): Promise<ConnectorConnectOutcome>;
+  disconnectConnectorApp(provider: string): Promise<ConnectorDisconnectOutcome>;
 }
 
 export interface EnabledPluginSkillSummary {
@@ -248,12 +266,10 @@ export interface ConnectorAppCatalog {
 }
 
 /**
- * The Connector application reads the management surface owns.
- *
- * Read-only on purpose: starting or ending a connection needs the OAuth
- * completion surface/origin parameters and the cloud's acceptance of them, so
- * the write half is a separate lane. Everything here is a read the page and the
- * plugin detail can perform signed in.
+ * The Connector application surface the management page owns: the four reads
+ * and the three writes (start, credential submission, end). The browser names
+ * the context; the runtime builds the OAuth completion URL server-side and
+ * keeps all cloud credentials out of the page.
  */
 export interface ConnectorAppsClient {
   /** The account's connected applications, filtered server-side by `keyword`. */
@@ -269,6 +285,14 @@ export interface ConnectorAppsClient {
     provider: string,
     input?: { readonly includeDisabled?: boolean },
   ): Promise<readonly ConnectorToolInfo[]>;
+  /** Start a connection; the OAuth completion URL is built by the runtime. */
+  connect(input: ConnectorConnectInput): Promise<ConnectorConnectOutcome>;
+  /** Submit credential fields; values are validated and normalised server-side. */
+  connectWithCredentials(
+    input: ConnectorConnectWithCredentialsInput,
+  ): Promise<ConnectorConnectOutcome>;
+  /** End a connection; github/gitlab must report `disconnected`. */
+  disconnect(provider: string): Promise<ConnectorDisconnectOutcome>;
 }
 
 /** Enabled, validated package definition; it does not imply an accepted runtime generation. */

@@ -17,6 +17,7 @@ import type {
   ImportGithubPluginResult,
   MutatePluginInput,
   MutatePluginResult,
+  PluginAppInfo,
   PreviewGithubPluginInput,
   PreviewGithubPluginResult,
 } from "@mavis/protocol/local";
@@ -200,6 +201,34 @@ export interface EnabledPluginSkillSummary {
   readonly description?: string;
   readonly pluginIconUrl?: string;
   readonly pluginDarkIconUrl?: string;
+}
+
+/**
+ * One Connector the client can offer, as the App decoration reads it.
+ *
+ * This is the projection an App row joins by `provider`, not the Connector
+ * detail surface: it carries only the branding and state a plugin's declared
+ * App can show.
+ */
+export interface ConnectorAppSummary {
+  readonly provider: string;
+  readonly displayName?: string;
+  readonly logoUrl?: string;
+  readonly darkLogoUrl?: string;
+  readonly status?: string;
+  readonly connection?: PluginAppInfo["connection"];
+  readonly actions?: PluginAppInfo["actions"];
+}
+
+/**
+ * The Connector catalogue read the App decoration is built from.
+ *
+ * A capability, not an action: the plugin detail asks this one read and joins
+ * its rows by provider. The Connector client owns it, and a host that wires no
+ * catalogue leaves every App row as its bare declaration.
+ */
+export interface ConnectorAppCatalog {
+  listConnectors(): Promise<readonly ConnectorAppSummary[]>;
 }
 
 /** Enabled, validated package definition; it does not imply an accepted runtime generation. */

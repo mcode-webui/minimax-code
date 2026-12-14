@@ -60,6 +60,8 @@ import type {
   ListPendingPermissionsResult as ListPendingPermissionsResp,
   ListInstalledPluginsInput as ListInstalledPluginsReq,
   ListInstalledPluginsResult as ListInstalledPluginsResp,
+  GetMarketplacePluginInput as GetMarketplacePluginReq,
+  GetMarketplacePluginResult as GetMarketplacePluginResp,
   ListMarketplacePluginsInput as ListMarketplacePluginsReq,
   ListMarketplacePluginsResult as ListMarketplacePluginsResp,
   ReorderQueueInput as ReorderQueueReq,
@@ -1164,6 +1166,12 @@ export class CliService {
     return this.options.application.plugins.listInstalledPlugins(req);
   }
 
+  getMarketplacePlugin(
+    req: GetMarketplacePluginReq,
+  ): Promise<GetMarketplacePluginResp> {
+    return this.options.application.plugins.getMarketplacePlugin(req);
+  }
+
   installPlugin(req: MutatePluginReq): Promise<MutatePluginResp> {
     return this.options.application.plugins.installPlugin(req);
   }
@@ -1561,6 +1569,25 @@ export class CliService {
     >[0],
   ) {
     return this.options.application.skills.listRuntimeSkills(input);
+  }
+
+  /**
+   * A skill's own files, so its detail can show the package rather than a name.
+   *
+   * `undefined` means the skill the request names does not resolve; an empty
+   * list means it resolves and holds no files, which is a different answer.
+   */
+  listSkillFiles(
+    input: Parameters<LocalRuntimeApplication["skills"]["listSkillFiles"]>[0],
+  ) {
+    return this.options.application.skills.listSkillFiles(input);
+  }
+
+  /** One file inside a skill's root; `undefined` when the path does not resolve there. */
+  readSkillFile(
+    input: Parameters<LocalRuntimeApplication["skills"]["readSkillFile"]>[0],
+  ) {
+    return this.options.application.skills.readSkillFile(input);
   }
 
   getSessionActivity(

@@ -1,0 +1,304 @@
+// The plugin detail, projected from its wire answer.
+//
+// The dialog renders this projection and nothing else: which sections exist, what
+// each row says and whether the install action is available are decided here, so
+// a section that would render empty is absent rather than blank, and a state the
+// answer does not carry is not invented.
+//
+// The two sources answer one DTO, so both land here: an official entry's cloud
+// detail and a local package's read. The differences that remain are what each
+// source knows — a package carries no showcase, and the cloud carries no
+// post-install action — and each is simply absent, never faked.
+//
+// Two rules come from the reference detail and are load-bearing:
+//
+//  1. **The install action does not depend on App connection.** The screenshot
+//     shows a pending App ("待连接") beside an enabled, full-width "安装"; the
+//     readiness gate (`needs-app-connection`) belongs to the recommendation and
+//     use paths, never to this button. Disabling install because an App is not
+//     connected would make an installable plugin look blocked.
+//  2. **An unknown App state is a pending App, not a success.** A catalogue that
+//     was never wired, or a row whose provider the catalogue does not hold, keeps
+//     the declared identity and shows the neutral pending state.
+
+import type { WebuiPluginRow } from "../contracts/plugin-rows.js";
+import { readWebuiPluginRow as read } from "../contracts/plugin-rows.js";
+
+/** One showcase case: the prompt the card offers and the media that presents it. */
+export interface WebuiPluginShowcaseCase {
+  readonly id: string;
+  readonly text: string;
+  readonly query: string;
+  readonly mediaUrl?: string;
+  readonly mediaType?: string;
+}
+
+/** One App row: branding, the connection state the catalogue reported, and its actions. */
+export interface WebuiPluginAppRow {
+  readonly provider: string;
+  readonly displayName: string;
+  readonly logoUrl?: string;
+  /**
+   * The state a row shows. `undefined` means "the catalogue did not say", which
+   * renders as the neutral pending label and offers no connect action.
+   */
+  readonly status?: string;
+  readonly statusLabel: string;
+  readonly hasConnection: boolean;
+}
+
+export interface WebuiPluginSkillRow {
+  readonly name: string;
+  readonly displayName: string;
+  readonly description?: string;
+  readonly content: string;
+}
+
+export interface WebuiPluginMcpRow {
+  readonly name: string;
+  readonly transport: string;
+  readonly description?: string;
+  readonly configJson: string;
+}
+
+export interface WebuiPluginAgentRow {
+  readonly name: string;
+  readonly description?: string;
+  readonly content: string;
+}
+
+/** What the post-install button does, once the plugin is installed and enabled. */
+export interface WebuiPluginPostInstall {
+  readonly label: string;
+  readonly url?: string;
+  readonly settingsPage?: string;
+  readonly browser?: string;
+}
+
+export interface WebuiPluginDetailView {
+  readonly name: string;
+  readonly displayName: string;
+  /** The header's second line: `开发者 <author>`, or empty when nobody is named. */
+  readonly authorLine: string;
+  readonly description: string;
+  readonly iconUrl?: string;
+  readonly version?: string;
+  readonly marketplace?: string;
+  readonly dependencies: readonly string[];
+  readonly showcase: readonly WebuiPluginShowcaseCase[];
+  readonly apps: readonly WebuiPluginAppRow[];
+  readonly skills: readonly WebuiPluginSkillRow[];
+  readonly mcpServers: readonly WebuiPluginMcpRow[];
+  readonly agents: readonly WebuiPluginAgentRow[];
+  readonly postInstall?: WebuiPluginPostInstall;
+  /** Whether this plugin is installed at all, from the summary the detail carries. */
+  readonly installExists: boolean;
+  readonly enabled: boolean;
+  readonly updateAvailable: boolean;
+  /**
+   * The label of the one primary action.
+   *
+   * Installing and reinstalling are the same wire action, so the label is the
+   * only difference: an entry that is already installed offers "重新安装".
+   */
+  readonly installLabel: string;
+  /** False only while the surface is busy or the detail is missing. */
+  readonly canInstall: boolean;
+}
+
+/** The App status labels the reference surface shows; nothing else is invented. */
+const APP_STATUS_LABELS: Readonly<Record<string, string>> = {
+  connected: "已连接",
+  connecting: "连接中",
+  needs_reconnect: "需要重新连接",
+  error: "连接异常",
+  disconnected: "待连接",
+  disabled: "已停用",
+};
+
+/** Shown when the catalogue holds no row for a declared provider. */
+const APP_PENDING_LABEL = "待连接";
+
+/**
+ * Project one detail answer.
+ *
+ * Returns `undefined` when the answer carries no detail at all, which is the
+ * empty state rather than an error: the caller shows "该插件暂无详情" and keeps
+ * the install action available from the catalogue row it came from.
+ */
+export function projectWebuiPluginDetail(
+  result: unknown,
+  options: { readonly busy?: boolean } = {},
+): WebuiPluginDetailView | undefined {
+  const detail = unwrapPlugin(result);
+  if (!detail) return undefined;
+  const summary = asRow(detail.summary);
+  const name = read(summary, "name", "pluginName", "plugin_name");
+  if (!name) return undefined;
+  const installExists = summary.installExists === true || summary.install_exists === true;
+  const enabled = summary.enabled === true;
+  const author = read(summary, "author");
+  return {
+    name,
+    displayName: read(summary, "displayName", "display_name") || name,
+    authorLine: author ? `开发者 ${author}` : "",
+    description: read(summary, "description"),
+    ...optionalIcon(summary),
+    ...optionalText(read(summary, "version"), "version"),
+    ...optionalText(read(summary, "marketplace"), "marketplace"),
+    dependencies: stringArray(detail.dependencies),
+    showcase: readShowcase(detail.showcaseConfig ?? detail.showcase_config),
+    apps: readApps(detail.apps),
+    skills: readSkills(detail.skills),
+    mcpServers: readMcpServers(detail.mcpServers ?? detail.mcp_servers),
+    agents: readAgents(detail.agents),
+    ...optionalPostInstall(detail.postInstall ?? detail.post_install),
+    installExists,
+    enabled,
+    updateAvailable:
+      summary.updateAvailable === true || summary.update_available === true,
+    installLabel: installExists ? "重新安装" : "安装",
+    canInstall: options.busy !== true,
+  };
+}
+
+/** The detail object itself, tolerating a `{ plugin: {...} }` envelope. */
+function unwrapPlugin(value: unknown): WebuiPluginRow | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const row = value as WebuiPluginRow;
+  const nested = row.plugin;
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    return nested as WebuiPluginRow;
+  }
+  return row;
+}
+
+function asRow(value: unknown): WebuiPluginRow {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as WebuiPluginRow)
+    : {};
+}
+
+function rows(value: unknown): readonly WebuiPluginRow[] {
+  return Array.isArray(value)
+    ? value.filter(
+        (item): item is WebuiPluginRow =>
+          !!item && typeof item === "object" && !Array.isArray(item),
+      )
+    : [];
+}
+
+function stringArray(value: unknown): readonly string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string" && !!item.trim())
+    : [];
+}
+
+function optionalText<K extends string>(
+  value: string,
+  key: K,
+): { readonly [P in K]?: string } | Record<string, never> {
+  return value ? ({ [key]: value } as { readonly [P in K]: string }) : {};
+}
+
+function optionalIcon(summary: WebuiPluginRow): { readonly iconUrl?: string } {
+  const icon = read(summary, "iconUrl", "icon_url", "darkIconUrl", "dark_icon_url");
+  return icon ? { iconUrl: icon } : {};
+}
+
+function optionalPostInstall(value: unknown): { readonly postInstall?: WebuiPluginPostInstall } {
+  const row = asRow(value);
+  const label = read(row, "label");
+  if (!label) return {};
+  const url = read(row, "url");
+  const settingsPage = read(row, "settingsPage", "settings_page");
+  const browser = read(row, "browser");
+  return {
+    postInstall: {
+      label,
+      ...(url ? { url } : {}),
+      ...(settingsPage ? { settingsPage } : {}),
+      ...(browser ? { browser } : {}),
+    },
+  };
+}
+
+function readShowcase(value: unknown): readonly WebuiPluginShowcaseCase[] {
+  const items = rows(asRow(value).items);
+  const cases: WebuiPluginShowcaseCase[] = [];
+  for (const item of items) {
+    const id = read(item, "id");
+    const text = read(item, "text");
+    const query = read(item, "query");
+    // A case without its prompt cannot be offered: the pill would read blank.
+    if (!text || !query) continue;
+    const media = asRow(item.media);
+    const mediaUrl = read(media, "url");
+    const mediaType = read(media, "type");
+    cases.push({
+      id: id || `${text.slice(0, 24)}`,
+      text,
+      query,
+      ...(mediaUrl ? { mediaUrl } : {}),
+      ...(mediaType ? { mediaType } : {}),
+    });
+  }
+  return cases;
+}
+
+function readApps(value: unknown): readonly WebuiPluginAppRow[] {
+  return rows(value).map((app) => {
+    const provider = read(app, "provider");
+    const status = read(app, "status") || undefined;
+    const connection = asRow(app.connection);
+    return {
+      provider,
+      displayName: read(app, "displayName", "display_name") || provider,
+      ...optionalLogo(app),
+      ...(status ? { status } : {}),
+      statusLabel: status ? (APP_STATUS_LABELS[status] ?? status) : APP_PENDING_LABEL,
+      hasConnection: Object.keys(connection).length > 0,
+    };
+  });
+}
+
+function optionalLogo(app: WebuiPluginRow): { readonly logoUrl?: string } {
+  const logo = read(app, "logoUrl", "logo_url", "darkLogoUrl", "dark_logo_url");
+  return logo ? { logoUrl: logo } : {};
+}
+
+function readSkills(value: unknown): readonly WebuiPluginSkillRow[] {
+  return rows(value).map((skill) => {
+    const name = read(skill, "name");
+    const description = read(skill, "description");
+    return {
+      name,
+      displayName: read(skill, "displayName", "display_name") || name,
+      ...(description ? { description } : {}),
+      content: read(skill, "content"),
+    };
+  });
+}
+
+function readMcpServers(value: unknown): readonly WebuiPluginMcpRow[] {
+  return rows(value).map((server) => {
+    const description = read(server, "description");
+    return {
+      name: read(server, "name"),
+      transport: read(server, "transport"),
+      ...(description ? { description } : {}),
+      configJson: read(server, "configJson", "config_json"),
+    };
+  });
+}
+
+function readAgents(value: unknown): readonly WebuiPluginAgentRow[] {
+  return rows(value).map((agent) => {
+    const description = read(agent, "description");
+    return {
+      name: read(agent, "name"),
+      ...(description ? { description } : {}),
+      content: read(agent, "content"),
+    };
+  });
+}

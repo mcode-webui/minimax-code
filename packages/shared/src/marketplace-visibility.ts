@@ -11,5 +11,10 @@
  *
  * The runtime never reads this. The host declares it, because the runtime
  * does not know which client it runs for and must not answer for one.
+ *
+ * Synchronize it with the desktop feature release, and only after the cloud
+ * accepts the value: the marketplace filters its catalogue by this declaration,
+ * so a value ahead of the desktop release hides entries the desktop shows and
+ * a value behind it hides the entries the release added.
  */
-export const MARKETPLACE_VISIBILITY_DESKTOP_VERSION = '3.1.6';
+export const MARKETPLACE_VISIBILITY_DESKTOP_VERSION = '3.1.24';

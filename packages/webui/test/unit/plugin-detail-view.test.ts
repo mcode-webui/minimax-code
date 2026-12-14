@@ -1,0 +1,153 @@
+// The plugin detail projection, applied to both sources.
+//
+// Two rules are load-bearing here and both are pinned below:
+//
+//  1. The primary action is "安装" whether or not an App is connected, and the
+//     only thing that takes it away is the surface being busy. The reference
+//     detail shows a pending App beside an enabled install button; a projection
+//     that gated installing on App connection would make an installable plugin
+//     look blocked.
+//  2. A state the answer does not carry is absent, never invented. An App row
+//     whose catalogue entry is missing shows the neutral pending label and no
+//     connect action, and a section with no rows does not render at all.
+
+import { describe, expect, it } from "vitest";
+
+import { projectWebuiPluginDetail } from "../../src/client/features/plugins/projection/plugin-detail-view.js";
+
+/** The cloud shape: snake_case wire names, showcase, dependencies, update flag. */
+const official = {
+  plugin: {
+    summary: {
+      name: "github",
+      display_name: "GitHub",
+      author: "MiniMax",
+      description: "读取 GitHub Issue、通过 MCP 提交修复并管理 PR。",
+      icon_url: "https://example.invalid/github.png",
+      version: "1.4.0",
+      marketplace: "official",
+      install_exists: false,
+      enabled: false,
+      update_available: true,
+      capabilities: { app_count: 1, mcp_server_count: 1, skill_count: 1 },
+    },
+    apps: [
+      {
+        provider: "github",
+        display_name: "GitHub",
+        status: "disconnected",
+        connection: { status: "disconnected" },
+      },
+      { provider: "unknown-provider" },
+    ],
+    mcp_servers: [
+      { name: "github", transport: "http", config_json: "{}" },
+    ],
+    skills: [{ name: "github-workflow", description: "PR flow", content: "# body" }],
+    example_queries: ["分析这次失败的 Actions 日志"],
+    showcase_config: {
+      items: [
+        {
+          id: "case-1",
+          text: "分析这次失败的 GitHub Actions 日志",
+          query: "分析这次失败的 GitHub Actions 日志",
+        },
+        // A case with no prompt cannot be offered, so it is dropped.
+        { id: "case-2", text: "", query: "" },
+      ],
+    },
+    agents: [{ name: "reviewer", description: "reviews", content: "# agent" }],
+    dependencies: ["minimax-bot"],
+    post_install: { type: "openSettings", label: "打开设置", settings_page: "browser" },
+  },
+};
+
+describe("the official detail projection", () => {
+  it("reads the sections the cloud sends", () => {
+    const view = projectWebuiPluginDetail(official);
+    expect(view).toBeDefined();
+    expect(view?.name).toBe("github");
+    expect(view?.displayName).toBe("GitHub");
+    expect(view?.authorLine).toBe("开发者 MiniMax");
+    expect(view?.showcase.map((item) => item.id)).toEqual(["case-1"]);
+    expect(view?.skills.map((skill) => skill.name)).toEqual(["github-workflow"]);
+    expect(view?.mcpServers.map((server) => server.transport)).toEqual(["http"]);
+    expect(view?.agents.map((agent) => agent.name)).toEqual(["reviewer"]);
+    expect(view?.dependencies).toEqual(["minimax-bot"]);
+    expect(view?.postInstall).toEqual({ label: "打开设置", settingsPage: "browser" });
+    expect(view?.updateAvailable).toBe(true);
+  });
+
+  it("keeps the install action available while an App is merely pending", () => {
+    // The reference detail's whole point: 待连接 beside an enabled 安装.
+    const view = projectWebuiPluginDetail(official);
+    expect(view?.installLabel).toBe("安装");
+    expect(view?.canInstall).toBe(true);
+    const pending = view?.apps.find((app) => app.provider === "unknown-provider");
+    expect(pending?.status).toBeUndefined();
+    expect(pending?.statusLabel).toBe("待连接");
+    expect(pending?.hasConnection).toBe(false);
+  });
+
+  it("offers the reinstall label once the plugin is installed", () => {
+    const view = projectWebuiPluginDetail({
+      plugin: {
+        ...official.plugin,
+        summary: { ...official.plugin.summary, install_exists: true, enabled: true },
+      },
+    });
+    expect(view?.installLabel).toBe("重新安装");
+    expect(view?.installExists).toBe(true);
+    expect(view?.enabled).toBe(true);
+  });
+
+  it("takes the action away only while the surface is busy", () => {
+    const view = projectWebuiPluginDetail(official, { busy: true });
+    expect(view?.canInstall).toBe(false);
+    expect(view?.installLabel).toBe("安装");
+  });
+
+  it("answers no detail rather than an empty one", () => {
+    expect(projectWebuiPluginDetail(undefined)).toBeUndefined();
+    expect(projectWebuiPluginDetail({})).toBeUndefined();
+    expect(projectWebuiPluginDetail(null)).toBeUndefined();
+  });
+
+  it("drops a showcase case that would render as a blank pill", () => {
+    const view = projectWebuiPluginDetail(official);
+    expect(view?.showcase).toHaveLength(1);
+    expect(view?.showcase[0]?.text).not.toBe("");
+  });
+});
+
+describe("the local package detail projection", () => {
+  const local = {
+    plugin: {
+      summary: {
+        name: "workspace-tools",
+        displayName: "Workspace Tools",
+        description: "本地包",
+        capabilities: { appCount: 1, mcpServerCount: 0, skillCount: 0 },
+        installExists: true,
+        enabled: true,
+      },
+      apps: [{ provider: "github" }],
+      mcpServers: [],
+      skills: [],
+      exampleQueries: [],
+      postInstall: { type: "openUrl", label: "打开文档", url: "https://example.invalid/docs" },
+    },
+  };
+
+  it("reads a package's post-install action and its declared App", () => {
+    const view = projectWebuiPluginDetail(local);
+    expect(view?.postInstall).toEqual({
+      label: "打开文档",
+      url: "https://example.invalid/docs",
+    });
+    expect(view?.apps.map((app) => app.provider)).toEqual(["github"]);
+    // A package carries no showcase; the section is absent, not empty-and-shown.
+    expect(view?.showcase).toEqual([]);
+    expect(view?.installLabel).toBe("重新安装");
+  });
+});

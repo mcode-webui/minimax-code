@@ -13,6 +13,8 @@ import type { MiniAppToolAnswer } from "../../service/miniapp/tool-sessions.js";
 import type { LocalMcpPublicFacade, McpAuthFacade } from "../../service/mcp/index.js";
 import type { AdvisorSelectionView, SelectAdvisorInput } from "./model-provider-contracts.js";
 import type {
+  GetMarketplacePluginInput as GetMarketplacePluginReq,
+  GetMarketplacePluginResult as GetMarketplacePluginResp,
   ListInstalledPluginsInput as ListInstalledPluginsReq,
   ListInstalledPluginsResult as ListInstalledPluginsResp,
   ListMarketplacePluginsInput as ListMarketplacePluginsReq,
@@ -187,6 +189,8 @@ export interface LocalRuntimeApplication {
     | "getSkill"
     | "listSkillHub"
     | "installSkill"
+    | "listSkillFiles"
+    | "readSkillFile"
   > & {
     listRuntimeSkills(
       req: ListRuntimeSkillsReq,
@@ -197,6 +201,16 @@ export interface LocalRuntimeApplication {
     listMarketplacePlugins(
       req: ListMarketplacePluginsReq,
     ): Promise<ListMarketplacePluginsResp>;
+    /**
+     * One catalogue entry's detail, read from the source the request names.
+     *
+     * An official entry is read from the cloud, a local one from its package,
+     * and both answer the same DTO — the detail does not change shape with the
+     * source, only with what that source knows.
+     */
+    getMarketplacePlugin(
+      req: GetMarketplacePluginReq,
+    ): Promise<GetMarketplacePluginResp>;
     listInstalledPlugins(
       req: ListInstalledPluginsReq,
     ): Promise<ListInstalledPluginsResp>;

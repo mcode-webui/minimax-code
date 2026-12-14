@@ -1226,6 +1226,61 @@ export interface PluginSkillInfo {
   content: string;
 }
 
+/** Inline media a showcase case carries: a video, or the images a page of it shows. */
+export interface PluginShowcaseMedia {
+  type: string;
+  url: string;
+  posterUrl?: string;
+  alt?: string;
+  pageUrls?: string[];
+  fileUrl?: string;
+  fileName?: string;
+}
+
+/** A reference image or file the case hands the conversation with the prompt. */
+export interface PluginShowcaseReference {
+  url: string;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+}
+
+/** One showcase case: the prompt a card offers, and the media that presents it. */
+export interface PluginShowcase {
+  id: string;
+  text: string;
+  query: string;
+  media?: PluginShowcaseMedia;
+  referenceImages?: PluginShowcaseReference[];
+  referenceFiles?: PluginShowcaseReference[];
+}
+
+export interface PluginShowcaseConfig {
+  items: PluginShowcase[];
+}
+
+/** A subagent the plugin ships, shown in the detail's Subagents section. */
+export interface PluginAgentInfo {
+  name: string;
+  description?: string;
+  content: string;
+}
+
+/**
+ * The action a package asks the client to offer after installation.
+ *
+ * `type` decides what the button does — open a URL, or open a settings page —
+ * and the client offers it only when the plugin is installed and enabled, so a
+ * catalogue description cannot become a call to action on its own.
+ */
+export interface PluginPostInstallAction {
+  type: string;
+  label: string;
+  url?: string;
+  browser?: string;
+  settingsPage?: string;
+}
+
 export interface PluginMarketplaceSummary {
   name: string;
   tags?: PluginMarketplaceTag[];
@@ -1243,6 +1298,8 @@ export interface PluginMarketplaceSummary {
   marketplace?: string;
   nameOwner?: string;
   unavailableReason?: string;
+  /** The cloud's comparison of this install's version with the catalogue's. */
+  updateAvailable?: boolean;
 }
 
 export interface PluginMarketplaceDetail {
@@ -1251,6 +1308,10 @@ export interface PluginMarketplaceDetail {
   mcpServers: PluginMcpServerInfo[];
   skills: PluginSkillInfo[];
   exampleQueries?: string[];
+  showcaseConfig?: PluginShowcaseConfig;
+  agents?: PluginAgentInfo[];
+  dependencies?: string[];
+  postInstall?: PluginPostInstallAction;
 }
 
 export interface GithubPluginSource {
@@ -1347,6 +1408,14 @@ export interface ListMarketplacePluginsResult {
 export interface GetMarketplacePluginInput {
   pluginName: string;
   source?: InstalledPluginSource;
+  /**
+   * The marketplace the entry comes from, for a third-party source.
+   *
+   * The official catalogue reads without one; a user marketplace resolves the
+   * name against the source the client names, so omitting it for such an entry
+   * would look the plugin up in the wrong catalogue.
+   */
+  marketplace?: string;
 }
 
 export interface GetMarketplacePluginResult {
@@ -1439,6 +1508,48 @@ export interface SkillFileInfo {
   name: string;
   path: string;
   isDir?: boolean;
+}
+
+/**
+ * A skill detail read, identified the way every other skill read is.
+ *
+ * `locationUri` disambiguates two skills of the same name in different roots;
+ * `agentName` chooses whose private root to look in, and an unknown name answers
+ * from the workspace's own skills rather than failing.
+ */
+export interface GetSkillInput {
+  skillName: string;
+  agentName?: string;
+  locationUri?: string;
+  /** Read the `SKILL.md` body too; a list-shaped read omits it. */
+  includeBody?: boolean;
+}
+
+export interface GetSkillResult {
+  skill?: SkillInfo;
+  content?: string;
+}
+
+export interface ListSkillFilesInput {
+  skillName: string;
+  agentName?: string;
+  locationUri?: string;
+}
+
+export interface ListSkillFilesResult {
+  files?: SkillFileInfo[];
+}
+
+export interface ReadSkillFileInput {
+  skillName: string;
+  path: string;
+  agentName?: string;
+  locationUri?: string;
+}
+
+export interface ReadSkillFileResult {
+  /** Absent when the path is outside the skill's root, a directory, or unreadable. */
+  content?: string;
 }
 
 export interface ListRuntimeSkillsInput {

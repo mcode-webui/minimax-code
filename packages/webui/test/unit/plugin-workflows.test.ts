@@ -387,3 +387,57 @@ describe("a plugin mutation invalidates exactly what it affects", () => {
     expect(workflows.getSnapshot().mutationError).toBeUndefined();
   });
 });
+
+describe("B17 the plugin detail read", () => {
+  it("serves one request per entry and shares a read already in flight", async () => {
+    let detailCalls = 0;
+    let finish!: (value: unknown) => void;
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: ({ action }) => {
+          if (action !== "getMarketplacePlugin") return Promise.resolve({ plugins: [] });
+          detailCalls += 1;
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        },
+      },
+    });
+
+    const first = workflows.getMarketplacePlugin({ pluginName: "github" });
+    const second = workflows.getMarketplacePlugin({ pluginName: "github" });
+    expect(detailCalls).toBe(1);
+    finish({ plugin: { summary: { name: "github" } } });
+    await expect(first).resolves.toMatchObject({ plugin: { summary: { name: "github" } } });
+    await second;
+
+    // A different source is a different entry, even with the same name.
+    void workflows.getMarketplacePlugin({ pluginName: "github", source: 2 });
+    expect(detailCalls).toBe(2);
+
+    // Once settled, the answer is reused rather than re-read.
+    await workflows.getMarketplacePlugin({ pluginName: "github" });
+    expect(detailCalls).toBe(2);
+  });
+
+  it("does not cache a failed read, so a retry re-asks the source", async () => {
+    let fail = true;
+    let detailCalls = 0;
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: ({ action }) => {
+          if (action !== "getMarketplacePlugin") return Promise.resolve({ plugins: [] });
+          detailCalls += 1;
+          return fail ? Promise.reject(new Error("offline")) : Promise.resolve({ plugin: {} });
+        },
+      },
+    });
+
+    await expect(workflows.getMarketplacePlugin({ pluginName: "github" })).rejects.toThrow("offline");
+    fail = false;
+    await expect(workflows.getMarketplacePlugin({ pluginName: "github" })).resolves.toEqual({
+      plugin: {},
+    });
+    expect(detailCalls).toBe(2);
+  });
+});

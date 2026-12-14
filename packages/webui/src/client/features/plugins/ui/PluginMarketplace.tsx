@@ -69,11 +69,22 @@ function PluginMarketCard({
   row,
   index,
   onIntent,
+  onOpenDetail,
 }: {
   readonly area: "plugins" | "skills";
   readonly row: WebuiPluginCatalogueRow;
   readonly index: number;
   readonly onIntent: (intent: WebuiPluginIntent) => void | Promise<unknown>;
+  /**
+   * Open this row's detail.
+   *
+   * An explicit affordance rather than a click target on the whole card: the
+   * card already holds an install button, and a nested control inside a click
+   * region makes "install" and "open" one ambiguous gesture. The reference
+   * surface opens on card click; this one names the action so the two commands
+   * stay separate, which is the one interaction difference this port declares.
+   */
+  readonly onOpenDetail?: ((row: WebuiPluginCatalogueRow) => void) | undefined;
 }): ReactElement {
   const item = row.source;
   const name = row.name || `item-${index}`;
@@ -118,6 +129,16 @@ function PluginMarketCard({
         <h2>{read(item, "displayName", "display_name") || name}</h2>
         <p>{row.description || read(item, "transport")}</p>
       </PluginRowCopy>
+      {onOpenDetail ? (
+        <WebuiButton
+          variant="quiet-secondary"
+          size="compact"
+          className="webui-plugin-open-detail"
+          onClick={() => onOpenDetail(row)}
+        >
+          详情
+        </WebuiButton>
+      ) : null}
       {area === "plugins" ? (
         <WebuiButton
           variant="secondary"
@@ -195,6 +216,7 @@ export function PluginMarketplace({
   hideToggle = false,
   loading = false,
   sections,
+  onOpenDetail,
 }: {
   readonly area: "plugins" | "skills";
   readonly rows: readonly WebuiPluginCatalogueRow[];
@@ -206,6 +228,7 @@ export function PluginMarketplace({
   readonly hideToggle?: boolean;
   readonly loading?: boolean;
   readonly sections?: readonly PluginMarketplaceSection[];
+  readonly onOpenDetail?: ((row: WebuiPluginCatalogueRow) => void) | undefined;
 }): ReactElement {
   const noun = area === "skills" ? "技能" : "插件";
   const expandedListId = useId();
@@ -222,7 +245,7 @@ export function PluginMarketplace({
             <h2 className="webui-plugin-market-heading">{section.label}</h2>
             <PluginRowList className="webui-plugin-grid">
               {section.rows.slice(0, section.value === "featured" ? MARKET_PREVIEW_COUNT : undefined).map((row, index) => (
-                <PluginMarketCard area={area} row={row} index={index} onIntent={onIntent} key={`${area}-${section.value}-${row.name || index}`} />
+                <PluginMarketCard area={area} row={row} index={index} onIntent={onIntent} onOpenDetail={onOpenDetail} key={`${area}-${section.value}-${row.name || index}`} />
               ))}
               {section.value === "featured" && section.rows.length > MARKET_PREVIEW_COUNT ? (
                 <WebuiDisclosure
@@ -233,7 +256,7 @@ export function PluginMarketplace({
                   data-testid="webui-plugin-expanded-list"
                 >
                   {section.rows.slice(MARKET_PREVIEW_COUNT).map((row, index) => (
-                    <PluginMarketCard area={area} row={row} index={index + MARKET_PREVIEW_COUNT} onIntent={onIntent} key={`${area}-featured-expanded-${row.name || index}`} />
+                    <PluginMarketCard area={area} row={row} index={index + MARKET_PREVIEW_COUNT} onIntent={onIntent} onOpenDetail={onOpenDetail} key={`${area}-featured-expanded-${row.name || index}`} />
                   ))}
                 </WebuiDisclosure>
               ) : null}
@@ -265,7 +288,7 @@ export function PluginMarketplace({
         ) : (
           <PluginRowList className="webui-plugin-grid">
             {rows.slice(0, MARKET_PREVIEW_COUNT).map((row, index) => (
-              <PluginMarketCard area={area} row={row} index={index} onIntent={onIntent} key={`${area}-preview-${row.name || index}`} />
+              <PluginMarketCard area={area} row={row} index={index} onIntent={onIntent} onOpenDetail={onOpenDetail} key={`${area}-preview-${row.name || index}`} />
             ))}
             {rows.length > MARKET_PREVIEW_COUNT ? (
               <WebuiDisclosure
@@ -276,7 +299,7 @@ export function PluginMarketplace({
                 data-testid="webui-plugin-expanded-list"
               >
                 {rows.slice(MARKET_PREVIEW_COUNT).map((row, index) => (
-                  <PluginMarketCard area={area} row={row} index={index + MARKET_PREVIEW_COUNT} onIntent={onIntent} key={`${area}-expanded-${row.name || index}`} />
+                  <PluginMarketCard area={area} row={row} index={index + MARKET_PREVIEW_COUNT} onIntent={onIntent} onOpenDetail={onOpenDetail} key={`${area}-expanded-${row.name || index}`} />
                 ))}
               </WebuiDisclosure>
             ) : null}

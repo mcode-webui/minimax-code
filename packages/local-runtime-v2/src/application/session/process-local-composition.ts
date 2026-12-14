@@ -64,6 +64,8 @@ export function composeProcessLocalApplication(input: {
       getSkill: (request, options) => input.compatibility.skills.getSkill(request, options),
       listSkillHub: (request) => input.compatibility.skills.listSkillHub(request),
       installSkill: (request) => input.compatibility.skills.installSkill(request),
+      listSkillFiles: (request) => input.compatibility.skills.listSkillFiles(request),
+      readSkillFile: (request) => input.compatibility.skills.readSkillFile(request),
     },
     plugins: input.plugins,
     miniApps: createProcessLocalMiniAppApplication(

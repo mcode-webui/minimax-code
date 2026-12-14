@@ -11,6 +11,7 @@ const ACTIONS = new Set<WebuiPluginManagementRequest["action"]>([
   "previewGithubPlugin",
   "importGithubPlugin",
   "listMarketplacePlugins",
+  "getMarketplacePlugin",
   "listInstalledPlugins",
   "installPlugin",
   "uninstallPlugin",
@@ -20,6 +21,9 @@ const ACTIONS = new Set<WebuiPluginManagementRequest["action"]>([
   "listManageableSkills",
   "setSkillEnabled",
   "deleteSkill",
+  "getSkill",
+  "listSkillFiles",
+  "readSkillFile",
   "listSkillHub",
   "installSkill",
   "createSkill",
@@ -63,6 +67,10 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
         skillLimit: "number",
       },
     },
+    getMarketplacePlugin: {
+      required: { pluginName: "string" },
+      optional: { source: "number", marketplace: "string" },
+    },
     listInstalledPlugins: { optional: queryFields },
     installPlugin: {
       required: { pluginName: "string" },
@@ -103,6 +111,18 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
     deleteSkill: {
       required: { skillName: "string" },
       optional: { locationUri: "string" },
+    },
+    getSkill: {
+      required: { skillName: "string" },
+      optional: { agentName: "string", locationUri: "string", includeBody: "boolean" },
+    },
+    listSkillFiles: {
+      required: { skillName: "string" },
+      optional: { agentName: "string", locationUri: "string" },
+    },
+    readSkillFile: {
+      required: { skillName: "string", path: "string" },
+      optional: { agentName: "string", locationUri: "string" },
     },
     listSkillHub: {
       optional: {

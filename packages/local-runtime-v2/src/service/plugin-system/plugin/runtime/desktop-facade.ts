@@ -28,7 +28,12 @@ import type {
   OfficialPluginLocalState,
   PluginSystem,
 } from '../../plugin-system.js';
-import type { EnabledPluginSkillSummary, PluginServiceMetrics } from '../../contracts.js';
+import type {
+  ConnectorAppCatalog,
+  EnabledPluginSkillSummary,
+  PluginServiceMetrics,
+} from '../../contracts.js';
+import { withConnectorCatalog } from '../../app/plugin-apps.js';
 import type { OfficialPluginInstallationRecord } from './repository.js';
 import type { PluginSnapshot } from './snapshot-builder.js';
 import type { MarketplaceCategoryName, ReadPluginPackage } from '../package/types.js';
@@ -69,6 +74,13 @@ export interface PluginDesktopFacadeOptions {
   readonly waitForOfficialAuth: () => Promise<OfficialPluginAuthBarrierOutcome>;
   readonly metrics?: PluginServiceMetrics;
   readonly githubImporter?: GithubPluginImporter;
+  /**
+   * The Connector catalogue a declared App is decorated from.
+   *
+   * Optional because the catalogue is the Connector client's read, and a host
+   * that has not wired one keeps every App row as its bare declaration.
+   */
+  readonly connectorCatalog?: ConnectorAppCatalog;
 }
 
 export class PluginDesktopFacadeError extends Error {
@@ -153,7 +165,30 @@ export class PluginDesktopFacade {
     });
     const plugin = localPluginDetail(localSnapshot, req.pluginName);
     if (!plugin) throw new PluginDesktopFacadeError('PLUGIN_NOT_FOUND');
-    return { plugin };
+    return { plugin: await this.withConnectorApps(plugin) };
+  }
+
+  /**
+   * Fills declared App rows with catalogue branding and the reader's connection
+   * state.
+   *
+   * The decoration is a hint, never a gate: local detail must work offline and
+   * signed out, so a missing catalogue or a failed read keeps the bare
+   * declaration, and nothing here decides whether the plugin can be installed.
+   */
+  private async withConnectorApps(
+    detail: PluginMarketplaceDetail,
+  ): Promise<PluginMarketplaceDetail> {
+    const catalog = this.options.connectorCatalog;
+    if (!catalog || detail.apps.length === 0) return detail;
+    try {
+      return {
+        ...detail,
+        apps: withConnectorCatalog(detail.apps, await catalog.listConnectors()),
+      };
+    } catch {
+      return detail;
+    }
   }
 
   async listInstalledPlugins(req: ListInstalledPluginsInput): Promise<ListInstalledPluginsResult> {
@@ -688,7 +723,10 @@ function pluginPackageDetail(
 ): PluginMarketplaceDetail {
   return {
     summary: pluginPackageSummary(plugin, installExists, enabled),
-    apps: [],
+    // The package declares which providers it uses; the catalogue fills the
+    // rest. A declared provider with no catalogue row keeps only its identity,
+    // so the detail shows "An app" rather than inventing a connection.
+    apps: plugin.apps.map((app) => ({ provider: app.provider })),
     mcpServers: plugin.mcpServers.map((server) => ({
       name: server.name,
       transport: declaredTransport(server.configJson),
@@ -701,6 +739,7 @@ function pluginPackageDetail(
       content: skill.content,
     })),
     exampleQueries: [...plugin.exampleQueries],
+    ...(plugin.postInstall ? { postInstall: plugin.postInstall } : {}),
     ...(plugin.agents?.length
       ? {
           agents: plugin.agents.map((agent) => ({

@@ -1,6 +1,17 @@
 import type { ResolvedMcpServer } from '@mavis/mcp';
 import type { PluginHookCommandHandler } from '@mavis/plugin-hooks';
+import type {
+  PluginPostInstallAction,
+  PluginShowcaseConfig,
+} from '@mavis/protocol/local';
 import type { MiniAppDeviceAccessItem } from '@mavis/shared/miniapp-surface';
+
+/**
+ * Re-exported so this package's own modules read every manifest type from one
+ * place: a reader that reached into the protocol package for the action would
+ * import the same name twice under two homes.
+ */
+export type { PluginPostInstallAction, PluginShowcaseConfig };
 
 export const MARKETPLACE_CATEGORY_NAMES = [
   'Office',
@@ -187,6 +198,16 @@ export interface ReadPluginPackage {
   readonly hooks?: readonly PluginHookCommandHandler[];
   /** MiniMax (official and local) and compatible-format packages carry subagents. */
   readonly agents?: readonly PluginAgent[];
+  /**
+   * The showcase cases the manifest carries.
+   *
+   * A local package's detail is read from the package, never from the cloud, so
+   * these fields are what gives an offline plugin the same detail as an
+   * official one. Absent means the section does not render.
+   */
+  readonly showcase?: PluginShowcaseConfig;
+  /** The action a local package asks the client to offer once it is installed. */
+  readonly postInstall?: PluginPostInstallAction;
   readonly miniapp?: MiniAppContribution;
   readonly diagnostics: readonly PluginReaderDiagnostic[];
 }

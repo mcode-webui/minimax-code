@@ -1,7 +1,7 @@
-# Plugin action inventory — the 29 actions behind the plugin port
+# Plugin action inventory — the 33 actions behind the plugin port
 
 The `plugins` business is sized by its **actions**, not by its port member count: the port declares two
-members, of which `pluginManagement` stands in front of 29 union values. This file is the authority
+members, of which `pluginManagement` stands in front of 33 union values. This file is the authority
 for that population — `test/unit/plugin-action-inventory.test.ts` reads it and compares the action
 names as a set against the code carriers, so a name added or changed in one carrier without this file
 fails the suite.
@@ -14,13 +14,13 @@ fails the suite.
 | unit | one union value = one action |
 | method | read the union's members; cross-check the other carriers of the same set |
 
-Four carriers hold the same 29 names, and the suite compares all of them against this list: the
+Four carriers hold the same 33 names, and the suite compares all of them against this list: the
 shared union, the server's accepted-action set (`server/operation/plugin-management.ts`), the server's
 input-shape map (`INPUT_SHAPES` in the same file), and the typed adapter
 (`client/features/plugins/contracts/plugin-actions.ts`).
 
 **The port's member count is a different unit and is not the size of this business.** `plugin-port.ts`
-declares `pluginManagement?` and `listSkills?`: two members, 29 actions.
+declares `pluginManagement?` and `listSkills?`: two members, 33 actions.
 
 ## The inventory
 
@@ -41,6 +41,12 @@ declare it, and the other cloud calls retain the host's own version.
 The runtime carries that declaration; it never decides the value.
 This allows discovery of version-gated entries but does not establish that every listed
 plugin works in WebUI.
+
+The declared value is `3.1.24` — the desktop release it mirrors — and the catalogue's membership
+moves with it (the earlier `3.1.6` declaration returned 164 entries where `3.1.24` returns 170).
+Synchronize it with the desktop release, and only after the cloud accepts the value; it is not this
+product's version, and it does not raise the Mini App engines gate, which keeps the host's own
+`appVersion`.
 
 | # | action | caller | owner |
 | ---: | --- | --- | --- |
@@ -103,7 +109,22 @@ empty roster.
 | 28 | `updateAgent` | owner; `ui/AgentForm.tsx` | `plugins` |
 | 29 | `deleteAgent` | owner; `ui/PluginCatalogue.tsx` | `plugins` — capability |
 
-**All 29 actions belong to `plugins`.** Every one has a client caller.
+**All 33 actions belong to `plugins`.** Every one has a client caller.
+
+### Surface `plugins` — the detail reads and skill inspection (4)
+
+Four read-only additions: one catalogue entry's detail, one skill's own record, the
+skill's file list, and one file inside it. All four reach the same owner module as
+the rest of the business. The `SKILL.md` a skill detail can additionally download
+when its source carries no body is served by a dedicated handler rather than an
+action, so it is not counted here.
+
+| # | action | caller | owner |
+| ---: | --- | --- | --- |
+| 30 | `getMarketplacePlugin` | owner; `ui/PluginCatalogue.tsx` opens `ui/PluginDetailDialog.tsx` | `plugins` |
+| 31 | `getSkill` | owner; `ui/PluginCatalogue.tsx` opens `ui/SkillDetailDialog.tsx` | `plugins` |
+| 32 | `listSkillFiles` | owner (a skill detail's file list) | `plugins` |
+| 33 | `readSkillFile` | owner (one file inside a skill's root) | `plugins` |
 
 ## Two facts worth keeping
 

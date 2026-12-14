@@ -8,6 +8,7 @@ import type { LocalRuntimeApplication } from "./session/process-local-applicatio
 export type CliPluginManagementAction =
   | "listApps"
   | "listMarketplacePlugins"
+  | "getMarketplacePlugin"
   | "listInstalledPlugins"
   | "previewGithubPlugin"
   | "importGithubPlugin"
@@ -19,6 +20,9 @@ export type CliPluginManagementAction =
   | "listManageableSkills"
   | "setSkillEnabled"
   | "deleteSkill"
+  | "getSkill"
+  | "listSkillFiles"
+  | "readSkillFile"
   | "listSkillHub"
   | "installSkill"
   | "createSkill"
@@ -94,6 +98,10 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
     },
   },
   listInstalledPlugins: { optional: queryFields },
+  getMarketplacePlugin: {
+    required: { pluginName: "string" },
+    optional: { source: "number", marketplace: "string" },
+  },
   previewGithubPlugin: { required: { url: "string" } },
   importGithubPlugin: {
     optional: {
@@ -142,6 +150,18 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   deleteSkill: {
     required: { skillName: "string" },
     optional: { locationUri: "string" },
+  },
+  getSkill: {
+    required: { skillName: "string" },
+    optional: { agentName: "string", locationUri: "string", includeBody: "boolean" },
+  },
+  listSkillFiles: {
+    required: { skillName: "string" },
+    optional: { agentName: "string", locationUri: "string" },
+  },
+  readSkillFile: {
+    required: { skillName: "string", path: "string" },
+    optional: { agentName: "string", locationUri: "string" },
   },
   listSkillHub: {
     optional: {
@@ -230,6 +250,16 @@ async function pluginManagement(
           LocalRuntimeApplication["plugins"]["listInstalledPlugins"]
         >[0],
       );
+    case "getMarketplacePlugin":
+      return options.application.plugins.getMarketplacePlugin({
+        pluginName: required("pluginName"),
+        ...(pluginSource(input) !== undefined
+          ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string"
+          ? { marketplace: input.marketplace }
+          : {}),
+      });
     case "previewGithubPlugin":
       return options.application.plugins.previewGithubPlugin({
         url: required("url"),
@@ -316,6 +346,40 @@ async function pluginManagement(
     case "deleteSkill":
       return options.application.skills.deleteSkill({
         skillName: required("skillName"),
+        ...(typeof input.locationUri === "string"
+          ? { locationUri: input.locationUri }
+          : {}),
+      });
+    case "getSkill":
+      return options.application.skills.getSkill(
+        {
+          skillName: required("skillName"),
+          ...(typeof input.agentName === "string"
+            ? { agentName: input.agentName }
+            : {}),
+          ...(typeof input.locationUri === "string"
+            ? { locationUri: input.locationUri }
+            : {}),
+        },
+        input.includeBody === true ? { includeBody: true } : {},
+      );
+    case "listSkillFiles":
+      return options.application.skills.listSkillFiles({
+        skillName: required("skillName"),
+        ...(typeof input.agentName === "string"
+          ? { agentName: input.agentName }
+          : {}),
+        ...(typeof input.locationUri === "string"
+          ? { locationUri: input.locationUri }
+          : {}),
+      });
+    case "readSkillFile":
+      return options.application.skills.readSkillFile({
+        skillName: required("skillName"),
+        path: required("path"),
+        ...(typeof input.agentName === "string"
+          ? { agentName: input.agentName }
+          : {}),
         ...(typeof input.locationUri === "string"
           ? { locationUri: input.locationUri }
           : {}),

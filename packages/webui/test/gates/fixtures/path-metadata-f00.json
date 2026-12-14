@@ -1715,6 +1715,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/plugins/projection/plugin-detail-view.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
       "path": "client/features/plugins/projection/mcp-status.ts",
       "layers": [
         "view"
@@ -1743,6 +1752,24 @@
     },
     {
       "path": "client/features/plugins/ui/PluginCatalogue.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/ui/PluginDetailDialog.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/ui/SkillDetailDialog.tsx",
       "layers": [
         "bindings"
       ],

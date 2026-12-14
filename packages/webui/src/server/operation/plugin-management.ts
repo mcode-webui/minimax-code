@@ -37,6 +37,10 @@ const ACTIONS = new Set<WebuiPluginManagementRequest["action"]>([
   "deleteMcpServer",
   "setMcpServerEnabled",
   "testMcpServer",
+  "listMcpAuthStates",
+  "startMcpAuth",
+  "completeMcpAuth",
+  "cancelMcpAuth",
   "listAgents",
   "readAgentAvatar",
   "getAgent",
@@ -159,6 +163,17 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
     deleteMcpServer: { required: { name: "string" } },
     setMcpServerEnabled: { required: { name: "string", enabled: "boolean" } },
     testMcpServer: { required: { name: "string" } },
+    listMcpAuthStates: {
+      optional: { sessionId: "string", workspaceRoot: "string" },
+    },
+    startMcpAuth: {
+      required: { target: "object" },
+      optional: { force: "boolean" },
+    },
+    completeMcpAuth: {
+      required: { attemptId: "string", callbackUrl: "string" },
+    },
+    cancelMcpAuth: { required: { attemptId: "string" } },
     listAgents: {
       optional: {
         limit: "number",
@@ -319,6 +334,44 @@ function isMcpServerConfig(value: unknown): boolean {
   );
 }
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isMcpAuthTarget(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const target = value as Record<string, unknown>;
+  const extra = (allowed: readonly string[]): boolean =>
+    Object.keys(target).every((key) => allowed.includes(key));
+  if (target.kind === "user") {
+    return isNonEmptyString(target.serverName) && extra(["kind", "serverName"]);
+  }
+  if (target.kind === "project") {
+    return (
+      isNonEmptyString(target.serverName) &&
+      isNonEmptyString(target.sessionId) &&
+      isNonEmptyString(target.workspaceRoot) &&
+      extra(["kind", "serverName", "sessionId", "workspaceRoot"])
+    );
+  }
+  if (target.kind === "plugin") {
+    return (
+      isNonEmptyString(target.serverName) &&
+      isNonEmptyString(target.pluginName) &&
+      isNonEmptyString(target.pluginMarketplace) &&
+      isNonEmptyString(target.pluginSource) &&
+      extra([
+        "kind",
+        "serverName",
+        "pluginName",
+        "pluginMarketplace",
+        "pluginSource",
+      ])
+    );
+  }
+  return false;
+}
+
 function isGithubPluginSource(value: unknown): boolean {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     return false;
@@ -405,6 +458,8 @@ export const pluginManagementOperation: WebuiOperation<
       action === "addPluginMarketplace" &&
       input.sparsePaths !== undefined &&
       !isStringArray(input.sparsePaths);
+    const invalidMcpAuthTarget =
+      action === "startMcpAuth" && !isMcpAuthTarget(input.target);
     if (
       invalidField ||
       missingField ||
@@ -412,7 +467,8 @@ export const pluginManagementOperation: WebuiOperation<
       invalidAgentDefinition ||
       invalidPluginSource ||
       invalidGithubSource ||
-      invalidSparsePaths
+      invalidSparsePaths ||
+      invalidMcpAuthTarget
     )
       return {
         ok: false,

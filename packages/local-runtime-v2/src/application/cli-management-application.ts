@@ -36,6 +36,10 @@ export type CliPluginManagementAction =
   | "deleteMcpServer"
   | "setMcpServerEnabled"
   | "testMcpServer"
+  | "listMcpAuthStates"
+  | "startMcpAuth"
+  | "completeMcpAuth"
+  | "cancelMcpAuth"
   | "listAgents"
   | "readAgentAvatar"
   | "getAgent"
@@ -194,6 +198,17 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   deleteMcpServer: { required: { name: "string" } },
   setMcpServerEnabled: { required: { name: "string", enabled: "boolean" } },
   testMcpServer: { required: { name: "string" } },
+  listMcpAuthStates: {
+    optional: { sessionId: "string", workspaceRoot: "string" },
+  },
+  startMcpAuth: {
+    required: { target: "object" },
+    optional: { force: "boolean" },
+  },
+  completeMcpAuth: {
+    required: { attemptId: "string", callbackUrl: "string" },
+  },
+  cancelMcpAuth: { required: { attemptId: "string" } },
   listAgents: {
     optional: {
       limit: "number",
@@ -420,6 +435,35 @@ async function pluginManagement(
       return options.mcp.setEnabled(required("name"), input.enabled as boolean);
     case "testMcpServer":
       return options.mcp.test(required("name"));
+    case "listMcpAuthStates": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.listStates({
+        ...(typeof input.sessionId === "string"
+          ? { sessionId: input.sessionId }
+          : {}),
+        ...(typeof input.workspaceRoot === "string"
+          ? { workspaceRoot: input.workspaceRoot }
+          : {}),
+      });
+    }
+    case "startMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.start(input.target as Parameters<typeof mcpAuth.start>[0], {
+        ...(input.force === true ? { force: true } : {}),
+      });
+    }
+    case "completeMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.complete(required("attemptId"), required("callbackUrl"));
+    }
+    case "cancelMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.cancel(required("attemptId"));
+    }
     case "listAgents":
       return requireAgentManagement(options).listAgents(
         input as Parameters<LocalAgentRuntimeManagementPort["listAgents"]>[0],

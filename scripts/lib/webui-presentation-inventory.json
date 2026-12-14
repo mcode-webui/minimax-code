@@ -222,7 +222,7 @@
     "features/plugins/ui/AgentForm.tsx": "1e06361f6fc6c035",
     "features/plugins/ui/AgentSelect.public.tsx": "349d3a6aab897db5",
     "features/plugins/ui/McpServerForm.tsx": "7a4b6ac73a58a538",
-    "features/plugins/ui/PluginCatalogue.tsx": "9cc253d21f6219b9",
+    "features/plugins/ui/PluginCatalogue.tsx": "7ba5121d4f90d934",
     "features/plugins/ui/PluginIconSource.public.ts": "849f35005d68eec5",
     "features/plugins/ui/PluginImportDialog.tsx": "873e8ac556a67a35",
     "features/plugins/ui/PluginItemDialog.tsx": "638a2751a7739915",

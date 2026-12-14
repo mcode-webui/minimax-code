@@ -433,3 +433,69 @@ describe("marketplace sources are the plugin port's commands", () => {
     expect(workflows.getSnapshot().revision).toBe(5);
   });
 });
+
+describe("MCP authorization is a plugin manager command", () => {
+  it("merges the auth state into the MCP listing and sends the authorization commands", async () => {
+    const calls: string[] = [];
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: (request) => {
+          calls.push(request.action);
+          if (request.action === "listMcpServers") {
+            return Promise.resolve({ servers: [{ name: "remote", enabled: true }] });
+          }
+          if (request.action === "listMcpAuthStates") {
+            return Promise.resolve({
+              states: [
+                {
+                  target: { kind: "user", serverName: "remote" },
+                  authState: "needs_auth",
+                  reason: "auth_required",
+                },
+              ],
+            });
+          }
+          if (request.action === "startMcpAuth") {
+            return Promise.resolve({
+              status: "pending",
+              attemptId: "attempt-1",
+              authUrl: "https://auth.example.com/authorize",
+              requiresConfirmation: false,
+            });
+          }
+          if (request.action === "completeMcpAuth") {
+            return Promise.resolve({
+              state: {
+                target: { kind: "user", serverName: "remote" },
+                authState: "authorized",
+              },
+            });
+          }
+          if (request.action === "cancelMcpAuth") return Promise.resolve({ cancelled: true });
+          return Promise.resolve({ plugins: [] });
+        },
+      },
+    });
+
+    await workflows.loadListing({ ...initialWebuiPluginSelection, area: "mcp" });
+    const row = workflows.getSnapshot().listing.rows[0]!;
+    expect(row).toMatchObject({ name: "remote", authState: "needs_auth", authReason: "auth_required" });
+
+    const started = await workflows.startMcpAuth({
+      target: { kind: "user", serverName: "remote" },
+    });
+    expect(started).toMatchObject({ status: "pending", attemptId: "attempt-1" });
+
+    await workflows.completeMcpAuth({
+      attemptId: "attempt-1",
+      callbackUrl: "http://127.0.0.1:8765/callback?code=x",
+    });
+    await workflows.cancelMcpAuth({ attemptId: "attempt-1" });
+
+    expect(calls.filter((action) => action.startsWith("start") || action.startsWith("complete") || action.startsWith("cancel"))).toEqual([
+      "startMcpAuth",
+      "completeMcpAuth",
+      "cancelMcpAuth",
+    ]);
+  });
+});

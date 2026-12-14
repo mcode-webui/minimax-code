@@ -25,6 +25,10 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
 import { describeWebuiMcpServerStatus } from "../../src/client/features/plugins/projection/mcp-status.js";
+import {
+  describeWebuiMcpAuth,
+  isSafeMcpAuthorizationUrl,
+} from "../../src/client/features/plugins/projection/mcp-auth.js";
 
 const MANAGEMENT_SOURCE = readFileSync(
   new URL(
@@ -157,5 +161,33 @@ describe("the MCP row wiring", () => {
     );
     expect(mapAt).toBeGreaterThan(0);
     expect(deriveAt).toBeGreaterThan(mapAt);
+  });
+});
+
+describe("MCP authorization state", () => {
+  it("reads the runtime's states and marks only the two waiting states", () => {
+    expect(describeWebuiMcpAuth({ authState: "needs_auth" })).toMatchObject({
+      state: "needs_auth",
+      label: "需要授权",
+      needsAttention: true,
+    });
+    expect(
+      describeWebuiMcpAuth({ authState: "needs_reauth", authReason: "insufficient_scope" }),
+    ).toMatchObject({ label: "需要更多权限", needsAttention: true });
+    expect(describeWebuiMcpAuth({ authState: "authorized" })).toMatchObject({
+      label: "已授权",
+      needsAttention: false,
+    });
+    expect(describeWebuiMcpAuth({ authState: "authorizing" })?.needsAttention).toBe(false);
+    expect(describeWebuiMcpAuth({})).toBeUndefined();
+  });
+
+  it("opens only HTTPS or a loopback callback", () => {
+    expect(isSafeMcpAuthorizationUrl("https://auth.example.com/authorize?x=1")).toBe(true);
+    expect(isSafeMcpAuthorizationUrl("http://127.0.0.1:8765/callback")).toBe(true);
+    expect(isSafeMcpAuthorizationUrl("http://localhost:8765/callback")).toBe(true);
+    expect(isSafeMcpAuthorizationUrl("http://auth.example.com/authorize")).toBe(false);
+    expect(isSafeMcpAuthorizationUrl("https://user:secret@auth.example.com/authorize")).toBe(false);
+    expect(isSafeMcpAuthorizationUrl("javascript:alert(1)")).toBe(false);
   });
 });

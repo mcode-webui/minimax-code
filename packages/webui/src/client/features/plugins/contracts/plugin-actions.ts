@@ -1,6 +1,6 @@
 // The typed plugin action adapter.
 //
-// `pluginManagement` is one wire operation standing in front of 36 actions, so
+// `pluginManagement` is one wire operation standing in front of 40 actions, so
 // the client's only handle on it used to be a string:
 //
 //   const call = (action: string, input?: Record<string, unknown>) =>
@@ -52,6 +52,23 @@ export interface WebuiPluginGithubSource {
   readonly commitSha: string;
   readonly subPath?: string;
 }
+
+/** The MCP server an authorization attempt addresses. */
+export type WebuiMcpAuthTarget =
+  | { readonly kind: "user"; readonly serverName: string }
+  | {
+      readonly kind: "project";
+      readonly serverName: string;
+      readonly sessionId: string;
+      readonly workspaceRoot: string;
+    }
+  | {
+      readonly kind: "plugin";
+      readonly serverName: string;
+      readonly pluginName: string;
+      readonly pluginMarketplace: string;
+      readonly pluginSource: string;
+    };
 
 /** One named row, as the listings hand it back. */
 export type WebuiPluginRow = Record<string, unknown>;
@@ -158,6 +175,16 @@ export interface WebuiPluginActionInputs {
   deleteMcpServer: { readonly name: string };
   setMcpServerEnabled: { readonly name: string; readonly enabled: boolean };
   testMcpServer: { readonly name: string };
+  listMcpAuthStates: {
+    readonly sessionId?: string;
+    readonly workspaceRoot?: string;
+  };
+  startMcpAuth: {
+    readonly target: WebuiMcpAuthTarget;
+    readonly force?: boolean;
+  };
+  completeMcpAuth: { readonly attemptId: string; readonly callbackUrl: string };
+  cancelMcpAuth: { readonly attemptId: string };
 
   listAgents: {
     readonly limit?: number;

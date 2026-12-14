@@ -188,6 +188,19 @@ export interface WebuiPluginWorkflows {
   readonly deleteMcpServer: (input: WebuiPluginActionInputs["deleteMcpServer"]) => Promise<unknown>;
   readonly setMcpServerEnabled: (input: WebuiPluginActionInputs["setMcpServerEnabled"]) => Promise<unknown>;
   readonly testMcpServer: (input: WebuiPluginActionInputs["testMcpServer"]) => Promise<unknown>;
+  /** Authorization state of the user, project and plugin MCP servers. */
+  readonly listMcpAuthStates: (
+    input?: WebuiPluginActionInputs["listMcpAuthStates"],
+  ) => Promise<unknown>;
+  readonly startMcpAuth: (
+    input: WebuiPluginActionInputs["startMcpAuth"],
+  ) => Promise<unknown>;
+  readonly completeMcpAuth: (
+    input: WebuiPluginActionInputs["completeMcpAuth"],
+  ) => Promise<unknown>;
+  readonly cancelMcpAuth: (
+    input: WebuiPluginActionInputs["cancelMcpAuth"],
+  ) => Promise<unknown>;
 
   readonly createAgent: (input: WebuiPluginActionInputs["createAgent"]) => Promise<unknown>;
   readonly updateAgent: (input: WebuiPluginActionInputs["updateAgent"]) => Promise<unknown>;
@@ -566,7 +579,37 @@ export function createWebuiPluginWorkflows(deps: {
       return { rows: webuiPluginRows(await call("listApps"), "miniApps") };
     }
     if (area === "mcp") {
-      return { rows: webuiPluginRows(await call("listMcpServers", { keyword: query || undefined }), "servers") };
+      const [servers, auth] = await Promise.all([
+        call("listMcpServers", { keyword: query || undefined }),
+        call("listMcpAuthStates").catch(() => undefined),
+      ]);
+      const authByName = new Map<string, Record<string, unknown>>();
+      for (const state of webuiPluginRows(auth, "states")) {
+        const target = state.target;
+        if (!target || typeof target !== "object") continue;
+        const { kind, serverName } = target as { kind?: unknown; serverName?: unknown };
+        if (kind !== "user" || typeof serverName !== "string") continue;
+        authByName.set(serverName.toLocaleLowerCase(), state);
+      }
+      return {
+        rows: webuiPluginRows(servers, "servers").map((row) => {
+          const state = authByName.get(rowValue(row, "name").toLocaleLowerCase());
+          return state
+            ? {
+                ...row,
+                authState: state.authState,
+                ...(state.reason !== undefined ? { authReason: state.reason } : {}),
+                ...(state.attemptId !== undefined ? { authAttemptId: state.attemptId } : {}),
+                ...(state.missingScopes !== undefined
+                  ? { authMissingScopes: state.missingScopes }
+                  : {}),
+                ...(state.serverOrigin !== undefined
+                  ? { authServerOrigin: state.serverOrigin }
+                  : {}),
+              }
+            : row;
+        }),
+      };
     }
     const result = await call("listAgents", {
       limit: 100,
@@ -680,6 +723,15 @@ export function createWebuiPluginWorkflows(deps: {
     deleteMcpServer: (input) => mutate("deleteMcpServer", input),
     setMcpServerEnabled: (input) => mutate("setMcpServerEnabled", input),
     testMcpServer: (input) => mutate("testMcpServer", input),
+    listMcpAuthStates: (input) => call("listMcpAuthStates", input),
+    startMcpAuth: (input) => call("startMcpAuth", input),
+    completeMcpAuth: async (input) => {
+      const result = await call("completeMcpAuth", input);
+      await reload();
+      set((current) => ({ ...current, revision: current.revision + 1 }));
+      return result;
+    },
+    cancelMcpAuth: (input) => call("cancelMcpAuth", input),
     createAgent: (input) => mutate("createAgent", input),
     updateAgent: (input) => mutate("updateAgent", input),
     deleteAgent: (input) => mutate("deleteAgent", input),

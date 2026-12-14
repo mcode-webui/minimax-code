@@ -5546,6 +5546,7 @@
     "packages/webui/src/client/features/plugins/contracts/plugin-port.ts",
     "packages/webui/src/client/features/plugins/contracts/plugin-rows.ts",
     "packages/webui/src/client/features/plugins/projection/catalogue-view.ts",
+    "packages/webui/src/client/features/plugins/projection/mcp-auth.ts",
     "packages/webui/src/client/features/plugins/projection/mcp-status.ts",
     "packages/webui/src/client/features/plugins/ui/AgentForm.tsx",
     "packages/webui/src/client/features/plugins/ui/AgentSelect.public.tsx",

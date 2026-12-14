@@ -1961,6 +1961,94 @@ export interface ListLocalMcpServersResult {
   servers: LocalMcpServerSummary[];
 }
 
+export type McpAuthTarget =
+  | { kind: "user"; serverName: string }
+  | {
+      kind: "project";
+      serverName: string;
+      sessionId: string;
+      workspaceRoot: string;
+    }
+  | {
+      kind: "plugin";
+      serverName: string;
+      pluginName: string;
+      pluginMarketplace: string;
+      pluginSource: string;
+    };
+
+export interface McpAuthStateView {
+  target: McpAuthTarget;
+  authState:
+    | "unknown"
+    | "not_required"
+    | "static"
+    | "needs_auth"
+    | "authorizing"
+    | "authorized"
+    | "needs_reauth"
+    | "failed";
+  reason?: string;
+  missingScopes?: string[];
+  expiresAt?: number;
+  serverOrigin?: string;
+  issuer?: string;
+  attemptId?: string;
+  lastAttemptId?: string;
+  lastAttemptOutcome?: "authorized" | "failed" | "cancelled" | "expired";
+  lastAttemptErrorCode?: string;
+}
+
+export interface ListMcpAuthStatesInput {
+  sessionId?: string;
+  workspaceRoot?: string;
+}
+
+export interface ListMcpAuthStatesResult {
+  states: McpAuthStateView[];
+}
+
+export interface StartMcpAuthInput {
+  target: McpAuthTarget;
+  force?: boolean;
+}
+
+export type StartMcpAuthResult =
+  | {
+      status: "pending";
+      attemptId: string;
+      authUrl: string;
+      requiresConfirmation: boolean;
+      confirmation?: {
+        sourceLabel: string;
+        serverOrigin: string;
+        issuer: string;
+        clientId: string;
+        authorizationHost?: string;
+      };
+    }
+  | { status: "already_authorized" }
+  | { status: "unsupported"; errorCode: string }
+  | { status: "failed"; errorCode: string };
+
+export interface CompleteMcpAuthInput {
+  attemptId: string;
+  callbackUrl: string;
+}
+
+export interface CompleteMcpAuthResult {
+  state: McpAuthStateView;
+  errorCode?: string;
+}
+
+export interface CancelMcpAuthInput {
+  attemptId: string;
+}
+
+export interface CancelMcpAuthResult {
+  cancelled: boolean;
+}
+
 export interface SessionActivityItem {
   kind: SessionActivityKind;
   sessionId: string;

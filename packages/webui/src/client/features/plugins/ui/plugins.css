@@ -914,3 +914,45 @@
     color: var(--text_status_error);
     font-size: var(--size_12);
   }
+
+  /* MCP authorization notice: a row per server that needs the person, above
+   * the server list it belongs to. */
+  .webui-plugin-mcp-auth {
+    margin: 0 0 var(--spacing_12);
+    padding: var(--spacing_12);
+    border: 1px solid var(--border_status_warning);
+    border-radius: var(--radius_8);
+    background: var(--bg_grouped_secondary);
+  }
+  .webui-plugin-mcp-auth h2 {
+    margin: 0 0 var(--spacing_4);
+    font-size: var(--size_14);
+  }
+  .webui-plugin-mcp-auth p {
+    margin: 0 0 var(--spacing_8);
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+  }
+  .webui-plugin-mcp-auth ul {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .webui-plugin-mcp-auth li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing_8);
+  }
+  .webui-plugin-mcp-auth-state {
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+  }
+  .webui-plugin-mcp-auth-url {
+    margin: 0 0 var(--spacing_8);
+    overflow-wrap: anywhere;
+    font-size: var(--size_12);
+  }

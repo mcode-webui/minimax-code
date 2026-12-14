@@ -117,6 +117,12 @@ import {
 import { createMemoryRecallAdmissionPolicy } from "./application/session/memory-recall-admission.js";
 import { createHostSessionMiniAppLifecycle } from "./application/session/miniapp-host.js";
 import { resolvePluginServiceLogger } from "./application/session/plugin-service-logger.js";
+import { getConfig } from "@mavis/config";
+import {
+  createPluginRecommendationExtension,
+  type PluginRecommendationConfig,
+} from "./application/agent/plugin-recommendation.js";
+import type { PluginServiceFacade } from "./service/plugin-system/contracts.js";
 import {
   sessionActivityFor,
   type SessionActivityApplication,
@@ -599,11 +605,33 @@ export async function createRuntimeServices(
     options.agentService,
     serviceLogger,
   );
+  // The recommendation extension resolves its owners lazily: the Plugin
+  // service and questionnaire store exist only after the session composition
+  // has been built.
+  const pluginRecommendationOwners: { current?: PluginServiceFacade } = {};
+  const pluginRecommendationExtension =
+    options.ownerPolicy.kind === 'webui'
+      ? createPluginRecommendationExtension({
+          plugins: () => pluginRecommendationOwners.current,
+          questionnaires: () => options.compatibility.questionnaires.createService(),
+          config: () => getConfig() as unknown as PluginRecommendationConfig,
+          logger: serviceLogger,
+        })
+      : undefined;
+  const sessionBaseProduct = pluginRecommendationExtension
+    ? {
+        ...options.compatibility.agentHost,
+        normalExtensions: [
+          ...(options.compatibility.agentHost.normalExtensions ?? []),
+          pluginRecommendationExtension,
+        ],
+      }
+    : options.compatibility.agentHost;
   let productionSessionComposition: ProductionSessionComposition;
   try {
     productionSessionComposition = createProductionSessionComposition({
       ...options,
-      baseProduct: options.compatibility.agentHost,
+      baseProduct: sessionBaseProduct,
       compatibility: options.compatibility.sessionV2,
       refreshOfficialModels:
         options.compatibility.modelProvider?.refreshOfficialModels,
@@ -688,6 +716,7 @@ export async function createRuntimeServices(
     closeOwners: ownerLifecycle.close,
   });
   const { channelSystem, owners, queryCollapseKeys } = promptBoundOwners;
+  pluginRecommendationOwners.current = owners.plugin.plugin;
   state.agentApplication = owners.agentApplication;
   const { conversation, skill } = createRuntimeUserApplications({
     options,

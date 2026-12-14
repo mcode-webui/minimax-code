@@ -14,6 +14,7 @@ import { ConnectorCloudClient } from "./app/cloud-client.js";
 import { DesktopConnectorRuntime } from "./app/runtime.js";
 import { PluginSystemCloudTransport } from "./cloud-transport.js";
 import { submitPluginWish } from "./plugin/runtime/plugin-wish.js";
+import { dismissPluginRecommendation } from "./plugin/runtime/plugin-recommendation-settings.js";
 import type {
   InitializedPluginService,
   PluginServiceCompatibility,
@@ -257,6 +258,8 @@ export function initializePluginService(
     waitForOfficialAuth: () => officialAuthBarrier.waitUntilReady(),
     githubImporter,
     marketplaces,
+    dismissPluginRecommendation: (pluginName) =>
+      dismissPluginRecommendation(pluginName),
     submitWish: (description) =>
       submitPluginWish(cloudTransport, {
         description,

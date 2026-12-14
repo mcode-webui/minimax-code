@@ -28,6 +28,7 @@ const LOCAL_CONFIG_MUTABLE_FIELDS = new Set([
   'worktreeRefreshBeforeCreate',
   'agents',
   'browser',
+  'pluginRecommendation',
 ]);
 
 const LOCAL_CONFIG_DOTTED_MUTABLE_ROOTS = new Set([

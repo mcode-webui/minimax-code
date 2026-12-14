@@ -11,7 +11,7 @@
 // real one, and asks the real wire for the built-in marketplaces. The MCP half
 // proves the authorization facade is reachable through the same operation.
 
-import { access, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -577,6 +577,27 @@ describe("MCP authorization entry against the real host", () => {
     // error rather than an unhandled transport failure.
     expect(answered.kind).toBe("error");
     expect(["PLUGIN_AUTH_REQUIRED", "PLUGIN_WISH_FAILED"]).toContain(answered.code);
+  }, 60_000);
+
+  it("persists a dismissed plugin recommendation in config.yaml", async () => {
+    const host = await bootRealHost();
+    const client = await connect(host.url);
+
+    for (const pluginName of ["feishu", "notion"]) {
+      const answered = expectAnswered(
+        await client.call("pluginManagement", {
+          action: "dismissPluginRecommendation",
+          input: { pluginName },
+        }),
+      );
+      expect(bodyOf(answered).dismissed).toContain(pluginName);
+    }
+
+    const config = await readFile(join(host.dataDir, "config.yaml"), "utf8");
+    expect(config).toContain("pluginRecommendation");
+    expect(config).toContain("dismissedPlugins:");
+    expect(config).toContain("feishu");
+    expect(config).toContain("notion");
   }, 60_000);
 
   it("keeps the installed list's keyword search working through the real facade", async () => {

@@ -2,6 +2,7 @@ import {
   QUESTIONNAIRE_TTL_MS,
   type AskQuestionnaireReplyPayload,
   type OrdinaryQuestionnaireResponseOrigin,
+  type PluginPreparationRequest,
 } from '@mavis/shared/questionnaire';
 
 import type {
@@ -24,6 +25,10 @@ import {
   sanitizeReplyAnswers,
   validateQuestionnaireReply,
 } from './normalize.js';
+import {
+  PLUGIN_PREPARATION_MODE,
+  pluginPreparationToolInput,
+} from './plugin-preparation.js';
 import {
   isOwnedQuestionnaireRequest,
   QuestionnaireOwnedActionLifecycle,
@@ -86,6 +91,37 @@ export class LocalQuestionnaireService extends GoalQuestionnaireService {
 
   async beginOwned(input: BeginOwnedQuestionnaireInput): Promise<BeginQuestionnaireResult> {
     return this.requestLifecycle.beginOwned(input);
+  }
+
+  /** Creates the inline Plugin recommendation card (Desktop plugin-preparation). */
+  async beginPluginPreparation(input: {
+    readonly sessionId: string;
+    readonly agentName?: string;
+    readonly runId?: string;
+    readonly callId?: string;
+    readonly pluginName: string;
+    readonly reason: string;
+    readonly requiredApps?: readonly string[];
+    readonly title?: string;
+  }): Promise<BeginQuestionnaireResult> {
+    const request: PluginPreparationRequest = {
+      pluginName: input.pluginName,
+      reason: input.reason,
+      ...(input.requiredApps ? { requiredApps: [...input.requiredApps] } : {}),
+    };
+    const toolInput = pluginPreparationToolInput({
+      title: input.title ?? `安装 ${input.pluginName}`,
+      question: input.reason,
+    });
+    return this.requestLifecycle.beginOwned({
+      sessionId: input.sessionId,
+      ...(input.agentName ? { agentName: input.agentName } : {}),
+      ...(input.runId ? { runId: input.runId } : {}),
+      ...(input.callId ? { callId: input.callId } : {}),
+      toolInput,
+      mode: PLUGIN_PREPARATION_MODE,
+      modePayload: { pluginPreparation: request },
+    });
   }
 
   async reply(input: ReplyQuestionnaireInput): Promise<ReplyQuestionnaireResult> {

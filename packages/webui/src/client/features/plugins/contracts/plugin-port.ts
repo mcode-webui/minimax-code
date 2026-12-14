@@ -9,7 +9,7 @@
 // members is why a one-member port is not a reason to leave it where the
 // server's own grouping happens to put it.
 //
-// `pluginManagement` carries 43 actions behind its one member
+// `pluginManagement` carries 44 actions behind its one member
 // (`packages/webui/docs/reference/plugin-action-inventory.md`), which is the figure this port's
 // business scope is measured by rather than its member count.
 

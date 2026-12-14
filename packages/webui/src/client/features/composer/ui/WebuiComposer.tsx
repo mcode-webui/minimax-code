@@ -195,6 +195,7 @@ export function WebuiComposer({
   teamModeOff,
   workspaceDir,
   onOpenPluginManagement,
+  onDismissPluginRecommendation,
   seedAttachment,
 }: {
   readonly sessionId?: string;
@@ -253,6 +254,7 @@ export function WebuiComposer({
    */
   readonly workspaceDir?: string;
   readonly onOpenPluginManagement?: (area: "plugins" | "skills") => void;
+  readonly onDismissPluginRecommendation?: (pluginName: string) => Promise<void>;
 }): ReactElement {
 
   const { dom } = useWebuiBrowserCapabilities();
@@ -831,6 +833,12 @@ export function WebuiComposer({
           onQuestionnaire={handleQuestionnaire}
           onDismiss={handleDismiss}
           interactionError={interactionError}
+          {...(onOpenPluginManagement
+            ? { onOpenPluginManagement }
+            : {})}
+          {...(onDismissPluginRecommendation
+            ? { onDismissPluginRecommendation }
+            : {})}
         />
       ) : null}
       {!sessionLayout ? (

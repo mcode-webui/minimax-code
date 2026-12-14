@@ -219,6 +219,9 @@ export interface LocalRuntimeApplication {
     enablePlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
     disablePlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
     updatePlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
+    dismissPluginRecommendation(
+      pluginName: string,
+    ): Promise<{ readonly dismissed: readonly string[] }>;
     submitPluginWish(input: { readonly description: string }): Promise<{
       readonly ticketId: string;
       readonly status?: string;

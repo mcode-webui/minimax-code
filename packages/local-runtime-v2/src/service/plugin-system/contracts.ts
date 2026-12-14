@@ -171,7 +171,7 @@ export interface PluginSnapshotBuildInputs {
   readonly reservations: PluginCapabilityReservations;
 }
 
-interface PluginServiceFacade {
+export interface PluginServiceFacade {
   refresh(): Promise<void>;
   listMarketplacePlugins(
     req: ListMarketplacePluginsInput,
@@ -193,6 +193,9 @@ interface PluginServiceFacade {
   enablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   disablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   updatePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
+  dismissPluginRecommendation(
+    pluginName: string,
+  ): Promise<{ readonly dismissed: readonly string[] }>;
   submitPluginWish(input: { readonly description: string }): Promise<{
     readonly ticketId: string;
     readonly status?: string;

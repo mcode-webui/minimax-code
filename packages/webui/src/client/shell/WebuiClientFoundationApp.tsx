@@ -1319,6 +1319,11 @@ export function WebuiClientFoundationApp(
                   teamModeOff={composerTeamModeOff}
                   workspaceDir={selectedSession?.workspaceDir ?? newTaskWorkspaceDir}
                   onOpenPluginManagement={openPluginManagement}
+                  onDismissPluginRecommendation={(pluginName) =>
+                    pluginWorkflows
+                      .dismissPluginRecommendation({ pluginName })
+                      .then(() => undefined)
+                  }
                   onSessionCreated={handleSessionCreatedViewEffect}
                 /></WebuiZoneBoundary></Composer>
                 {selectedSessionId && loadMessages ? <Transcript><WebuiZoneBoundary

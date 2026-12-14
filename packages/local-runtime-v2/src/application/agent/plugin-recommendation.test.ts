@@ -1,0 +1,149 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { PluginMarketplaceDetail } from '@mavis/protocol/local';
+
+import { createPluginRecommendationExtension } from './plugin-recommendation.js';
+
+type Tool = {
+  readonly def: { readonly name: string };
+  readonly impl: {
+    execute: (
+      context: unknown,
+      args: unknown,
+      signal?: AbortSignal,
+    ) => Promise<{ readonly text?: string }>;
+  };
+};
+
+function detail(pluginName: string, overrides: Partial<PluginMarketplaceDetail['summary']> = {}): PluginMarketplaceDetail {
+  return {
+    summary: {
+      name: pluginName,
+      displayName: pluginName,
+      description: 'description',
+      capabilities: { skillCount: 0, mcpServerCount: 0, agentCount: 0, hookCount: 0, appCount: 0 },
+      installExists: false,
+      enabled: false,
+      ...overrides,
+    },
+    apps: [],
+    mcpServers: [],
+    skills: [],
+  } as PluginMarketplaceDetail;
+}
+
+function harness(options: {
+  readonly recommendation?: {
+    readonly enabled?: boolean;
+    readonly dismissedPlugins?: readonly string[];
+  };
+  readonly plugin?: PluginMarketplaceDetail;
+  readonly pending?: unknown;
+}) {
+  const tools: Tool[] = [];
+  const beginPluginPreparation = vi.fn(async () => ({
+    requestId: 'ask_plugin_1',
+    schemaVersion: 2 as const,
+    stepCount: 1,
+    record: {} as never,
+  }));
+  const extension = createPluginRecommendationExtension({
+    plugins: () => ({
+      listMarketplacePlugins: async () => ({
+        plugins: [
+          {
+            name: 'feishu',
+            displayName: '飞书',
+            description: '飞书插件',
+            capabilities: { skillCount: 1, mcpServerCount: 0, agentCount: 0, hookCount: 0, appCount: 1 },
+            installExists: false,
+            enabled: false,
+          },
+        ],
+      }),
+      getMarketplacePlugin: async () => ({ plugin: options.plugin ?? detail('feishu') }),
+    }),
+    questionnaires: () => ({
+      getPending: async () => options.pending ?? null,
+      beginPluginPreparation,
+    }),
+    config: () => ({ pluginRecommendation: options.recommendation ?? { enabled: true } }),
+  } as never);
+  extension.init({
+    registerTool: ((contribution: unknown) => {
+      const tool =
+        typeof contribution === 'function'
+          ? (contribution as (context: unknown) => Tool | null)({})
+          : (contribution as Tool);
+      if (tool) tools.push(tool);
+    }) as never,
+    contributeSystemPrompt: (() => undefined) as never,
+  });
+  return { tools, beginPluginPreparation };
+}
+
+const context = { sessionId: 'session-1', turnId: 'turn-1', toolCallId: 'call-1', agentName: 'mavis' };
+
+describe('plugin recommendation extension', () => {
+  it('creates a preparation card for a recommendable official plugin', async () => {
+    const { tools, beginPluginPreparation } = harness({});
+    const request = tools.find((tool) => tool.def.name === 'request_plugin');
+    expect(request).toBeDefined();
+
+    const result = await request!.impl.execute(context, {
+      plugin_name: 'feishu',
+      reason: '汇总飞书群待办',
+      required_apps: ['feishu'],
+    });
+
+    expect(JSON.parse(String(result.text))).toMatchObject({
+      card: 'created',
+      plugin_name: 'feishu',
+      readiness: 'needs-install',
+    });
+    expect(beginPluginPreparation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 'session-1',
+        agentName: 'mavis',
+        pluginName: 'feishu',
+        reason: '汇总飞书群待办',
+        requiredApps: ['feishu'],
+      }),
+    );
+  });
+
+  it('does not re-offer a dismissed plugin', async () => {
+    const { tools, beginPluginPreparation } = harness({
+      recommendation: { enabled: true, dismissedPlugins: ['feishu'] },
+    });
+    const request = tools.find((tool) => tool.def.name === 'request_plugin');
+
+    const result = await request!.impl.execute(context, {
+      plugin_name: 'feishu',
+      reason: '汇总飞书群待办',
+    });
+
+    expect(JSON.parse(String(result.text))).toMatchObject({ card: 'not_created', reason: 'dismissed' });
+    expect(beginPluginPreparation).not.toHaveBeenCalled();
+  });
+
+  it('does not create a card when the plugin is already ready', async () => {
+    const { tools, beginPluginPreparation } = harness({
+      plugin: detail('feishu', { installExists: true, enabled: true }),
+    });
+    const request = tools.find((tool) => tool.def.name === 'request_plugin');
+
+    const result = await request!.impl.execute(context, {
+      plugin_name: 'feishu',
+      reason: '汇总飞书群待办',
+    });
+
+    expect(JSON.parse(String(result.text))).toMatchObject({ card: 'not_needed', readiness: 'ready' });
+    expect(beginPluginPreparation).not.toHaveBeenCalled();
+  });
+
+  it('does not register recommendation tools while the setting is off', () => {
+    const { tools } = harness({ recommendation: { enabled: false } });
+    expect(tools).toHaveLength(0);
+  });
+});

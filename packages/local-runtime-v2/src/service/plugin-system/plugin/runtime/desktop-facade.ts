@@ -93,6 +93,8 @@ export interface PluginDesktopFacadeOptions {
   readonly marketplaces?: PluginMarketplaceService;
   /** Submits the Desktop `plugin_wish` feedback ticket through the cloud gateway. */
   readonly submitWish?: (description: string) => Promise<PluginWishResult>;
+  /** Records "don't recommend this plugin again" durably. */
+  readonly dismissPluginRecommendation?: (pluginName: string) => Promise<readonly string[]>;
 }
 
 export class PluginDesktopFacadeError extends Error {
@@ -226,6 +228,18 @@ export class PluginDesktopFacade {
       limit,
       cursor?.stage === 'snapshot' ? cursor.offset : 0,
     );
+  }
+
+  /** Records the card's "don't recommend again" choice in config.yaml. */
+  async dismissPluginRecommendation(pluginName: string): Promise<{ readonly dismissed: readonly string[] }> {
+    if (!this.options.dismissPluginRecommendation) {
+      throw new PluginDesktopFacadeError('PLUGIN_RECOMMENDATION_UNAVAILABLE');
+    }
+    try {
+      return { dismissed: await this.options.dismissPluginRecommendation(pluginName) };
+    } catch {
+      throw new PluginDesktopFacadeError('PLUGIN_RECOMMENDATION_FAILED');
+    }
   }
 
   /** Submits a "wish for a new plugin" feedback ticket (Desktop plugin_wish). */

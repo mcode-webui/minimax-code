@@ -45,6 +45,7 @@
       "packages/mcode-tools-host/test/unit/lease-broker.test.ts",
       "packages/mcode-tools-host/test/unit/resource.test.ts",
       "packages/agent-modules/permission/test/unit/permission/cloud-classify-client.test.ts",
+      "packages/local-runtime-v2/src/service/plugin-system/plugin/source/git-checkout.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin/source/git-remote.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/catalog.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/registry.test.ts",

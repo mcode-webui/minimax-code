@@ -335,6 +335,7 @@ describe('plugin marketplace service', () => {
 
     const page = await marketplaces.listEntries('git-tools', {});
     expect(page.entries[0]).toMatchObject({ updateAvailable: true });
+    expect(page.entries[0]?.unavailableReason).toBeUndefined();
 
     await marketplaces.install({ name: 'remote', marketplace: 'git-tools' });
     await marketplaces.update({ name: 'remote', marketplace: 'git-tools' });

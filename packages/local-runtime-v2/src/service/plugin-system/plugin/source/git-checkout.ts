@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -50,15 +50,54 @@ export async function checkout(remote: GitRemote, options: CheckoutOptions): Pro
         ? await checkoutRef(git, remote, root, options)
         : await checkoutCommit(git, remote, root, { ...options, sha });
     if (!options.keepMetadata) await rm(path.join(root, '.git'), { recursive: true, force: true });
-    const selected = options.subPath ? path.join(root, ...options.subPath.split('/')) : root;
-    if (!(await isDirectory(selected))) {
-      throw new GitCommandError('PATH_NOT_FOUND', 'Selected repository directory does not exist');
-    }
+    const selected = await resolveContainedSubPath(root, options.subPath);
     return { root, path: selected, commitSha, discard: discardOnce(temporary) };
   } catch (error) {
     await rm(temporary, { recursive: true, force: true });
     throw error;
   }
+}
+
+/**
+ * The package directory inside a checkout.
+ *
+ * `subPath` comes from the catalog, so it is untrusted: a symlink anywhere on
+ * the path could point outside the checkout and the install would then copy a
+ * host directory. Every segment must be a real directory inside the root.
+ */
+export async function resolveContainedSubPath(
+  root: string,
+  subPath: string | undefined,
+): Promise<string> {
+  if (!subPath) return root;
+  const segments = subPath.split('/');
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..')) {
+    throw new GitCommandError('PATH_NOT_FOUND', 'Selected repository directory does not exist');
+  }
+  let current = root;
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    let entry;
+    try {
+      entry = await lstat(current);
+    } catch {
+      throw new GitCommandError('PATH_NOT_FOUND', 'Selected repository directory does not exist');
+    }
+    if (entry.isSymbolicLink()) {
+      throw new GitCommandError(
+        'PATH_NOT_FOUND',
+        'Selected repository directory traverses a symlink',
+      );
+    }
+  }
+  if (!(await isDirectory(current))) {
+    throw new GitCommandError('PATH_NOT_FOUND', 'Selected repository directory does not exist');
+  }
+  const relative = path.relative(await realpath(root), await realpath(current));
+  if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
+    throw new GitCommandError('PATH_NOT_FOUND', 'Selected repository directory is outside the checkout');
+  }
+  return current;
 }
 
 /** Commit the remote advertises for `ref` (peeled for annotated tags) or for HEAD. */

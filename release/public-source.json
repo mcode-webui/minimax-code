@@ -2433,6 +2433,7 @@
     "packages/local-runtime-v2/src/service/plugin-system/plugin/runtime/repository.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/runtime/snapshot-builder.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/runtime/snapshot-inputs.ts",
+    "packages/local-runtime-v2/src/service/plugin-system/plugin/source/git-checkout.test.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/source/git-checkout.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/source/git-remote.test.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/source/git-remote.ts",

@@ -104,6 +104,7 @@ import {
   createRuntimeSkillApplication,
   initializeApplications,
   MiniAppLaunchpadApplication,
+  MiniAppCreationWorkflow,
   ModelProviderApplication,
   type ForkWorktreePort,
   type GoalSubagentVerifierRuntime,
@@ -524,7 +525,7 @@ interface InitializedRuntimeServiceOwners {
   /** Mini App Agent admission; absent when the Mini App service is off for this owner. */
   readonly miniAppAgent: BindableMiniAppAgentGateway | undefined;
   /** The Launchpad's records; always composed, independent of the Mini App runtime. */
-  readonly miniAppLaunchpad: MiniAppLaunchpadApplication;
+  readonly miniAppLaunchpadStore: ReturnType<typeof initializeMiniAppLaunchpad>;
   readonly mcp: InitializedMcpService;
   readonly agentApplication: AgentApplication;
   readonly runtimeConversation: RuntimeConversation;
@@ -703,6 +704,78 @@ export async function createRuntimeServices(
     nowMs,
     createSkillApplication: createRuntimeSkillApplication,
   });
+  /**
+   * Creation runs as an ordinary visible Session. The workflow gets the same
+   * Session, turn and plugin facts a person's own session would, not a second
+   * facade: the authoring prompt, the stream and the published package are the
+   * runtime's, and this class only records what happened.
+   */
+  const miniAppLaunchpad = new MiniAppLaunchpadApplication(
+    owners.miniAppLaunchpadStore,
+    () => options.compatibility.plugin.authContextGetter?.()?.realUserID,
+    new MiniAppCreationWorkflow(owners.miniAppLaunchpadStore, {
+      createSession: async ({ title, workspaceDir }) => {
+        const created = await owners.applications.session.lifecycle.createSession(
+          {},
+          {
+            name: "mavis",
+            title,
+            visibility: "visible",
+            purpose: "miniapp-authoring",
+            teamModeOff: true,
+            ...(workspaceDir ? { workspaceDir } : {}),
+          },
+        );
+        const sessionId = created.sessionId ?? created.session?.sessionId;
+        if (!sessionId) throw new Error("invalid_request");
+        return sessionId;
+      },
+      getSession: async (sessionId) => {
+        const { session } = await owners.applications.session.query.getSession(
+          {},
+          { id: sessionId },
+        );
+        if (!session) return undefined;
+        return {
+          sessionId: session.sessionId ?? sessionId,
+          ...(session.title !== undefined ? { title: session.title } : {}),
+          ...(session.purpose !== undefined ? { purpose: session.purpose } : {}),
+          ...(session.archived !== undefined ? { archived: session.archived } : {}),
+          ...(session.status?.statusType !== undefined
+            ? { statusType: session.status.statusType }
+            : {}),
+        };
+      },
+      readMessages: async (sessionId, before) => {
+        const page = await owners.applications.session.content.getMessages(
+          {},
+          { id: sessionId, limit: 100, ...(before ? { before } : {}) },
+        );
+        return {
+          messages: (page.messages ?? []).map((message) => ({
+            ...(message.role !== undefined ? { role: message.role } : {}),
+            ...(message.msgContent !== undefined ? { text: message.msgContent } : {}),
+          })),
+          ...(page.hasMore !== undefined ? { hasMore: page.hasMore } : {}),
+          ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+        };
+      },
+      sendMessage: async (sessionId, input) => {
+        const result = await conversation.sendMessage({}, {
+          id: sessionId,
+          content: input.content,
+          displayContent: input.displayContent,
+        });
+        if (!result.ok) return { ok: false as const };
+        return { ok: true as const, source: frameStream(result.source) };
+      },
+      abortSession: async (sessionId) => {
+        await conversation.abortSession({}, { id: sessionId, reason: "user_stop" });
+      },
+      listAvailableApps: () => owners.plugin.listAvailableMiniApps(),
+      nowMs: options.nowMs ?? Date.now,
+    }),
+  );
   const application = composeProcessLocalApplication({
     eventBus: options.eventBus,
     usageCommits: sessionSystem.usage.commits,
@@ -716,7 +789,7 @@ export async function createRuntimeServices(
     miniAppApprovals: owners.miniAppComposition.services.miniAppToolApprovals,
     // The composed facade carries the client-facing agent operations, never the gateway itself.
     miniAppAgent: owners.miniAppAgent,
-    miniAppLaunchpad: owners.miniAppLaunchpad,
+    miniAppLaunchpad,
     planEntryEnabled,
     sessionReports: sessionSystem.reporting,
     instructions: {
@@ -966,12 +1039,10 @@ async function initializeRuntimeServiceOwners(
     );
     // The Launchpad's records are partitioned by account and deployment, like
     // Plugin state; the account is read per request because sign-in can change.
-    const miniAppLaunchpad = new MiniAppLaunchpadApplication(
-      initializeMiniAppLaunchpad(
-        input.options.db,
-        `${getRuntimeRegion()}-${getRuntimeBuildEnv()}`,
-      ),
-      () => input.options.compatibility.plugin.authContextGetter?.()?.realUserID,
+    // Creation execution binds after the Session/conversation owners exist.
+    const miniAppLaunchpadStore = initializeMiniAppLaunchpad(
+      input.options.db,
+      `${getRuntimeRegion()}-${getRuntimeBuildEnv()}`,
     );
     const pluginHooks = createRuntimePluginHookConfig(input, plugin, () => turnSystem);
     if (plugin.mcpAuthPort) mcp.bindPluginAuthPort(plugin.mcpAuthPort);
@@ -1130,7 +1201,7 @@ async function initializeRuntimeServiceOwners(
       plugin,
       miniAppComposition,
       miniAppAgent,
-      miniAppLaunchpad,
+      miniAppLaunchpadStore,
       mcp,
       agentApplication: sessionApplications.agentApplication,
       runtimeConversation: sessionApplications.runtimeConversation,
@@ -2173,4 +2244,11 @@ async function readRuntimeCoordinatorRoster(
       },
     };
   }
+}
+
+/** The conversation stream may be sync or async; the creation observer reads both. */
+async function* frameStream(
+  source: AsyncIterable<{ readonly dataJson?: string }> | Iterable<{ readonly dataJson?: string }>,
+): AsyncIterable<{ readonly dataJson?: string }> {
+  yield* source;
 }

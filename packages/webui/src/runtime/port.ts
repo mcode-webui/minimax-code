@@ -180,7 +180,12 @@ import type {
   WebuiMiniAppPermissionList,
   WebuiMiniAppSummary,
 } from "../shared/contracts/miniapp.js";
-import type { WebuiMiniAppLaunchpadState } from "../shared/contracts/miniapp-launchpad.js";
+import type {
+  WebuiMiniAppCreation,
+  WebuiMiniAppCreationLookup,
+  WebuiMiniAppCreationMutation,
+  WebuiMiniAppLaunchpadState,
+} from "../shared/contracts/miniapp-launchpad.js";
 import type {
   WebuiMiniAppToolApprovalAnswer,
   WebuiMiniAppToolApprovalFrame,
@@ -684,6 +689,21 @@ export interface WebuiHarnessPort {
    * runtime's signed-in one; the client never names it.
    */
   listMiniAppLaunchpad?(): Promise<WebuiMiniAppLaunchpadState>;
+  /** One creation record, by id or by the Session it authorises. */
+  getMiniAppCreation?(input: WebuiMiniAppCreationLookup): Promise<WebuiMiniAppCreation>;
+  /** Starts one authoring Session and records the creation. */
+  startMiniAppCreation?(input: {
+    readonly requestId: string;
+    readonly requirements: string;
+    readonly workspaceDir?: string;
+    readonly sourceSessionId?: string;
+    readonly sourceSummary?: string;
+    readonly recommendationId?: string;
+  }): Promise<WebuiMiniAppCreation>;
+  /** Stops the authoring turn; the record becomes interrupted. */
+  stopMiniAppCreation?(creationId: string): Promise<WebuiMiniAppCreationMutation>;
+  /** Drops the record; a finished creation is refused by the runtime. */
+  removeMiniAppCreation?(creationId: string): Promise<WebuiMiniAppCreationMutation>;
   /**
    * Starts one Mini App and hands back its launch coordinates.
    *

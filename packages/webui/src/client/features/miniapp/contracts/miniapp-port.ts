@@ -25,7 +25,12 @@ import type {
   WebuiMiniAppPresentationIntent,
   WebuiMiniAppView,
 } from "../../../../shared/contracts/miniapp.js";
-import type { WebuiMiniAppLaunchpadState } from "../../../../shared/contracts/miniapp-launchpad.js";
+import type {
+  WebuiMiniAppCreation,
+  WebuiMiniAppCreationLookup,
+  WebuiMiniAppCreationMutation,
+  WebuiMiniAppLaunchpadState,
+} from "../../../../shared/contracts/miniapp-launchpad.js";
 import type {
   WebuiMiniAppAgentCallRequest,
   WebuiMiniAppAgentCallResponse,
@@ -62,6 +67,27 @@ export interface MiniAppPort {
    * from here. Absent means the host composes no Launchpad.
    */
   readonly listMiniAppLaunchpad?: () => Promise<WebuiMiniAppLaunchpadState>;
+  /** One creation record, by id or by the Session it authorises. */
+  readonly getMiniAppCreation?: (
+    request: WebuiMiniAppCreationLookup,
+  ) => Promise<WebuiMiniAppCreation>;
+  /** Starts one authoring Session; the runtime owns the Session and its turn. */
+  readonly startMiniAppCreation?: (request: {
+    readonly requestId: string;
+    readonly requirements: string;
+    readonly workspaceDir?: string;
+    readonly sourceSessionId?: string;
+    readonly sourceSummary?: string;
+    readonly recommendationId?: string;
+  }) => Promise<WebuiMiniAppCreation>;
+  /** Stops the authoring turn; the record becomes interrupted. */
+  readonly stopMiniAppCreation?: (request: {
+    readonly creationId: string;
+  }) => Promise<WebuiMiniAppCreationMutation>;
+  /** Drops the record; the runtime refuses a finished creation. */
+  readonly removeMiniAppCreation?: (request: {
+    readonly creationId: string;
+  }) => Promise<WebuiMiniAppCreationMutation>;
   /**
    * One package's declared Mini App permissions with the stored switches.
    *

@@ -180,6 +180,10 @@ export const SET_PTC_SWITCH_OPERATION_NAME = "setPtcSwitch" as const;
 export const LIST_MINI_APPS_OPERATION_NAME = "listMiniApps" as const;
 /** The Launchpad's creation records for the signed-in account. */
 export const LIST_MINI_APP_LAUNCHPAD_OPERATION_NAME = "listMiniAppLaunchpad" as const;
+export const GET_MINI_APP_CREATION_OPERATION_NAME = "getMiniAppCreation" as const;
+export const START_MINI_APP_CREATION_OPERATION_NAME = "startMiniAppCreation" as const;
+export const STOP_MINI_APP_CREATION_OPERATION_NAME = "stopMiniAppCreation" as const;
+export const REMOVE_MINI_APP_CREATION_OPERATION_NAME = "removeMiniAppCreation" as const;
 export const OPEN_MINI_APP_OPERATION_NAME = "openMiniApp" as const;
 export const STOP_MINI_APP_OPERATION_NAME = "stopMiniApp" as const;
 /** Restarts one Mini App in place; the server re-opens its proxy for the new generation. */
@@ -493,7 +497,12 @@ import type {
   WebuiMiniAppRestartResult,
   WebuiMiniAppView,
 } from "./contracts/miniapp.js";
-import type { WebuiMiniAppLaunchpadState } from "./contracts/miniapp-launchpad.js";
+import type {
+  WebuiMiniAppCreation,
+  WebuiMiniAppCreationLookup,
+  WebuiMiniAppCreationMutation,
+  WebuiMiniAppLaunchpadState,
+} from "./contracts/miniapp-launchpad.js";
 import type {
   WebuiMiniAppAgentCallRequest,
   WebuiMiniAppAgentCallResponse,
@@ -987,6 +996,31 @@ export interface OperationSpec {
   listMiniApps: { request: undefined; response: WebuiMiniAppCatalogue };
   /** The Launchpad list read; the account is the server's, so no body travels. */
   listMiniAppLaunchpad: { request: undefined; response: WebuiMiniAppLaunchpadState };
+  /** One creation record, by id or by the Session it authorises. */
+  getMiniAppCreation: {
+    request: WebuiMiniAppCreationLookup;
+    response: WebuiMiniAppCreation;
+  };
+  /** Starts one authoring Session and records the creation. */
+  startMiniAppCreation: {
+    request: {
+      readonly requestId: string;
+      readonly requirements: string;
+      readonly workspaceDir?: string;
+      readonly sourceSessionId?: string;
+      readonly sourceSummary?: string;
+      readonly recommendationId?: string;
+    };
+    response: WebuiMiniAppCreation;
+  };
+  stopMiniAppCreation: {
+    request: { readonly creationId: string };
+    response: WebuiMiniAppCreationMutation;
+  };
+  removeMiniAppCreation: {
+    request: { readonly creationId: string };
+    response: WebuiMiniAppCreationMutation;
+  };
   /**
    * Starts one Mini App and names where to frame it.
    *

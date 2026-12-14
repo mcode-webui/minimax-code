@@ -29,3 +29,31 @@ export interface WebuiMiniAppCreationSummary {
 export interface WebuiMiniAppLaunchpadState {
   readonly creations: readonly WebuiMiniAppCreationSummary[];
 }
+
+/** One record in full, for the detail read and the creation that just started. */
+export interface WebuiMiniAppCreation {
+  readonly id: string;
+  readonly pluginId: string;
+  readonly requirements: string;
+  readonly status: WebuiMiniAppCreationStatus;
+  readonly createdAt: number;
+  readonly sessionId?: string;
+  readonly sourceSessionId?: string;
+  readonly recommendationId?: string;
+  readonly sourceSummary?: string;
+  readonly sourceTitle?: string;
+  readonly sourceCapturedAt?: number;
+  readonly workspaceDir?: string;
+  readonly error?: string;
+}
+
+/** The body that names one of the two ways to address a creation. */
+export interface WebuiMiniAppCreationLookup {
+  readonly creationId?: string;
+  readonly sessionId?: string;
+}
+
+/** What a stop or remove answers: the mutation happened, nothing else to read. */
+export interface WebuiMiniAppCreationMutation {
+  readonly success: true;
+}

@@ -59,7 +59,13 @@ export {
   watchSshTerminalOperation,
   writeSshTerminalOperation,
 } from "./ssh.js";
-export { listMiniAppLaunchpadOperation } from "./miniapp-launchpad.js";
+export {
+  getMiniAppCreationOperation,
+  listMiniAppLaunchpadOperation,
+  removeMiniAppCreationOperation,
+  startMiniAppCreationOperation,
+  stopMiniAppCreationOperation,
+} from "./miniapp-launchpad.js";
 export {
   listMiniAppsOperation,
   openMiniAppOperation,

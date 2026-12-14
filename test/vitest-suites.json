@@ -96,6 +96,7 @@
       "packages/local-runtime-v2/test/unit/turn-system/miniapp-approval-gate.test.ts",
       "packages/local-runtime-v2/test/integration/miniapp-purpose-reservation.integration.test.ts",
       "packages/local-runtime-v2/test/integration/miniapp-launchpad-store.integration.test.ts",
+      "packages/local-runtime-v2/test/integration/miniapp-creation-workflow.integration.test.ts",
       "packages/local-runtime-v2/test/integration/miniapp-permission-repository.integration.test.ts",
       "packages/local-runtime-v2/src/service/mcp/runtime/builtin-matrix.test.ts",
       "packages/local-runtime-v2/src/service/mcp/runtime/local-mcp.service.test.ts",

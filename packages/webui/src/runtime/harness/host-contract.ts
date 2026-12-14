@@ -650,6 +650,22 @@ export interface WebuiRuntimeCliService {
    * runtime's own response shape; the adapter converts it into the wire DTO.
    */
   listMiniAppLaunchpad?(): Promise<HostResult<"listMiniAppLaunchpad">>;
+  /** One creation record, by id or by the Session it authorises. */
+  getMiniAppCreation?(input: {
+    readonly creationId?: string;
+    readonly sessionId?: string;
+  }): Promise<HostResult<"getMiniAppCreation">>;
+  /** Starts one authoring Session and records the creation. */
+  startMiniAppCreation?(input: {
+    readonly requestId: string;
+    readonly requirements: string;
+    readonly workspaceDir?: string;
+    readonly sourceSessionId?: string;
+    readonly sourceSummary?: string;
+    readonly recommendationId?: string;
+  }): Promise<HostResult<"startMiniAppCreation">>;
+  stopMiniAppCreation?(creationId: string): Promise<HostResult<"stopMiniAppCreation">>;
+  removeMiniAppCreation?(creationId: string): Promise<HostResult<"removeMiniAppCreation">>;
   /**
    * The installed set, including a Mini App the person disabled.
    *

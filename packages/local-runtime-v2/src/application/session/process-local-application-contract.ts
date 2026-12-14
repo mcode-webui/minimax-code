@@ -309,6 +309,20 @@ export interface LocalRuntimeApplication {
    */
   readonly miniAppLaunchpad?: {
     list(): Promise<MiniAppLaunchpadResponse>;
+    get(input: {
+      readonly creationId?: string;
+      readonly sessionId?: string;
+    }): Promise<MiniAppLaunchpadResponse>;
+    start(input: {
+      readonly requestId: string;
+      readonly requirements: string;
+      readonly workspaceDir?: string;
+      readonly sourceSessionId?: string;
+      readonly sourceSummary?: string;
+      readonly recommendationId?: string;
+    }): Promise<MiniAppLaunchpadResponse>;
+    stop(creationId: string): Promise<MiniAppLaunchpadResponse>;
+    remove(creationId: string): Promise<MiniAppLaunchpadResponse>;
   };
   /**
    * Page-path entry for the Mini App Agent API. The Host resolves `caller` from the tab that sent

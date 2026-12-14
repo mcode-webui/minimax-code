@@ -90,6 +90,7 @@ export function isLaunchpadErrorCode(value: unknown): value is MiniAppLaunchpadE
 export type MiniAppLaunchpadResponse =
   | { readonly ok: true; readonly state: MiniAppLaunchpadState }
   | { readonly ok: true; readonly creation: MiniAppCreation }
+  | { readonly ok: true; readonly success: true }
   | { readonly ok: false; readonly code: MiniAppLaunchpadErrorCode };
 
 /**

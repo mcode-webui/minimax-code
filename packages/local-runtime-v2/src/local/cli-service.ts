@@ -297,6 +297,31 @@ export class CliService {
     return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").list();
   }
 
+  /** One creation record by id, or by the Session it authorises. */
+  getMiniAppCreation(input: { readonly creationId?: string; readonly sessionId?: string }) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").get(input);
+  }
+
+  /** Starts one authoring Session; the body is validated by the wire descriptor. */
+  startMiniAppCreation(input: {
+    readonly requestId: string;
+    readonly requirements: string;
+    readonly workspaceDir?: string;
+    readonly sourceSessionId?: string;
+    readonly sourceSummary?: string;
+    readonly recommendationId?: string;
+  }) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").start(input);
+  }
+
+  stopMiniAppCreation(creationId: string) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").stop(creationId);
+  }
+
+  removeMiniAppCreation(creationId: string) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").remove(creationId);
+  }
+
   /** The Mini App listing the catalogue and the picker both read. */
   listMiniApps() {
     return this.requireCapability("miniApps", "Mini App").list();

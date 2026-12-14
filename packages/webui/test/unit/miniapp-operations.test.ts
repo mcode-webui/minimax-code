@@ -170,6 +170,30 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
         ],
       };
     },
+    async getMiniAppCreation(request: { creationId?: string; sessionId?: string }) {
+      return {
+        id: request.creationId ?? "creation-1",
+        pluginId: "fixture.miniapp",
+        requirements: "Fixture requirements",
+        status: "building" as const,
+        createdAt: 1_000,
+      };
+    },
+    async startMiniAppCreation(request: { requestId: string; requirements: string }) {
+      return {
+        id: request.requestId,
+        pluginId: "fixture.miniapp",
+        requirements: request.requirements,
+        status: "building" as const,
+        createdAt: 1_000,
+      };
+    },
+    async stopMiniAppCreation() {
+      return { success: true as const };
+    },
+    async removeMiniAppCreation() {
+      return { success: true as const };
+    },
     async restartMiniApp(request: { pluginId: string }) {
       restarted.push(request.pluginId);
     },
@@ -818,6 +842,65 @@ describe("listMiniAppLaunchpad", () => {
     expect((failure as { readonly code?: unknown }).code).toBe(
       WebuiErrorCode.capabilityUnavailable,
     );
+  });
+});
+
+describe("the creation commands", () => {
+  function createLaunchpadHandlers(port: WebuiOperationPort) {
+    const entries = createMiniAppLaunchpadHandlerEntries(port);
+    return async (name: string, body: unknown) => {
+      const entry = entries.get(name);
+      if (!entry) throw new Error(`no Launchpad handler for ${name}`);
+      const validated = entry.operation.validate(body);
+      if (!validated.ok) throw new Error(`rejected: ${validated.message}`);
+      return bodyOf(await entry.handle({ requestId: `request-${name}` }, validated.body));
+    };
+  }
+
+  it("starts a creation and answers with the record", async () => {
+    const { port } = createFacade();
+    const handle = createLaunchpadHandlers(port);
+
+    await expect(
+      handle("startMiniAppCreation", {
+        requestId: "creation-2",
+        requirements: "记住筛选条件",
+      }),
+    ).resolves.toMatchObject({
+      id: "creation-2",
+      requirements: "记住筛选条件",
+      status: "building",
+    });
+  });
+
+  it("stops and removes by creation id", async () => {
+    const { port } = createFacade();
+    const handle = createLaunchpadHandlers(port);
+
+    await expect(handle("stopMiniAppCreation", { creationId: "creation-1" })).resolves.toEqual({
+      success: true,
+    });
+    await expect(handle("removeMiniAppCreation", { creationId: "creation-1" })).resolves.toEqual({
+      success: true,
+    });
+  });
+
+  it("rejects malformed creation commands before the runtime is asked", async () => {
+    const { port } = createFacade();
+    const handle = createLaunchpadHandlers(port);
+
+    for (const [name, body] of [
+      ["startMiniAppCreation", { requirements: "missing request id" }],
+      ["startMiniAppCreation", { requestId: "bad id!", requirements: "x" }],
+      ["startMiniAppCreation", { requestId: "creation-3", requirements: "x".repeat(12_001) }],
+      ["stopMiniAppCreation", {}],
+      ["removeMiniAppCreation", { creationId: "" }],
+      ["getMiniAppCreation", {}],
+      ["getMiniAppCreation", { creationId: "a", sessionId: "b" }],
+    ] as const) {
+      const failure = await handle(name, body).catch((error: unknown) => error);
+      expect((failure as Error).message).toContain(`rejected: ${name}`);
+    }
   });
 });
 

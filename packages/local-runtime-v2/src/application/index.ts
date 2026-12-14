@@ -51,6 +51,7 @@ export {
   type RuntimeGlobalEventWriterOptions,
 } from "./events.js";
 export { MiniAppLaunchpadApplication } from "./session/miniapp-launchpad-application.js";
+export { MiniAppCreationWorkflow } from "./session/miniapp-creation-workflow.js";
 export {
   createProcessLocalApplication,
   type ProcessLocalApplicationOptions,

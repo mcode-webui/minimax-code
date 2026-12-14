@@ -225,6 +225,21 @@ export function PluginManagementList({
                     >
                       编辑
                     </WebuiMenuItem>
+                    {row.source.authState === "authorized" ||
+                    row.source.authState === "failed" ||
+                    row.source.authState === "needs_reauth" ? (
+                      <WebuiMenuItem
+                        onClick={() => {
+                          setOpenMenuKey(undefined);
+                          void onConfirmMutation("断开 MCP 授权", {
+                            kind: "clearMcpAuth",
+                            pluginName: name,
+                          });
+                        }}
+                      >
+                        断开授权
+                      </WebuiMenuItem>
+                    ) : null}
                     <WebuiMenuItem
                       danger
                       icon={<IconTrash size={18} stroke={1.7} />}

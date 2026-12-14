@@ -205,6 +205,9 @@ export interface WebuiPluginWorkflows {
   readonly cancelMcpAuth: (
     input: WebuiPluginActionInputs["cancelMcpAuth"],
   ) => Promise<unknown>;
+  readonly clearMcpAuth: (
+    input: WebuiPluginActionInputs["clearMcpAuth"],
+  ) => Promise<unknown>;
 
   readonly createAgent: (input: WebuiPluginActionInputs["createAgent"]) => Promise<unknown>;
   readonly updateAgent: (input: WebuiPluginActionInputs["updateAgent"]) => Promise<unknown>;
@@ -305,6 +308,10 @@ function runWebuiPluginIntent(
       });
     case "testMcpServer":
       return workflows.testMcpServer({ name: intent.name });
+    case "clearMcpAuth":
+      return workflows.clearMcpAuth({
+        target: { kind: "user", serverName: intent.pluginName },
+      });
     case "createAgent":
       return workflows.createAgent({
         name: intent.name,
@@ -748,6 +755,11 @@ export function createWebuiPluginWorkflows(deps: {
       return result;
     },
     cancelMcpAuth: (input) => call("cancelMcpAuth", input),
+    clearMcpAuth: async (input) => {
+      const result = await call("clearMcpAuth", input);
+      await reload();
+      return result;
+    },
     createAgent: (input) => mutate("createAgent", input),
     updateAgent: (input) => mutate("updateAgent", input),
     deleteAgent: (input) => mutate("deleteAgent", input),

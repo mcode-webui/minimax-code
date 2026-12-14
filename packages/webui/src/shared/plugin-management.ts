@@ -34,6 +34,7 @@ export type WebuiPluginManagementAction =
   | "startMcpAuth"
   | "completeMcpAuth"
   | "cancelMcpAuth"
+  | "clearMcpAuth"
   | "listAgents"
   | "readAgentAvatar"
   | "getAgent"

@@ -1,6 +1,6 @@
 // The typed plugin action adapter.
 //
-// `pluginManagement` is one wire operation standing in front of 41 actions, so
+// `pluginManagement` is one wire operation standing in front of 42 actions, so
 // the client's only handle on it used to be a string:
 //
 //   const call = (action: string, input?: Record<string, unknown>) =>
@@ -207,6 +207,7 @@ export interface WebuiPluginActionInputs {
   };
   completeMcpAuth: { readonly attemptId: string; readonly callbackUrl: string };
   cancelMcpAuth: { readonly attemptId: string };
+  clearMcpAuth: { readonly target: WebuiMcpAuthTarget };
 
   listAgents: {
     readonly limit?: number;
@@ -288,6 +289,7 @@ export type WebuiPluginIntent =
       readonly source?: number;
       readonly marketplace?: string;
     }
+  | { readonly kind: "clearMcpAuth"; readonly pluginName: string }
   | { readonly kind: "importGithubPlugin"; readonly source: WebuiPluginGithubSource }
   | {
       readonly kind: "installSkill";

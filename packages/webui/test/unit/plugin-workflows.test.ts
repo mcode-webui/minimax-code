@@ -542,3 +542,28 @@ describe("marketplace identity in installed-row intents", () => {
     }
   });
 });
+
+describe("MCP authorization disconnect", () => {
+  it("sends clearMcpAuth for a user server and reloads the listing", async () => {
+    const calls: string[] = [];
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: async (request) => {
+          calls.push(request.action);
+          if (request.action === "clearMcpAuth") {
+            return {
+              state: { target: { kind: "user", serverName: "remote" }, authState: "needs_auth" },
+              revoked: true,
+            };
+          }
+          return { plugins: [], servers: [] };
+        },
+      },
+    });
+
+    await workflows.runIntent({ kind: "clearMcpAuth", pluginName: "remote" });
+
+    expect(calls).toContain("clearMcpAuth");
+    expect(calls).toContain("listMarketplacePlugins");
+  });
+});

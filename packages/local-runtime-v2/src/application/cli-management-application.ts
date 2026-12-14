@@ -41,6 +41,7 @@ export type CliPluginManagementAction =
   | "startMcpAuth"
   | "completeMcpAuth"
   | "cancelMcpAuth"
+  | "clearMcpAuth"
   | "listAgents"
   | "readAgentAvatar"
   | "getAgent"
@@ -215,6 +216,7 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
     required: { attemptId: "string", callbackUrl: "string" },
   },
   cancelMcpAuth: { required: { attemptId: "string" } },
+  clearMcpAuth: { required: { target: "object" } },
   listAgents: {
     optional: {
       limit: "number",
@@ -494,6 +496,11 @@ async function pluginManagement(
       if (!mcpAuth) throw new Error("MCP Auth is unavailable");
       return mcpAuth.cancel(required("attemptId"));
     }
+    case "clearMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.clear(input.target as Parameters<typeof mcpAuth.clear>[0]);
+    }
     case "listAgents":
       return requireAgentManagement(options).listAgents(
         input as Parameters<LocalAgentRuntimeManagementPort["listAgents"]>[0],
@@ -584,8 +591,11 @@ function validateRequest(
       "Plugin management input is invalid for importGithubPlugin.",
     );
   }
-  if (request.action === "startMcpAuth" && !isMcpAuthTarget(input.target)) {
-    throw new Error("Plugin management input is invalid for startMcpAuth.");
+  if (
+    (request.action === "startMcpAuth" || request.action === "clearMcpAuth") &&
+    !isMcpAuthTarget(input.target)
+  ) {
+    throw new Error(`Plugin management input is invalid for ${request.action}.`);
   }
   if (
     (request.action === "createMcpServer" ||

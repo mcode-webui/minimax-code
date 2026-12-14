@@ -42,6 +42,7 @@ const ACTIONS = new Set<WebuiPluginManagementRequest["action"]>([
   "startMcpAuth",
   "completeMcpAuth",
   "cancelMcpAuth",
+  "clearMcpAuth",
   "listAgents",
   "readAgentAvatar",
   "getAgent",
@@ -180,6 +181,7 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
       required: { attemptId: "string", callbackUrl: "string" },
     },
     cancelMcpAuth: { required: { attemptId: "string" } },
+    clearMcpAuth: { required: { target: "object" } },
     listAgents: {
       optional: {
         limit: "number",
@@ -465,7 +467,8 @@ export const pluginManagementOperation: WebuiOperation<
       input.sparsePaths !== undefined &&
       !isStringArray(input.sparsePaths);
     const invalidMcpAuthTarget =
-      action === "startMcpAuth" && !isMcpAuthTarget(input.target);
+      (action === "startMcpAuth" || action === "clearMcpAuth") &&
+      !isMcpAuthTarget(input.target);
     if (
       invalidField ||
       missingField ||

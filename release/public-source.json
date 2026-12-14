@@ -5587,6 +5587,7 @@
     "packages/webui/src/client/features/plugins/ui/PluginMarketplace.tsx",
     "packages/webui/src/client/features/plugins/ui/PluginMarketplaceSourcesDialog.tsx",
     "packages/webui/src/client/features/plugins/ui/PluginPageLayout.tsx",
+    "packages/webui/src/client/features/plugins/ui/PluginRecommendationSettingsDialog.tsx",
     "packages/webui/src/client/features/plugins/ui/PluginRow.public.tsx",
     "packages/webui/src/client/features/plugins/ui/PluginWishDialog.tsx",
     "packages/webui/src/client/features/plugins/ui/SkillForm.tsx",

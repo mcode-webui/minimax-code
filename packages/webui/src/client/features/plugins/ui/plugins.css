@@ -1094,4 +1094,28 @@
     font-size: var(--size_12);
     color: var(--text_default_tertiary);
   }
+  .webui-plugin-recommendation-state {
+    margin: var(--spacing_4) 0;
+    font-size: var(--size_14);
+    color: var(--text_default_secondary);
+  }
+
+  .webui-plugin-recommendation-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing_8);
+    margin-top: var(--spacing_12);
+  }
+
+  .webui-plugin-recommendation-error {
+    margin-top: var(--spacing_8);
+    font-size: var(--size_13);
+    color: var(--text_status_error);
+  }
+
+  .webui-plugin-recommendation-notice {
+    margin-top: var(--spacing_8);
+    font-size: var(--size_13);
+    color: var(--text_status_green);
+  }
 }

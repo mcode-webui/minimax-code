@@ -16,6 +16,7 @@ import {
 } from "../contracts/plugin-rows.js";
 import { PluginImportDialog } from "./PluginImportDialog.js";
 import { PluginWishDialog } from "./PluginWishDialog.js";
+import { PluginRecommendationSettingsDialog } from "./PluginRecommendationSettingsDialog.js";
 import { PluginItemDialog } from "./PluginItemDialog.js";
 import {
   PluginMarketplaceSourcesDialog,
@@ -133,6 +134,7 @@ export function PluginCatalogue({
   const [pluginPreview, setPluginPreview] = useState<Row | undefined>();
   const [pluginImportDialog, setPluginImportDialog] = useState(false);
   const [pluginWishDialog, setPluginWishDialog] = useState(false);
+  const [recommendationDialog, setRecommendationDialog] = useState(false);
 
   const attachItemDialog = (): number => {
     dialogAttachmentRef.current += 1;
@@ -659,6 +661,14 @@ export function PluginCatalogue({
                 >
                   发布插件（浏览器打开）
                 </WebuiMenuItem>
+                <WebuiMenuItem
+                  onClick={() => {
+                    setCreateMenuOpen(false);
+                    setRecommendationDialog(true);
+                  }}
+                >
+                  插件推荐设置
+                </WebuiMenuItem>
                 <WebuiMenuItem onClick={openSources}>管理插件市场源</WebuiMenuItem>
                 <WebuiMenuItem onClick={refreshPlugins}>刷新插件列表</WebuiMenuItem>
                 <WebuiMenuItem onClick={() => openCreate("skills")}>
@@ -944,6 +954,14 @@ export function PluginCatalogue({
           {...(onChatWithAgent ? { onChatWithAgent } : {})}
           onClose={detachItemDialog}
         />
+      <PluginRecommendationSettingsDialog
+        open={recommendationDialog}
+        onClose={() => setRecommendationDialog(false)}
+        onLoad={() => workflows?.getPluginRecommendationSettings() ?? Promise.resolve({})}
+        onSave={(input) =>
+          workflows?.setPluginRecommendationSettings(input) ?? Promise.resolve({})
+        }
+      />
       <PluginWishDialog
         open={pluginWishDialog}
         onClose={() => setPluginWishDialog(false)}

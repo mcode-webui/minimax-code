@@ -227,6 +227,17 @@ export interface LocalRuntimeApplication {
     dismissPluginRecommendation(
       pluginName: string,
     ): Promise<{ readonly dismissed: readonly string[] }>;
+    getPluginRecommendationSettings(): {
+      readonly enabled: boolean;
+      readonly dismissedPlugins: readonly string[];
+    };
+    setPluginRecommendationSettings(input: {
+      readonly enabled?: boolean;
+      readonly resetDismissed?: boolean;
+    }): Promise<{
+      readonly enabled: boolean;
+      readonly dismissedPlugins: readonly string[];
+    }>;
     submitPluginWish(input: { readonly description: string }): Promise<{
       readonly ticketId: string;
       readonly status?: string;

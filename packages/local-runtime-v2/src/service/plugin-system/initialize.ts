@@ -14,7 +14,11 @@ import { ConnectorCloudClient } from "./app/cloud-client.js";
 import { DesktopConnectorRuntime } from "./app/runtime.js";
 import { PluginSystemCloudTransport } from "./cloud-transport.js";
 import { submitPluginWish } from "./plugin/runtime/plugin-wish.js";
-import { dismissPluginRecommendation } from "./plugin/runtime/plugin-recommendation-settings.js";
+import {
+  dismissPluginRecommendation,
+  readPluginRecommendationSettings,
+  setPluginRecommendationSettings,
+} from "./plugin/runtime/plugin-recommendation-settings.js";
 import type {
   InitializedPluginService,
   PluginServiceCompatibility,
@@ -260,6 +264,8 @@ export function initializePluginService(
     marketplaces,
     dismissPluginRecommendation: (pluginName) =>
       dismissPluginRecommendation(pluginName),
+    getPluginRecommendationSettings: () => readPluginRecommendationSettings(),
+    setPluginRecommendationSettings: (input) => setPluginRecommendationSettings(input),
     submitWish: (description) =>
       submitPluginWish(cloudTransport, {
         description,

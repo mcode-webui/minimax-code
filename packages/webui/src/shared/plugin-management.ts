@@ -12,6 +12,8 @@ export type WebuiPluginManagementAction =
   | "updatePlugin"
   | "submitPluginWish"
   | "dismissPluginRecommendation"
+  | "getPluginRecommendationSettings"
+  | "setPluginRecommendationSettings"
   | "refreshPlugins"
   | "listEnabledPlugins"
   | "listPluginMarketplaces"

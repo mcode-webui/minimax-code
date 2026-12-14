@@ -19,6 +19,8 @@ export type CliPluginManagementAction =
   | "updatePlugin"
   | "submitPluginWish"
   | "dismissPluginRecommendation"
+  | "getPluginRecommendationSettings"
+  | "setPluginRecommendationSettings"
   | "refreshPlugins"
   | "listEnabledPlugins"
   | "listPluginMarketplaces"
@@ -158,6 +160,10 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   },
   submitPluginWish: { required: { description: "string" } },
   dismissPluginRecommendation: { required: { pluginName: "string" } },
+  getPluginRecommendationSettings: {},
+  setPluginRecommendationSettings: {
+    optional: { enabled: "boolean", resetDismissed: "boolean" },
+  },
   listRuntimeSkills: {
     optional: {
       agentName: "string",
@@ -375,6 +381,13 @@ async function pluginManagement(
         ...(typeof input.marketplace === "string" && input.marketplace.trim()
           ? { marketplace: input.marketplace.trim() }
           : {}),
+      });
+    case "getPluginRecommendationSettings":
+      return options.application.plugins.getPluginRecommendationSettings();
+    case "setPluginRecommendationSettings":
+      return options.application.plugins.setPluginRecommendationSettings({
+        ...(typeof input.enabled === "boolean" ? { enabled: input.enabled } : {}),
+        ...(input.resetDismissed === true ? { resetDismissed: true } : {}),
       });
     case "dismissPluginRecommendation":
       return options.application.plugins.dismissPluginRecommendation(

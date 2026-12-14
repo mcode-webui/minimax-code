@@ -107,6 +107,10 @@
       "disposition": "managed",
       "note": "the plugin wish form dialog; a dismissal or the close button closes it"
     },
+    "features/plugins/ui/PluginRecommendationSettingsDialog.tsx": {
+      "disposition": "managed",
+      "note": "the recommendation settings dialog; a dismissal or the close button closes it"
+    },
     "features/plugins/ui/PluginItemDialog.tsx": {
       "disposition": "managed",
       "note": "the plugin editor and the MCP dialog, one layer each mount"

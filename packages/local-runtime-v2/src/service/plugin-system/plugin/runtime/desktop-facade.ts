@@ -37,6 +37,7 @@ import {
 } from '@mavis/protocol/local';
 
 import type { PluginWishResult } from './plugin-wish.js';
+import type { PluginRecommendationSettingsView } from './plugin-recommendation-settings.js';
 import type {
   LocalPluginMutationResult,
   OfficialPluginLocalState,
@@ -95,6 +96,11 @@ export interface PluginDesktopFacadeOptions {
   readonly submitWish?: (description: string) => Promise<PluginWishResult>;
   /** Records "don't recommend this plugin again" durably. */
   readonly dismissPluginRecommendation?: (pluginName: string) => Promise<readonly string[]>;
+  readonly getPluginRecommendationSettings?: () => PluginRecommendationSettingsView;
+  readonly setPluginRecommendationSettings?: (input: {
+    readonly enabled?: boolean;
+    readonly resetDismissed?: boolean;
+  }) => Promise<PluginRecommendationSettingsView>;
 }
 
 export class PluginDesktopFacadeError extends Error {
@@ -228,6 +234,25 @@ export class PluginDesktopFacade {
       limit,
       cursor?.stage === 'snapshot' ? cursor.offset : 0,
     );
+  }
+
+  getPluginRecommendationSettings(): PluginRecommendationSettingsView {
+    if (!this.options.getPluginRecommendationSettings) {
+      throw new PluginDesktopFacadeError('PLUGIN_RECOMMENDATION_UNAVAILABLE');
+    }
+    return this.options.getPluginRecommendationSettings();
+  }
+
+  setPluginRecommendationSettings(input: {
+    readonly enabled?: boolean;
+    readonly resetDismissed?: boolean;
+  }): Promise<PluginRecommendationSettingsView> {
+    if (!this.options.setPluginRecommendationSettings) {
+      throw new PluginDesktopFacadeError('PLUGIN_RECOMMENDATION_UNAVAILABLE');
+    }
+    return this.options.setPluginRecommendationSettings(input).catch(() => {
+      throw new PluginDesktopFacadeError('PLUGIN_RECOMMENDATION_FAILED');
+    });
   }
 
   /** Records the card's "don't recommend again" choice in config.yaml. */

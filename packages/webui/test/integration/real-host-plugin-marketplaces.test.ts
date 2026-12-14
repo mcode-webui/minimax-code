@@ -600,6 +600,50 @@ describe("MCP authorization entry against the real host", () => {
     expect(config).toContain("notion");
   }, 60_000);
 
+  it("reads, disables and resets the plugin recommendation setting", async () => {
+    const host = await bootRealHost();
+    const client = await connect(host.url);
+
+    const initial = bodyOf(
+      expectAnswered(
+        await client.call("pluginManagement", {
+          action: "getPluginRecommendationSettings",
+        }),
+      ),
+    ) as { enabled?: boolean; dismissedPlugins?: unknown };
+    expect(initial.enabled).toBe(true);
+    expect(initial.dismissedPlugins).toEqual([]);
+
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "dismissPluginRecommendation",
+        input: { pluginName: "feishu" },
+      }),
+    );
+    const disabled = bodyOf(
+      expectAnswered(
+        await client.call("pluginManagement", {
+          action: "setPluginRecommendationSettings",
+          input: { enabled: false },
+        }),
+      ),
+    ) as { enabled?: boolean; dismissedPlugins?: string[] };
+    expect(disabled).toMatchObject({ enabled: false, dismissedPlugins: ["feishu"] });
+
+    const reset = bodyOf(
+      expectAnswered(
+        await client.call("pluginManagement", {
+          action: "setPluginRecommendationSettings",
+          input: { resetDismissed: true },
+        }),
+      ),
+    ) as { enabled?: boolean; dismissedPlugins?: unknown };
+    expect(reset).toMatchObject({ enabled: false, dismissedPlugins: [] });
+
+    const config = await readFile(join(host.dataDir, "config.yaml"), "utf8");
+    expect(config).toContain("enabled: false");
+  }, 60_000);
+
   it("keeps the installed list's keyword search working through the real facade", async () => {
     const host = await bootRealHost();
     const client = await connect(host.url);

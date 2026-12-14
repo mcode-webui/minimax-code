@@ -14,6 +14,41 @@ export interface PluginRecommendationSettings {
   readonly dismissedPlugins?: readonly string[];
 }
 
+export interface PluginRecommendationSettingsView {
+  readonly enabled: boolean;
+  readonly dismissedPlugins: readonly string[];
+}
+
+export function readPluginRecommendationSettings(): PluginRecommendationSettingsView {
+  const current = (getConfig() as { readonly pluginRecommendation?: PluginRecommendationSettings })
+    .pluginRecommendation;
+  return {
+    enabled: current?.enabled !== false,
+    dismissedPlugins: [...(current?.dismissedPlugins ?? [])],
+  };
+}
+
+export async function setPluginRecommendationSettings(input: {
+  readonly enabled?: boolean;
+  readonly resetDismissed?: boolean;
+}): Promise<PluginRecommendationSettingsView> {
+  const current = readPluginRecommendationSettings();
+  const next: PluginRecommendationSettingsView = {
+    enabled: input.enabled ?? current.enabled,
+    dismissedPlugins: input.resetDismissed ? [] : [...current.dismissedPlugins],
+  };
+  await updateLocalConfigFile(
+    {
+      pluginRecommendation: {
+        enabled: next.enabled,
+        dismissedPlugins: [...next.dismissedPlugins],
+      },
+    },
+    new Set(['pluginRecommendation']),
+  );
+  return next;
+}
+
 export async function dismissPluginRecommendation(
   pluginName: string,
 ): Promise<readonly string[]> {

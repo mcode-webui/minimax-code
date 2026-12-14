@@ -39,6 +39,7 @@ function harness(options: {
   };
   readonly plugin?: PluginMarketplaceDetail;
   readonly pending?: unknown;
+  readonly searchPlugin?: Record<string, unknown>;
 }) {
   const tools: Tool[] = [];
   const beginPluginPreparation = vi.fn(async () => ({
@@ -58,6 +59,7 @@ function harness(options: {
             capabilities: { skillCount: 1, mcpServerCount: 0, agentCount: 0, hookCount: 0, appCount: 1 },
             installExists: false,
             enabled: false,
+            ...options.searchPlugin,
           },
         ],
       }),
@@ -210,5 +212,26 @@ describe("plugin recommendation app readiness", () => {
       readiness: "ready",
     });
     expect(beginPluginPreparation).not.toHaveBeenCalled();
+  });
+});
+
+describe("plugin recommendation search", () => {
+  it("marks an installed but disabled plugin as recommendable", async () => {
+    const { tools } = harness({
+      searchPlugin: { installExists: true, enabled: false },
+    });
+    const search = tools.find((tool) => tool.def.name === "search_plugins")!;
+    const result = await search.impl.execute(context, { query: "feishu" });
+
+    expect(JSON.parse(String(result.text))).toMatchObject({
+      plugins: [
+        {
+          plugin_name: "feishu",
+          installed: true,
+          enabled: false,
+          recommendable: true,
+        },
+      ],
+    });
   });
 });

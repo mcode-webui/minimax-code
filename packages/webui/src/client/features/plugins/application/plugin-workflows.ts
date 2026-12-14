@@ -166,6 +166,10 @@ export interface WebuiPluginWorkflows {
   readonly dismissPluginRecommendation: (
     input: WebuiPluginActionInputs["dismissPluginRecommendation"],
   ) => Promise<unknown>;
+  readonly getPluginRecommendationSettings: () => Promise<unknown>;
+  readonly setPluginRecommendationSettings: (
+    input: WebuiPluginActionInputs["setPluginRecommendationSettings"],
+  ) => Promise<unknown>;
   readonly refreshPlugins: () => Promise<unknown>;
   readonly listEnabledPlugins: () => Promise<unknown>;
   readonly listPluginMarketplaces: () => Promise<unknown>;
@@ -739,6 +743,10 @@ export function createWebuiPluginWorkflows(deps: {
     submitPluginWish: (input) => call("submitPluginWish", input),
     dismissPluginRecommendation: (input) =>
       call("dismissPluginRecommendation", input),
+    getPluginRecommendationSettings: () =>
+      call("getPluginRecommendationSettings", {}),
+    setPluginRecommendationSettings: (input) =>
+      call("setPluginRecommendationSettings", input),
     refreshPlugins: () => mutate("refreshPlugins", undefined),
     listEnabledPlugins: () => call("listEnabledPlugins"),
     listPluginMarketplaces: () => call("listPluginMarketplaces"),

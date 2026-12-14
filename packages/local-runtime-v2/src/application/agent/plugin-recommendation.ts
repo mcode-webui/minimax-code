@@ -109,11 +109,13 @@ export function createPluginRecommendationExtension(
           description: plugin.description ?? '',
           installed: plugin.installExists === true,
           enabled: plugin.enabled === true,
+          // Installed-but-disabled plugins are still recommendable: the card
+          // is how the person enables them from the conversation.
           recommendable:
             enabled() &&
             !dismissed().has(plugin.name) &&
             !plugin.unavailableReason &&
-            plugin.installExists !== true,
+            (plugin.installExists !== true || plugin.enabled !== true),
           ...(plugin.unavailableReason ? { unavailable_reason: plugin.unavailableReason } : {}),
         })),
         ...(result.nextCursor ? { next_cursor: result.nextCursor } : {}),
@@ -213,6 +215,9 @@ export function createPluginRecommendationExtension(
       });
       turnCards.add(pluginName);
       cardsByTurn.set(turnContext.turnId, turnCards);
+      if (cardsByTurn.size > 256) {
+        cardsByTurn.delete(cardsByTurn.keys().next().value as string);
+      }
       return toolText(REQUEST_TOOL, {
         card: 'created',
         plugin_name: pluginName,

@@ -41,6 +41,8 @@ export interface MarketplaceAddInput {
 export interface MarketplaceRegistryOptions {
   readonly dataDir: string;
   readonly now?: () => number;
+  /** Test seam for the Git checkout used to build a snapshot. */
+  readonly checkout?: typeof checkout;
 }
 
 /**
@@ -275,7 +277,8 @@ export class MarketplaceRegistry {
   ): Promise<{ readonly id: string; readonly catalog: { readonly name: string } }> {
     let checkedOut;
     try {
-      checkedOut = await checkout(source.remote, {
+      const runCheckout = this.options.checkout ?? checkout;
+      checkedOut = await runCheckout(source.remote, {
         stagingParent: this.stagingDir,
         ...(source.ref !== undefined ? { ref: source.ref } : {}),
         depth: 1,

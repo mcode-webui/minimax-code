@@ -77,6 +77,8 @@ export interface PluginMarketplaceServiceOptions {
   readonly now?: () => number;
   /** Test seam: the Desktop checkout used to materialize Git entries. */
   readonly checkoutEntry?: (source: CatalogEntrySourceGit) => Promise<GitMaterializedEntry>;
+  /** Test seam: a registry with a scripted Git checkout. */
+  readonly registry?: MarketplaceRegistry;
 }
 
 export interface GitMaterializedEntry {
@@ -139,7 +141,8 @@ class MarketplaceService implements PluginMarketplaceService {
 
   constructor(private readonly options: PluginMarketplaceServiceOptions) {
     this.now = options.now ?? Date.now;
-    this.registry = new MarketplaceRegistry({ dataDir: options.dataDir, now: this.now });
+    this.registry =
+      options.registry ?? new MarketplaceRegistry({ dataDir: options.dataDir, now: this.now });
     this.installs = new InstallRecords(this.registry.stateDir);
     this.autoUpdater = new AutoUpdater(
       { candidates: () => this.autoSyncCandidates(), sync: (name) => this.autoSync(name) },

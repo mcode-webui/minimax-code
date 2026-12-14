@@ -70,17 +70,17 @@ describe("the inventory is the population the carve covers", () => {
   });
 
   it("is sized by actions, not by port members", () => {
-    // The port declares two members: `pluginManagement` carries the 33 actions, and `listSkills`
-    // carries the skill catalogue, which is filed under `plugins`. The point of this case is that
-    // neither member's COUNT is the size of the business — 2 members, 33 actions — so a carve
-    // driven by the member list under-scopes by an order of magnitude.
+    // The port declares three members: `pluginManagement` carries the 33 actions, `listSkills`
+    // carries the skill catalogue, and `readSkillPackageContent` is the one server-local read a
+    // skill detail needs. None of their counts is the size of the business — 3 members, 33 actions
+    // — so a carve driven by the member list under-scopes by an order of magnitude.
     const port = read(new URL("features/plugins/contracts/plugin-port.ts", CLIENT));
     const members = [...port.matchAll(/^  readonly (\w+)\??:/gmu)].map((m) => m[1]!);
-    expect(members).toEqual(["pluginManagement", "listSkills"]);
-    expect(members).toHaveLength(2);
+    expect(members).toEqual(["pluginManagement", "readSkillPackageContent", "listSkills"]);
+    expect(members).toHaveLength(3);
     expect(actions).toHaveLength(33);
     // And the carrier the inventory counts is named as such where it is declared.
-    expect(port).toContain("`pluginManagement` carries 33 actions behind its one member");
+    expect(port).toContain("`pluginManagement` carries 33 actions behind one member");
   });
 });
 

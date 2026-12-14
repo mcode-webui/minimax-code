@@ -95,7 +95,7 @@ const EXPECTED: Record<
     "listProviderPresets", "upsertMiniMaxApiKey", "testUserModelCandidate",
     "revealModelProviderApiKey", "refreshModels",
   ],
-  plugins: ["pluginManagement", "listSkills"],
+  plugins: ["pluginManagement", "listSkills", "readSkillPackageContent"],
   settings: [
     "version", "getPermissionMode", "setPermissionMode", "getGlobalInstructions",
     "setGlobalInstructions", "getAgentMemory", "setAgentMemory", "getUserProfile",

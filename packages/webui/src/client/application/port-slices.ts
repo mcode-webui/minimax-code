@@ -21,7 +21,7 @@
 // | `interactions` | `WebuiInteractionsSlice` | `InteractionPort` | `listPendingPermissions`, `getPendingQuestionnaire`, `replyPermission`, `replyQuestionnaire`, `dismissQuestionnaire` |
 // | `goal` | `WebuiGoalSlice` | `GoalPort` | `isGoalEnabled`, `getGoal`, `createGoal`, `patchGoal`, `clearGoal` |
 // | `models` | `WebuiModelsSlice` | `ModelsPort` | the fifteen catalogue, selection and provider members |
-// | `plugins` | `WebuiPluginsSlice` | `PluginPort` | `pluginManagement`, `listSkills` |
+// | `plugins` | `WebuiPluginsSlice` | `PluginPort` | `pluginManagement`, `listSkills`, `readSkillPackageContent` |
 // | `settings` | `WebuiSettingsSlice` | `SettingsPort` | the seventeen instruction / memory / profile / permission / source members |
 // | `account` | `WebuiAccountSlice` | `AccountPort` | the eight login, signin and quota members |
 // | `shell` | `WebuiShellSlice` | `ShellEventPort` | `watchEvents` |
@@ -212,6 +212,7 @@ const MODELS_KEYS = [
 const PLUGINS_KEYS = [
   "pluginManagement",
   "listSkills",
+  "readSkillPackageContent",
 ] as const satisfies readonly (keyof PluginPort)[];
 
 const SETTINGS_KEYS = [

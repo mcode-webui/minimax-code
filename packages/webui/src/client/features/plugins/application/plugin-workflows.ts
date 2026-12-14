@@ -40,7 +40,7 @@ import {
 } from "@mavis/protocol/local";
 
 /** The transport method this owner drives. Absent means "not wired". */
-export type WebuiPluginPortSlice = Pick<PluginPort, "pluginManagement">;
+export type WebuiPluginPortSlice = Pick<PluginPort, "pluginManagement" | "readSkillPackageContent">;
 
 export type WebuiPluginArea = "plugins" | "skills" | "apps" | "mcp" | "agents";
 export type WebuiPluginView = "market" | "personal";
@@ -169,6 +169,14 @@ export interface WebuiPluginWorkflows {
   readonly getSkill: (input: WebuiPluginActionInputs["getSkill"]) => Promise<unknown>;
   readonly listSkillFiles: (input: WebuiPluginActionInputs["listSkillFiles"]) => Promise<unknown>;
   readonly readSkillFile: (input: WebuiPluginActionInputs["readSkillFile"]) => Promise<unknown>;
+  /**
+   * The `SKILL.md` body of a published package.
+   *
+   * Not cached here: the server owns that answer and its bounds, and a failed
+   * read must be retryable from the surface. Throws the server's named failure
+   * so the dialog can say why.
+   */
+  readonly readSkillPackageContent: (sourceUrl: string) => Promise<string>;
 
   readonly installPlugin: (input: WebuiPluginActionInputs["installPlugin"]) => Promise<unknown>;
   readonly uninstallPlugin: (input: WebuiPluginActionInputs["uninstallPlugin"]) => Promise<unknown>;
@@ -615,6 +623,10 @@ export function createWebuiPluginWorkflows(deps: {
     });
     try {
       const result = await call(action, input);
+      // A detail answered "not installed" before this mutation; nothing else
+      // tells it otherwise, so the cached read is dropped rather than serving a
+      // stale label and a button that installs a second time.
+      detailCache.clear();
       deps.onMutated?.(action, input);
       set((current) => ({ ...current, revision: current.revision + 1 }));
       await reload();
@@ -680,6 +692,17 @@ export function createWebuiPluginWorkflows(deps: {
     getSkill: (input) => call("getSkill", input),
     listSkillFiles: (input) => call("listSkillFiles", input),
     readSkillFile: (input) => call("readSkillFile", input),
+    readSkillPackageContent: async (sourceUrl) => {
+      const read = port.readSkillPackageContent;
+      if (!read) throw new Error("当前宿主未提供技能包读取");
+      const result = await read({ sourceUrl });
+      const content = typeof result?.content === "string" ? result.content : "";
+      // The server refuses an empty body rather than answering one, so a blank
+      // answer means this host's reader is not wired: reporting it as success
+      // would turn a missing capability into an empty skill.
+      if (!content.trim()) throw new Error("技能包没有返回 SKILL.md 内容");
+      return content;
+    },
     installPlugin: (input) => mutate("installPlugin", input),
     uninstallPlugin: (input) => mutate("uninstallPlugin", input),
     enablePlugin: (input) => mutate("enablePlugin", input),

@@ -1312,6 +1312,14 @@ export interface PluginMarketplaceDetail {
   agents?: PluginAgentInfo[];
   dependencies?: string[];
   postInstall?: PluginPostInstallAction;
+  /**
+   * Present when the plugin ships a Mini App.
+   *
+   * The detail renders the Host's permission switches only for a package that
+   * has one, and the switches are keyed by this id rather than by the plugin name
+   * so a rename cannot point them at another package.
+   */
+  miniapp?: { pluginId: string };
 }
 
 export interface GithubPluginSource {

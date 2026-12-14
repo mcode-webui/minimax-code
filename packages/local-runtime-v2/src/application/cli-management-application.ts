@@ -1,4 +1,5 @@
 import type { LocalAgentRuntimeManagementPort } from "@mavis/local-runtime";
+import type { SkillFileInfo } from "@mavis/protocol/local";
 
 import type { CanvasService } from "../service/canvas/contracts.js";
 import type { McpSettingsService } from "../service/mcp/contracts.js";
@@ -364,7 +365,8 @@ async function pluginManagement(
         input.includeBody === true ? { includeBody: true } : {},
       );
     case "listSkillFiles":
-      return options.application.skills.listSkillFiles({
+      return projectSkillFiles(
+        await options.application.skills.listSkillFiles({
         skillName: required("skillName"),
         ...(typeof input.agentName === "string"
           ? { agentName: input.agentName }
@@ -372,9 +374,11 @@ async function pluginManagement(
         ...(typeof input.locationUri === "string"
           ? { locationUri: input.locationUri }
           : {}),
-      });
+        }),
+      );
     case "readSkillFile":
-      return options.application.skills.readSkillFile({
+      return projectSkillFileContent(
+        await options.application.skills.readSkillFile({
         skillName: required("skillName"),
         path: required("path"),
         ...(typeof input.agentName === "string"
@@ -383,7 +387,7 @@ async function pluginManagement(
         ...(typeof input.locationUri === "string"
           ? { locationUri: input.locationUri }
           : {}),
-      });
+      }));
     case "listSkillHub":
       return options.application.skills.listSkillHub(
         input as Parameters<
@@ -471,6 +475,27 @@ async function pluginManagement(
         name: required("name"),
       });
   }
+}
+
+/**
+ * The wire shape of a skill's file list.
+ *
+ * The runtime's service answers `undefined` for a skill that does not resolve and
+ * an array otherwise; the protocol says `{ files }` and no key for the first case.
+ * Projecting here keeps the two apart instead of sending `undefined` where the
+ * client reads a field.
+ */
+function projectSkillFiles(
+  files: readonly SkillFileInfo[] | undefined,
+): { readonly files?: readonly SkillFileInfo[] } {
+  return files === undefined ? {} : { files };
+}
+
+/** The same projection for one file: absent content, absent key. */
+function projectSkillFileContent(
+  content: string | undefined,
+): { readonly content?: string } {
+  return content === undefined ? {} : { content };
 }
 
 function validateRequest(

@@ -138,6 +138,7 @@ import {
   MUTATE_WORKSPACE_GIT_OPERATION_NAME,
   PATCH_GOAL_OPERATION_NAME,
   PLUGIN_MANAGEMENT_OPERATION_NAME,
+  READ_SKILL_PACKAGE_CONTENT_OPERATION_NAME,
   READ_CANVAS_OPERATION_NAME,
   READ_WORKSPACE_ARCHIVE_OPERATION_NAME,
   READ_WORKSPACE_FILE_OPERATION_NAME,
@@ -423,6 +424,8 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     listModels: (body) => request(LIST_MODELS_OPERATION_NAME, body ?? {}),
     listSkills: (body) => request(LIST_SKILLS_OPERATION_NAME, body ?? {}),
     pluginManagement: (body) => request(PLUGIN_MANAGEMENT_OPERATION_NAME, body),
+    readSkillPackageContent: (body) =>
+      request(READ_SKILL_PACKAGE_CONTENT_OPERATION_NAME, body),
     listCronTasks: (body) => request(LIST_CRON_TASKS_OPERATION_NAME, body ?? {}),
     createCronTask: (body) => request(CREATE_CRON_TASK_OPERATION_NAME, body),
     updateCronTask: (body) => request(UPDATE_CRON_TASK_OPERATION_NAME, body),

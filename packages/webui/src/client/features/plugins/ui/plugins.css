@@ -1088,12 +1088,36 @@
     list-style: none;
   }
 
+  .webui-plugin-detail-error {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_12);
+    align-items: flex-start;
+  }
+
+  /* The header's overflow trigger sits beside the dialog's own close control. */
+  .webui-plugin-detail-menu {
+    flex: none;
+  }
+
   .webui-plugin-detail-post-install {
     align-self: flex-start;
     color: var(--text_default_accent);
     font-size: var(--size_14);
     line-height: var(--line_height_20);
     text-decoration: underline;
+    /* The same element is an anchor or a button, depending on the action's kind. */
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .webui-plugin-detail-post-install[aria-disabled="true"] {
+    color: var(--text_default_tertiary);
+    text-decoration: none;
+    cursor: default;
   }
 
   /* The reference action is one full-width fill at the bottom of the dialog. */

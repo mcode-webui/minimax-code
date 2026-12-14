@@ -1,13 +1,17 @@
 // The skill detail dialog: one skill opened from the catalogue.
 //
 // The reference surface is a narrow modal — header, then two tabs, preview and
-// code: the preview renders the `SKILL.md` body as Markdown, and the code tab
-// shows the same file verbatim, monospaced and scrollable. The content is one
-// string, so there is no "source vs rendered" drift: both tabs read the same
-// text, and only one of them interprets it.
+// code: the preview renders the `SKILL.md` body as Markdown and the code tab shows
+// the same file verbatim. Both read one string, so the two cannot drift.
 //
-// The dialog owns the two tabs' selected state because that is display state;
-// the read, the install and the failure belong to the owner.
+// Where that string comes from is the part that used to be wrong: a skill whose
+// body the caller already has (a plugin's own skill, or a marketplace row that
+// carried `content`) is shown immediately, and only a skill with no body and a
+// package URL is downloaded. Downloading first and ignoring what was already in
+// hand is what made the body look permanently missing.
+//
+// The download is a command, not a side effect: it reports its own state, keeps the
+// reason a read failed, and can be retried without closing the dialog.
 
 import { useState, type ReactElement } from "react";
 import { IconFileCode } from "@tabler/icons-react";
@@ -36,15 +40,24 @@ export interface SkillDetailDialogProps {
   readonly loading: boolean;
   readonly error?: string;
   readonly header?: WebuiSkillDetailHeader;
-  /** The `SKILL.md` body; empty when the source could not supply it. */
+  /** The `SKILL.md` body: what the caller already had, or what a read returned. */
   readonly content: string;
   /**
-   * Why the body is empty, when it is. The dialog states it instead of showing
-   * an empty preview that would read as "this skill has no content".
+   * The package a missing body can still be read from.
+   *
+   * Absent with an empty body means nothing in this client can supply one, and the
+   * dialog says that instead of offering a button that would do nothing.
    */
+  readonly sourceUrl?: string;
   readonly contentNote?: string;
+  readonly downloading?: boolean;
+  readonly downloadError?: string;
+  readonly onDownload?: () => void;
   readonly busy: boolean;
-  readonly onInstall: () => void;
+  readonly onInstall?: () => void;
+  readonly installDisabledReason?: string;
+  /** Start a conversation with this skill. */
+  readonly onTry?: (() => void) | undefined;
   readonly onClose: () => void;
 }
 
@@ -59,14 +72,22 @@ export function SkillDetailDialog({
   error,
   header,
   content,
+  sourceUrl,
   contentNote,
+  downloading = false,
+  downloadError,
+  onDownload,
   busy,
   onInstall,
+  installDisabledReason,
+  onTry,
   onClose,
 }: SkillDetailDialogProps): ReactElement {
   const [tab, setTab] = useState<WebuiSkillDetailTab>("preview");
   const { dom } = useWebuiBrowserCapabilities();
   const portalTarget = dom.portalTarget();
+  const canDownload = !!sourceUrl && !!onDownload;
+  const installDisabled = busy || header?.installed === true || !onInstall;
   return (
     <WebuiDialog
       id="plugin-skill-detail-dialog"
@@ -80,7 +101,10 @@ export function SkillDetailDialog({
       title={
         header ? (
           <span className="webui-plugin-detail-title">
-            <span className="webui-plugin-detail-icon webui-plugin-detail-icon--skill" aria-hidden="true">
+            <span
+              className="webui-plugin-detail-icon webui-plugin-detail-icon--skill"
+              aria-hidden="true"
+            >
               <IconFileCode size={22} stroke={1.6} />
             </span>
             <span className="webui-plugin-detail-name">
@@ -94,15 +118,27 @@ export function SkillDetailDialog({
       description={header?.description || undefined}
       footer={
         header ? (
-          <WebuiButton
-            className="webui-plugin-detail-primary"
-            variant="primary"
-            size="dialog"
-            disabled={busy || header.installed}
-            onClick={onInstall}
-          >
-            {header.installed ? "已添加" : "安装"}
-          </WebuiButton>
+          <>
+            {onTry ? (
+              <WebuiButton variant="secondary" size="dialog" disabled={busy} onClick={onTry}>
+                试用
+              </WebuiButton>
+            ) : null}
+            <WebuiButton
+              className="webui-plugin-detail-primary"
+              variant="primary"
+              size="dialog"
+              disabled={installDisabled}
+              {...(installDisabled && installDisabledReason
+                ? { title: installDisabledReason }
+                : {})}
+              onClick={() => {
+                if (!installDisabled) onInstall?.();
+              }}
+            >
+              {header.installed ? "已添加" : "安装"}
+            </WebuiButton>
+          </>
         ) : undefined
       }
     >
@@ -150,18 +186,34 @@ export function SkillDetailDialog({
                 <WebuiMarkdown source={content} />
               </div>
             ) : (
-              <pre
-                className="webui-plugin-skill-code"
-                data-testid="plugin-skill-detail-code"
-              >
+              <pre className="webui-plugin-skill-code" data-testid="plugin-skill-detail-code">
                 <code>{content}</code>
               </pre>
             )
+          ) : downloading ? (
+            <FeedbackSkeleton rows={4} />
           ) : (
-            <FeedbackEmpty
-              title="暂无内容"
-              {...(contentNote ? { description: contentNote } : {})}
-            />
+            <>
+              <FeedbackEmpty
+                title="暂无内容"
+                description={
+                  downloadError ||
+                  (canDownload
+                    ? "可以读取这个技能包里的 SKILL.md。"
+                    : (contentNote ?? "该技能的来源没有提供 SKILL.md 内容。"))
+                }
+              />
+              {canDownload ? (
+                <WebuiButton
+                  variant="secondary"
+                  size="compact"
+                  data-testid="plugin-skill-detail-download"
+                  onClick={onDownload}
+                >
+                  {downloadError ? "重试读取" : "读取 SKILL.md"}
+                </WebuiButton>
+              ) : null}
+            </>
           )}
         </div>
       )}

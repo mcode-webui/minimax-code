@@ -148,17 +148,16 @@ export class PluginDesktopFacade {
       const response = await this.options.registryClient.getMarketplace(req);
       if (!response.plugin) return response;
       const installations = await this.options.system.listOfficialPluginInstallations();
-      return {
-        ...response,
-        plugin: {
-          ...response.plugin,
-          summary: overlayOfficialSummary(
-            response.plugin.summary,
-            installations,
-            this.options.system.forbiddenPluginNames,
-          ),
-        },
+      const overlay: PluginMarketplaceDetail = {
+        ...response.plugin,
+        summary: overlayOfficialSummary(
+          response.plugin.summary,
+          installations,
+          this.options.system.forbiddenPluginNames,
+        ),
+        ...this.miniappIdentity(response.plugin.summary.name, response.plugin.miniapp),
       };
+      return { ...response, plugin: await this.withConnectorApps(overlay) };
     }
     const localSnapshot = await this.options.system.refreshLocalPluginsForMarketplace({
       reuseCached: true,
@@ -166,6 +165,26 @@ export class PluginDesktopFacade {
     const plugin = localPluginDetail(localSnapshot, req.pluginName);
     if (!plugin) throw new PluginDesktopFacadeError('PLUGIN_NOT_FOUND');
     return { plugin: await this.withConnectorApps(plugin) };
+  }
+
+  /**
+   * The Mini App identity a detail's permission section is keyed by.
+   *
+   * The cloud detail does not carry one — the package does — so an official
+   * plugin's identity is read from the installed snapshot. A plugin with no Mini
+   * App answers no key, and the detail then has no permission section to render.
+   */
+  private miniappIdentity(
+    pluginName: string,
+    declared: PluginMarketplaceDetail['miniapp'],
+  ): { readonly miniapp?: { readonly pluginId: string } } {
+    if (declared) return { miniapp: declared };
+    const snapshot = this.options.system.currentSnapshot;
+    const key = normalizedName(pluginName);
+    const installed = snapshot?.officialPackages.some(
+      (entry) => normalizedName(entry.name) === key && !!entry.plugin?.miniapp,
+    );
+    return installed ? { miniapp: { pluginId: pluginName } } : {};
   }
 
   /**
@@ -739,6 +758,7 @@ function pluginPackageDetail(
       content: skill.content,
     })),
     exampleQueries: [...plugin.exampleQueries],
+    ...(plugin.miniapp ? { miniapp: { pluginId: plugin.name } } : {}),
     ...(plugin.postInstall ? { postInstall: plugin.postInstall } : {}),
     ...(plugin.agents?.length
       ? {

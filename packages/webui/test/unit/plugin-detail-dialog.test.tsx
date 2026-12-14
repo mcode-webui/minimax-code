@@ -2,19 +2,22 @@
 //
 // This package has no DOM test framework: the shared dialog mounts into a portal,
 // so `renderToStaticMarkup` renders none of it. The behaviours that matter are
-// therefore asserted on the source, which is how the catalogue's other dialogs are
-// pinned (`plugin-dialog-hosting.test.ts`), and the projection those assertions
-// assume is tested behaviourally in `plugin-detail-view.test.ts`.
+// therefore asserted on the source, the same way `plugin-dialog-hosting.test.ts`
+// pins the catalogue's other dialogs, and the projection those assertions assume is
+// tested behaviourally in `plugin-detail-view.test.ts`.
 //
-// Four claims, each of which a careless edit would break:
+// The claims below are the ones the review found wrong, so several are now the
+// opposite of what they were:
 //
-//  1. the install action is the dialog's footer and is disabled only by busy or by
-//     the projection's own verdict — never by an App's connection state;
-//  2. an empty section is absent, because every section is guarded by its own
-//     length rather than rendered and left blank;
-//  3. the showcase pill is inert when no route into a composer exists, and says so
-//     through `aria-disabled` instead of accepting a click that goes nowhere;
-//  4. the post-install action waits for `installExists && enabled`.
+//  1. the bottom action follows the state — 安装 when absent, 试用 when installed —
+//     and reinstalling lives in the header's overflow menu;
+//  2. an App's connection still never gates that action;
+//  3. a section exists only when it has something to say, including the Mini App
+//     permission switches and the example questions;
+//  4. the post-install action dispatches on its kind: a settings page is opened by
+//     this client, a URL is opened outside it;
+//  5. the showcase pill is live when the shell supplies a conversation route and
+//     inert only when it does not.
 
 import { describe, expect, it } from "vitest";
 
@@ -43,40 +46,71 @@ describe("the plugin detail dialog", () => {
     expect(apps).toBeLessThan(skills);
   });
 
-  it("gates the install action on busy and the projection only", () => {
-    // The footer's one action: `disabled` reads `busy` and `canInstall`, and
-    // nothing about an App. The pending-App case is the reference screenshot.
+  it("changes the bottom action with the installed state", () => {
+    // Installed: 试用. Absent: 安装. Reinstalling is the header menu's item, which
+    // is what keeps the primary button from installing a second time.
+    expect(dialog).toContain("installed ? (");
+    expect(dialog).toContain("> 试用");
+    expect(dialog).toContain("{detail.installLabel}");
+    expect(dialog).toContain("disabled={busy || !detail.canInstall}");
+  });
+
+  it("offers reinstall and uninstall from the header menu, only once installed", () => {
+    expect(dialog).toContain("headerActions={");
+    expect(dialog).toContain("detail && installed ? (");
+    expect(dialog).toContain("<WebuiMenuItem");
+    expect(dialog).toContain("重新安装");
+    expect(dialog).toContain("卸载");
+  });
+
+  it("never gates the action on an App's connection state", () => {
     const footer = dialog.slice(
       dialog.indexOf("footer={"),
       dialog.indexOf("onClick={onInstall}"),
     );
     expect(footer.length).toBeGreaterThan(0);
-    expect(footer).toContain("disabled={busy || !detail.canInstall}");
     expect(footer).not.toContain("apps");
     expect(footer).not.toContain("status");
   });
 
   it("omits a section whose row list is empty", () => {
-    for (const section of ["apps", "skills", "mcpServers", "agents", "showcase"]) {
+    for (const section of [
+      "apps",
+      "skills",
+      "mcpServers",
+      "agents",
+      "showcase",
+      "exampleQueries",
+    ]) {
       expect(dialog, `${section} is not length-guarded`).toContain(
         `detail.${section}.length > 0`,
       );
     }
+    // The Mini App switches need a Mini App, not merely a plugin.
+    expect(dialog).toContain("detail.miniapp && onSetPermission");
   });
 
-  it("lets a showcase pill be inert without a route into a composer", () => {
-    expect(dialog).toContain("onUseShowcase");
+  it("shows the hook count and the example questions the detail carries", () => {
+    expect(dialog).toContain("detail.hookCount > 0");
+    expect(dialog).toContain("plugin-detail-examples");
+  });
+
+  it("dispatches the post-install action by its kind", () => {
+    expect(dialog).toContain("postInstall.settingsPage ?");
+    expect(dialog).toContain("onOpenSettingsPage(postInstall.settingsPage ?? \"\")");
+    expect(dialog).toContain("href={postInstall.url}");
+    // Neither kind acts before the plugin is installed and enabled.
+    expect(dialog).toContain("postInstall && installed && detail.enabled");
+  });
+
+  it("lets a showcase pill use the shell's route, and be inert without one", () => {
+    expect(dialog).toContain("onClick: () => onUseShowcase(item.query)");
     expect(dialog).toContain("aria-disabled");
-    // A pill never gets a click handler that ignores the missing route.
-    expect(dialog).toContain("{...(onUseShowcase");
   });
 
-  it("offers the post-install action only after the plugin is installed and enabled", () => {
-    expect(dialog).toContain("detail.postInstall && detail.installExists && detail.enabled");
-  });
-
-  it("states a failed read and an empty answer differently", () => {
+  it("states a failed read with a retry, and an empty answer differently", () => {
     expect(dialog).toContain("<FeedbackError message={error} />");
+    expect(dialog).toContain("重试");
     expect(dialog).toContain("该插件暂无详情");
   });
 });
@@ -86,6 +120,7 @@ describe("the catalogue hosts the plugin detail", () => {
     expect(catalogue).toContain("<PluginDetailDialog");
     expect(catalogue).toContain("open={detailTarget !== null}");
     expect(catalogue).toContain("onClose={closePluginDetail}");
+    expect(catalogue).toContain("onRetry={() =>");
   });
 
   it("installs the plugin the projection names, with the source it was opened from", () => {
@@ -94,17 +129,28 @@ describe("the catalogue hosts the plugin detail", () => {
     expect(catalogue).toContain("detailTarget?.source");
   });
 
+  it("reads the Mini App permissions only for a plugin that ships one", () => {
+    expect(catalogue).toContain("projected?.miniapp?.pluginId");
+    expect(catalogue).toContain("miniAppWorkflows");
+    expect(catalogue).toContain(".loadPermissions(pluginId)");
+    expect(catalogue).toContain(".setPermission(pluginId, permission, enabled)");
+  });
+
+  it("starts a conversation through the shell's command when it has one", () => {
+    expect(catalogue).toContain("onStartConversation");
+    expect(catalogue).toContain("void onStartConversation(query)");
+    // Without the command the props are absent, and the dialog renders inert pills.
+    expect(catalogue).toContain("{...(onStartConversation");
+  });
+
+  it("opens the settings page a package names", () => {
+    expect(catalogue).toContain("{...(onOpenSettingsPage ? { onOpenSettingsPage } : {})}");
+  });
+
   it("opens the detail from both catalogues through one affordance", () => {
     expect(catalogue).toContain("onOpenDetail={openRowDetail}");
     expect(catalogue).toContain("const openRowDetail");
-    // A skills row opens a skill, a plugin row opens a plugin.
     expect(catalogue).toContain("openSkillDetail(");
     expect(catalogue).toContain("openPluginDetail(");
-  });
-
-  it("gives the showcase no handle it cannot honour", () => {
-    // No composer route exists in this layer, so the catalogue passes none and
-    // the pills stay inert rather than reaching for a handler that is not there.
-    expect(catalogue).not.toContain("onUseShowcase=");
   });
 });

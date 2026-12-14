@@ -67,6 +67,18 @@ export interface WebuiPluginAgentRow {
   readonly content: string;
 }
 
+/**
+ * One Mini App permission switch.
+ *
+ * The Host owns both the list and the value; the detail only renders them for a
+ * plugin that actually ships a Mini App.
+ */
+export interface WebuiPluginPermissionRow {
+  readonly id: string;
+  readonly label: string;
+  readonly enabled: boolean;
+}
+
 /** What the post-install button does, once the plugin is installed and enabled. */
 export interface WebuiPluginPostInstall {
   readonly label: string;
@@ -90,16 +102,23 @@ export interface WebuiPluginDetailView {
   readonly skills: readonly WebuiPluginSkillRow[];
   readonly mcpServers: readonly WebuiPluginMcpRow[];
   readonly agents: readonly WebuiPluginAgentRow[];
+  /** Present only when the plugin ships a Mini App; its id keys the Host's switches. */
+  readonly miniapp?: { readonly pluginId: string };
+  readonly exampleQueries: readonly string[];
+  /** The declared hook count, when the catalogue reports one. */
+  readonly hookCount: number;
   readonly postInstall?: WebuiPluginPostInstall;
   /** Whether this plugin is installed at all, from the summary the detail carries. */
   readonly installExists: boolean;
   readonly enabled: boolean;
   readonly updateAvailable: boolean;
   /**
-   * The label of the one primary action.
+   * The label of the primary action while the plugin is not installed.
    *
-   * Installing and reinstalling are the same wire action, so the label is the
-   * only difference: an entry that is already installed offers "重新安装".
+   * Deliberately not a function of the installed state: once installed the
+   * primary action is 试用, and reinstalling is the header menu's item. A
+   * "重新安装" label here was a second install path wearing the primary button's
+   * clothes.
    */
   readonly installLabel: string;
   /** False only while the surface is busy or the detail is missing. */
@@ -152,12 +171,15 @@ export function projectWebuiPluginDetail(
     skills: readSkills(detail.skills),
     mcpServers: readMcpServers(detail.mcpServers ?? detail.mcp_servers),
     agents: readAgents(detail.agents),
+    ...readMiniapp(detail.miniapp),
+    exampleQueries: stringArray(detail.exampleQueries ?? detail.example_queries),
+    hookCount: readHookCount(summary),
     ...optionalPostInstall(detail.postInstall ?? detail.post_install),
     installExists,
     enabled,
     updateAvailable:
       summary.updateAvailable === true || summary.update_available === true,
-    installLabel: installExists ? "重新安装" : "安装",
+    installLabel: "安装",
     canInstall: options.busy !== true,
   };
 }
@@ -290,6 +312,25 @@ function readMcpServers(value: unknown): readonly WebuiPluginMcpRow[] {
       configJson: read(server, "configJson", "config_json"),
     };
   });
+}
+
+/**
+ * The Mini App identity, when the answer carries one.
+ *
+ * An absent value means "no Mini App", which is why the section is absent rather
+ * than empty: a section of switches over nothing would be worse than no section.
+ */
+function readMiniapp(value: unknown): { readonly miniapp?: { readonly pluginId: string } } {
+  const row = asRow(value);
+  const pluginId = read(row, "pluginId", "plugin_id");
+  return pluginId ? { miniapp: { pluginId } } : {};
+}
+
+/** The hook count the summary's capabilities carry, when it carries one. */
+function readHookCount(summary: WebuiPluginRow): number {
+  const capabilities = asRow(summary.capabilities);
+  const value = capabilities.hookCount ?? capabilities.hook_count;
+  return typeof value === "number" && value > 0 ? value : 0;
 }
 
 function readAgents(value: unknown): readonly WebuiPluginAgentRow[] {

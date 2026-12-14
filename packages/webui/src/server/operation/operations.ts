@@ -78,6 +78,7 @@ import {
   type WebuiOperationPort,
 } from "./bind-handlers.js";
 import { createWorkspaceHandlerEntries } from "./handlers/workspace.js";
+import { createSkillPackageContentHandlerEntries } from "./handlers/skill-package-content.js";
 import { createMiniAppHandlerEntries } from "./handlers/miniapp.js";
 import { createMiniAppAgentHandlerEntries } from "./handlers/miniapp-agent.js";
 import { createMiniAppAgentConnections } from "../miniapp/agent-connections.js";
@@ -169,6 +170,7 @@ export function createOperationRegistry(
   const entries = new Map<string, WebuiOperationRegistryEntry>([
     ...createBindingEntries(port),
     ...createWorkspaceHandlerEntries(),
+    ...createSkillPackageContentHandlerEntries(),
     ...createCommandHandlerEntries(port),
     ...createAccountHandlerEntries(port),
     ...createStreamHandlerEntries(port),
@@ -199,6 +201,7 @@ export function createOperationRegistry(
   registerOperation(registry, entry("listWorkspaceFileTree"));
   registerOperation(registry, entry("browseWorkspaceDirs"));
   registerOperation(registry, entry("readWorkspaceFile"));
+  registerOperation(registry, entry("readSkillPackageContent"));
   registerOperation(registry, entry("readCanvas"));
   registerOperation(registry, entry("applyCanvas"));
   registerOperation(registry, entry("readWorkspaceArchive"));

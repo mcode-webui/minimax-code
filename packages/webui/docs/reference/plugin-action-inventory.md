@@ -1,6 +1,6 @@
 # Plugin action inventory — the 33 actions behind the plugin port
 
-The `plugins` business is sized by its **actions**, not by its port member count: the port declares two
+The `plugins` business is sized by its **actions**, not by its port member count: the port declares three
 members, of which `pluginManagement` stands in front of 33 union values. This file is the authority
 for that population — `test/unit/plugin-action-inventory.test.ts` reads it and compares the action
 names as a set against the code carriers, so a name added or changed in one carrier without this file
@@ -20,7 +20,7 @@ input-shape map (`INPUT_SHAPES` in the same file), and the typed adapter
 (`client/features/plugins/contracts/plugin-actions.ts`).
 
 **The port's member count is a different unit and is not the size of this business.** `plugin-port.ts`
-declares `pluginManagement?` and `listSkills?`: two members, 33 actions.
+declares `pluginManagement?`, `listSkills?` and `readSkillPackageContent?`: three members, 33 actions.
 
 ## The inventory
 
@@ -109,7 +109,9 @@ empty roster.
 | 28 | `updateAgent` | owner; `ui/AgentForm.tsx` | `plugins` |
 | 29 | `deleteAgent` | owner; `ui/PluginCatalogue.tsx` | `plugins` — capability |
 
-**All 33 actions belong to `plugins`.** Every one has a client caller.
+**All 33 actions belong to `plugins`.** Every one is dispatched by the owner; two of
+them, `listSkillFiles` and `readSkillFile`, are the reads a skill's file view will
+use and have no surface caller yet — the detail shows one body, not a file tree.
 
 ### Surface `plugins` — the detail reads and skill inspection (4)
 
@@ -125,6 +127,29 @@ action, so it is not counted here.
 | 31 | `getSkill` | owner; `ui/PluginCatalogue.tsx` opens `ui/SkillDetailDialog.tsx` | `plugins` |
 | 32 | `listSkillFiles` | owner (a skill detail's file list) | `plugins` |
 | 33 | `readSkillFile` | owner (one file inside a skill's root) | `plugins` |
+
+
+## The one entry that is not an action
+
+`readSkillPackageContent` is a `plugins` capability that is deliberately **not** a
+`pluginManagement` action, so it is not counted in the 33 above. It is a
+server-local read — the browser cannot fetch a package and decode its zip — and it
+has its own wire operation and its own handler:
+
+| layer | carrier |
+| --- | --- |
+| wire name and spec | `packages/webui/src/shared/operation-names.ts` (`READ_SKILL_PACKAGE_CONTENT_OPERATION_NAME`, `OperationSpec.readSkillPackageContent`) |
+| server handler and descriptor | `packages/webui/src/server/operation/handlers/skill-package-content.ts` |
+| the read and its bounds | `packages/webui/src/server/skill-package.ts` (https only, 10 MB, one `SKILL.md`, 30-entry cache, failures never cached) |
+| registration | `packages/webui/src/server/operation/operations.ts` |
+| client port member | `packages/webui/src/client/features/plugins/contracts/plugin-port.ts` (`readSkillPackageContent?`) |
+| client transport | `packages/webui/src/client/platform/transport.ts` |
+| port slice | `packages/webui/src/client/application/port-slices.ts` (`PLUGINS_KEYS`) |
+| caller | `plugin-workflows.ts` → `PluginCatalogue.tsx` (`downloadSkillContent`) → `SkillDetailDialog.tsx` |
+
+It never reaches the runtime host: unlike every other member of this port, its
+answer is produced by the process serving the page, and a host without it answers
+"skill package reading is not available" rather than an empty body.
 
 ## Two facts worth keeping
 

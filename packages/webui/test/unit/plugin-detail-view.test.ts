@@ -89,16 +89,39 @@ describe("the official detail projection", () => {
     expect(pending?.hasConnection).toBe(false);
   });
 
-  it("offers the reinstall label once the plugin is installed", () => {
+  it("keeps the primary label for the uninstalled case only", () => {
+    // Once installed the primary action is 试用 and reinstalling is the header
+    // menu's item, so a "重新安装" label here would be a second install path.
     const view = projectWebuiPluginDetail({
       plugin: {
         ...official.plugin,
         summary: { ...official.plugin.summary, install_exists: true, enabled: true },
       },
     });
-    expect(view?.installLabel).toBe("重新安装");
+    expect(view?.installLabel).toBe("安装");
     expect(view?.installExists).toBe(true);
     expect(view?.enabled).toBe(true);
+  });
+
+  it("reads the details the section list needs", () => {
+    const view = projectWebuiPluginDetail({
+      plugin: {
+        ...official.plugin,
+        summary: {
+          ...official.plugin.summary,
+          capabilities: { app_count: 1, mcp_server_count: 1, skill_count: 1, hook_count: 2 },
+        },
+        miniapp: { plugin_id: "notes-sync" },
+      },
+    });
+    expect(view?.hookCount).toBe(2);
+    expect(view?.exampleQueries).toEqual(["分析这次失败的 Actions 日志"]);
+    // Mini App permissions exist only for a plugin that ships one.
+    expect(view?.miniapp).toEqual({ pluginId: "notes-sync" });
+  });
+
+  it("has no Mini App section for a plugin without one", () => {
+    expect(projectWebuiPluginDetail(official)?.miniapp).toBeUndefined();
   });
 
   it("takes the action away only while the surface is busy", () => {
@@ -148,6 +171,6 @@ describe("the local package detail projection", () => {
     expect(view?.apps.map((app) => app.provider)).toEqual(["github"]);
     // A package carries no showcase; the section is absent, not empty-and-shown.
     expect(view?.showcase).toEqual([]);
-    expect(view?.installLabel).toBe("重新安装");
+    expect(view?.installLabel).toBe("安装");
   });
 });

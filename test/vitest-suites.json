@@ -504,6 +504,8 @@
       "packages/webui/test/unit/plugin-detail-view.test.ts",
       "packages/webui/test/unit/plugin-detail-dialog.test.tsx",
       "packages/webui/test/unit/skill-detail-dialog.test.tsx",
+      "packages/webui/test/unit/skill-package-content.test.ts",
+      "packages/local-runtime-v2/test/unit/plugin-system/marketplace-detail.test.ts",
       "packages/webui/test/unit/plugin-action-inventory.test.ts",
       "packages/webui/test/unit/plugin-dialog-hosting.test.ts",
       "packages/webui/test/unit/plugin-market-catalogue.test.tsx",

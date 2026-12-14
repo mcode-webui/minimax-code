@@ -136,6 +136,7 @@ export function createMiniAppAdapter(
   | "listMiniApps"
   | "openMiniApp"
   | "stopMiniApp"
+  | "transcribeMiniAppSpeech"
   | "restartMiniApp"
   | "updateMiniApp"
   | "listMiniAppPermissions"
@@ -162,6 +163,14 @@ export function createMiniAppAdapter(
 
     async stopMiniApp(request) {
       await requireMiniApps(host).stopMiniApp(request);
+    },
+
+    async transcribeMiniAppSpeech(request) {
+      const cliService = requireCliService(host);
+      const transcribe = cliService.transcribeMiniAppSpeech;
+      if (typeof transcribe !== "function")
+        throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+      return transcribe.call(cliService, request);
     },
 
     async restartMiniApp(request) {

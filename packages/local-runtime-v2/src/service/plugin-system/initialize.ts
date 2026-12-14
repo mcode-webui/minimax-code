@@ -301,7 +301,7 @@ export function initializePluginService(
   };
 }
 
-function resolveCloudBaseUrl(): string {
+export function resolveCloudBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_DOMAIN_URL?.trim();
   if (configured) return configured;
   const region = getRuntimeRegion();

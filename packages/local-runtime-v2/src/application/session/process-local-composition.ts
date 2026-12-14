@@ -41,6 +41,8 @@ export function composeProcessLocalApplication(input: {
   readonly miniAppTools?: ProcessLocalMiniAppArgs[2];
   /** The prompts a page's `ask` is waiting on. */
   readonly miniAppApprovals?: ProcessLocalMiniAppArgs[3];
+  /** The cloud half of page speech, when the host composes ASR. */
+  readonly miniAppSpeech?: ProcessLocalMiniAppArgs[4];
   readonly miniAppAgent?: ProcessLocalMiniAppAgentGateway;
   /** The Launchpad's read surface, when the host composes one. */
   readonly miniAppLaunchpad?: ProcessLocalApplicationOptions['miniAppLaunchpad'];
@@ -73,6 +75,7 @@ export function composeProcessLocalApplication(input: {
       input.miniApp,
       input.miniAppTools,
       input.miniAppApprovals,
+      input.miniAppSpeech,
     ),
     ...(input.miniAppLaunchpad ? { miniAppLaunchpad: input.miniAppLaunchpad } : {}),
     workspace: {

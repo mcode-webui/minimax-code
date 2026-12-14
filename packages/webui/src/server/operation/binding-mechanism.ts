@@ -146,6 +146,7 @@ export type WebuiOperationPort = Pick<
   | "getPtcSwitch"
   | "setPtcSwitch"
   | "listMiniApps"
+  | "transcribeMiniAppSpeech"
   | "openMiniApp"
   | "stopMiniApp"
   | "restartMiniApp"

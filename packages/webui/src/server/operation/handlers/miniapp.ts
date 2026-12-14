@@ -272,6 +272,20 @@ export function createMiniAppHandlerEntries(
       // `window.mcode.miniapp` as it boots. It is that Mini App's own bridge:
       // it carries the name the proxy routes this Mini App's requests by.
       bridge: miniAppPageBridge(target.pluginId),
+      // The page's speech route is served only when this host has the runtime
+      // port for it; otherwise the route does not exist and the page fails closed.
+      ...(typeof port.transcribeMiniAppSpeech === "function"
+        ? {
+            speech: {
+              transcribe: (input: {
+                readonly pluginId: string;
+                readonly pcm: Uint8Array;
+                readonly signal: AbortSignal;
+                readonly onPartial: (text: string) => void;
+              }) => port.transcribeMiniAppSpeech!.call(port, input),
+            },
+          }
+        : {}),
     });
   }
 

@@ -20,6 +20,15 @@ import type {
 
 type ProcessLocalMiniAppApplication = NonNullable<LocalRuntimeApplication['miniApps']>;
 
+/** The cloud half of speech, injected so this application stays testable. */
+export interface MiniAppSpeechPort {
+  transcribe(input: {
+    readonly pcm: Uint8Array;
+    readonly signal?: AbortSignal;
+    readonly onPartial?: (text: string) => void;
+  }): Promise<{ readonly text: string }>;
+}
+
 /** Projects installed MiniApp definitions and Supervisor state for the Electron bridge. */
 export function createProcessLocalMiniAppApplication(
   plugins: MiniAppPluginControl,
@@ -28,6 +37,7 @@ export function createProcessLocalMiniAppApplication(
     | undefined,
   tools?: MiniAppToolSessions,
   approvals?: MiniAppToolApprovals,
+  speech?: MiniAppSpeechPort,
 ): ProcessLocalMiniAppApplication | undefined {
   if (!supervisor) return undefined;
 
@@ -218,6 +228,26 @@ export function createProcessLocalMiniAppApplication(
      * probe is what proves another client owns it, and it is the same probe the
      * row's label comes from, so the button and the label cannot disagree.
      */
+    /**
+     * One page utterance.
+     *
+     * The microphone switch is read here, at the start, because it is the
+     * person's latest decision; the size ceiling and the provider live in the
+     * speech port. A host without that port refuses rather than uploading.
+     */
+    transcribeSpeech: async ({ pluginId, pcm, signal, onPartial }) => {
+      await requireDefinition(pluginId);
+      if (!speech) throw applicationError('UNAVAILABLE');
+      const permissions = await plugins.listMiniAppPermissions(pluginId);
+      if (permissions.items.some((item) => item.id === 'device:microphone' && !item.enabled))
+        throw Object.assign(applicationError('NOT_PERMITTED'), { code: 'not_permitted' });
+      const result = await speech.transcribe({
+        pcm,
+        ...(signal ? { signal } : {}),
+        ...(onPartial ? { onPartial } : {}),
+      });
+      return result.text;
+    },
     stop: async ({ pluginId, signal }) => {
       await requireDefinition(pluginId);
       const status = supervisor.inspect(pluginId)[0];

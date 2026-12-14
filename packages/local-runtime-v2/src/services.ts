@@ -202,6 +202,7 @@ import {
   type McpSettingsService,
 } from "./service/mcp/index.js";
 import { createMiniAppToolRulePort } from "./service/miniapp/tool-rules.js";
+import { AmadeusAsrClient } from "./service/miniapp/speech/index.js";
 import { initializeMiniAppLaunchpad } from "./service/miniapp-launchpad/index.js";
 import {
   composeMiniAppRuntimeCapability,
@@ -230,6 +231,7 @@ import {
 import {
   createPluginNameReservations,
   initializePluginService,
+  resolveCloudBaseUrl,
   SkillEnabledState,
   type InitializedPluginService,
   type PluginServiceLogger,
@@ -736,6 +738,13 @@ export async function createRuntimeServices(
   const miniAppQuestionnaires = ownsMiniAppLaunchpad
     ? options.compatibility.questionnaires.createService()
     : undefined;
+  // Page speech uses the managed cloud ASR proxy; the account token is read per
+  // utterance because sign-in can change while a page stays open.
+  const miniAppSpeech = new AmadeusAsrClient({
+    baseUrl: resolveCloudBaseUrl(),
+    accessToken: () => options.compatibility.plugin.authContextGetter?.()?.accessToken,
+    region: getRuntimeRegion() === "cn" ? "cn" : "global",
+  });
   const miniAppLaunchpad = ownsMiniAppLaunchpad
     ? new MiniAppLaunchpadApplication(
     miniAppLaunchpadStore,
@@ -826,6 +835,7 @@ export async function createRuntimeServices(
     miniApp: owners.miniAppComposition.services.miniApp,
     miniAppTools: owners.miniAppComposition.services.miniAppTools,
     miniAppApprovals: owners.miniAppComposition.services.miniAppToolApprovals,
+    miniAppSpeech,
     // The composed facade carries the client-facing agent operations, never the gateway itself.
     miniAppAgent: owners.miniAppAgent,
     ...(miniAppLaunchpad ? { miniAppLaunchpad } : {}),

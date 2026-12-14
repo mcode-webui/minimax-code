@@ -681,6 +681,18 @@ export interface WebuiRuntimeCliService {
     request: WebuiHostRequest<"stopMiniApp">,
   ): Promise<HostResult<"stopMiniApp">>;
   /**
+   * One page speech utterance.
+   *
+   * Optional with the cell: a host whose runtime predates page speech answers
+   * `capability_unavailable` on the proxy route instead of uploading silence.
+   */
+  transcribeMiniAppSpeech?(request: {
+    readonly pluginId: string;
+    readonly pcm: Uint8Array;
+    readonly signal?: AbortSignal;
+    readonly onPartial?: (text: string) => void;
+  }): Promise<HostResult<"transcribeMiniAppSpeech">>;
+  /**
    * Restart and update mutate the runtime's publication and nothing more.
    *
    * Optional with the same absent-member rule as the rest of the cell: a host whose

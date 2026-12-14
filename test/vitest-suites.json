@@ -94,6 +94,7 @@
       "packages/local-runtime-v2/test/unit/miniapp/miniapp-update.test.ts",
       "packages/local-runtime-v2/test/unit/miniapp/miniapp-launchpad-application.test.ts",
       "packages/local-runtime-v2/test/unit/miniapp/miniapp-speech.test.ts",
+      "packages/local-runtime-v2/test/unit/miniapp/miniapp-speech-application.test.ts",
       "packages/agent-extension/test/miniapp.test.ts",
       "packages/local-runtime-v2/test/unit/turn-system/miniapp-approval-gate.test.ts",
       "packages/local-runtime-v2/test/integration/miniapp-purpose-reservation.integration.test.ts",

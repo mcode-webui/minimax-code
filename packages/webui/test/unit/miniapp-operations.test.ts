@@ -198,6 +198,13 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
     async restartMiniApp(request: { pluginId: string }) {
       restarted.push(request.pluginId);
     },
+    async transcribeMiniAppSpeech(request: {
+      pluginId: string;
+      onPartial?: (text: string) => void;
+    }) {
+      request.onPartial?.("你");
+      return "你好";
+    },
     async updateMiniApp(request: { pluginId: string }) {
       updated.push(request);
       if (request.pluginId === NO_UPDATE_PLUGIN)
@@ -326,6 +333,31 @@ function get(url: string): Promise<Fetched> {
     });
     request.on("error", reject);
     request.end();
+  });
+}
+
+function post(url: string, body: Buffer, headers: Record<string, string> = {}): Promise<Fetched> {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      url,
+      { method: "POST", agent: false, headers },
+      (response) => {
+        let text = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => {
+          text += chunk;
+        });
+        response.on("end", () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            body: text,
+            headers: response.headers,
+          }),
+        );
+      },
+    );
+    request.on("error", reject);
+    request.end(body);
   });
 }
 
@@ -937,6 +969,28 @@ describe("the creation commands", () => {
     ] as const) {
       const failure = await handle(name, body).catch((error: unknown) => error);
       expect((failure as Error).message).toContain(`rejected: ${name}`);
+    }
+  });
+});
+
+describe("page speech through the proxy", () => {
+  it("serves the Host transcript with partial frames after an open", async () => {
+    const { port } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      await handle("openMiniApp", { pluginId: UPDATE_PLUGIN });
+      const response = await post(
+        `http://127.0.0.1:${starter.port()}/__miniapp/${segmentOf(UPDATE_PLUGIN)}/speech/transcribe`,
+        Buffer.from([1, 2, 3, 4]),
+        { "content-type": "application/octet-stream" },
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers["content-type"]).toContain("text/event-stream");
+      expect(response.body).toContain('"text":"你","final":false');
+      expect(response.body).toContain('"text":"你好","final":true');
+    } finally {
+      await starter.closeAll();
     }
   });
 });

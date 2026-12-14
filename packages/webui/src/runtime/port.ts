@@ -718,6 +718,19 @@ export interface WebuiHarnessPort {
     readonly pluginId: string;
     readonly signal?: AbortSignal;
   }): Promise<WebuiMiniAppLaunch>;
+  /**
+   * Transcribe one PCM utterance from a framed page.
+   *
+   * The server handler hands this to the proxy's speech route; the runtime checks
+   * the microphone switch, the size ceiling and the provider. Partial text is
+   * delivered as it arrives; the promise settles with the final transcript.
+   */
+  transcribeMiniAppSpeech?(request: {
+    readonly pluginId: string;
+    readonly pcm: Uint8Array;
+    readonly signal?: AbortSignal;
+    readonly onPartial?: (text: string) => void;
+  }): Promise<string>;
   /** Stops one Mini App. The caller closes its proxy. */
   stopMiniApp?(request: {
     readonly pluginId: string;

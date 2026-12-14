@@ -372,6 +372,16 @@ export class CliService {
     return this.requireCapability("miniApps", "Mini App").setPermission(input);
   }
 
+  /** One page speech utterance, transcribed through the Host's ASR path. */
+  transcribeMiniAppSpeech(input: {
+    readonly pluginId: string;
+    readonly pcm: Uint8Array;
+    readonly signal?: AbortSignal;
+    readonly onPartial?: (text: string) => void;
+  }) {
+    return this.requireCapability("miniApps", "Mini App").transcribeSpeech(input);
+  }
+
   /**
    * One request from a framed page's tool channel.
    *

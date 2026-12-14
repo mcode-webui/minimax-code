@@ -300,6 +300,19 @@ export interface LocalRuntimeApplication {
       readonly pluginId: string;
       readonly signal?: AbortSignal;
     }): Promise<void>;
+    /**
+     * Transcribe one PCM utterance for a framed Mini App.
+     *
+     * The page records 16 kHz PCM; the Host checks `device:microphone`, enforces
+     * the size ceiling and talks to the cloud proxy. Partial text reaches the
+     * callback; the promise settles with the final transcript.
+     */
+    transcribeSpeech(input: {
+      readonly pluginId: string;
+      readonly pcm: Uint8Array;
+      readonly signal?: AbortSignal;
+      readonly onPartial?: (text: string) => void;
+    }): Promise<string>;
   };
   /**
    * The Launchpad's creation records.

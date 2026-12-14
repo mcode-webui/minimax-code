@@ -346,7 +346,12 @@ export function MiniAppAppsList({
                             disabled={row.ownedElsewhere || state.opening === row.pluginId}
                             onClick={() => {
                               setOpenMenuKey(undefined);
-                              void workflows?.update(row.pluginId);
+                              if (
+                                window.confirm(
+                                  `更新并重启「${item.name}」？其他会话中打开的页面需要手动刷新，未保存的内容和进行中的任务可能中断。`,
+                                )
+                              )
+                                void workflows?.update(row.pluginId);
                             }}
                           >
                             更新

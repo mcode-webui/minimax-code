@@ -218,6 +218,22 @@ export interface WebuiMiniAppView {
   readonly connection?: number;
 }
 
+/**
+ * The answer to a restart or update.
+ *
+ * The mutation is the product fact: once the runtime committed the replacement,
+ * the app is updated even if this service could not re-open its proxy. A failed
+ * re-open therefore does not become a failed update — the runtime is serving the
+ * new package, and Desktop leaves the page to the person to start. `view` is
+ * present exactly when the replacement could be framed again.
+ */
+export interface WebuiMiniAppRestartResult {
+  readonly success: true;
+  readonly view?: WebuiMiniAppView;
+  /** True when the update applied but the new generation's page could not be served. */
+  readonly reopenFailed?: true;
+}
+
 // ---------------------------------------------------------------------------
 // The page bridge: the composer half, over `postMessage`.
 //

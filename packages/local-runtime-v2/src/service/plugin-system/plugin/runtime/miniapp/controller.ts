@@ -49,6 +49,7 @@ import {
 } from './permissions.js';
 import type { MiniAppPermissionSource } from '../repository.js';
 import { restartSupervisedMiniAppPublication, type MiniAppRestartInput } from './restart.js';
+import { classifyMiniAppCandidateChange } from '../../../../miniapp/supervisor/supervisor-generation.js';
 
 interface PluginMiniAppPublicationHost {
   readonly currentSnapshot: PluginSnapshot;
@@ -176,7 +177,12 @@ export class PluginMiniAppPublicationController {
         'Enabled MiniApp definition is not available',
       );
     }
-    if (!accepted || sameMiniAppCandidate(accepted.candidate, available.candidate)) {
+    if (
+      !accepted ||
+      accepted.source !== 'official' ||
+      available.source !== 'official' ||
+      sameMiniAppCandidate(accepted.candidate, available.candidate)
+    ) {
       throw new PluginSystemError('MINIAPP_NO_UPDATE', 'Mini App has no pending update');
     }
     await this.activate({
@@ -411,9 +417,16 @@ export class PluginMiniAppPublicationController {
   private updateAvailableFor(
     candidate: PluginMiniAppCandidate,
     accepted: ReadonlyMap<string, PluginMiniAppCandidate>,
+    eligible: boolean,
   ): { readonly updateAvailable?: true } {
     const current = accepted.get(candidate.pluginId);
-    return current && !sameMiniAppCandidate(current, candidate) ? { updateAvailable: true } : {};
+    if (!current || !eligible) return {};
+    // A running root only needs replacing when the process contract, client
+    // assets or surface moved. A reuse-class change keeps serving the same root,
+    // so offering "update" would restart it for nothing.
+    return classifyMiniAppCandidateChange(current, candidate) === 'restart'
+      ? { updateAvailable: true }
+      : {};
   }
 
   private acceptedCandidates(): ReadonlyMap<string, PluginMiniAppCandidate> {
@@ -428,7 +441,11 @@ export class PluginMiniAppPublicationController {
     return definitions.map(({ candidate, enabled: _enabled, ...metadata }) => ({
       pluginId: candidate.pluginId,
       ...metadata,
-      ...this.updateAvailableFor(candidate, accepted),
+      ...this.updateAvailableFor(
+        candidate,
+        accepted,
+        metadata.source === 'official' && this.isAcceptedMiniAppRunning(candidate.pluginId),
+      ),
     }));
   }
 
@@ -438,7 +455,11 @@ export class PluginMiniAppPublicationController {
     return definitions.map(({ candidate, ...metadata }) => ({
       pluginId: candidate.pluginId,
       ...metadata,
-      ...this.updateAvailableFor(candidate, accepted),
+      ...this.updateAvailableFor(
+        candidate,
+        accepted,
+        metadata.source === 'official' && this.isAcceptedMiniAppRunning(candidate.pluginId),
+      ),
     }));
   }
 

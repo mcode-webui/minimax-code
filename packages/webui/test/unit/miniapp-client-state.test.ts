@@ -61,11 +61,16 @@ function scriptedPort(input: {
   readonly miniApps: readonly WebuiMiniAppCatalogueRow[];
   readonly open: (pluginId: string) => Promise<{ pluginId: string; viewUrl: string }>;
   readonly stop?: (pluginId: string) => Promise<void>;
+  readonly restart?: (pluginId: string) => Promise<{
+    readonly success: true;
+    readonly view?: { pluginId: string; viewUrl: string };
+    readonly reopenFailed?: true;
+  }>;
 }): WebuiMiniAppPortSlice & {
-  readonly calls: { readonly open: string[]; readonly stop: string[] };
+  readonly calls: { readonly open: string[]; readonly stop: string[]; readonly restart: string[] };
   readonly listed: () => number;
 } {
-  const calls = { open: [] as string[], stop: [] as string[] };
+  const calls = { open: [] as string[], stop: [] as string[], restart: [] as string[] };
   let listed = 0;
   return {
     calls,
@@ -83,6 +88,14 @@ function scriptedPort(input: {
       await input.stop?.(pluginId);
       return { success: true as const };
     },
+    ...(input.restart
+      ? {
+          restartMiniApp: async ({ pluginId }: { pluginId: string }) => {
+            calls.restart.push(pluginId);
+            return input.restart!(pluginId);
+          },
+        }
+      : {}),
   };
 }
 
@@ -492,6 +505,46 @@ describe("the Mini App business", () => {
     // Absent is "current", never "unknown": a row that guessed would offer an
     // action the runtime refuses.
     expect(byId.get("current")?.updateAvailable).toBe(false);
+  });
+
+  it("adopts the replacement's view after a restart", async () => {
+    const port = scriptedPort({
+      miniApps: [miniApp("app", "running")],
+      open: async (pluginId) => ({ pluginId, viewUrl: "http://127.0.0.1:1" }),
+      restart: async (pluginId) => ({
+        success: true as const,
+        view: { pluginId, viewUrl: "http://127.0.0.1:2" },
+      }),
+    });
+    const workflows = createWebuiMiniAppWorkflows({ port });
+    try {
+      expect(await workflows.restart("app")).toBe(true);
+      expect(port.calls.restart).toEqual(["app"]);
+      expect(workflows.getSnapshot().presentations.app).toMatchObject({
+        kind: "open",
+        viewUrl: "http://127.0.0.1:2",
+      });
+    } finally {
+      workflows.dispose();
+    }
+  });
+
+  it("says the update applied when only the page failed to reopen", async () => {
+    const port = scriptedPort({
+      miniApps: [miniApp("app", "running")],
+      open: async (pluginId) => ({ pluginId, viewUrl: "http://127.0.0.1:1" }),
+      restart: async () => ({ success: true as const, reopenFailed: true as const }),
+    });
+    const workflows = createWebuiMiniAppWorkflows({ port });
+    try {
+      expect(await workflows.restart("app")).toBe(true);
+      expect(workflows.getSnapshot().presentations.app).toEqual({
+        kind: "stopped",
+        reason: "已重启，但页面未能重新打开，请重新打开。",
+      });
+    } finally {
+      workflows.dispose();
+    }
   });
 
   it("is unavailable rather than empty when the host has no Mini App cell", () => {

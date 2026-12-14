@@ -36,6 +36,12 @@ export interface MiniAppSurfaceSummary {
    * The runtime compares its accepted candidate with the newest available one, so
    * a row can offer "update" without the client re-deriving a package identity it
    * does not hold. Absent when there is nothing newer to apply.
+   *
+   * Only a running official package whose change is restart-class sets this: a
+   * reuse-class content change keeps serving the same root, and Desktop offers no
+   * update for a stopped or local package. Desktop publishes a richer update
+   * object (state, current and next version); this wire keeps the action gate a
+   * boolean until the panel lands, so version copy is not claimed here.
    */
   readonly updateAvailable?: boolean;
   readonly runtime: {

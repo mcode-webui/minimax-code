@@ -65,6 +65,7 @@ const UNREACHABLE_PLUGIN = "operation.miniapp.unreachable";
 const RESTART_PLUGIN = "operation.miniapp.restart";
 const UPDATE_PLUGIN = "operation.miniapp.update";
 const NO_UPDATE_PLUGIN = "operation.miniapp.no-update";
+const REOPEN_FAIL_PLUGIN = "operation.miniapp.reopen-fail";
 
 interface Seen {
   readonly headers: http.IncomingHttpHeaders;
@@ -140,6 +141,8 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
     },
     async openMiniApp(request: { pluginId: string; signal?: AbortSignal }) {
       opened.push(request);
+      if (request.pluginId === REOPEN_FAIL_PLUGIN)
+        throw new Error("proxy could not be re-opened");
       return {
         miniApp: summary(request.pluginId),
         launch: {
@@ -671,11 +674,13 @@ describe("restartMiniApp / updateMiniApp", () => {
     const viewPath = `/${segmentOf(RESTART_PLUGIN)}${SURFACE_PATH}`;
     try {
       const body = (await handle("restartMiniApp", { pluginId: RESTART_PLUGIN })) as {
-        readonly viewUrl: string;
+        readonly success: true;
+        readonly view: { readonly viewUrl: string };
       };
+      expect(body.success).toBe(true);
       expect(calls.restarted).toEqual([RESTART_PLUGIN]);
       expect(starter.records).toHaveLength(1);
-      expect(body.viewUrl).toBe(`http://127.0.0.1:${starter.port()}${viewPath}`);
+      expect(body.view.viewUrl).toBe(`http://127.0.0.1:${starter.port()}${viewPath}`);
       expect(JSON.stringify(body)).not.toContain(CREDENTIAL);
     } finally {
       await starter.closeAll();
@@ -688,10 +693,12 @@ describe("restartMiniApp / updateMiniApp", () => {
     const handle = createHandlers(port, starter.startProxy);
     try {
       const body = (await handle("updateMiniApp", { pluginId: UPDATE_PLUGIN })) as {
-        readonly viewUrl: string;
+        readonly success: true;
+        readonly view: { readonly viewUrl: string };
       };
+      expect(body.success).toBe(true);
       expect(calls.updated.map((request) => request.pluginId)).toEqual([UPDATE_PLUGIN]);
-      expect(body.viewUrl).toContain(`/${segmentOf(UPDATE_PLUGIN)}${SURFACE_PATH}`);
+      expect(body.view.viewUrl).toContain(`/${segmentOf(UPDATE_PLUGIN)}${SURFACE_PATH}`);
     } finally {
       await starter.closeAll();
     }
@@ -708,6 +715,43 @@ describe("restartMiniApp / updateMiniApp", () => {
       expect((failure as { readonly code?: unknown }).code).toBe("MINIAPP_NO_UPDATE");
       expect(calls.updated.map((request) => request.pluginId)).toEqual([NO_UPDATE_PLUGIN]);
       expect(starter.records).toHaveLength(0);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("keeps a committed replacement running when its page cannot re-open", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      const body = await handle("restartMiniApp", { pluginId: REOPEN_FAIL_PLUGIN });
+      expect(body).toEqual({ success: true, reopenFailed: true });
+      // The update committed: stopping here would turn it into a stopped app.
+      expect(calls.stopped).toEqual([]);
+      expect(starter.records).toHaveLength(0);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("replaces the old registration and issues a new connection on restart", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      const opened = (await handle("openMiniApp", { pluginId: RESTART_PLUGIN })) as {
+        readonly connection?: number;
+      };
+      const restarted = (await handle("restartMiniApp", { pluginId: RESTART_PLUGIN })) as {
+        readonly view: { readonly connection?: number };
+      };
+      expect(calls.restarted).toEqual([RESTART_PLUGIN]);
+      expect(starter.records).toHaveLength(2);
+      // The old listener is closed, so a page still holding its URL is gone.
+      expect(starter.records[0]?.closed).toBe(true);
+      expect(starter.records[1]?.closed).toBe(false);
+      expect(restarted.view.connection).not.toBe(opened.connection);
     } finally {
       await starter.closeAll();
     }

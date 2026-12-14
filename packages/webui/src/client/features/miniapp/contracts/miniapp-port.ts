@@ -21,6 +21,7 @@ import type {
   WebuiMiniAppCatalogue,
   WebuiMiniAppPermissionList,
   WebuiMiniAppPresentationState,
+  WebuiMiniAppRestartResult,
   WebuiMiniAppPresentationIntent,
   WebuiMiniAppView,
 } from "../../../../shared/contracts/miniapp.js";
@@ -110,7 +111,7 @@ export interface MiniAppPort {
    */
   readonly restartMiniApp?: (request: {
     readonly pluginId: string;
-  }) => Promise<WebuiMiniAppView>;
+  }) => Promise<WebuiMiniAppRestartResult>;
   /**
    * Applies a pending package update and answers with the view on the new package.
    *
@@ -119,7 +120,7 @@ export interface MiniAppPort {
    */
   readonly updateMiniApp?: (request: {
     readonly pluginId: string;
-  }) => Promise<WebuiMiniAppView>;
+  }) => Promise<WebuiMiniAppRestartResult>;
   /**
    * Declares this document as the standalone presentation of one Mini App, and
    * holds the lease until the returned function is called.

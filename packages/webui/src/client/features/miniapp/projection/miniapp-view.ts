@@ -184,6 +184,8 @@ export function webuiMiniAppRefusalText(input: {
   readonly rows: readonly WebuiMiniAppRow[];
 }): string {
   if (input.code === "BUSY") return webuiMiniAppCapacityText(input.rows);
+  if (input.code === "MINIAPP_NO_UPDATE") return "当前没有可用的新版本。";
+  if (input.code === "MINIAPP_NOT_AVAILABLE") return "该 Mini App 已不可用。";
   if (input.code === "OWNED_ELSEWHERE") return `已在其他客户端运行：${input.message.replace(/\b(?:electron|desktop)\b/giu, "其他客户端")}`;
   return input.message;
 }

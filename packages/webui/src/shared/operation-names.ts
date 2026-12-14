@@ -490,6 +490,7 @@ import type {
   WebuiMiniAppPermissionList,
   WebuiMiniAppPresentationIntent,
   WebuiMiniAppPresentationState,
+  WebuiMiniAppRestartResult,
   WebuiMiniAppView,
 } from "./contracts/miniapp.js";
 import type { WebuiMiniAppLaunchpadState } from "./contracts/miniapp-launchpad.js";
@@ -1011,12 +1012,12 @@ export interface OperationSpec {
    */
   restartMiniApp: {
     request: { readonly pluginId: string };
-    response: WebuiMiniAppView;
+    response: WebuiMiniAppRestartResult;
   };
   /** Applies a pending package update and answers with the new package's view. */
   updateMiniApp: {
     request: { readonly pluginId: string };
-    response: WebuiMiniAppView;
+    response: WebuiMiniAppRestartResult;
   };
   /**
    * One package's declared Mini App permissions with their stored switches.

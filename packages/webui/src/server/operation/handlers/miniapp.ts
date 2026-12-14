@@ -56,6 +56,7 @@ import type { MiniAppPresenterView } from "../../miniapp/presenter.js";
 import type {
   WebuiMiniAppCatalogue,
   WebuiMiniAppPresentationState,
+  WebuiMiniAppView,
 } from "../../../shared/contracts/miniapp.js";
 import {
   webuiMiniAppToolRefusalCode,
@@ -451,56 +452,74 @@ export function createMiniAppHandlerEntries(
    * Callers already hold the plugin's slot, so this never serialises again — a
    * nested wait on the same key would deadlock.
    */
-  const openAndBind = async (
+  const bindLaunch = async (
     context: WebuiOperationContext,
     body: { readonly pluginId: string; readonly path?: string },
-  ) => {
+  ): Promise<WebuiMiniAppView> => {
     const miniApps = requireMiniApps(port);
     const launch = await miniApps.open.call(port, {
       pluginId: body.pluginId,
       signal: context.signal,
     });
-    try {
-      const proxy = await replaceProxy({
-        pluginId: launch.miniApp.pluginId,
-        upstreamOrigin: launch.launch.origin,
-        surfacePath: launch.launch.surfacePath,
-        credential: launch.launch.credential,
-        credentialHeader: launch.launch.credentialHeader,
-        // The Agent may name the page inside the Mini App it wants. The proxy
-        // resolves it against the Mini App's own origin, so the page the client
-        // frames is the page the Mini App serves.
-        ...(body.path !== undefined ? { path: body.path } : {}),
-      });
-      // The response is the proxy's URL, the plugin it belongs to, and the
-      // generation this start issued. The runtime's origin, surface path,
-      // credential and process generation stay in this frame of reference.
-      const binding = connections.register({
-        pluginId: launch.miniApp.pluginId,
-        runId: launch.launch.runId,
-      });
-      return {
-        body: {
-          pluginId: launch.miniApp.pluginId,
-          viewUrl: proxy.viewUrl,
-          connection: binding.connection,
-        },
-      };
-    } catch (error) {
-      // The runtime started something the client cannot reach. Stopping it is
-      // better than leaving a process running with no way into it, and the
-      // original failure is what the caller needs to see.
-      await miniApps.stop
-        .call(port, { pluginId: body.pluginId, signal: context.signal })
-        .catch(() => undefined);
-      throw error;
-    }
+    const proxy = await replaceProxy({
+      pluginId: launch.miniApp.pluginId,
+      upstreamOrigin: launch.launch.origin,
+      surfacePath: launch.launch.surfacePath,
+      credential: launch.launch.credential,
+      credentialHeader: launch.launch.credentialHeader,
+      // The Agent may name the page inside the Mini App it wants. The proxy
+      // resolves it against the Mini App's own origin, so the page the client
+      // frames is the page the Mini App serves.
+      ...(body.path !== undefined ? { path: body.path } : {}),
+    });
+    // The response is the proxy's URL, the plugin it belongs to, and the
+    // generation this start issued. The runtime's origin, surface path,
+    // credential and process generation stay in this frame of reference.
+    const binding = connections.register({
+      pluginId: launch.miniApp.pluginId,
+      runId: launch.launch.runId,
+    });
+    return {
+      pluginId: launch.miniApp.pluginId,
+      viewUrl: proxy.viewUrl,
+      connection: binding.connection,
+    };
   };
 
   const openMiniApp: DedicatedHandler<typeof openMiniAppOperation> = async (
     context: WebuiOperationContext,
     body,
-  ) => serialised(body.pluginId, () => openAndBind(context, body));
+  ) =>
+    serialised(body.pluginId, async () => {
+      try {
+        return { body: await bindLaunch(context, body) };
+      } catch (error) {
+        // A start this client cannot reach is stopped rather than left running
+        // with no way into it; an update is different, and has its own handler.
+        await requireMiniApps(port)
+          .stop.call(port, { pluginId: body.pluginId, signal: context.signal })
+          .catch(() => undefined);
+        throw error;
+      }
+    });
+
+  /**
+   * Frame the replacement, or report that the update applied without a page.
+   *
+   * The mutation already committed: stopping the app here would turn a successful
+   * update into a stopped one, which is the failure Desktop avoids. A page that
+   * cannot be re-opened stays the person's to start, and the client says so.
+   */
+  const reopenAfterMutation = async (
+    context: WebuiOperationContext,
+    body: { readonly pluginId: string },
+  ) => {
+    try {
+      return { body: { success: true as const, view: await bindLaunch(context, body) } };
+    } catch {
+      return { body: { success: true as const, reopenFailed: true as const } };
+    }
+  };
 
   /**
    * Restart and update both mutate the runtime and then need the new launch.
@@ -517,7 +536,7 @@ export function createMiniAppHandlerEntries(
     const lifecycle = requireMiniAppLifecycle(port);
     return serialised(body.pluginId, async () => {
       await lifecycle.restart({ pluginId: body.pluginId, signal: context.signal });
-      return openAndBind(context, body);
+      return reopenAfterMutation(context, body);
     });
   };
 
@@ -528,7 +547,7 @@ export function createMiniAppHandlerEntries(
     const lifecycle = requireMiniAppLifecycle(port);
     return serialised(body.pluginId, async () => {
       await lifecycle.update({ pluginId: body.pluginId, signal: context.signal });
-      return openAndBind(context, body);
+      return reopenAfterMutation(context, body);
     });
   };
 

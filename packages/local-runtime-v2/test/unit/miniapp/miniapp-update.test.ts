@@ -12,56 +12,50 @@ import { describe, expect, it } from "vitest";
 
 import { PluginMiniAppPublicationController } from "../../../src/service/plugin-system/plugin/runtime/miniapp/controller.js";
 
-function candidate(digest: string) {
-  return {
-    pluginId: "fixture.miniapp",
-    packageRoot: "/packages/fixture",
-    packageDigest: digest,
-    clientDigest: "client-digest",
-    surfacePath: "/surface",
-    lifecycle: "on-demand" as const,
-    nodeDigest: "node-digest",
-    nodeEntry: "node/index.mjs",
-    mcpEndpoints: [],
-    hostConnectorPolicy: { kind: "deny-all" as const },
-    agentPolicy: { kind: "deny-all" as const },
+function snapshot(
+  digest?: string,
+  clientDigest = "client-digest",
+  source: "official" | "local" = "official",
+) {
+  const plugin = {
+    name: "fixture.miniapp",
+    source: source === "official" ? "OFFICIAL" : "LOCAL",
+    rootPath: "/packages/fixture",
+    displayName: "Fixture",
+    miniapp: {
+      contentDigest: digest,
+      clientDigest,
+      nodeDigest: "node-digest",
+      surface: { path: "/surface" },
+      runtime: { entry: "node/index.mjs", lifecycle: "on-demand" },
+      mcpEndpoints: [],
+    },
   };
+  return digest
+    ? source === "official"
+      ? { officialPackages: [{ plugin }], localPlugins: [] }
+      : { officialPackages: [], localPlugins: [{ plugin, enabled: true }] }
+    : { officialPackages: [], localPlugins: [] };
 }
 
-function snapshot(digest?: string) {
-  return {
-    officialPackages: digest
-      ? [
-          {
-            plugin: {
-              name: "fixture.miniapp",
-              source: "OFFICIAL",
-              rootPath: "/packages/fixture",
-              displayName: "Fixture",
-              miniapp: {
-                contentDigest: digest,
-                clientDigest: "client-digest",
-                nodeDigest: "node-digest",
-                surface: { path: "/surface" },
-                runtime: { entry: "node/index.mjs", lifecycle: "on-demand" },
-                mcpEndpoints: [],
-              },
-            },
-          },
-        ]
-      : [],
-    localPlugins: [],
-  };
-}
-
-function controllerWith(accepted: string | undefined, available: string | undefined) {
+function controllerWith(
+  accepted: string | undefined,
+  available: string | undefined,
+  options: {
+    readonly acceptedClientDigest?: string;
+    readonly availableClientDigest?: string;
+    readonly source?: "official" | "local";
+    readonly running?: boolean;
+  } = {},
+) {
+  const source = options.source ?? "official";
   const host = {
-    currentSnapshot: snapshot(accepted),
+    currentSnapshot: snapshot(accepted, options.acceptedClientDigest, source),
     initialize: async () => undefined,
     assertUsable: () => undefined,
     runExclusive: async <T>(operation: () => Promise<T>) => operation(),
   };
-  const options = {
+  const opts = {
     host,
     packageStorage: {
       scanLocalPackages: async () => [],
@@ -81,7 +75,8 @@ function controllerWith(accepted: string | undefined, available: string | undefi
       throw new Error("publication must not run in this test");
     },
     queuePublication: () => undefined,
-    readAvailableSnapshot: async () => snapshot(available),
+    readAvailableSnapshot: async () =>
+      snapshot(available, options.availableClientDigest, source),
     readOfficialInstallations: async () => [],
     readSnapshotBuildInputs: async () => ({}),
     recordLocalMutation: () => undefined,
@@ -92,9 +87,12 @@ function controllerWith(accepted: string | undefined, available: string | undefi
     },
   };
   const controller = new PluginMiniAppPublicationController(
-    options as unknown as ConstructorParameters<typeof PluginMiniAppPublicationController>[0],
+    opts as unknown as ConstructorParameters<typeof PluginMiniAppPublicationController>[0],
   );
   controller.attach({ supervisor: {} as never });
+  // The participant's running check reads publication state this fixture does
+  // not build; the flag's eligibility is what these cases exercise.
+  controller.isAcceptedMiniAppRunning = () => options.running === true;
   return controller;
 }
 
@@ -119,11 +117,14 @@ describe("applyUpdate", () => {
     expect((failure as { readonly code?: unknown }).code).toBe("MINIAPP_NO_UPDATE");
   });
 
-  it("marks the row as updatable only when the accepted candidate moved", async () => {
-    const stale = await controllerWith("old-digest", "new-digest").listInstalledMiniApps();
-    const current = await controllerWith("same-digest", "same-digest").listInstalledMiniApps();
+  it("marks the row as updatable when a running official root must restart", async () => {
+    const rows = await controllerWith("old-digest", "new-digest", {
+      acceptedClientDigest: "client-1",
+      availableClientDigest: "client-2",
+      running: true,
+    }).listInstalledMiniApps();
 
-    expect(stale).toEqual([
+    expect(rows).toEqual([
       {
         pluginId: "fixture.miniapp",
         source: "official",
@@ -132,14 +133,52 @@ describe("applyUpdate", () => {
         updateAvailable: true,
       },
     ]);
-    expect(current[0]?.updateAvailable).toBeUndefined();
   });
 
-  it("never calls a package this client never accepted an update", async () => {
-    const rows = await controllerWith(undefined, "new-digest").listInstalledMiniApps();
+  it("does not call a reuse-class content change an update", async () => {
+    // Only the package digest moved: the running root keeps serving it, so a
+    // restart would be busywork and the row must not offer one.
+    const rows = await controllerWith("old-digest", "new-digest", {
+      running: true,
+    }).listInstalledMiniApps();
 
-    expect(rows).toHaveLength(1);
     expect(rows[0]?.updateAvailable).toBeUndefined();
+  });
+
+  it("offers no update for a stopped app, a local package, or one never accepted", async () => {
+    const stopped = await controllerWith("old-digest", "new-digest", {
+      acceptedClientDigest: "client-1",
+      availableClientDigest: "client-2",
+      running: false,
+    }).listInstalledMiniApps();
+    const local = await controllerWith("old-digest", "new-digest", {
+      acceptedClientDigest: "client-1",
+      availableClientDigest: "client-2",
+      source: "local",
+      running: true,
+    }).listInstalledMiniApps();
+    const neverAccepted = await controllerWith(undefined, "new-digest", {
+      availableClientDigest: "client-2",
+      running: true,
+    }).listInstalledMiniApps();
+
+    expect(stopped[0]?.updateAvailable).toBeUndefined();
+    expect(local[0]?.updateAvailable).toBeUndefined();
+    expect(neverAccepted[0]?.updateAvailable).toBeUndefined();
+  });
+
+  it("refuses to apply an update to a local package", async () => {
+    const controller = controllerWith("old-digest", "new-digest", {
+      acceptedClientDigest: "client-1",
+      availableClientDigest: "client-2",
+      source: "local",
+    });
+
+    const failure = await controller.applyUpdate({ pluginId: "fixture.miniapp" }).catch(
+      (error: unknown) => error,
+    );
+
+    expect((failure as { readonly code?: unknown }).code).toBe("MINIAPP_NO_UPDATE");
   });
 
   it("activates the newest package when the candidate differs", async () => {

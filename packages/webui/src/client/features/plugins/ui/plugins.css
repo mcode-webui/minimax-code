@@ -1046,4 +1046,10 @@
     color: var(--text_status_warning);
     font-size: var(--size_12);
   }
+  .webui-plugin-source-browse-head {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing_8);
+    font-size: var(--size_14);
+  }
 }

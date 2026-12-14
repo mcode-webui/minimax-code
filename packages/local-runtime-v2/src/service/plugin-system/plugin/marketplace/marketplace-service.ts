@@ -1,10 +1,23 @@
 import { pluginIdKey, type PluginId } from '@mavis/shared';
 
+import { realpath, stat } from 'node:fs/promises';
+import path from 'node:path';
+
 import { PluginSystemError } from '../../errors.js';
 import { settleInBackground } from '../../plugin-system-helpers.js';
 import { AutoUpdater } from './auto-updater.js';
 import { readCatalog } from './catalog.js';
-import type { MarketplaceCatalog, MarketplaceView, StoredMarketplace } from './contracts.js';
+import type {
+  MarketplaceCatalog,
+  MarketplaceEntryPage,
+  MarketplaceEntryView,
+  MarketplaceInstallResult,
+  MarketplaceView,
+  StoredMarketplace,
+} from './contracts.js';
+import { findCatalogEntry } from './catalog.js';
+import { pluginMatchesKeyword } from './keyword-match.js';
+import type { CatalogEntry } from './contracts.js';
 import {
   errorCodeOf,
   MarketplaceErrorCode,
@@ -21,12 +34,17 @@ import {
 export interface MarketplaceInstallerPort {
   listInstalled(): Promise<readonly InstalledMarketplacePlugin[]>;
   uninstall(id: PluginId): Promise<void>;
+  install(input: {
+    readonly id: PluginId;
+    readonly sourceRoot: string;
+  }): Promise<MarketplaceInstallResult>;
 }
 
 export interface InstalledMarketplacePlugin {
   readonly id: PluginId;
   readonly rootPath: string;
   readonly ownership: 'owned' | 'linked';
+  readonly enabled?: boolean;
 }
 
 export interface PluginMarketplaceLogger {
@@ -80,6 +98,11 @@ export interface PluginMarketplaceService {
   refresh(name?: string): Promise<readonly MarketplaceView[]>;
   setAutoUpdate(name: string, autoUpdate: boolean): Promise<MarketplaceView>;
   remove(name: string): Promise<RemovedMarketplace>;
+  listEntries(
+    name: string,
+    query: { readonly cursor?: string; readonly limit?: number; readonly keyword?: string },
+  ): Promise<MarketplaceEntryPage>;
+  install(id: PluginId): Promise<MarketplaceInstallResult>;
   start(): void;
   dispose(): Promise<void>;
 }
@@ -186,6 +209,117 @@ class MarketplaceService implements PluginMarketplaceService {
       });
       return { removed: true, uninstalled, failed: [] };
     });
+  }
+
+  async listEntries(
+    name: string,
+    query: { readonly cursor?: string; readonly limit?: number; readonly keyword?: string },
+  ): Promise<MarketplaceEntryPage> {
+    this.assertEnabled();
+    const record = await this.registry.find(name);
+    if (!record) throw notFound();
+    const market = await this.loadMarket(record);
+    if (!market.catalog) {
+      throw marketplaceError(
+        MarketplaceErrorCode.MANIFEST_NOT_FOUND,
+        'Marketplace catalog is unreadable',
+      );
+    }
+    const installed = await this.installedOrEmpty();
+    const installedById = new Map(installed.map((item) => [pluginIdKey(item.id), item]));
+    const keyword = query.keyword?.trim() ?? '';
+    const matching = market.catalog.entries.filter((entry) =>
+      pluginMatchesKeyword([entry.name, entry.displayName, entry.description], keyword),
+    );
+    const offset = cursorOffset(query.cursor);
+    const limit = pageSize(query.limit);
+    const end = Math.min(offset + limit, matching.length);
+    const entries = matching.slice(offset, end).map((entry) =>
+      this.entryView(record, entry, installedById.get(pluginIdKey({ name: entry.name, marketplace: name }))),
+    );
+    return {
+      entries,
+      total: matching.length,
+      hasMore: end < matching.length,
+      ...(end < matching.length ? { nextCursor: String(end) } : {}),
+    };
+  }
+
+  async install(id: PluginId): Promise<MarketplaceInstallResult> {
+    this.assertUsable();
+    return this.exclusive(async () => {
+      const { record, entry } = await this.requireEntry(id);
+      if (entry.source.kind !== 'relative') {
+        throw marketplaceError(
+          MarketplaceErrorCode.ENTRY_UNAVAILABLE,
+          'Only folder marketplace entries are installable in this build',
+          'GIT_SOURCE_PENDING',
+        );
+      }
+      const root = this.registry.rootOf(record);
+      if (!root) {
+        throw marketplaceError(
+          MarketplaceErrorCode.MANIFEST_NOT_FOUND,
+          'Marketplace root is missing',
+        );
+      }
+      const sourceRoot = await resolveEntryRoot(root, entry);
+      if (!sourceRoot) {
+        throw marketplaceError(
+          MarketplaceErrorCode.ENTRY_UNAVAILABLE,
+          'Marketplace entry directory is missing',
+          'SOURCE_MISSING',
+        );
+      }
+      try {
+        return await this.options.installer.install({ id, sourceRoot });
+      } catch (error) {
+        throw normalizeMarketplaceError(error);
+      }
+    });
+  }
+
+  private entryView(
+    record: StoredMarketplace,
+    entry: CatalogEntry,
+    installed: InstalledMarketplacePlugin | undefined,
+  ): MarketplaceEntryView {
+    return {
+      id: { name: entry.name, marketplace: record.name },
+      name: entry.name,
+      ...(entry.version ? { version: entry.version } : {}),
+      ...(entry.displayName ? { displayName: entry.displayName } : {}),
+      ...(entry.description ? { description: entry.description } : {}),
+      category: entry.category,
+      capabilities: capabilityCounts(entry),
+      installExists: installed !== undefined,
+      enabled: installed?.enabled === true,
+      ...(entry.unavailableReason
+        ? { unavailableReason: entry.unavailableReason }
+        : entry.source.kind !== 'relative'
+          ? { unavailableReason: 'GIT_SOURCE_PENDING' }
+          : {}),
+    };
+  }
+
+  private async requireEntry(id: PluginId): Promise<{
+    readonly record: StoredMarketplace;
+    readonly entry: CatalogEntry;
+  }> {
+    const record = await this.registry.find(id.marketplace);
+    if (!record) throw notFound();
+    const market = await this.loadMarket(record);
+    if (!market.catalog) {
+      throw marketplaceError(
+        MarketplaceErrorCode.MANIFEST_NOT_FOUND,
+        'Marketplace catalog is unreadable',
+      );
+    }
+    const entry = findCatalogEntry(market.catalog, id.name);
+    if (!entry) {
+      throw new PluginSystemError('PLUGIN_NOT_FOUND', 'Plugin is not listed in the marketplace');
+    }
+    return { record, entry };
   }
 
   start(): void {
@@ -377,4 +511,51 @@ function createSerialQueue(): <T>(operation: () => Promise<T>) => Promise<T> {
       release();
     }
   };
+}
+
+function capabilityCounts(entry: CatalogEntry): MarketplaceEntryView['capabilities'] {
+  const list = (key: string): number => {
+    const value = entry.manifestFields[key];
+    return Array.isArray(value) ? value.length : 0;
+  };
+  return {
+    appCount: 0,
+    mcpServerCount: list('mcpServers'),
+    skillCount: list('skills'),
+    hookCount: list('hooks'),
+    agentCount: list('agents'),
+  };
+}
+
+async function resolveEntryRoot(root: string, entry: CatalogEntry): Promise<string | undefined> {
+  if (entry.source.kind !== 'relative') return undefined;
+  const candidates = [entry.source.path, entry.source.fallbackPath].filter(
+    (value): value is string => typeof value === 'string' && value.length > 0,
+  );
+  for (const candidate of candidates) {
+    const resolved = path.resolve(root, ...candidate.split('/'));
+    try {
+      const canonicalRoot = await realpath(root);
+      const canonical = await realpath(resolved);
+      const relative = path.relative(canonicalRoot, canonical);
+      if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) continue;
+      if ((await stat(canonical)).isDirectory()) return canonical;
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
+
+const DEFAULT_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 200;
+
+function cursorOffset(cursor: string | undefined): number {
+  const offset = Number.parseInt(cursor ?? '', 10);
+  return Number.isSafeInteger(offset) && offset > 0 ? offset : 0;
+}
+
+function pageSize(limit: number | undefined): number {
+  if (limit === undefined || !Number.isInteger(limit) || limit <= 0) return DEFAULT_PAGE_SIZE;
+  return Math.min(limit, MAX_PAGE_SIZE);
 }

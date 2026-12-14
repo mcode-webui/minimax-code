@@ -56,6 +56,10 @@ function service(
   const settings: PluginMarketplaceServiceOptions = {
     dataDir,
     installer: {
+      install: async (input) => {
+        calls.push(`install:${input.id.name}@${input.id.marketplace}`);
+        return { id: input.id, rootPath: `/tmp/${input.id.name}@${input.id.marketplace}`, enabled: true };
+      },
       listInstalled: async () => options.installed ?? [],
       uninstall: async (id) => {
         calls.push(`uninstall:${id.name}@${id.marketplace}`);
@@ -120,6 +124,98 @@ describe('plugin marketplace service', () => {
       source: { kind: 'directory', path: folder },
     });
     expect(views).toHaveLength(1);
+  });
+
+  it('lists a folder marketplace entry with its catalog capabilities', async () => {
+    const root = await tempRoot();
+    const folder = await catalogFolder(root);
+    await mkdir(join(folder, 'plugins', 'review'), { recursive: true });
+    await writeFile(
+      join(folder, '.agents', 'plugins', 'marketplace.json'),
+      JSON.stringify({
+        name: 'team-tools',
+        metadata: { pluginRoot: 'plugins' },
+        plugins: [
+          {
+            name: 'review',
+            source: './review',
+            description: 'Review tools',
+            skills: ['a'],
+            mcpServers: ['b'],
+            agents: ['c'],
+            hooks: ['d'],
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const installed: InstalledMarketplacePlugin[] = [
+      { id: { name: 'review', marketplace: 'team-tools' }, rootPath: '/tmp/review', ownership: 'owned', enabled: true },
+    ];
+    const { marketplaces } = service(join(root, 'data'), { installed });
+    await marketplaces.add({ source: folder });
+
+    const page = await marketplaces.listEntries('team-tools', { keyword: 'review' });
+
+    expect(page.total).toBe(1);
+    expect(page.entries[0]).toMatchObject({
+      id: { name: 'review', marketplace: 'team-tools' },
+      description: 'Review tools',
+      installExists: true,
+      enabled: true,
+      capabilities: { skillCount: 1, mcpServerCount: 1, agentCount: 1, hookCount: 1 },
+    });
+    expect(page.entries[0]?.unavailableReason).toBeUndefined();
+  });
+
+  it('installs a folder entry from its catalog directory by PluginId', async () => {
+    const root = await tempRoot();
+    const folder = await catalogFolder(root);
+    await mkdir(join(folder, 'plugins', 'review'), { recursive: true });
+    await writeFile(
+      join(folder, '.agents', 'plugins', 'marketplace.json'),
+      JSON.stringify({
+        name: 'team-tools',
+        metadata: { pluginRoot: 'plugins' },
+        plugins: [{ name: 'review', source: './review' }],
+      }),
+      'utf8',
+    );
+    const { marketplaces, calls } = service(join(root, 'data'));
+    await marketplaces.add({ source: folder });
+
+    const installed = await marketplaces.install({
+      name: 'review',
+      marketplace: 'team-tools',
+    });
+
+    expect(calls).toContain('install:review@team-tools');
+    expect(installed).toMatchObject({ enabled: true });
+  });
+
+  it('refuses a Git entry with a pending-materializer reason', async () => {
+    const root = await tempRoot();
+    const folder = join(root, 'git-market');
+    await mkdir(join(folder, '.agents', 'plugins'), { recursive: true });
+    await writeFile(
+      join(folder, '.agents', 'plugins', 'marketplace.json'),
+      JSON.stringify({
+        name: 'git-tools',
+        plugins: [
+          {
+            name: 'remote',
+            source: { source: 'github', repo: 'example/remote' },
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const { marketplaces } = service(join(root, 'data'));
+    await marketplaces.add({ source: folder });
+
+    await expect(
+      marketplaces.install({ name: 'remote', marketplace: 'git-tools' }),
+    ).rejects.toMatchObject({ code: 'PLUGIN_MARKETPLACE_ENTRY_UNAVAILABLE' });
   });
 
   it('uninstalls the marketplace entries before forgetting it', async () => {

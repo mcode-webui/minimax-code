@@ -140,3 +140,36 @@ export interface MarketplaceInstalledPlugin {
   readonly rootPath: string;
   readonly ownership: 'owned' | 'linked';
 }
+
+/** One catalog entry as the management surface lists it, before install. */
+export interface MarketplaceEntryView {
+  readonly id: PluginId;
+  readonly name: string;
+  readonly version?: string;
+  readonly displayName?: string;
+  readonly description?: string;
+  readonly category: MarketplaceCategoryName;
+  readonly capabilities: {
+    readonly appCount: number;
+    readonly mcpServerCount: number;
+    readonly skillCount: number;
+    readonly hookCount: number;
+    readonly agentCount: number;
+  };
+  readonly installExists: boolean;
+  readonly enabled: boolean;
+  readonly unavailableReason?: string;
+}
+
+export interface MarketplaceEntryPage {
+  readonly entries: readonly MarketplaceEntryView[];
+  readonly hasMore: boolean;
+  readonly nextCursor?: string;
+  readonly total: number;
+}
+
+export interface MarketplaceInstallResult {
+  readonly id: PluginId;
+  readonly rootPath: string;
+  readonly enabled: boolean;
+}

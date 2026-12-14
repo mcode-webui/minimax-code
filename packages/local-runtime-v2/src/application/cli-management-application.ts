@@ -97,6 +97,7 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
       ...queryFields,
       cursor: "string",
       source: "number",
+      marketplace: "string",
       category: "number",
       skillCursor: "string",
       skillLimit: "number",
@@ -128,19 +129,19 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   },
   installPlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
   },
   uninstallPlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
   },
   enablePlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
   },
   disablePlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
   },
   listRuntimeSkills: {
     optional: {
@@ -305,12 +306,18 @@ async function pluginManagement(
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
           : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
       });
     case "uninstallPlugin":
       return options.application.plugins.uninstallPlugin({
         pluginName: required("pluginName"),
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
           : {}),
       });
     case "enablePlugin":
@@ -319,12 +326,18 @@ async function pluginManagement(
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
           : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
       });
     case "disablePlugin":
       return options.application.plugins.disablePlugin({
         pluginName: required("pluginName"),
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
           : {}),
       });
     case "refreshPlugins":

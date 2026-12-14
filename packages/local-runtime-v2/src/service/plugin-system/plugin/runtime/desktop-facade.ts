@@ -47,7 +47,11 @@ import type { PluginSnapshot } from './snapshot-builder.js';
 import type { MarketplaceCategoryName, ReadPluginPackage } from '../package/types.js';
 import type { GithubPluginImporter } from '../import/github-plugin-importer.js';
 import type { PluginMarketplaceService } from '../marketplace/marketplace-service.js';
-import type { MarketplaceView, StoredMarketplaceSource } from '../marketplace/contracts.js';
+import type {
+  MarketplaceEntryView,
+  MarketplaceView,
+  StoredMarketplaceSource,
+} from '../marketplace/contracts.js';
 import { pluginMatchesKeyword } from '../marketplace/keyword-match.js';
 import type { OfficialPluginAuthBarrierOutcome } from './official-operations.js';
 import { PluginRegistryClient, type PluginMutationAction } from './registry-client.js';
@@ -114,6 +118,20 @@ export class PluginDesktopFacade {
   async listMarketplacePlugins(
     req: ListMarketplacePluginsInput,
   ): Promise<ListMarketplacePluginsResult> {
+    if (req.marketplace?.trim()) {
+      const marketplace = readUserMarketplaceName(req.marketplace);
+      const page = await this.requireMarketplaces().listEntries(marketplace, {
+        ...(req.cursor !== undefined ? { cursor: req.cursor } : {}),
+        ...(req.limit !== undefined ? { limit: req.limit } : {}),
+        ...(req.keyword !== undefined ? { keyword: req.keyword } : {}),
+      });
+      return {
+        plugins: page.entries.map(userMarketplaceEntrySummary),
+        hasMore: page.hasMore,
+        pluginTotal: page.total,
+        ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+      };
+    }
     const source = readSource(req.source);
     if (source === InstalledPluginSource.OFFICIAL) {
       return this.projectStandaloneSkillAdded(
@@ -385,10 +403,49 @@ export class PluginDesktopFacade {
     }
   }
 
+  /**
+   * Installs, enables, disables or uninstalls one entry of a user marketplace.
+   *
+   * The PluginId addresses the package, so a same-named LOCAL Plugin is never a
+   * substitute; install and uninstall both go through the id-based runtime path.
+   */
+  private async mutateUserMarketplace(
+    req: MutatePluginInput,
+    action: PluginMutationAction,
+  ): Promise<MutatePluginResult> {
+    const marketplace = readUserMarketplaceName(req.marketplace ?? '');
+    const id = { name: req.pluginName.trim(), marketplace };
+    if (!id.name) throw new PluginDesktopFacadeError('PLUGIN_NAME_REQUIRED');
+    if (action === 'install') {
+      const installed = await this.requireMarketplaces().install(id);
+      return {
+        source: InstalledPluginSource.LOCAL,
+        installExists: true,
+        enabled: installed.enabled,
+      };
+    }
+    if (action === 'uninstall') {
+      if (!(await this.options.system.hasLocalPlugin(id))) {
+        throw new PluginDesktopFacadeError('PLUGIN_NOT_FOUND');
+      }
+      await this.options.system.uninstallLocalPluginById(id);
+      return { source: InstalledPluginSource.LOCAL, installExists: false, enabled: false };
+    }
+    const result = await this.options.system.setLocalPluginEnabledById(
+      id,
+      action === 'enable',
+    );
+    if (!result.installExists) throw new PluginDesktopFacadeError('PLUGIN_NOT_FOUND');
+    return { source: InstalledPluginSource.LOCAL, installExists: true, enabled: result.enabled };
+  }
+
   private async mutate(
     req: MutatePluginInput,
     action: PluginMutationAction,
   ): Promise<MutatePluginResult> {
+    if (req.marketplace?.trim()) {
+      return this.mutateUserMarketplace(req, action);
+    }
     const source = readSource(req.source);
     const sourceLabel = source === InstalledPluginSource.OFFICIAL ? 'official' : 'local';
     const startedAt = Date.now();
@@ -986,6 +1043,27 @@ function normalizedKeyword(value: string | undefined): string {
 
 function normalizedName(value: string): string {
   return value.trim().normalize('NFKC').toLocaleLowerCase('en-US');
+}
+
+function userMarketplaceEntrySummary(entry: MarketplaceEntryView): PluginMarketplaceSummary {
+  return {
+    name: entry.name,
+    ...(entry.version ? { version: entry.version } : {}),
+    ...(entry.displayName ? { displayName: entry.displayName } : {}),
+    ...(entry.description ? { description: entry.description } : {}),
+    capabilities: {
+      appCount: entry.capabilities.appCount,
+      mcpServerCount: entry.capabilities.mcpServerCount,
+      skillCount: entry.capabilities.skillCount,
+      hookCount: entry.capabilities.hookCount,
+      agentCount: entry.capabilities.agentCount,
+    },
+    installExists: entry.installExists,
+    enabled: entry.enabled,
+    category: categoryId(entry.category),
+    marketplace: entry.id.marketplace,
+    ...(entry.unavailableReason ? { unavailableReason: entry.unavailableReason } : {}),
+  };
 }
 
 const OFFICIAL_MARKETPLACE_SOURCE: PluginMarketplaceSourceKind = 1;

@@ -70,6 +70,7 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
         ...queryFields,
         cursor: "string",
         source: "number",
+        marketplace: "string",
         category: "number",
         skillLimit: "number",
       },
@@ -77,19 +78,19 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
     listInstalledPlugins: { optional: queryFields },
     installPlugin: {
       required: { pluginName: "string" },
-      optional: { source: "number" },
+      optional: { source: "number", marketplace: "string" },
     },
     uninstallPlugin: {
       required: { pluginName: "string" },
-      optional: { source: "number" },
+      optional: { source: "number", marketplace: "string" },
     },
     enablePlugin: {
       required: { pluginName: "string" },
-      optional: { source: "number" },
+      optional: { source: "number", marketplace: "string" },
     },
     disablePlugin: {
       required: { pluginName: "string" },
-      optional: { source: "number" },
+      optional: { source: "number", marketplace: "string" },
     },
     refreshPlugins: {},
     listEnabledPlugins: {},

@@ -227,6 +227,7 @@ export function initializePluginService(
           ownership: 'owned' as const,
         }));
       },
+      install: async (input) => system.installMarketplaceEntry(input),
       uninstall: async (id) => {
         // The id selects the package: a same-named LOCAL Plugin is not a
         // substitute for a marketplace entry.

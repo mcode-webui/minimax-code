@@ -11,7 +11,7 @@
 // real one, and asks the real wire for the built-in marketplaces. The MCP half
 // proves the authorization facade is reachable through the same operation.
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -24,6 +24,7 @@ import {
   expectAnswered,
   publishLocalPackage,
   waitFor,
+  writeMiniAppPackage,
 } from "./miniapp-real-flow-support.js";
 
 const originalBuildEnv = process.env.MAVIS_BUILD_ENV;
@@ -207,6 +208,174 @@ describe("MCP authorization entry against the real host", () => {
       (bodyOf(after).marketplaces as { name?: unknown }[]).map((item) => item.name),
     ).not.toContain("team-tools");
   }, 60_000);
+
+  it("installs, lists and uninstalls a directory marketplace entry by PluginId", async () => {
+    const host = await bootRealHost();
+    const client = await connect(host.url);
+    const marketplace = join(host.dataDir, "team-market");
+    const entryName = "flow.miniapp";
+    await writeMiniAppPackage(join(marketplace, "plugins", entryName), { name: entryName });
+    await mkdir(join(marketplace, ".agents", "plugins"), { recursive: true });
+    await writeFile(
+      join(marketplace, ".agents", "plugins", "marketplace.json"),
+      JSON.stringify({
+        name: "team-tools",
+        metadata: { pluginRoot: "plugins" },
+        plugins: [{ name: entryName, source: "./flow.miniapp" }],
+      }),
+      "utf8",
+    );
+
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "addPluginMarketplace",
+        input: { source: marketplace },
+      }),
+    );
+
+    const listed = expectAnswered(
+      await client.call("pluginManagement", {
+        action: "listMarketplacePlugins",
+        input: { marketplace: "team-tools", limit: 50 },
+      }),
+    );
+    expect(bodyOf(listed).plugins).toEqual([
+      expect.objectContaining({
+        name: entryName,
+        marketplace: "team-tools",
+        installExists: false,
+        enabled: false,
+      }),
+    ]);
+
+    const installed = expectAnswered(
+      await client.call("pluginManagement", {
+        action: "installPlugin",
+        input: { pluginName: entryName, marketplace: "team-tools" },
+      }),
+    );
+    expect(bodyOf(installed)).toMatchObject({
+      source: 2,
+      installExists: true,
+      enabled: true,
+    });
+
+    const row = await waitFor(
+      async () => {
+        const answer = expectAnswered(
+          await client.call("pluginManagement", {
+            action: "listInstalledPlugins",
+            input: { limit: 100 },
+          }),
+        );
+        return (bodyOf(answer).plugins as { name?: unknown; marketplace?: unknown }[]).find(
+          (item) => item.name === entryName && item.marketplace === "team-tools",
+        );
+      },
+      "the marketplace entry to appear installed",
+    );
+    expect(row.marketplace).toBe("team-tools");
+    await access(join(host.dataDir, "plugins", `${entryName}@team-tools`));
+
+    const uninstalled = expectAnswered(
+      await client.call("pluginManagement", {
+        action: "uninstallPlugin",
+        input: { pluginName: entryName, marketplace: "team-tools" },
+      }),
+    );
+    expect(bodyOf(uninstalled)).toMatchObject({ installExists: false, enabled: false });
+
+    await waitFor(
+      async () => {
+        const answer = expectAnswered(
+          await client.call("pluginManagement", {
+            action: "listInstalledPlugins",
+            input: { limit: 100 },
+          }),
+        );
+        const match = (bodyOf(answer).plugins as { name?: unknown; marketplace?: unknown }[]).some(
+          (item) => item.name === entryName && item.marketplace === "team-tools",
+        );
+        return match ? undefined : true;
+      },
+      "the marketplace entry to disappear",
+    );
+    await expect(
+      access(join(host.dataDir, "plugins", `${entryName}@team-tools`)),
+    ).rejects.toThrow();
+
+    const removed = expectAnswered(
+      await client.call("pluginManagement", {
+        action: "removePluginMarketplace",
+        input: { marketplaceName: "team-tools" },
+      }),
+    );
+    expect(bodyOf(removed)).toMatchObject({
+      removed: true,
+      uninstalledPlugins: [],
+      failedPlugins: [],
+    });
+  }, 90_000);
+
+  it("refuses a same-named Plugin from another marketplace instead of shadowing it", async () => {
+    const host = await bootRealHost();
+    const client = await connect(host.url);
+    const entryName = "dup.miniapp";
+    const writeMarket = async (name: string): Promise<string> => {
+      const folder = join(host.dataDir, name);
+      await writeMiniAppPackage(join(folder, "plugins", entryName), { name: entryName });
+      await mkdir(join(folder, ".agents", "plugins"), { recursive: true });
+      await writeFile(
+        join(folder, ".agents", "plugins", "marketplace.json"),
+        JSON.stringify({
+          name,
+          metadata: { pluginRoot: "plugins" },
+          plugins: [{ name: entryName, source: `./${entryName}` }],
+        }),
+        "utf8",
+      );
+      return folder;
+    };
+    const first = await writeMarket("team-a");
+    const second = await writeMarket("team-b");
+    for (const source of [first, second]) {
+      expectAnswered(
+        await client.call("pluginManagement", {
+          action: "addPluginMarketplace",
+          input: { source },
+        }),
+      );
+    }
+
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "installPlugin",
+        input: { pluginName: entryName, marketplace: "team-a" },
+      }),
+    );
+
+    const duplicate = await client.call("pluginManagement", {
+      action: "installPlugin",
+      input: { pluginName: entryName, marketplace: "team-b" },
+    });
+    expect(duplicate.kind).toBe("error");
+    expect(duplicate.code).toBe("PLUGIN_ALREADY_EXISTS");
+    await expect(
+      access(join(host.dataDir, "plugins", `${entryName}@team-b`)),
+    ).rejects.toThrow();
+    await access(join(host.dataDir, "plugins", `${entryName}@team-a`));
+
+    // The first copy is still addressable by its own id and can be removed.
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "uninstallPlugin",
+        input: { pluginName: entryName, marketplace: "team-a" },
+      }),
+    );
+    await expect(
+      access(join(host.dataDir, "plugins", `${entryName}@team-a`)),
+    ).rejects.toThrow();
+  }, 90_000);
 
   it("keeps the installed list's keyword search working through the real facade", async () => {
     const host = await bootRealHost();

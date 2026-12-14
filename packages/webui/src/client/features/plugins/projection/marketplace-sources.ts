@@ -34,3 +34,49 @@ export function describeMarketplaceRemoveFailure(
 export function isDirectoryMarketplaceSource(source: string): boolean {
   return /^(?:~[/\\]|[/\\]|[A-Za-z]:[\\/])/u.test(source.trim()) || source.trim() === "~";
 }
+
+export interface WebuiMarketplaceEntry {
+  readonly name: string;
+  readonly displayName?: string;
+  readonly description?: string;
+  readonly version?: string;
+  readonly capabilities?: {
+    readonly appCount?: number;
+    readonly mcpServerCount?: number;
+    readonly skillCount?: number;
+    readonly hookCount?: number;
+    readonly agentCount?: number;
+  };
+  readonly installExists?: boolean;
+  readonly enabled?: boolean;
+  readonly unavailableReason?: string;
+}
+
+export function readWebuiMarketplaceEntries(
+  result: unknown,
+): readonly WebuiMarketplaceEntry[] {
+  const list =
+    result && typeof result === "object"
+      ? (result as { plugins?: unknown }).plugins
+      : undefined;
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (item): item is WebuiMarketplaceEntry =>
+      !!item &&
+      typeof item === "object" &&
+      typeof (item as { name?: unknown }).name === "string",
+  );
+}
+
+export function describeMarketplaceEntryUnavailable(
+  reason: string | undefined,
+): string | undefined {
+  if (!reason) return undefined;
+  if (reason === "GIT_SOURCE_PENDING") {
+    return "该源来自 Git，当前版本仅支持目录市场源安装";
+  }
+  if (reason === "SOURCE_MISSING") return "市场源中找不到该插件的目录";
+  if (reason === "NOT_AVAILABLE") return "市场源声明该插件不可安装";
+  if (reason === "UNSUPPORTED_SOURCE") return "市场源条目使用了不支持的来源";
+  return "该条目当前不可安装";
+}

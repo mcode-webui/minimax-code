@@ -38,7 +38,11 @@ import type {
 } from "../contracts/plugin-actions.js";
 import { MiniAppAppsList } from "../../miniapp/ui/MiniAppAppsList.public.js";
 import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
-import { describeMarketplaceRemoveFailure } from "../projection/marketplace-sources.js";
+import {
+  describeMarketplaceRemoveFailure,
+  readWebuiMarketplaceEntries,
+  type WebuiMarketplaceEntry,
+} from "../projection/marketplace-sources.js";
 import { useWebuiMcpAuthController } from "../bindings/use-mcp-auth.js";
 import { McpAuthDialog } from "./McpAuthDialog.public.js";
 import { useWebuiMiniAppCatalogueSummary } from "../../miniapp/bindings/use-miniapp-catalogue.public.js";
@@ -94,6 +98,15 @@ export function PluginCatalogue({
   const [sources, setSources] = useState<readonly WebuiPluginMarketplaceSource[]>([]);
   const [sourcesBusy, setSourcesBusy] = useState(false);
   const [sourcesError, setSourcesError] = useState("");
+  const [browsing, setBrowsing] = useState<
+    | {
+        readonly name: string;
+        readonly rows: readonly WebuiMarketplaceEntry[];
+        readonly loading: boolean;
+        readonly error?: string;
+      }
+    | undefined
+  >();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const pluginPageRef = useRef<HTMLElement>(null);
@@ -356,6 +369,39 @@ export function PluginCatalogue({
       setSourcesError(sourcesFailure(cause));
     } finally {
       setSourcesBusy(false);
+    }
+  };
+  const browseSource = async (name: string): Promise<void> => {
+    setBrowsing({ name, rows: [], loading: true });
+    setSourcesError("");
+    try {
+      const result = await workflows?.listMarketplacePlugins({
+        marketplace: name,
+        limit: 100,
+      });
+      setBrowsing({ name, rows: readWebuiMarketplaceEntries(result), loading: false });
+    } catch (cause) {
+      setBrowsing({
+        name,
+        rows: [],
+        loading: false,
+        error: sourcesFailure(cause),
+      });
+    }
+  };
+  const installEntry = async (name: string): Promise<void> => {
+    if (!browsing) return;
+    const marketplace = browsing.name;
+    try {
+      await workflows?.installPlugin({ pluginName: name, marketplace });
+      await loadSources();
+      await browseSource(marketplace);
+    } catch (cause) {
+      setBrowsing({
+        ...browsing,
+        loading: false,
+        error: sourcesFailure(cause),
+      });
     }
   };
   const setSourceAutoUpdate = (name: string, autoUpdate: boolean): Promise<void> =>
@@ -881,7 +927,16 @@ export function PluginCatalogue({
         onRefresh={refreshSources}
         onRemove={removeSource}
         onSetAutoUpdate={setSourceAutoUpdate}
-        onClose={() => setSourcesOpen(false)}
+        onBrowse={(name) => {
+          void browseSource(name);
+        }}
+        browsing={browsing}
+        onCloseBrowse={() => setBrowsing(undefined)}
+        onInstallEntry={installEntry}
+        onClose={() => {
+          setBrowsing(undefined);
+          setSourcesOpen(false);
+        }}
       />
       </PluginPageLayout>
     </WebuiPage>

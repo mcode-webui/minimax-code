@@ -6,7 +6,11 @@ import { WebuiField, WebuiTextInput } from "../../../ui/field.js";
 import { FeedbackBusy, FeedbackEmpty } from "../../../ui/feedback.js";
 import { ToggleSwitch } from "../../../ui/ToggleSwitch.js";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
-import { isDirectoryMarketplaceSource } from "../projection/marketplace-sources.js";
+import {
+  describeMarketplaceEntryUnavailable,
+  isDirectoryMarketplaceSource,
+  type WebuiMarketplaceEntry,
+} from "../projection/marketplace-sources.js";
 
 /** One added marketplace, as the runtime's list answer carries it. */
 export interface WebuiPluginMarketplaceSource {
@@ -90,6 +94,10 @@ export function PluginMarketplaceSourcesDialog({
   onRefresh,
   onRemove,
   onSetAutoUpdate,
+  onBrowse,
+  browsing,
+  onCloseBrowse,
+  onInstallEntry,
   onClose,
 }: {
   readonly open: boolean;
@@ -100,6 +108,17 @@ export function PluginMarketplaceSourcesDialog({
   readonly onRefresh: (name?: string) => Promise<void>;
   readonly onRemove: (name: string) => Promise<void>;
   readonly onSetAutoUpdate: (name: string, autoUpdate: boolean) => Promise<void>;
+  readonly browsing?:
+    | {
+        readonly name: string;
+        readonly rows: readonly WebuiMarketplaceEntry[];
+        readonly loading: boolean;
+        readonly error?: string;
+      }
+    | undefined;
+  readonly onBrowse: (name: string) => void;
+  readonly onCloseBrowse: () => void;
+  readonly onInstallEntry: (name: string) => Promise<void>;
   readonly onClose: () => void;
 }): ReactElement {
   const { dom } = useWebuiBrowserCapabilities();
@@ -159,6 +178,65 @@ export function PluginMarketplaceSourcesDialog({
         </>
       }
     >
+      {browsing ? (
+        <div className="webui-plugin-import-body">
+          <div className="webui-plugin-source-browse-head">
+            <WebuiButton
+              variant="quiet-secondary"
+              size="compact"
+              onClick={onCloseBrowse}
+            >
+              ‹ {browsing.name}
+            </WebuiButton>
+            <span>市场源中的插件</span>
+          </div>
+          {browsing.error ? (
+            <p className="webui-plugin-import-error">{browsing.error}</p>
+          ) : null}
+          {browsing.loading ? <FeedbackBusy label="正在读取插件条目" /> : null}
+          {!browsing.loading && browsing.rows.length === 0 ? (
+            <FeedbackEmpty title="这个市场源没有插件" description="刷新市场源后再看。" />
+          ) : null}
+          {browsing.rows.length > 0 ? (
+            <ul className="webui-plugin-sources">
+              {browsing.rows.map((entry) => {
+                const unavailable = describeMarketplaceEntryUnavailable(
+                  entry.unavailableReason,
+                );
+                const counts = entry.capabilities;
+                return (
+                  <li key={entry.name} className="webui-plugin-source-row">
+                    <div className="webui-plugin-source-copy">
+                      <strong>{entry.displayName || entry.name}</strong>
+                      <span>{entry.description || entry.version || ""}</span>
+                      <span>
+                        技能 {counts?.skillCount ?? 0} · MCP {counts?.mcpServerCount ?? 0} ·
+                        应用 {counts?.appCount ?? 0} · Agent {counts?.agentCount ?? 0}
+                      </span>
+                      {entry.installExists ? <span>已安装</span> : null}
+                      {unavailable ? (
+                        <span className="webui-plugin-source-error">{unavailable}</span>
+                      ) : null}
+                    </div>
+                    <div className="webui-plugin-source-actions">
+                      <WebuiButton
+                        variant="secondary"
+                        size="compact"
+                        disabled={entry.installExists === true || Boolean(unavailable) || browsing.loading}
+                        onClick={() => {
+                          void onInstallEntry(entry.name);
+                        }}
+                      >
+                        {entry.installExists ? "已安装" : "安装"}
+                      </WebuiButton>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+        </div>
+      ) : (
       <div className="webui-plugin-import-body">
         <WebuiField
           className="wide"
@@ -248,6 +326,14 @@ export function PluginMarketplaceSourcesDialog({
                         }}
                       />
                     ) : null}
+                    <WebuiButton
+                      variant="secondary"
+                      size="compact"
+                      disabled={busy}
+                      onClick={() => onBrowse(item.name)}
+                    >
+                      查看插件
+                    </WebuiButton>
                     <WebuiIconButton
                       label={`刷新 ${item.name}`}
                       disabled={busy}
@@ -300,6 +386,7 @@ export function PluginMarketplaceSourcesDialog({
           </ul>
         ) : null}
       </div>
+      )}
     </WebuiDialog>
   );
 }

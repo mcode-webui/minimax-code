@@ -93,6 +93,7 @@ export interface WebuiPluginActionInputs {
     readonly offset?: number;
     readonly keyword?: string;
     readonly source?: number;
+    readonly marketplace?: string;
     readonly category?: number;
     readonly skillLimit?: number;
   };
@@ -103,10 +104,26 @@ export interface WebuiPluginActionInputs {
   };
   previewGithubPlugin: { readonly url: string };
   importGithubPlugin: { readonly source: WebuiPluginGithubSource };
-  installPlugin: { readonly pluginName: string; readonly source?: number };
-  uninstallPlugin: { readonly pluginName: string; readonly source?: number };
-  enablePlugin: { readonly pluginName: string; readonly source?: number };
-  disablePlugin: { readonly pluginName: string; readonly source?: number };
+  installPlugin: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  };
+  uninstallPlugin: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  };
+  enablePlugin: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  };
+  disablePlugin: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  };
   refreshPlugins: undefined;
   listEnabledPlugins: undefined;
   listPluginMarketplaces: undefined;

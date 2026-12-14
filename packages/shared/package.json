@@ -354,6 +354,10 @@
     "./miniapp-launchpad": {
       "types": "./src/miniapp-launchpad.ts",
       "import": "./dist/miniapp-launchpad.js"
+    },
+    "./miniapp-speech": {
+      "types": "./src/miniapp-speech.ts",
+      "import": "./dist/miniapp-speech.js"
     }
   },
   "types": "./src/index.ts",
@@ -529,6 +533,9 @@
       ],
       "miniapp-launchpad": [
         "src/miniapp-launchpad.ts"
+      ],
+      "miniapp-speech": [
+        "src/miniapp-speech.ts"
       ]
     }
   },

@@ -484,6 +484,9 @@
       "@mavis/shared/miniapp-launchpad": [
         "./packages/shared/src/miniapp-launchpad.ts"
       ],
+      "@mavis/shared/miniapp-speech": [
+        "./packages/shared/src/miniapp-speech.ts"
+      ],
       "@mavis/shared/miniapp-suggestion": [
         "./packages/shared/src/miniapp-suggestion.ts"
       ],

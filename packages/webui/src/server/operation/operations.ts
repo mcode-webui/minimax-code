@@ -59,6 +59,7 @@ export {
   watchSshTerminalOperation,
   writeSshTerminalOperation,
 } from "./ssh.js";
+export { listMiniAppLaunchpadOperation } from "./miniapp-launchpad.js";
 export {
   listMiniAppsOperation,
   openMiniAppOperation,
@@ -81,6 +82,7 @@ import {
 } from "./bind-handlers.js";
 import { createWorkspaceHandlerEntries } from "./handlers/workspace.js";
 import { createMiniAppHandlerEntries } from "./handlers/miniapp.js";
+import { createMiniAppLaunchpadHandlerEntries } from "./handlers/miniapp-launchpad.js";
 import { createMiniAppAgentHandlerEntries } from "./handlers/miniapp-agent.js";
 import { createMiniAppAgentConnections } from "../miniapp/agent-connections.js";
 import { createMiniAppAgentPanels } from "../miniapp/agent-panels.js";
@@ -177,6 +179,7 @@ export function createOperationRegistry(
     ...createSshHandlerEntries(port),
     ...createRemoteControlHandlerEntries(port),
     ...createMessageHandlerEntries(port),
+    ...createMiniAppLaunchpadHandlerEntries(port),
     ...createMiniAppHandlerEntries(port, {
       ...(miniAppProxies ? { proxies: miniAppProxies } : {}),
       ...(miniAppPresenter ? { presenter: miniAppPresenter } : {}),

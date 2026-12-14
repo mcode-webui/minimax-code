@@ -286,6 +286,17 @@ export class CliService {
     return { sessionId, workspaceRoot };
   }
 
+  /**
+   * The Launchpad's creation records for the signed-in account.
+   *
+   * A read only: creation itself is an ordinary Session, so this surface never
+   * starts one. A host that composes no Launchpad refuses, like the other
+   * optional cells.
+   */
+  listMiniAppLaunchpad() {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").list();
+  }
+
   /** The Mini App listing the catalogue and the picker both read. */
   listMiniApps() {
     return this.requireCapability("miniApps", "Mini App").list();

@@ -51,6 +51,7 @@ import type {
 } from "@mavis/config";
 import {
   currentBetaResolutionContext,
+  getRuntimeBuildEnv,
   getRuntimeRegion,
   isLocalSourceProvenanceEnabled,
   resolveBetaFeature,
@@ -102,6 +103,7 @@ import {
   createRuntimeServicesLifecycle,
   createRuntimeSkillApplication,
   initializeApplications,
+  MiniAppLaunchpadApplication,
   ModelProviderApplication,
   type ForkWorktreePort,
   type GoalSubagentVerifierRuntime,
@@ -199,6 +201,7 @@ import {
   type McpSettingsService,
 } from "./service/mcp/index.js";
 import { createMiniAppToolRulePort } from "./service/miniapp/tool-rules.js";
+import { initializeMiniAppLaunchpad } from "./service/miniapp-launchpad/index.js";
 import {
   composeMiniAppRuntimeCapability,
   createDeferredRuntimeOwnersLifecycle,
@@ -520,6 +523,8 @@ interface InitializedRuntimeServiceOwners {
   readonly miniAppComposition: RuntimeMiniAppComposition;
   /** Mini App Agent admission; absent when the Mini App service is off for this owner. */
   readonly miniAppAgent: BindableMiniAppAgentGateway | undefined;
+  /** The Launchpad's records; always composed, independent of the Mini App runtime. */
+  readonly miniAppLaunchpad: MiniAppLaunchpadApplication;
   readonly mcp: InitializedMcpService;
   readonly agentApplication: AgentApplication;
   readonly runtimeConversation: RuntimeConversation;
@@ -711,6 +716,7 @@ export async function createRuntimeServices(
     miniAppApprovals: owners.miniAppComposition.services.miniAppToolApprovals,
     // The composed facade carries the client-facing agent operations, never the gateway itself.
     miniAppAgent: owners.miniAppAgent,
+    miniAppLaunchpad: owners.miniAppLaunchpad,
     planEntryEnabled,
     sessionReports: sessionSystem.reporting,
     instructions: {
@@ -958,6 +964,15 @@ async function initializeRuntimeServiceOwners(
       input.turnCapabilities,
       (pluginName) => turnSystem?.pluginHooks?.deactivatePlugin(pluginName),
     );
+    // The Launchpad's records are partitioned by account and deployment, like
+    // Plugin state; the account is read per request because sign-in can change.
+    const miniAppLaunchpad = new MiniAppLaunchpadApplication(
+      initializeMiniAppLaunchpad(
+        input.options.db,
+        `${getRuntimeRegion()}-${getRuntimeBuildEnv()}`,
+      ),
+      () => input.options.compatibility.plugin.authContextGetter?.()?.realUserID,
+    );
     const pluginHooks = createRuntimePluginHookConfig(input, plugin, () => turnSystem);
     if (plugin.mcpAuthPort) mcp.bindPluginAuthPort(plugin.mcpAuthPort);
     bindTaskAgentBindingCapture(input as any, { plugin, mcp }, pluginLogger);
@@ -1115,6 +1130,7 @@ async function initializeRuntimeServiceOwners(
       plugin,
       miniAppComposition,
       miniAppAgent,
+      miniAppLaunchpad,
       mcp,
       agentApplication: sessionApplications.agentApplication,
       runtimeConversation: sessionApplications.runtimeConversation,

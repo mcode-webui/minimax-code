@@ -42,6 +42,8 @@ export function composeProcessLocalApplication(input: {
   /** The prompts a page's `ask` is waiting on. */
   readonly miniAppApprovals?: ProcessLocalMiniAppArgs[3];
   readonly miniAppAgent?: ProcessLocalMiniAppAgentGateway;
+  /** The Launchpad's read surface, when the host composes one. */
+  readonly miniAppLaunchpad?: ProcessLocalApplicationOptions['miniAppLaunchpad'];
   readonly planEntryEnabled: () => boolean;
   readonly sessionReports?: ProcessLocalApplicationOptions['sessionReports'];
   readonly instructions?: ProcessLocalApplicationOptions['instructions'];
@@ -72,6 +74,7 @@ export function composeProcessLocalApplication(input: {
       input.miniAppTools,
       input.miniAppApprovals,
     ),
+    ...(input.miniAppLaunchpad ? { miniAppLaunchpad: input.miniAppLaunchpad } : {}),
     workspace: {
       ...(input.compatibility.peripherals.workspace ?? {}),
       git: {

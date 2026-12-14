@@ -178,6 +178,8 @@ export const SET_PTC_SWITCH_OPERATION_NAME = "setPtcSwitch" as const;
 // its lifetime is the standalone document's, not one round trip's (ADR 0020:
 // the lease is released when that client's socket closes).
 export const LIST_MINI_APPS_OPERATION_NAME = "listMiniApps" as const;
+/** The Launchpad's creation records for the signed-in account. */
+export const LIST_MINI_APP_LAUNCHPAD_OPERATION_NAME = "listMiniAppLaunchpad" as const;
 export const OPEN_MINI_APP_OPERATION_NAME = "openMiniApp" as const;
 export const STOP_MINI_APP_OPERATION_NAME = "stopMiniApp" as const;
 /** Restarts one Mini App in place; the server re-opens its proxy for the new generation. */
@@ -490,6 +492,7 @@ import type {
   WebuiMiniAppPresentationState,
   WebuiMiniAppView,
 } from "./contracts/miniapp.js";
+import type { WebuiMiniAppLaunchpadState } from "./contracts/miniapp-launchpad.js";
 import type {
   WebuiMiniAppAgentCallRequest,
   WebuiMiniAppAgentCallResponse,
@@ -981,6 +984,8 @@ export interface OperationSpec {
    * `WebuiMiniAppList`.
    */
   listMiniApps: { request: undefined; response: WebuiMiniAppCatalogue };
+  /** The Launchpad list read; the account is the server's, so no body travels. */
+  listMiniAppLaunchpad: { request: undefined; response: WebuiMiniAppLaunchpadState };
   /**
    * Starts one Mini App and names where to frame it.
    *

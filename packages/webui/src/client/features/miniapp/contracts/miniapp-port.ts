@@ -24,6 +24,7 @@ import type {
   WebuiMiniAppPresentationIntent,
   WebuiMiniAppView,
 } from "../../../../shared/contracts/miniapp.js";
+import type { WebuiMiniAppLaunchpadState } from "../../../../shared/contracts/miniapp-launchpad.js";
 import type {
   WebuiMiniAppAgentCallRequest,
   WebuiMiniAppAgentCallResponse,
@@ -53,6 +54,13 @@ export interface MiniAppPort {
    * row says about presentation is not something the runtime knows.
    */
   readonly listMiniApps?: () => Promise<WebuiMiniAppCatalogue>;
+  /**
+   * The Launchpad's creation records for the signed-in account.
+   *
+   * A read only: creation runs as a Session, and this client cannot start one
+   * from here. Absent means the host composes no Launchpad.
+   */
+  readonly listMiniAppLaunchpad?: () => Promise<WebuiMiniAppLaunchpadState>;
   /**
    * One package's declared Mini App permissions with the stored switches.
    *

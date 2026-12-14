@@ -643,6 +643,14 @@ export interface WebuiRuntimeCliService {
    */
   listMiniApps?(): Promise<HostResult<"listMiniApps">>;
   /**
+   * The Launchpad's creation records.
+   *
+   * Optional like the other cells: a host whose runtime composes no Launchpad
+   * answers `capability_unavailable`, not an empty history. The result is the
+   * runtime's own response shape; the adapter converts it into the wire DTO.
+   */
+  listMiniAppLaunchpad?(): Promise<HostResult<"listMiniAppLaunchpad">>;
+  /**
    * The installed set, including a Mini App the person disabled.
    *
    * Optional: a host whose runtime predates the installed read answers only

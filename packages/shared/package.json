@@ -350,6 +350,10 @@
     "./goal-verifier-purpose": {
       "types": "./src/goal-verifier-purpose.ts",
       "import": "./dist/goal-verifier-purpose.js"
+    },
+    "./miniapp-launchpad": {
+      "types": "./src/miniapp-launchpad.ts",
+      "import": "./dist/miniapp-launchpad.js"
     }
   },
   "types": "./src/index.ts",
@@ -522,6 +526,9 @@
       ],
       "nested-runtime-guard": [
         "src/nested-runtime-guard.ts"
+      ],
+      "miniapp-launchpad": [
+        "src/miniapp-launchpad.ts"
       ]
     }
   },

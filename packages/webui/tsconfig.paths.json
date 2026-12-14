@@ -480,6 +480,9 @@
       "@mavis/shared/metrics-proxy": [
         "./packages/shared/src/metrics-proxy.ts"
       ],
+      "@mavis/shared/miniapp-launchpad": [
+        "./packages/shared/src/miniapp-launchpad.ts"
+      ],
       "@mavis/shared/miniapp-suggestion": [
         "./packages/shared/src/miniapp-suggestion.ts"
       ],

@@ -180,6 +180,7 @@ import type {
   WebuiMiniAppPermissionList,
   WebuiMiniAppSummary,
 } from "../shared/contracts/miniapp.js";
+import type { WebuiMiniAppLaunchpadState } from "../shared/contracts/miniapp-launchpad.js";
 import type {
   WebuiMiniAppToolApprovalAnswer,
   WebuiMiniAppToolApprovalFrame,
@@ -675,6 +676,14 @@ export interface WebuiHarnessPort {
    * than reporting "no Mini Apps installed".
    */
   listMiniApps?(): Promise<WebuiMiniAppList>;
+  /**
+   * The Launchpad's creation records.
+   *
+   * Separate from the Mini App cell: a host can serve Mini Apps while its
+   * Launchpad is absent, and only this operation refuses then. The account is the
+   * runtime's signed-in one; the client never names it.
+   */
+  listMiniAppLaunchpad?(): Promise<WebuiMiniAppLaunchpadState>;
   /**
    * Starts one Mini App and hands back its launch coordinates.
    *

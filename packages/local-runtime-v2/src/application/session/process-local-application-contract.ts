@@ -1,3 +1,5 @@
+import type { MiniAppLaunchpadResponse } from '@mavis/shared/miniapp-launchpad';
+
 import type {
   GlobalEvent,
   GlobalThreadGoal,
@@ -298,6 +300,15 @@ export interface LocalRuntimeApplication {
       readonly pluginId: string;
       readonly signal?: AbortSignal;
     }): Promise<void>;
+  };
+  /**
+   * The Launchpad's creation records.
+   *
+   * Optional: a host that composes no Launchpad has no records to list, and the
+   * WebUI operation refuses rather than answering an empty history.
+   */
+  readonly miniAppLaunchpad?: {
+    list(): Promise<MiniAppLaunchpadResponse>;
   };
   /**
    * Page-path entry for the Mini App Agent API. The Host resolves `caller` from the tab that sent

@@ -24,6 +24,7 @@ import { createHarnessPortFromHost } from "../../src/runtime/harness/adapter.js"
 import { MINIAPP_CAPABILITY_ABSENT } from "../../src/runtime/port.js";
 import type { WebuiOperationPort } from "../../src/server/operation/bind-handlers.js";
 import { createMiniAppHandlerEntries } from "../../src/server/operation/handlers/miniapp.js";
+import { createMiniAppLaunchpadHandlerEntries } from "../../src/server/operation/handlers/miniapp-launchpad.js";
 import {
   callMiniAppToolOperation,
   listMiniAppsOperation,
@@ -152,6 +153,19 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
     },
     async stopMiniApp(request: { pluginId: string }) {
       stopped.push(request.pluginId);
+    },
+    async listMiniAppLaunchpad() {
+      return {
+        creations: [
+          {
+            id: "creation-1",
+            pluginId: "fixture.miniapp",
+            title: "Fixture creation",
+            status: "building",
+            createdAt: 1_000,
+          },
+        ],
+      };
     },
     async restartMiniApp(request: { pluginId: string }) {
       restarted.push(request.pluginId);
@@ -719,6 +733,50 @@ describe("restartMiniApp / updateMiniApp", () => {
   });
 });
 
+describe("listMiniAppLaunchpad", () => {
+  function createLaunchpadHandlers(port: WebuiOperationPort) {
+    const entries = createMiniAppLaunchpadHandlerEntries(port);
+    return async (name: string, body: unknown) => {
+      const entry = entries.get(name);
+      if (!entry) throw new Error(`no Launchpad handler for ${name}`);
+      const validated = entry.operation.validate(body);
+      if (!validated.ok) throw new Error(`rejected: ${validated.message}`);
+      return bodyOf(await entry.handle({ requestId: `request-${name}` }, validated.body));
+    };
+  }
+
+  it("answers the account's records and takes no body", async () => {
+    const { port } = createFacade();
+    const handle = createLaunchpadHandlers(port);
+
+    await expect(handle("listMiniAppLaunchpad", undefined)).resolves.toEqual({
+      creations: [
+        {
+          id: "creation-1",
+          pluginId: "fixture.miniapp",
+          title: "Fixture creation",
+          status: "building",
+          createdAt: 1_000,
+        },
+      ],
+    });
+    await expect(handle("listMiniAppLaunchpad", {})).rejects.toThrow(
+      "rejected: listMiniAppLaunchpad does not accept a body",
+    );
+  });
+
+  it("refuses when the host composes no Launchpad", async () => {
+    const handle = createLaunchpadHandlers({} as WebuiOperationPort);
+
+    const failure = await handle("listMiniAppLaunchpad", undefined).catch(
+      (error: unknown) => error,
+    );
+    expect((failure as { readonly code?: unknown }).code).toBe(
+      WebuiErrorCode.capabilityUnavailable,
+    );
+  });
+});
+
 describe("the runtime adapter behind the port", () => {
   const runtimeSummary = {
     pluginId: "fixture.miniapp",
@@ -751,6 +809,26 @@ describe("the runtime adapter behind the port", () => {
         },
         stopMiniApp: async (request: { pluginId: string }) => {
           calls.push(`stopMiniApp:${request.pluginId}`);
+        },
+        listMiniAppLaunchpad: async () => {
+          calls.push("listMiniAppLaunchpad");
+          return {
+            ok: true,
+            state: {
+              creations: [
+                {
+                  id: "creation-1",
+                  pluginId: "fixture.miniapp",
+                  title: "Fixture creation",
+                  status: "building",
+                  createdAt: 1_000,
+                  // Detail-only fields must not survive the wire conversion.
+                  requirements: "private requirements body",
+                  workspaceDir: "/private/workspace",
+                },
+              ],
+            },
+          };
         },
       } as never,
     };
@@ -801,6 +879,26 @@ describe("the runtime adapter behind the port", () => {
 
     await expect(port.stopMiniApp!({ pluginId: "fixture.miniapp" })).resolves.toBeUndefined();
     expect(calls).toEqual(["stopMiniApp:fixture.miniapp"]);
+  });
+
+  it("publishes Launchpad rows without the detail fields", async () => {
+    const { port, calls } = scriptedHost();
+
+    const state = await port.listMiniAppLaunchpad!();
+
+    expect(calls).toEqual(["listMiniAppLaunchpad"]);
+    expect(state).toEqual({
+      creations: [
+        {
+          id: "creation-1",
+          pluginId: "fixture.miniapp",
+          title: "Fixture creation",
+          status: "building",
+          createdAt: 1_000,
+        },
+      ],
+    });
+    expect(JSON.stringify(state)).not.toContain("private");
   });
 
   it("refuses when the runtime's facade has no Mini App cell", async () => {

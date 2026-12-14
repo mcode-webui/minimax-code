@@ -2,7 +2,7 @@
   "baseline": "f00b1268c28ad15054a8882620c3fb08beb86d58",
   "sourceSha256": "46b86b658adc1611f3531d8dc9844612f7e9ee3de0eec4a532aeec44b5de0a12",
   "nativeDesignDelta": "Adds the native Design feature across its existing application, binding, contract, projection and UI roles, with runtime-owned storage and execution, server adapters, and shared DTOs. Layer rules, role rules and the frozen direction matrix are unchanged.",
-  "declaredDelta": "Public marker preserves the original layer and adds only the published- role prefix; publication legality has separate positive/negative fixtures. Post-baseline additions: platform/native-directory-picker remains infrastructure, server/http/native-directory remains outside the client, conversation/pagination remains a mechanism, platform/transport-origin remains infrastructure, runtime/ssh/authentication remains outside the client, bindings/use-webui-shutdown remains a binding, platform/webui-shutdown remains infrastructure, server/http/shutdown remains outside the client, and client/styles/brand-font remains a stylesheet.",
+  "declaredDelta": "Public marker preserves the original layer and adds only the published- role prefix; publication legality has separate positive/negative fixtures. The Launchpad read adds four outside files (runtime harness, server operation, its handler, shared DTO) that import across no new layer edge. Post-baseline additions: platform/native-directory-picker remains infrastructure, server/http/native-directory remains outside the client, conversation/pagination remains a mechanism, platform/transport-origin remains infrastructure, runtime/ssh/authentication remains outside the client, bindings/use-webui-shutdown remains a binding, platform/webui-shutdown remains infrastructure, server/http/shutdown remains outside the client, and client/styles/brand-font remains a stylesheet.",
   "cases": [
     { "path": "client/features/design/application/design-owner.ts", "layers": ["application"], "role": "feature-application", "business": "design", "home": "target" },
     { "path": "client/features/design/bindings/use-design.ts", "layers": ["bindings"], "role": "feature-bindings", "business": "design", "home": "target" },
@@ -6515,7 +6515,11 @@
     { "path": "runtime/design/export.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
     { "path": "runtime/design/posters.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
     { "path": "runtime/design/voices.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/remote-control/bridge/session-history-bounds.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" }
+    { "path": "runtime/remote-control/bridge/session-history-bounds.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
+    { "path": "runtime/harness/miniapp-launchpad.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
+    { "path": "server/operation/handlers/miniapp-launchpad.ts", "layers": ["server"], "role": "outside", "business": null, "home": "outside" },
+    { "path": "server/operation/miniapp-launchpad.ts", "layers": ["server"], "role": "outside", "business": null, "home": "outside" },
+    { "path": "shared/contracts/miniapp-launchpad.ts", "layers": ["shared"], "role": "outside", "business": null, "home": "outside" }
   ],
   "directions": [
     {

@@ -264,6 +264,13 @@ class MarketplaceService implements PluginMarketplaceService {
     this.assertUsable();
     return this.exclusive(async () => {
       const { record, entry } = await this.requireEntry(id);
+      if (entry.unavailableReason) {
+        throw marketplaceError(
+          MarketplaceErrorCode.ENTRY_UNAVAILABLE,
+          'Marketplace entry is not available',
+          entry.unavailableReason,
+        );
+      }
       if (entry.source.kind === 'git') {
         let materialized: GitMaterializedEntry;
         try {
@@ -319,11 +326,25 @@ class MarketplaceService implements PluginMarketplaceService {
       );
       if (!installed) throw new PluginSystemError('PLUGIN_NOT_FOUND', 'Plugin is not installed');
       const { record, entry } = await this.requireEntry(id);
-      if (record.source.kind === 'directory' || entry.source.kind !== 'git') {
+      if (entry.source.kind !== 'git' && entry.source.kind !== 'relative') {
         throw marketplaceError(
           MarketplaceErrorCode.UPDATE_UNSUPPORTED,
-          'Folder marketplaces load in place and are not upgraded',
+          'Marketplace entry source cannot be refreshed',
         );
+      }
+      if (entry.source.kind === 'relative') {
+        // Installed entries are owned copies, so a folder entry is refreshed by
+        // copying its current source tree again; nothing is linked in place.
+        const root = this.registry.rootOf(record);
+        const sourceRoot = root ? await resolveEntryRoot(root, entry) : undefined;
+        if (!sourceRoot) {
+          throw marketplaceError(
+            MarketplaceErrorCode.ENTRY_UNAVAILABLE,
+            'Marketplace entry directory is missing',
+            'SOURCE_MISSING',
+          );
+        }
+        return this.options.installer.update({ id, sourceRoot });
       }
       let materialized: GitMaterializedEntry;
       try {
@@ -379,11 +400,7 @@ class MarketplaceService implements PluginMarketplaceService {
       ...(installed?.version && entry.version && installed.version !== entry.version
         ? { updateAvailable: true }
         : {}),
-      ...(entry.unavailableReason
-        ? { unavailableReason: entry.unavailableReason }
-        : entry.source.kind !== 'relative'
-          ? { unavailableReason: 'GIT_SOURCE_PENDING' }
-          : {}),
+      ...(entry.unavailableReason ? { unavailableReason: entry.unavailableReason } : {}),
     };
   }
 
@@ -604,7 +621,7 @@ function capabilityCounts(entry: CatalogEntry): MarketplaceEntryView['capabiliti
     return Array.isArray(value) ? value.length : 0;
   };
   return {
-    appCount: 0,
+    appCount: list('apps'),
     mcpServerCount: list('mcpServers'),
     skillCount: list('skills'),
     hookCount: list('hooks'),

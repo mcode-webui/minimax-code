@@ -326,7 +326,7 @@ export function PluginMarketplaceSourcesDialog({
                     <span>
                       插件 {item.pluginCount ?? 0} · 已安装 {installed} · {syncText(item)}
                     </span>
-                    {isGit ? null : <span>目录源就地读取，不参与升级。</span>}
+                    {isGit ? null : <span>目录源安装后会复制到本机，可直接从源目录更新。</span>}
                     {errorText ? <span className="webui-plugin-source-error">{errorText}</span> : null}
                   </div>
                   <div className="webui-plugin-source-actions">

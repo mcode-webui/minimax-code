@@ -38,6 +38,7 @@ import type {
 } from "../contracts/plugin-actions.js";
 import { MiniAppAppsList } from "../../miniapp/ui/MiniAppAppsList.public.js";
 import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
+import { webuiPluginFailureTextFrom } from "../../../projection/common/plugin-failure-text.js";
 import {
   describeMarketplaceRemoveFailure,
   readWebuiMarketplaceEntries,
@@ -310,8 +311,7 @@ export function PluginCatalogue({
       return mutate(intent);
     return undefined;
   };
-  const sourcesFailure = (cause: unknown): string =>
-    cause instanceof Error ? cause.message : String(cause);
+  const sourcesFailure = (cause: unknown): string => webuiPluginFailureTextFrom(cause);
   const loadSources = async (): Promise<void> => {
     if (!workflows) {
       setSourcesError("Plugin management is not connected to the runtime");
@@ -375,11 +375,24 @@ export function PluginCatalogue({
     setBrowsing({ name, rows: [], loading: true });
     setSourcesError("");
     try {
-      const result = await workflows?.listMarketplacePlugins({
-        marketplace: name,
-        limit: 100,
-      });
-      setBrowsing({ name, rows: readWebuiMarketplaceEntries(result), loading: false });
+      const rows: WebuiMarketplaceEntry[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 20; page += 1) {
+        const result = await workflows?.listMarketplacePlugins({
+          marketplace: name,
+          limit: 100,
+          ...(cursor ? { cursor } : {}),
+        });
+        rows.push(...readWebuiMarketplaceEntries(result));
+        const answer = (result ?? {}) as {
+          readonly hasMore?: unknown;
+          readonly nextCursor?: unknown;
+        };
+        const next = typeof answer.nextCursor === "string" ? answer.nextCursor : undefined;
+        if (answer.hasMore !== true || !next || next === cursor) break;
+        cursor = next;
+      }
+      setBrowsing({ name, rows, loading: false });
     } catch (cause) {
       setBrowsing({
         name,
@@ -392,6 +405,7 @@ export function PluginCatalogue({
   const updateEntry = async (name: string): Promise<void> => {
     if (!browsing) return;
     const marketplace = browsing.name;
+    setBrowsing({ ...browsing, loading: true });
     try {
       await workflows?.updatePlugin({ pluginName: name, marketplace });
       await loadSources();
@@ -407,6 +421,7 @@ export function PluginCatalogue({
   const installEntry = async (name: string): Promise<void> => {
     if (!browsing) return;
     const marketplace = browsing.name;
+    setBrowsing({ ...browsing, loading: true });
     try {
       await workflows?.installPlugin({ pluginName: name, marketplace });
       await loadSources();

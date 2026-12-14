@@ -258,10 +258,30 @@ export const WEBUI_PLUGIN_NOT_CONNECTED =
  * whatever the runtime happens to send back.
  */
 export type WebuiPluginIntent =
-  | { readonly kind: "installPlugin"; readonly pluginName: string; readonly source?: number }
-  | { readonly kind: "uninstallPlugin"; readonly pluginName: string; readonly source?: number }
-  | { readonly kind: "enablePlugin"; readonly pluginName: string; readonly source?: number }
-  | { readonly kind: "disablePlugin"; readonly pluginName: string; readonly source?: number }
+  | {
+      readonly kind: "installPlugin";
+      readonly pluginName: string;
+      readonly source?: number;
+      readonly marketplace?: string;
+    }
+  | {
+      readonly kind: "uninstallPlugin";
+      readonly pluginName: string;
+      readonly source?: number;
+      readonly marketplace?: string;
+    }
+  | {
+      readonly kind: "enablePlugin";
+      readonly pluginName: string;
+      readonly source?: number;
+      readonly marketplace?: string;
+    }
+  | {
+      readonly kind: "disablePlugin";
+      readonly pluginName: string;
+      readonly source?: number;
+      readonly marketplace?: string;
+    }
   | { readonly kind: "importGithubPlugin"; readonly source: WebuiPluginGithubSource }
   | {
       readonly kind: "installSkill";

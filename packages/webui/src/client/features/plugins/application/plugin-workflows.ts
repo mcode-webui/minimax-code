@@ -220,21 +220,25 @@ function runWebuiPluginIntent(
       return workflows.installPlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "uninstallPlugin":
       return workflows.uninstallPlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "enablePlugin":
       return workflows.enablePlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "disablePlugin":
       return workflows.disablePlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "importGithubPlugin":
       return workflows.importGithubPlugin({ source: intent.source });

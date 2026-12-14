@@ -1,6 +1,6 @@
 import type { McpAuthRequiredError } from '@mavis/mcp';
 import type { PluginId } from '@mavis/shared';
-import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import type {
@@ -21,6 +21,10 @@ import {
   assertInstallablePluginId,
   installDirectoryName,
 } from './plugin/local/install-directory.js';
+import {
+  copyMarketplacePackage,
+  validateMarketplacePackage,
+} from './plugin/marketplace/package-copy.js';
 import { readImportedPluginPackage } from './plugin/package/package-readers.js';
 import { PluginSystemMetrics } from './metrics.js';
 import { PluginCapabilityGenerationRegistry } from './mcp/generation-registry.js';
@@ -583,11 +587,9 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
       let accepted: Awaited<ReturnType<typeof this.packageStorage.acceptImportedLocalRoot>> | undefined;
       let stagedOld: Awaited<ReturnType<typeof this.packageStorage.stageAcceptedLocalRoot>> | undefined;
       try {
-        await cp(input.sourceRoot, packageRoot, {
-          recursive: true,
-          dereference: true,
-          filter: (source) => path.basename(source) !== '.git',
-        });
+        const policy = plugin.manifestKind === 'MINIMAX' ? 'minimax-portable' : 'agent-plugin';
+        await validateMarketplacePackage(input.sourceRoot, policy);
+        await copyMarketplacePackage(input.sourceRoot, packageRoot);
         const priorEnabled = this.options.repository.isLocalPluginEnabled(target.rootPath);
         stagedOld = await this.packageStorage.stageAcceptedLocalRoot(target.rootPath);
         accepted = await this.packageStorage.acceptImportedLocalRoot(
@@ -612,8 +614,20 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
         this.marketplacePreview.invalidate();
         return { id, rootPath: accepted.rootPath, enabled: priorEnabled };
       } catch (error) {
-        await ignoreFailure(accepted?.restore());
-        await ignoreFailure(stagedOld?.restore());
+        let restoreFailed = false;
+        try {
+          await accepted?.restore();
+        } catch {
+          restoreFailed = true;
+        }
+        try {
+          await stagedOld?.restore();
+        } catch {
+          restoreFailed = true;
+        }
+        if (restoreFailed && accepted) {
+          await rm(accepted.rootPath, { recursive: true, force: true }).catch(() => undefined);
+        }
         throw error;
       } finally {
         await rm(staging, { recursive: true, force: true });
@@ -678,11 +692,9 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
       const staging = await mkdtemp(path.join(stagingParent, 'market-install-'));
       const packageRoot = path.join(staging, 'package');
       try {
-        await cp(input.sourceRoot, packageRoot, {
-          recursive: true,
-          dereference: true,
-          filter: (source) => path.basename(source) !== '.git',
-        });
+        const policy = plugin.manifestKind === 'MINIMAX' ? 'minimax-portable' : 'agent-plugin';
+        await validateMarketplacePackage(input.sourceRoot, policy);
+        await copyMarketplacePackage(input.sourceRoot, packageRoot);
         const accepted = await this.packageStorage.acceptImportedLocalRoot(
           packageRoot,
           installDirectoryName(id),
@@ -709,7 +721,13 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
           this.marketplacePreview.invalidate();
           return { id, rootPath: accepted.rootPath, enabled: true };
         } catch (error) {
-          await ignoreFailure(accepted.restore());
+          try {
+            await accepted.restore();
+          } catch {
+            // The restore itself failed: remove the unpublished target rather
+            // than leaving a half-accepted Plugin for the next scan.
+            await rm(accepted.rootPath, { recursive: true, force: true }).catch(() => undefined);
+          }
           throw error;
         }
       } finally {

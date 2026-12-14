@@ -33,6 +33,30 @@ export function webuiPluginFailureText(input: {
       return "插件来源与这次操作不符，请刷新后重试。";
     case "PLUGIN_MUTATION_PACKAGE_INVALID":
       return "插件包不可用，无法完成这次操作。";
+    case "PLUGIN_ALREADY_EXISTS":
+      return "已安装同名插件；请先卸载现有插件。";
+    case "PLUGIN_ID_MISMATCH":
+      return "市场源条目名与插件包名不一致，已拒绝安装。";
+    case "PLUGIN_NO_SUPPORTED_CAPABILITY":
+      return "插件包没有可用的技能、MCP、Hook 或 Mini App。";
+    case "PLUGIN_INSTALL_INVALID":
+      return "安装后的插件包不可读，已回滚。";
+    case "PLUGIN_ID_INVALID":
+      return "插件标识不合法，无法安装。";
+    case "SYMLINK_NOT_ALLOWED":
+      return "插件包含符号链接，已拒绝安装。";
+    case "HARDLINK_NOT_ALLOWED":
+      return "插件包含硬链接，已拒绝安装。";
+    case "SPECIAL_ENTRY_NOT_ALLOWED":
+      return "插件包含不支持的特殊文件，已拒绝安装。";
+    case "FILE_TOO_LARGE":
+    case "PACKAGE_TOO_LARGE":
+    case "TOO_MANY_FILES":
+    case "TOO_MANY_ENTRIES":
+      return "插件包超过大小或数量限制，已拒绝安装。";
+    case "PLUGIN_UPDATE_UNSUPPORTED":
+    case "PLUGIN_MARKETPLACE_UPDATE_UNSUPPORTED":
+      return "该插件来源不支持更新。";
     default:
       return input.message;
   }

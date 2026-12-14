@@ -11,7 +11,7 @@
 // real one, and asks the real wire for the built-in marketplaces. The MCP half
 // proves the authorization facade is reachable through the same operation.
 
-import { access, mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -277,13 +277,6 @@ describe("MCP authorization entry against the real host", () => {
     expect(row.marketplace).toBe("team-tools");
     await access(join(host.dataDir, "plugins", `${entryName}@team-tools`));
 
-    const update = await client.call("pluginManagement", {
-      action: "updatePlugin",
-      input: { pluginName: entryName, marketplace: "team-tools" },
-    });
-    expect(update.kind).toBe("error");
-    expect(update.code).toBe("PLUGIN_MARKETPLACE_UPDATE_UNSUPPORTED");
-
     const uninstalled = expectAnswered(
       await client.call("pluginManagement", {
         action: "uninstallPlugin",
@@ -382,6 +375,118 @@ describe("MCP authorization entry against the real host", () => {
     await expect(
       access(join(host.dataDir, "plugins", `${entryName}@team-a`)),
     ).rejects.toThrow();
+  }, 90_000);
+
+  it("refuses an entry whose tree links outside the package", async () => {
+    const host = await bootRealHost();
+    const client = await connect(host.url);
+    const marketplace = join(host.dataDir, "linked-market");
+    const entryName = "leak.miniapp";
+    const entryRoot = join(marketplace, "plugins", entryName);
+    await writeMiniAppPackage(entryRoot, { name: entryName });
+    const secret = join(host.dataDir, "host-secret.txt");
+    await writeFile(secret, "host secret", "utf8");
+    await symlink(secret, join(entryRoot, "leak.txt"));
+    await mkdir(join(marketplace, ".agents", "plugins"), { recursive: true });
+    await writeFile(
+      join(marketplace, ".agents", "plugins", "marketplace.json"),
+      JSON.stringify({
+        name: "linked-tools",
+        metadata: { pluginRoot: "plugins" },
+        plugins: [{ name: entryName, source: `./${entryName}` }],
+      }),
+      "utf8",
+    );
+
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "addPluginMarketplace",
+        input: { source: marketplace },
+      }),
+    );
+    const installed = await client.call("pluginManagement", {
+      action: "installPlugin",
+      input: { pluginName: entryName, marketplace: "linked-tools" },
+    });
+
+    expect(installed.kind).toBe("error");
+    expect(installed.code).toBe("SYMLINK_NOT_ALLOWED");
+    await expect(
+      access(join(host.dataDir, "plugins", `${entryName}@linked-tools`)),
+    ).rejects.toThrow();
+  }, 90_000);
+
+  it("rolls a failed update back to the working install", async () => {
+    const host = await bootRealHost();
+    const client = await connect(host.url);
+    const marketplace = join(host.dataDir, "rollback-market");
+    const entryName = "rollback.miniapp";
+    const entryRoot = join(marketplace, "plugins", entryName);
+    await writeMiniAppPackage(entryRoot, { name: entryName });
+    await mkdir(join(marketplace, ".agents", "plugins"), { recursive: true });
+    await writeFile(
+      join(marketplace, ".agents", "plugins", "marketplace.json"),
+      JSON.stringify({
+        name: "rollback-tools",
+        metadata: { pluginRoot: "plugins" },
+        plugins: [{ name: entryName, version: "2.0.0", source: `./${entryName}` }],
+      }),
+      "utf8",
+    );
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "addPluginMarketplace",
+        input: { source: marketplace },
+      }),
+    );
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "installPlugin",
+        input: { pluginName: entryName, marketplace: "rollback-tools" },
+      }),
+    );
+    const installedRoot = join(host.dataDir, "plugins", `${entryName}@rollback-tools`);
+    await access(installedRoot);
+
+    // Break the source; the update must fail without touching the installed copy.
+    await symlink(join(host.dataDir, "host-secret.txt"), join(entryRoot, "leak.txt"));
+    const failed = await client.call("pluginManagement", {
+      action: "updatePlugin",
+      input: { pluginName: entryName, marketplace: "rollback-tools" },
+    });
+    expect(failed.kind).toBe("error");
+    expect(failed.code).toBe("SYMLINK_NOT_ALLOWED");
+    await access(installedRoot);
+
+    const changed = await client.call("pluginManagement", {
+      action: "installPlugin",
+      input: { pluginName: entryName, marketplace: "rollback-tools" },
+    });
+    expect(changed.kind).toBe("error");
+    expect(changed.code).toBe("PLUGIN_ALREADY_EXISTS");
+
+    await rm(join(entryRoot, "leak.txt"));
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "updatePlugin",
+        input: { pluginName: entryName, marketplace: "rollback-tools" },
+      }),
+    );
+    const row = await waitFor(
+      async () => {
+        const answer = expectAnswered(
+          await client.call("pluginManagement", {
+            action: "listInstalledPlugins",
+            input: { limit: 100 },
+          }),
+        );
+        return (bodyOf(answer).plugins as { name?: unknown; marketplace?: unknown }[]).find(
+          (item) => item.name === entryName && item.marketplace === "rollback-tools",
+        );
+      },
+      "the updated marketplace entry to stay installed",
+    );
+    expect(row.marketplace).toBe("rollback-tools");
   }, 90_000);
 
   it("keeps the installed list's keyword search working through the real facade", async () => {

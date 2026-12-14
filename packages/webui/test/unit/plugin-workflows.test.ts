@@ -499,3 +499,46 @@ describe("MCP authorization is a plugin manager command", () => {
     ]);
   });
 });
+
+describe("marketplace identity in installed-row intents", () => {
+  it("passes the marketplace through enable, disable and uninstall intents", async () => {
+    const inputs: { action: string; input?: unknown }[] = [];
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: async (request) => {
+          inputs.push({ action: request.action, input: request.input });
+          if (request.action === "listMarketplacePlugins") return { plugins: [] };
+          return { plugins: [] };
+        },
+      },
+    });
+
+    await workflows.runIntent({
+      kind: "enablePlugin",
+      pluginName: "review",
+      marketplace: "team-tools",
+    });
+    await workflows.runIntent({
+      kind: "disablePlugin",
+      pluginName: "review",
+      marketplace: "team-tools",
+    });
+    await workflows.runIntent({
+      kind: "uninstallPlugin",
+      pluginName: "review",
+      marketplace: "team-tools",
+    });
+
+    const sent = inputs.filter((item) =>
+      ["enablePlugin", "disablePlugin", "uninstallPlugin"].includes(item.action),
+    );
+    expect(sent.map((item) => item.action)).toEqual([
+      "enablePlugin",
+      "disablePlugin",
+      "uninstallPlugin",
+    ]);
+    for (const item of sent) {
+      expect(item.input).toMatchObject({ pluginName: "review", marketplace: "team-tools" });
+    }
+  });
+});

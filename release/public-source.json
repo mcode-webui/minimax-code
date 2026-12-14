@@ -2381,6 +2381,8 @@
     "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/marketplace-name.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/marketplace-service.test.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/marketplace-service.ts",
+    "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/package-copy.test.ts",
+    "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/package-copy.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/registry.test.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/registry.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/package/agent-plugin-reader.ts",

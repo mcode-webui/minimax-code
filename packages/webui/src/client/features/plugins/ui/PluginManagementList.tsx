@@ -132,6 +132,9 @@ export function PluginManagementList({
             ...(row.pluginSource === undefined
               ? {}
               : { source: row.pluginSource }),
+            ...(row.marketplace === undefined
+              ? {}
+              : { marketplace: row.marketplace }),
           });
           const menuKey = `${area}-${name}`;
           return (
@@ -243,6 +246,9 @@ export function PluginManagementList({
                         ...(row.pluginSource === undefined
                           ? {}
                           : { source: row.pluginSource }),
+                        ...(row.marketplace === undefined
+                          ? {}
+                          : { marketplace: row.marketplace }),
                       });
                     }}
                   >

@@ -279,9 +279,65 @@ describe('plugin marketplace service', () => {
     expect(discarded).toBe(2);
   });
 
-  it('refuses to update a folder marketplace entry', async () => {
+  it('refuses an entry the catalog marks unavailable', async () => {
     const root = await tempRoot();
     const folder = await catalogFolder(root);
+    await mkdir(join(folder, 'plugins', 'blocked'), { recursive: true });
+    await writeFile(
+      join(folder, '.agents', 'plugins', 'marketplace.json'),
+      JSON.stringify({
+        name: 'team-tools',
+        metadata: { pluginRoot: 'plugins' },
+        plugins: [
+          {
+            name: 'blocked',
+            source: './blocked',
+            policy: { installation: 'NOT_AVAILABLE' },
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const { marketplaces, calls } = service(join(root, 'data'));
+    await marketplaces.add({ source: folder });
+
+    await expect(
+      marketplaces.install({ name: 'blocked', marketplace: 'team-tools' }),
+    ).rejects.toMatchObject({ code: 'PLUGIN_MARKETPLACE_ENTRY_UNAVAILABLE' });
+    expect(calls).toEqual([]);
+  });
+
+  it('installs a relative entry that lives inside a Git marketplace snapshot', async () => {
+    const root = await tempRoot();
+    const dataDir = join(root, 'data');
+    await writeGitMarketplaceRegistry(dataDir, {
+      name: 'git-tools',
+      metadata: { pluginRoot: 'plugins' },
+      plugins: [{ name: 'review', source: './review' }],
+    });
+    const snapshotRoot = join(
+      dataDir,
+      'v2',
+      'plugin-marketplaces',
+      'snapshots',
+      '11111111-1111-4111-8111-111111111111',
+      'plugins',
+      'review',
+    );
+    await mkdir(snapshotRoot, { recursive: true });
+    const { marketplaces, calls } = service(dataDir);
+
+    const page = await marketplaces.listEntries('git-tools', {});
+    expect(page.entries[0]?.unavailableReason).toBeUndefined();
+
+    await marketplaces.install({ name: 'review', marketplace: 'git-tools' });
+    expect(calls).toEqual(['install:review@git-tools']);
+  });
+
+  it('refreshes a folder entry from its source directory', async () => {
+    const root = await tempRoot();
+    const folder = await catalogFolder(root);
+    await mkdir(join(folder, 'one'), { recursive: true });
     const installed: InstalledMarketplacePlugin[] = [
       {
         id: { name: 'one', marketplace: 'team-tools' },
@@ -290,12 +346,11 @@ describe('plugin marketplace service', () => {
         enabled: true,
       },
     ];
-    const { marketplaces } = service(join(root, 'data'), { installed });
+    const { marketplaces, calls } = service(join(root, 'data'), { installed });
     await marketplaces.add({ source: folder });
 
-    await expect(
-      marketplaces.update({ name: 'one', marketplace: 'team-tools' }),
-    ).rejects.toMatchObject({ code: 'PLUGIN_MARKETPLACE_UPDATE_UNSUPPORTED' });
+    await marketplaces.update({ name: 'one', marketplace: 'team-tools' });
+    expect(calls).toContain('update:one@team-tools');
   });
 
   it('uninstalls the marketplace entries before forgetting it', async () => {

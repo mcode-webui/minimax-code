@@ -387,3 +387,49 @@ describe("a plugin mutation invalidates exactly what it affects", () => {
     expect(workflows.getSnapshot().mutationError).toBeUndefined();
   });
 });
+
+describe("marketplace sources are the plugin port's commands", () => {
+  it("sends every source command through the same typed port and reloads after a write", async () => {
+    const calls: { action: string; input?: unknown }[] = [];
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: (request) => {
+          calls.push({ action: request.action, input: request.input });
+          if (request.action === "listPluginMarketplaces") {
+            return Promise.resolve({ marketplaces: [{ name: "team-tools" }] });
+          }
+          if (request.action === "refreshPlugins") return Promise.resolve(undefined);
+          return Promise.resolve({ plugins: [] });
+        },
+      },
+    });
+
+    const listed = await workflows.listPluginMarketplaces();
+    await workflows.addPluginMarketplace({ source: "https://example.com/tools.git", ref: "main" });
+    await workflows.refreshPluginMarketplaces({ marketplaceName: "team-tools" });
+    await workflows.setPluginMarketplaceAutoUpdate({
+      marketplaceName: "team-tools",
+      autoUpdate: true,
+    });
+    await workflows.removePluginMarketplace({ marketplaceName: "team-tools" });
+    await workflows.refreshPlugins();
+
+    expect(listed).toEqual({ marketplaces: [{ name: "team-tools" }] });
+    const sent = calls
+      .filter((entry) => !["listMarketplacePlugins", "listInstalledPlugins"].includes(entry.action))
+      .map((entry) => entry.action);
+    expect(sent).toEqual([
+      "listPluginMarketplaces",
+      "addPluginMarketplace",
+      "refreshPluginMarketplaces",
+      "setPluginMarketplaceAutoUpdate",
+      "removePluginMarketplace",
+      "refreshPlugins",
+    ]);
+    expect(calls.find((entry) => entry.action === "addPluginMarketplace")?.input).toEqual({
+      source: "https://example.com/tools.git",
+      ref: "main",
+    });
+    expect(workflows.getSnapshot().revision).toBe(5);
+  });
+});

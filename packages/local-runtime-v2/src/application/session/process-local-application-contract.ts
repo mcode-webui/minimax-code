@@ -13,6 +13,8 @@ import type { MiniAppToolAnswer } from "../../service/miniapp/tool-sessions.js";
 import type { LocalMcpPublicFacade, McpAuthFacade } from "../../service/mcp/index.js";
 import type { AdvisorSelectionView, SelectAdvisorInput } from "./model-provider-contracts.js";
 import type {
+  ListEnabledPluginsInput as ListEnabledPluginsReq,
+  ListEnabledPluginsResult as ListEnabledPluginsResp,
   ListInstalledPluginsInput as ListInstalledPluginsReq,
   ListInstalledPluginsResult as ListInstalledPluginsResp,
   ListMarketplacePluginsInput as ListMarketplacePluginsReq,
@@ -25,6 +27,16 @@ import type {
   ListRuntimeSkillsResult as ListRuntimeSkillsResp,
   MutatePluginInput as MutatePluginReq,
   MutatePluginResult as MutatePluginResp,
+  AddPluginMarketplaceInput as AddPluginMarketplaceReq,
+  AddPluginMarketplaceResult as AddPluginMarketplaceResp,
+  ListPluginMarketplacesInput as ListPluginMarketplacesReq,
+  ListPluginMarketplacesResult as ListPluginMarketplacesResp,
+  RefreshPluginMarketplacesInput as RefreshPluginMarketplacesReq,
+  RefreshPluginMarketplacesResult as RefreshPluginMarketplacesResp,
+  SetPluginMarketplaceAutoUpdateInput as SetPluginMarketplaceAutoUpdateReq,
+  SetPluginMarketplaceAutoUpdateResult as SetPluginMarketplaceAutoUpdateResp,
+  RemovePluginMarketplaceInput as RemovePluginMarketplaceReq,
+  RemovePluginMarketplaceResult as RemovePluginMarketplaceResp,
 } from "@mavis/protocol/local";
 import type { MiniAppSurfaceSummary } from "@mavis/shared/miniapp-surface";
 import type {
@@ -206,6 +218,22 @@ export interface LocalRuntimeApplication {
     uninstallPlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
     enablePlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
     disablePlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
+    listEnabledPlugins(req: ListEnabledPluginsReq): Promise<ListEnabledPluginsResp>;
+    listPluginMarketplaces(
+      req: ListPluginMarketplacesReq,
+    ): Promise<ListPluginMarketplacesResp>;
+    addPluginMarketplace(
+      req: AddPluginMarketplaceReq,
+    ): Promise<AddPluginMarketplaceResp>;
+    refreshPluginMarketplaces(
+      req: RefreshPluginMarketplacesReq,
+    ): Promise<RefreshPluginMarketplacesResp>;
+    setPluginMarketplaceAutoUpdate(
+      req: SetPluginMarketplaceAutoUpdateReq,
+    ): Promise<SetPluginMarketplaceAutoUpdateResp>;
+    removePluginMarketplace(
+      req: RemovePluginMarketplaceReq,
+    ): Promise<RemovePluginMarketplaceResp>;
   };
   readonly miniApps?: {
     list(): Promise<{ readonly miniApps: readonly MiniAppSurfaceSummary[] }>;

@@ -866,3 +866,51 @@
   text-align: center;
 }
 }
+
+  /* Marketplace sources: the row is a name, a location and one control
+   * cluster. The location wraps instead of widening the dialog. */
+  .webui-plugin-sources {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .webui-plugin-source-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing_12);
+    padding: var(--spacing_12);
+    border: 1px solid var(--border_default);
+    border-radius: var(--radius_8);
+    background: var(--bg_grouped_secondary);
+  }
+  .webui-plugin-source-copy {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--spacing_4);
+  }
+  .webui-plugin-source-copy span {
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+    overflow-wrap: anywhere;
+  }
+  .webui-plugin-source-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--spacing_8);
+  }
+  .webui-plugin-import-body-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--spacing_8);
+  }
+  .webui-plugin-import-error {
+    margin: 0;
+    color: var(--text_status_error);
+    font-size: var(--size_12);
+  }

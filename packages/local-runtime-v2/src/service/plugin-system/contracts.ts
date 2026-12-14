@@ -5,6 +5,8 @@ import type {
   LocalSkillService,
 } from "@mavis/local-runtime";
 import type {
+  AddPluginMarketplaceInput,
+  AddPluginMarketplaceResult,
   GetMarketplacePluginInput,
   GetMarketplacePluginResult,
   ListEnabledPluginsInput,
@@ -19,6 +21,14 @@ import type {
   MutatePluginResult,
   PreviewGithubPluginInput,
   PreviewGithubPluginResult,
+  ListPluginMarketplacesInput,
+  ListPluginMarketplacesResult,
+  RefreshPluginMarketplacesInput,
+  RefreshPluginMarketplacesResult,
+  RemovePluginMarketplaceInput,
+  RemovePluginMarketplaceResult,
+  SetPluginMarketplaceAutoUpdateInput,
+  SetPluginMarketplaceAutoUpdateResult,
 } from "@mavis/protocol/local";
 import type { AppDb } from "../../infra/db/client.js";
 import type { HostProcessConnectorGateway } from "../host-connector-system/index.js";
@@ -182,6 +192,21 @@ interface PluginServiceFacade {
   uninstallPlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   enablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   disablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
+  listPluginMarketplaces(
+    req: ListPluginMarketplacesInput,
+  ): Promise<ListPluginMarketplacesResult>;
+  addPluginMarketplace(
+    req: AddPluginMarketplaceInput,
+  ): Promise<AddPluginMarketplaceResult>;
+  refreshPluginMarketplaces(
+    req: RefreshPluginMarketplacesInput,
+  ): Promise<RefreshPluginMarketplacesResult>;
+  setPluginMarketplaceAutoUpdate(
+    req: SetPluginMarketplaceAutoUpdateInput,
+  ): Promise<SetPluginMarketplaceAutoUpdateResult>;
+  removePluginMarketplace(
+    req: RemovePluginMarketplaceInput,
+  ): Promise<RemovePluginMarketplaceResult>;
   previewGithubPlugin(
     req: PreviewGithubPluginInput,
     signal?: AbortSignal,
@@ -293,6 +318,7 @@ export interface PluginServiceCompatibility {
   readonly dataDir: string;
   readonly configGetter?: () => {
     readonly plugins?: { readonly forbidden: readonly string[]; readonly onlyOfficial?: boolean };
+    readonly beta?: { readonly pluginMarketplaces?: boolean };
   };
   readonly mcpOAuth?: McpOAuthService;
   readonly publishAuthRequired?: (event: PluginMcpAuthRequiredEvent) => void;

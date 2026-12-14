@@ -1,6 +1,6 @@
 // The typed plugin action adapter.
 //
-// `pluginManagement` is one wire operation standing in front of 29 actions, so
+// `pluginManagement` is one wire operation standing in front of 36 actions, so
 // the client's only handle on it used to be a string:
 //
 //   const call = (action: string, input?: Record<string, unknown>) =>
@@ -90,6 +90,20 @@ export interface WebuiPluginActionInputs {
   uninstallPlugin: { readonly pluginName: string; readonly source?: number };
   enablePlugin: { readonly pluginName: string; readonly source?: number };
   disablePlugin: { readonly pluginName: string; readonly source?: number };
+  refreshPlugins: undefined;
+  listEnabledPlugins: undefined;
+  listPluginMarketplaces: undefined;
+  addPluginMarketplace: {
+    readonly source: string;
+    readonly ref?: string;
+    readonly sparsePaths?: readonly string[];
+  };
+  refreshPluginMarketplaces: { readonly marketplaceName?: string };
+  setPluginMarketplaceAutoUpdate: {
+    readonly marketplaceName: string;
+    readonly autoUpdate: boolean;
+  };
+  removePluginMarketplace: { readonly marketplaceName: string };
 
   listRuntimeSkills: {
     readonly agentName?: string;

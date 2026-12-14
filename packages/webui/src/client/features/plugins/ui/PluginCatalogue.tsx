@@ -15,6 +15,11 @@ import {
 } from "../contracts/plugin-rows.js";
 import { PluginImportDialog } from "./PluginImportDialog.js";
 import { PluginItemDialog } from "./PluginItemDialog.js";
+import {
+  PluginMarketplaceSourcesDialog,
+  readWebuiPluginMarketplaceSources,
+  type WebuiPluginMarketplaceSource,
+} from "./PluginMarketplaceSourcesDialog.js";
 import { projectWebuiPluginCatalogue } from "../projection/catalogue-view.js";
 import {
   buildPluginMarketplaceSections,
@@ -80,6 +85,10 @@ export function PluginCatalogue({
   const [view, setView] = useState<"market" | "personal">("market");
   const [managementOpen, setManagementOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [sources, setSources] = useState<readonly WebuiPluginMarketplaceSource[]>([]);
+  const [sourcesBusy, setSourcesBusy] = useState(false);
+  const [sourcesError, setSourcesError] = useState("");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const pluginPageRef = useRef<HTMLElement>(null);
@@ -276,6 +285,60 @@ export function PluginCatalogue({
       return mutate(intent);
     return undefined;
   };
+  const sourcesFailure = (cause: unknown): string =>
+    cause instanceof Error ? cause.message : String(cause);
+  const loadSources = async (): Promise<void> => {
+    if (!workflows) {
+      setSourcesError("Plugin management is not connected to the runtime");
+      return;
+    }
+    setSourcesBusy(true);
+    setSourcesError("");
+    try {
+      setSources(readWebuiPluginMarketplaceSources(await workflows.listPluginMarketplaces()));
+    } catch (cause) {
+      setSourcesError(sourcesFailure(cause));
+    } finally {
+      setSourcesBusy(false);
+    }
+  };
+  const openSources = (): void => {
+    setCreateMenuOpen(false);
+    setSourcesOpen(true);
+    void loadSources();
+  };
+  const changeSources = async (operation: () => Promise<unknown>): Promise<void> => {
+    setSourcesBusy(true);
+    setSourcesError("");
+    try {
+      await operation();
+      await loadSources();
+    } catch (cause) {
+      setSourcesError(sourcesFailure(cause));
+    } finally {
+      setSourcesBusy(false);
+    }
+  };
+  const addSource = (source: string): Promise<void> =>
+    changeSources(() => workflows?.addPluginMarketplace({ source }) ?? Promise.resolve());
+  const refreshSources = (name?: string): Promise<void> =>
+    changeSources(() =>
+      workflows?.refreshPluginMarketplaces(name ? { marketplaceName: name } : {}) ??
+      Promise.resolve(),
+    );
+  const removeSource = (name: string): Promise<void> =>
+    changeSources(() => workflows?.removePluginMarketplace({ marketplaceName: name }) ?? Promise.resolve());
+  const setSourceAutoUpdate = (name: string, autoUpdate: boolean): Promise<void> =>
+    changeSources(() =>
+      workflows?.setPluginMarketplaceAutoUpdate({ marketplaceName: name, autoUpdate }) ??
+      Promise.resolve(),
+    );
+  const refreshPlugins = (): void => {
+    setCreateMenuOpen(false);
+    void workflows?.refreshPlugins().catch((cause: unknown) => {
+      setLocalError(sourcesFailure(cause));
+    });
+  };
   const nameOf = (item: Row) =>
     read(
       item,
@@ -461,6 +524,8 @@ export function PluginCatalogue({
                 >
                   从 Git 仓库导入插件
                 </WebuiMenuItem>
+                <WebuiMenuItem onClick={openSources}>管理插件市场源</WebuiMenuItem>
+                <WebuiMenuItem onClick={refreshPlugins}>刷新插件列表</WebuiMenuItem>
                 <WebuiMenuItem onClick={() => openCreate("skills")}>
                   录入技能
                 </WebuiMenuItem>
@@ -726,6 +791,17 @@ export function PluginCatalogue({
           onImport={importPlugin}
           onClose={detachPluginImportDialog}
         />
+      <PluginMarketplaceSourcesDialog
+        open={sourcesOpen}
+        sources={sources}
+        busy={sourcesBusy}
+        error={sourcesError}
+        onAdd={addSource}
+        onRefresh={refreshSources}
+        onRemove={removeSource}
+        onSetAutoUpdate={setSourceAutoUpdate}
+        onClose={() => setSourcesOpen(false)}
+      />
       </PluginPageLayout>
     </WebuiPage>
   );

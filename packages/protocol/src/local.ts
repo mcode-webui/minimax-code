@@ -149,6 +149,88 @@ export const PluginCapabilityType = {
 export type PluginCapabilityType =
   (typeof PluginCapabilityType)[keyof typeof PluginCapabilityType];
 
+export const PluginMarketplaceSourceKind = {
+  OFFICIAL: 1,
+  LOCAL: 2,
+  GIT: 3,
+  DIRECTORY: 4,
+} as const;
+
+export type PluginMarketplaceSourceKind =
+  (typeof PluginMarketplaceSourceKind)[keyof typeof PluginMarketplaceSourceKind];
+
+export interface PluginMarketplaceSource {
+  kind: PluginMarketplaceSourceKind;
+  /** Git sources only. */
+  url?: string;
+  ref?: string;
+  sparsePaths?: string[];
+  /** Directory sources only. */
+  path?: string;
+}
+
+export interface PluginMarketplaceInfo {
+  name: string;
+  displayName?: string;
+  description?: string;
+  source: PluginMarketplaceSource;
+  builtIn: boolean;
+  autoUpdate: boolean;
+  pluginCount?: number;
+  installedPlugins: string[];
+  lastSyncedAtMs?: number;
+  lastErrorCode?: string;
+}
+
+export interface ListPluginMarketplacesInput {}
+
+export interface ListPluginMarketplacesResult {
+  marketplaces: PluginMarketplaceInfo[];
+}
+
+export interface AddPluginMarketplaceInput {
+  source: string;
+  ref?: string;
+  sparsePaths?: string[];
+}
+
+export interface AddPluginMarketplaceResult {
+  marketplace: PluginMarketplaceInfo;
+  alreadyAdded: boolean;
+}
+
+export interface RefreshPluginMarketplacesInput {
+  marketplaceName?: string;
+}
+
+export interface RefreshPluginMarketplacesResult {
+  marketplaces: PluginMarketplaceInfo[];
+}
+
+export interface SetPluginMarketplaceAutoUpdateInput {
+  marketplaceName: string;
+  autoUpdate: boolean;
+}
+
+export interface SetPluginMarketplaceAutoUpdateResult {
+  marketplace: PluginMarketplaceInfo;
+}
+
+export interface RemovePluginMarketplaceInput {
+  marketplaceName: string;
+}
+
+export interface RemovedMarketplacePluginFailure {
+  pluginId: string;
+  errorCode: string;
+}
+
+export interface RemovePluginMarketplaceResult {
+  removed: boolean;
+  uninstalledPlugins: string[];
+  failedPlugins: RemovedMarketplacePluginFailure[];
+}
+
 export const SkillScope = {
   AGENT: 1,
   GLOBAL: 2,
@@ -1243,6 +1325,7 @@ export interface PluginMarketplaceSummary {
   marketplace?: string;
   nameOwner?: string;
   unavailableReason?: string;
+  updateAvailable?: boolean;
 }
 
 export interface PluginMarketplaceDetail {
@@ -1318,6 +1401,8 @@ export interface InstalledPluginSummary {
   marketplace?: string;
   nameOwner?: string;
   unavailableReason?: string;
+  updateAvailable?: boolean;
+  hasLocalChanges?: boolean;
 }
 
 export interface ListMarketplacePluginsInput {
@@ -1328,6 +1413,7 @@ export interface ListMarketplacePluginsInput {
   skillCursor?: string;
   skillLimit?: number;
   source?: InstalledPluginSource;
+  marketplace?: string;
   skillSourceType?: SkillSourceType;
   skillSortType?: SkillSortType;
 }
@@ -1347,6 +1433,7 @@ export interface ListMarketplacePluginsResult {
 export interface GetMarketplacePluginInput {
   pluginName: string;
   source?: InstalledPluginSource;
+  marketplace?: string;
 }
 
 export interface GetMarketplacePluginResult {
@@ -1381,6 +1468,7 @@ export interface ListEnabledPluginsResult {
 export interface MutatePluginInput {
   pluginName: string;
   source?: InstalledPluginSource;
+  marketplace?: string;
 }
 
 export interface MutatePluginResult {

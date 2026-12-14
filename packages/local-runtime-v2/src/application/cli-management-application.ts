@@ -15,6 +15,13 @@ export type CliPluginManagementAction =
   | "uninstallPlugin"
   | "enablePlugin"
   | "disablePlugin"
+  | "refreshPlugins"
+  | "listEnabledPlugins"
+  | "listPluginMarketplaces"
+  | "addPluginMarketplace"
+  | "refreshPluginMarketplaces"
+  | "setPluginMarketplaceAutoUpdate"
+  | "removePluginMarketplace"
   | "listRuntimeSkills"
   | "listManageableSkills"
   | "setSkillEnabled"
@@ -68,7 +75,7 @@ export function createCliManagementApplication(options: {
   };
 }
 
-type FieldKind = "string" | "number" | "boolean" | "object";
+type FieldKind = "string" | "number" | "boolean" | "object" | "array";
 interface InputShape {
   readonly required?: Readonly<Record<string, FieldKind>>;
   readonly optional?: Readonly<Record<string, FieldKind>>;
@@ -94,6 +101,18 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
     },
   },
   listInstalledPlugins: { optional: queryFields },
+  refreshPlugins: {},
+  listEnabledPlugins: {},
+  listPluginMarketplaces: {},
+  addPluginMarketplace: {
+    required: { source: "string" },
+    optional: { ref: "string", sparsePaths: "array" },
+  },
+  refreshPluginMarketplaces: { optional: { marketplaceName: "string" } },
+  setPluginMarketplaceAutoUpdate: {
+    required: { marketplaceName: "string", autoUpdate: "boolean" },
+  },
+  removePluginMarketplace: { required: { marketplaceName: "string" } },
   previewGithubPlugin: { required: { url: "string" } },
   importGithubPlugin: {
     optional: {
@@ -292,6 +311,43 @@ async function pluginManagement(
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
           : {}),
+      });
+    case "refreshPlugins":
+      return options.application.plugins.refresh();
+    case "listEnabledPlugins":
+      return options.application.plugins.listEnabledPlugins({
+        ...(input as Record<string, unknown>),
+      } as Parameters<LocalRuntimeApplication["plugins"]["listEnabledPlugins"]>[0]);
+    case "listPluginMarketplaces":
+      return options.application.plugins.listPluginMarketplaces(
+        input as Parameters<LocalRuntimeApplication["plugins"]["listPluginMarketplaces"]>[0],
+      );
+    case "addPluginMarketplace":
+      return options.application.plugins.addPluginMarketplace({
+        source: required("source"),
+        ...(typeof input.ref === "string" ? { ref: input.ref } : {}),
+        ...(Array.isArray(input.sparsePaths)
+          ? {
+              sparsePaths: input.sparsePaths.filter(
+                (item): item is string => typeof item === "string",
+              ),
+            }
+          : {}),
+      });
+    case "refreshPluginMarketplaces":
+      return options.application.plugins.refreshPluginMarketplaces({
+        ...(typeof input.marketplaceName === "string"
+          ? { marketplaceName: input.marketplaceName }
+          : {}),
+      });
+    case "setPluginMarketplaceAutoUpdate":
+      return options.application.plugins.setPluginMarketplaceAutoUpdate({
+        marketplaceName: required("marketplaceName"),
+        autoUpdate: input.autoUpdate === true,
+      });
+    case "removePluginMarketplace":
+      return options.application.plugins.removePluginMarketplace({
+        marketplaceName: required("marketplaceName"),
       });
     case "listRuntimeSkills":
       return options.application.skills.listRuntimeSkills(

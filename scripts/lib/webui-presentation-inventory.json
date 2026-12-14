@@ -167,7 +167,8 @@
     {"path":"ui/settings-glyphs.tsx","label":"settings-glyphs","kind":"concern","families":["foundations"],"disposition":"existing-shared-contract","reason":"the shared presentation home; this module is one of the contracts the rest of the client is classified against"},
     {"path":"ui/settings-layout.tsx","label":"settings-layout","kind":"concern","families":["structure","surfaces-and-content"],"disposition":"existing-shared-contract","reason":"the shared presentation home; this module is one of the contracts the rest of the client is classified against"},
     {"path":"ui/toast-store.ts","label":"toast-store","kind":"concern","families":["feedback-and-recovery"],"disposition":"newly-adopted-contract","reason":"the toast queue's decisions, kept free of React: the vocabulary of a notice, how long it lives, when a second one replaces the first, and the cap on a visible stack"},
-    {"path":"ui/toast.tsx","label":"WebuiToast","kind":"concern","families":["feedback-and-recovery","overlays"],"disposition":"newly-adopted-contract","reason":"the shared transient notice (ADR 0030): the queue, the card, the lifetimes and the announcement. A toast is not a managed overlay — it is not dismissed by Escape and it never takes focus on its own"}
+    {"path":"ui/toast.tsx","label":"WebuiToast","kind":"concern","families":["feedback-and-recovery","overlays"],"disposition":"newly-adopted-contract","reason":"the shared transient notice (ADR 0030): the queue, the card, the lifetimes and the announcement. A toast is not a managed overlay — it is not dismissed by Escape and it never takes focus on its own"},
+    {"path":"features/plugins/ui/PluginMarketplaceSourcesDialog.tsx","label":"PluginMarketplaceSourcesDialog","kind":"surface","families":["overlays","controls-and-form-composition"],"disposition":"newly-adopted-contract"}
   ],
   "reviewed": {
     "features/account/ui/AccountLoginPage.tsx": "37ae4e50a0f4dedb",
@@ -221,12 +222,13 @@
     "features/plugins/ui/AgentForm.tsx": "1e06361f6fc6c035",
     "features/plugins/ui/AgentSelect.public.tsx": "349d3a6aab897db5",
     "features/plugins/ui/McpServerForm.tsx": "7a4b6ac73a58a538",
-    "features/plugins/ui/PluginCatalogue.tsx": "d9a7f6fcd3e8bfa4",
+    "features/plugins/ui/PluginCatalogue.tsx": "9cc253d21f6219b9",
     "features/plugins/ui/PluginIconSource.public.ts": "849f35005d68eec5",
     "features/plugins/ui/PluginImportDialog.tsx": "873e8ac556a67a35",
     "features/plugins/ui/PluginItemDialog.tsx": "638a2751a7739915",
     "features/plugins/ui/PluginManagementList.tsx": "110726c000b32815",
     "features/plugins/ui/PluginMarketplace.tsx": "e1bceb3b8d94ae37",
+    "features/plugins/ui/PluginMarketplaceSourcesDialog.tsx": "55835c8b6ebdc596",
     "features/plugins/ui/PluginPageLayout.tsx": "afec14400c202bf8",
     "features/plugins/ui/PluginRow.public.tsx": "0f8a80986797828d",
     "features/plugins/ui/SkillForm.tsx": "de200d6c58db3b40",

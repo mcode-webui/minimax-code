@@ -17,9 +17,11 @@ import type {
   InitializedPluginService,
   PluginServiceCompatibility,
 } from "./contracts.js";
+import { PluginSystemError } from "./errors.js";
 import { createPluginMcpAuthPort, PluginMcpCredentials } from "./mcp/oauth.js";
 import { PluginMcpRuntime } from "./mcp/runtime.js";
 import { GithubPluginImporter } from "./plugin/import/github-plugin-importer.js";
+import { createPluginMarketplaceService } from "./plugin/marketplace/marketplace-service.js";
 import { PluginDesktopFacade } from "./plugin/runtime/desktop-facade.js";
 import {
   OfficialPluginAuthBarrier,
@@ -189,6 +191,31 @@ export function initializePluginService(
       system.markReservationsDirty(),
     ) ?? (() => undefined);
   system.attachPublicationPort(turnCapabilities.attach(system));
+  const marketplaces = createPluginMarketplaceService({
+    dataDir: compatibility.dataDir,
+    installer: {
+      listInstalled: async () => {
+        const snapshot = await system.refreshLocalPluginsForMarketplace({ reuseCached: true });
+        return snapshot.localPlugins.map((local) => ({
+          id: local.id,
+          rootPath: local.rootPath,
+          ownership: 'owned' as const,
+        }));
+      },
+      uninstall: async (id) => {
+        const result = await system.uninstallLocalPlugin(id.name);
+        if (!result.installExists) {
+          throw new PluginSystemError('PLUGIN_NOT_FOUND', 'Plugin is not installed');
+        }
+      },
+    },
+    isEnabled: () => compatibility.configGetter?.().beta?.pluginMarketplaces === true,
+    logger: {
+      info: (message, fields) => compatibility.logger.info(fields ?? {}, message),
+      warn: (message, fields) => compatibility.logger.warn(fields ?? {}, message),
+    },
+    metrics: { incr: metricTags.incr, latency: metricTags.latency },
+  });
   const plugin = new PluginDesktopFacade({
     system,
     registryClient,
@@ -196,6 +223,7 @@ export function initializePluginService(
     standaloneSkillIdentities: compatibility.standaloneSkillIdentities,
     waitForOfficialAuth: () => officialAuthBarrier.waitUntilReady(),
     githubImporter,
+    marketplaces,
     metrics: metricTags,
   });
   let readyPromise: Promise<void> | undefined;
@@ -281,7 +309,12 @@ export function initializePluginService(
         ),
       ),
     ready: () => {
-      readyPromise ??= system.initialize();
+      readyPromise ??= (async () => {
+        await system.initialize();
+        // Background marketplace sync refreshes catalogs through the initialized registry.
+        // Installed Plugin updates land with the install/update block, not this slice.
+        marketplaces.start();
+      })();
       return readyPromise;
     },
     close: () => {
@@ -290,6 +323,7 @@ export function initializePluginService(
         unsubscribeMcpChanges();
         unsubscribeSkillChanges();
         try {
+          await marketplaces.dispose();
           await system.dispose();
         } finally {
           await hostConnectorSystem.close();

@@ -16,6 +16,13 @@ const ACTIONS = new Set<WebuiPluginManagementRequest["action"]>([
   "uninstallPlugin",
   "enablePlugin",
   "disablePlugin",
+  "refreshPlugins",
+  "listEnabledPlugins",
+  "listPluginMarketplaces",
+  "addPluginMarketplace",
+  "refreshPluginMarketplaces",
+  "setPluginMarketplaceAutoUpdate",
+  "removePluginMarketplace",
   "listRuntimeSkills",
   "listManageableSkills",
   "setSkillEnabled",
@@ -79,6 +86,22 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
     disablePlugin: {
       required: { pluginName: "string" },
       optional: { source: "number" },
+    },
+    refreshPlugins: {},
+    listEnabledPlugins: {},
+    listPluginMarketplaces: {},
+    addPluginMarketplace: {
+      required: { source: "string" },
+      optional: { ref: "string", sparsePaths: "array" },
+    },
+    refreshPluginMarketplaces: {
+      optional: { marketplaceName: "string" },
+    },
+    setPluginMarketplaceAutoUpdate: {
+      required: { marketplaceName: "string", autoUpdate: "boolean" },
+    },
+    removePluginMarketplace: {
+      required: { marketplaceName: "string" },
     },
     listRuntimeSkills: {
       optional: {
@@ -378,13 +401,18 @@ export const pluginManagementOperation: WebuiOperation<
       input.source !== 2;
     const invalidGithubSource =
       action === "importGithubPlugin" && !isGithubPluginSource(input.source);
+    const invalidSparsePaths =
+      action === "addPluginMarketplace" &&
+      input.sparsePaths !== undefined &&
+      !isStringArray(input.sparsePaths);
     if (
       invalidField ||
       missingField ||
       emptyConfig ||
       invalidAgentDefinition ||
       invalidPluginSource ||
-      invalidGithubSource
+      invalidGithubSource ||
+      invalidSparsePaths
     )
       return {
         ok: false,

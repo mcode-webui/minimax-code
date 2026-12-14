@@ -1,7 +1,7 @@
-# Plugin action inventory — the 29 actions behind the plugin port
+# Plugin action inventory — the 36 actions behind the plugin port
 
 The `plugins` business is sized by its **actions**, not by its port member count: the port declares two
-members, of which `pluginManagement` stands in front of 29 union values. This file is the authority
+members, of which `pluginManagement` stands in front of 36 union values. This file is the authority
 for that population — `test/unit/plugin-action-inventory.test.ts` reads it and compares the action
 names as a set against the code carriers, so a name added or changed in one carrier without this file
 fails the suite.
@@ -14,13 +14,13 @@ fails the suite.
 | unit | one union value = one action |
 | method | read the union's members; cross-check the other carriers of the same set |
 
-Four carriers hold the same 29 names, and the suite compares all of them against this list: the
+Four carriers hold the same 36 names, and the suite compares all of them against this list: the
 shared union, the server's accepted-action set (`server/operation/plugin-management.ts`), the server's
 input-shape map (`INPUT_SHAPES` in the same file), and the typed adapter
 (`client/features/plugins/contracts/plugin-actions.ts`).
 
 **The port's member count is a different unit and is not the size of this business.** `plugin-port.ts`
-declares `pluginManagement?` and `listSkills?`: two members, 29 actions.
+declares `pluginManagement?` and `listSkills?`: two members, 36 actions.
 
 ## The inventory
 
@@ -29,7 +29,7 @@ declares `pluginManagement?` and `listSkills?`: two members, 29 actions.
 module, `client/features/plugins/application/plugin-workflows.ts` (`call` for reads, `mutate` for
 writes); the component column names the presentation that invokes it.
 
-### Surface `plugins` — the catalogue and its lifecycle (8)
+### Surface `plugins` — the catalogue and its lifecycle (15)
 
 The official marketplace reads all plugin pages and groups the returned plugin tags using
 the server's tag definitions. A tag such as Mini App is both a section and a filter;
@@ -52,6 +52,13 @@ plugin works in WebUI.
 | 6 | `uninstallPlugin` | owner; `ui/PluginManagementList.tsx` | `plugins` |
 | 7 | `enablePlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx` | `plugins` |
 | 8 | `disablePlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx` | `plugins` |
+| 30 | `refreshPlugins` | owner (management refresh) | `plugins` |
+| 31 | `listEnabledPlugins` | owner (enabled roster read) | `plugins` |
+| 32 | `listPluginMarketplaces` | owner (marketplace sources panel) | `plugins` |
+| 33 | `addPluginMarketplace` | owner (marketplace sources panel) | `plugins` |
+| 34 | `refreshPluginMarketplaces` | owner (marketplace sources panel) | `plugins` |
+| 35 | `setPluginMarketplaceAutoUpdate` | owner (marketplace sources panel) | `plugins` |
+| 36 | `removePluginMarketplace` | owner (marketplace sources panel) | `plugins` |
 
 ### Surface `skills` — the skill catalogue (7)
 
@@ -103,7 +110,7 @@ empty roster.
 | 28 | `updateAgent` | owner; `ui/AgentForm.tsx` | `plugins` |
 | 29 | `deleteAgent` | owner; `ui/PluginCatalogue.tsx` | `plugins` — capability |
 
-**All 29 actions belong to `plugins`.** Every one has a client caller.
+**All 36 actions belong to `plugins`.** Every one has a client caller.
 
 ## Two facts worth keeping
 

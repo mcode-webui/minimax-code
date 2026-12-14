@@ -16,12 +16,21 @@ export interface WebuiPluginMarketplaceSource {
     readonly kind?: number;
     readonly url?: string;
     readonly ref?: string;
+    readonly sparsePaths?: readonly string[];
     readonly path?: string;
   };
   readonly builtIn?: boolean;
   readonly autoUpdate?: boolean;
   readonly pluginCount?: number;
+  readonly installedPlugins?: readonly string[];
+  readonly lastSyncedAtMs?: number;
   readonly lastErrorCode?: string;
+}
+
+export interface WebuiPluginMarketplaceAddInput {
+  readonly source: string;
+  readonly ref?: string;
+  readonly sparsePaths?: string[];
 }
 
 export function readWebuiPluginMarketplaceSources(
@@ -40,6 +49,36 @@ export function readWebuiPluginMarketplaceSources(
   );
 }
 
+/** The runtime's stable codes, said in the management surface's own words. */
+const MARKETPLACE_ERROR_TEXT: Readonly<Record<string, string>> = {
+  PLUGIN_MARKETPLACE_SOURCE_INVALID: "地址不可用：需要 Git 仓库地址或绝对目录",
+  PLUGIN_MARKETPLACE_UNREACHABLE: "无法访问仓库：请检查网络、权限或地址",
+  PLUGIN_MARKETPLACE_REF_NOT_FOUND: "找不到指定的分支、标签或提交",
+  PLUGIN_MARKETPLACE_REPO_EMPTY: "仓库是空的",
+  PLUGIN_MARKETPLACE_MANIFEST_NOT_FOUND: "仓库里没有市场目录文件",
+  PLUGIN_MARKETPLACE_MANIFEST_INVALID: "市场目录文件格式不正确",
+  PLUGIN_MARKETPLACE_NAME_INVALID: "市场源名称不合法",
+  PLUGIN_MARKETPLACE_NAME_RESERVED: "市场源名称被保留",
+  PLUGIN_MARKETPLACE_NAME_TAKEN: "同名市场源已经添加",
+  PLUGIN_MARKETPLACE_NOT_FOUND: "市场源不存在",
+  PLUGIN_MARKETPLACE_ENTRY_UNAVAILABLE: "市场源中的插件不可用",
+  PLUGIN_MARKETPLACE_UPDATE_UNSUPPORTED: "目录源不支持升级",
+  PLUGIN_MARKETPLACE_SYNC_FAILED: "同步失败，请稍后重试",
+  PLUGIN_MARKETPLACE_UNINSTALL_FAILED: "有插件卸载失败，市场源已保留",
+  PLUGIN_MARKETPLACE_DISABLED: "当前构建未启用第三方市场源",
+};
+
+export function webuiMarketplaceErrorText(code: string | undefined): string {
+  if (!code) return "";
+  return MARKETPLACE_ERROR_TEXT[code] ?? "操作失败，请检查地址与访问权限";
+}
+
+function syncText(item: WebuiPluginMarketplaceSource): string {
+  if (item.lastSyncedAtMs === undefined) return "从未同步";
+  const at = new Date(item.lastSyncedAtMs);
+  return `上次同步 ${at.toLocaleString()}`;
+}
+
 export function PluginMarketplaceSourcesDialog({
   open,
   sources,
@@ -55,7 +94,7 @@ export function PluginMarketplaceSourcesDialog({
   readonly sources: readonly WebuiPluginMarketplaceSource[];
   readonly busy: boolean;
   readonly error: string;
-  readonly onAdd: (source: string) => Promise<void>;
+  readonly onAdd: (input: WebuiPluginMarketplaceAddInput) => Promise<boolean>;
   readonly onRefresh: (name?: string) => Promise<void>;
   readonly onRemove: (name: string) => Promise<void>;
   readonly onSetAutoUpdate: (name: string, autoUpdate: boolean) => Promise<void>;
@@ -64,13 +103,27 @@ export function PluginMarketplaceSourcesDialog({
   const { dom } = useWebuiBrowserCapabilities();
   const portalTarget = dom.portalTarget();
   const [source, setSource] = useState("");
+  const [ref, setRef] = useState("");
+  const [sparsePaths, setSparsePaths] = useState("");
   const [removing, setRemoving] = useState<string | undefined>();
+  const [confirming, setConfirming] = useState<string | undefined>();
   const added = sources.filter((item) => item.builtIn !== true);
   const submit = async (): Promise<void> => {
     const value = source.trim();
     if (!value) return;
-    await onAdd(value);
+    const paths = sparsePaths
+      .split(/[\n,]+/u)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const addedOk = await onAdd({
+      source: value,
+      ...(ref.trim() ? { ref: ref.trim() } : {}),
+      ...(paths.length > 0 ? { sparsePaths: paths } : {}),
+    });
+    if (!addedOk) return;
     setSource("");
+    setRef("");
+    setSparsePaths("");
   };
   return (
     <WebuiDialog
@@ -95,7 +148,7 @@ export function PluginMarketplaceSourcesDialog({
               void onRefresh();
             }}
           >
-            刷新全部
+            检查全部更新
           </WebuiButton>
         </>
       }
@@ -110,6 +163,30 @@ export function PluginMarketplaceSourcesDialog({
               value={source}
               onChange={(event) => setSource(event.currentTarget.value)}
               placeholder="https://github.com/owner/repository 或 /abs/path"
+            />
+          )}
+        />
+        <WebuiField
+          className="wide"
+          label="分支或标签（可选）"
+          control={(props) => (
+            <WebuiTextInput
+              {...props}
+              value={ref}
+              onChange={(event) => setRef(event.currentTarget.value)}
+              placeholder="main"
+            />
+          )}
+        />
+        <WebuiField
+          className="wide"
+          label="稀疏目录（可选，逗号分隔）"
+          control={(props) => (
+            <WebuiTextInput
+              {...props}
+              value={sparsePaths}
+              onChange={(event) => setSparsePaths(event.currentTarget.value)}
+              placeholder="plugins/team"
             />
           )}
         />
@@ -137,15 +214,18 @@ export function PluginMarketplaceSourcesDialog({
               const location = isGit
                 ? `${item.source?.url ?? ""}${item.source?.ref ? `#${item.source.ref}` : ""}`
                 : (item.source?.path ?? "");
+              const installed = item.installedPlugins?.length ?? 0;
+              const errorText = webuiMarketplaceErrorText(item.lastErrorCode);
               return (
                 <li key={item.name} className="webui-plugin-source-row">
                   <div className="webui-plugin-source-copy">
                     <strong>{item.displayName || item.name}</strong>
                     <span>{location}</span>
                     <span>
-                      插件 {item.pluginCount ?? 0}
-                      {item.lastErrorCode ? ` · 同步失败 ${item.lastErrorCode}` : ""}
+                      插件 {item.pluginCount ?? 0} · 已安装 {installed} · {syncText(item)}
                     </span>
+                    {isGit ? null : <span>目录源就地读取，不参与升级。</span>}
+                    {errorText ? <span className="webui-plugin-source-error">{errorText}</span> : null}
                   </div>
                   <div className="webui-plugin-source-actions">
                     {isGit ? (
@@ -159,7 +239,7 @@ export function PluginMarketplaceSourcesDialog({
                       />
                     ) : null}
                     <WebuiIconButton
-                      label={`刷新 ${item.name}`}
+                      label={`检查 ${item.name} 的更新`}
                       disabled={busy}
                       onClick={() => {
                         void onRefresh(item.name);
@@ -167,16 +247,42 @@ export function PluginMarketplaceSourcesDialog({
                     >
                       <IconRefresh size={16} stroke={1.6} />
                     </WebuiIconButton>
-                    <WebuiIconButton
-                      label={`移除 ${item.name}`}
-                      disabled={busy || removing === item.name}
-                      onClick={() => {
-                        setRemoving(item.name);
-                        void onRemove(item.name).finally(() => setRemoving(undefined));
-                      }}
-                    >
-                      <IconTrash size={16} stroke={1.6} />
-                    </WebuiIconButton>
+                    {confirming === item.name ? (
+                      <>
+                        <span className="webui-plugin-source-confirm">
+                          {installed > 0
+                            ? `将卸载 ${String(installed)} 个已安装插件，确认移除？`
+                            : "确认移除该市场源？"}
+                        </span>
+                        <WebuiButton
+                          variant="secondary"
+                          size="compact"
+                          onClick={() => setConfirming(undefined)}
+                        >
+                          取消
+                        </WebuiButton>
+                        <WebuiButton
+                          variant="primary"
+                          size="compact"
+                          loading={removing === item.name}
+                          onClick={() => {
+                            setRemoving(item.name);
+                            setConfirming(undefined);
+                            void onRemove(item.name).finally(() => setRemoving(undefined));
+                          }}
+                        >
+                          确认移除
+                        </WebuiButton>
+                      </>
+                    ) : (
+                      <WebuiIconButton
+                        label={`移除 ${item.name}`}
+                        disabled={busy}
+                        onClick={() => setConfirming(item.name)}
+                      >
+                        <IconTrash size={16} stroke={1.6} />
+                      </WebuiIconButton>
+                    )}
                   </div>
                 </li>
               );

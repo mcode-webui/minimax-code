@@ -9,8 +9,9 @@ import type { GitRemote } from '../source/git-remote.js';
 /**
  * Git sources allowed to use brand-protected marketplace names. Extend this
  * list instead of adding special cases elsewhere; folders are never exempt.
- * The public distribution names the public host only: a build whose internal
- * host is exempt supplies that host itself rather than publishing it here.
+ * This public projection names the public host only; it publishes no internal
+ * host and has no injection seam. A build that exempts another host must not
+ * rely on this list.
  */
 const BRAND_EXEMPT_GIT_SOURCES: readonly { host: string; owner?: string }[] = [
   { host: 'github.com', owner: 'minimax-ai' },

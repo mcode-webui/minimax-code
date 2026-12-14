@@ -1,4 +1,4 @@
-import { LOCAL_PLUGIN_MARKETPLACE, OFFICIAL_PLUGIN_MARKETPLACE, type PluginId } from '@mavis/shared';
+import { OFFICIAL_PLUGIN_MARKETPLACE, type PluginId } from '@mavis/shared';
 import path from 'node:path';
 
 import type {
@@ -18,6 +18,7 @@ import type {
   RuntimeEligibleScannedReadPluginPackage,
 } from '../package/types.js';
 import { hostWithholdsMiniApp } from '../package/miniapp/engines.js';
+import { pluginIdFromInstallDirectory } from '../local/install-directory.js';
 
 interface OfficialSnapshotPackageInput {
   readonly plugin: RuntimeEligibleScannedReadPluginPackage;
@@ -420,7 +421,9 @@ function localProjection(
   enabled: boolean,
 ): PluginSnapshotLocalProjection {
   return freeze({
-    id: freeze({ name: plugin.name, marketplace: LOCAL_PLUGIN_MARKETPLACE }),
+    id: freeze(
+      pluginIdFromInstallDirectory(path.basename(plugin.rootPath), plugin.name),
+    ),
     name: plugin.name,
     ...(plugin.displayName ? { displayName: plugin.displayName } : {}),
     ...(plugin.version ? { version: plugin.version } : {}),
@@ -609,7 +612,10 @@ function acceptPackageServers(input: PackageCapabilityAcceptanceInput): PluginSn
   const pluginId: PluginId =
     input.sourceKind === 'official'
       ? { name: input.plugin.name, marketplace: OFFICIAL_PLUGIN_MARKETPLACE }
-      : { name: input.plugin.name, marketplace: LOCAL_PLUGIN_MARKETPLACE };
+      : pluginIdFromInstallDirectory(
+          path.basename(input.plugin.rootPath),
+          input.plugin.name,
+        );
   return input.plugin.mcpServers.map((server) =>
     freeze({
       pluginName: input.plugin.name,

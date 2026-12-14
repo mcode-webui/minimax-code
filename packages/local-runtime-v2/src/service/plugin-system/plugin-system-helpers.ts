@@ -7,6 +7,9 @@ import type {
   AgentHostTurnCapabilityView,
 } from '../turn-system/index.js';
 import type { ConnectorRuntimePort } from './app/runtime.js';
+import type { PluginId } from '@mavis/shared';
+import { pluginIdKey } from '@mavis/shared';
+
 import { PluginSystemError } from './errors.js';
 import type { CachedPluginPackage } from './plugin/runtime/repository.js';
 import type { PluginSnapshot } from './plugin/runtime/snapshot-builder.js';
@@ -179,7 +182,34 @@ export function findLocalPlugin(
   pluginName: string,
 ): PluginSnapshot['localPlugins'][number] | undefined {
   const key = normalizedPluginName(pluginName);
-  return snapshot.localPlugins.find((plugin) => normalizedPluginName(plugin.name) === key);
+  const matches = snapshot.localPlugins.filter(
+    (plugin) => normalizedPluginName(plugin.id.name) === key,
+  );
+  // A bare name is only an address while it names one installed Plugin. Another
+  // marketplace's copy of the same Plugin makes the name ambiguous, and picking
+  // the first one would mutate the wrong package.
+  if (matches.length > 1) {
+    throw new PluginSystemError(
+      'PLUGIN_ID_AMBIGUOUS',
+      'Plugin name matches several installed Plugins; specify its marketplace',
+    );
+  }
+  return matches[0];
+}
+
+/**
+ * The local Plugin a PluginId addresses, by both name and marketplace.
+ *
+ * A name alone is ambiguous once a user-added marketplace can hold the same
+ * Plugin name: `uninstall` and `enable` must never fall back to "the first
+ * Plugin with this name". No match is a missing Plugin, not a rename.
+ */
+export function findLocalPluginById(
+  snapshot: Pick<PluginSnapshot, 'localPlugins'>,
+  id: PluginId,
+): PluginSnapshot['localPlugins'][number] | undefined {
+  const key = pluginIdKey(id);
+  return snapshot.localPlugins.find((plugin) => pluginIdKey(plugin.id) === key);
 }
 
 function freeze<T extends object>(value: T): Readonly<T> {

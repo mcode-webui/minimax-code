@@ -228,7 +228,7 @@
     "features/plugins/ui/PluginItemDialog.tsx": "638a2751a7739915",
     "features/plugins/ui/PluginManagementList.tsx": "110726c000b32815",
     "features/plugins/ui/PluginMarketplace.tsx": "e1bceb3b8d94ae37",
-    "features/plugins/ui/PluginMarketplaceSourcesDialog.tsx": "55835c8b6ebdc596",
+    "features/plugins/ui/PluginMarketplaceSourcesDialog.tsx": "b1fe7b6a439c4317",
     "features/plugins/ui/PluginPageLayout.tsx": "afec14400c202bf8",
     "features/plugins/ui/PluginRow.public.tsx": "0f8a80986797828d",
     "features/plugins/ui/SkillForm.tsx": "de200d6c58db3b40",

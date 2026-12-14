@@ -5,8 +5,13 @@ import {
 import { DeferredRuntimeConversation } from "@mavis/conversation-contract";
 import type { ThreadGoalState, ThreadGoalStore } from "@mavis/goal";
 import type { AgentReferenceResolver } from "@mavis/shared";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createPluginMarketplaceService } from "../../../../src/service/plugin-system/plugin/marketplace/marketplace-service.js";
 import {
   cleanupFailedV1Startup,
   createDeferredAgentRuntimeTelemetry,
@@ -1288,3 +1293,65 @@ function deferred() {
   });
   return { promise, resolve: () => resolvePromise?.() };
 }
+
+describe("v1 plugin marketplace release gate", () => {
+  beforeEach(resetRuntimeCompatibilityMocks);
+
+  it("hands the resolved beta.pluginMarketplaces to the plugin compatibility", () => {
+    const host = createdHost({
+      configGetter: () => ({ beta: { pluginMarketplaces: true } }),
+    });
+    const services = createCompatibility().createServiceCompatibility(host, {
+      dataDir: "/tmp/runtime",
+    } as CreateLocalRuntimeHostOptions);
+
+    expect(services.plugin.configGetter?.().beta?.pluginMarketplaces).toBe(true);
+  });
+
+  it("enables the marketplace service from that same compatibility object", async () => {
+    const root = await mkdtemp(join(tmpdir(), "v1-marketplace-gate-"));
+    try {
+      const host = createdHost({
+        configGetter: () => ({ beta: { pluginMarketplaces: true } }),
+      });
+      const services = createCompatibility().createServiceCompatibility(host, {
+        dataDir: root,
+      } as CreateLocalRuntimeHostOptions);
+      const enabled = createPluginMarketplaceService({
+        dataDir: root,
+        installer: {
+          listInstalled: async () => [],
+          uninstall: async () => undefined,
+        },
+        isEnabled: () => services.plugin.configGetter?.().beta?.pluginMarketplaces === true,
+        logger: { info: () => undefined, warn: () => undefined },
+        metrics: { incr: () => undefined, latency: () => undefined },
+      });
+      await expect(enabled.list()).resolves.toEqual([]);
+
+      const disabledHost = createdHost({
+        configGetter: () => ({ beta: { pluginMarketplaces: false } }),
+      });
+      const disabledServices = createCompatibility().createServiceCompatibility(
+        disabledHost,
+        { dataDir: root } as CreateLocalRuntimeHostOptions,
+      );
+      const disabled = createPluginMarketplaceService({
+        dataDir: root,
+        installer: {
+          listInstalled: async () => [],
+          uninstall: async () => undefined,
+        },
+        isEnabled: () =>
+          disabledServices.plugin.configGetter?.().beta?.pluginMarketplaces === true,
+        logger: { info: () => undefined, warn: () => undefined },
+        metrics: { incr: () => undefined, latency: () => undefined },
+      });
+      await expect(disabled.list()).rejects.toMatchObject({
+        code: "PLUGIN_MARKETPLACE_DISABLED",
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

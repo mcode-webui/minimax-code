@@ -1,5 +1,5 @@
 import type { McpAuthRequiredError } from '@mavis/mcp';
-import { LOCAL_PLUGIN_MARKETPLACE } from '@mavis/shared';
+import { LOCAL_PLUGIN_MARKETPLACE, type PluginId } from '@mavis/shared';
 import path from 'node:path';
 
 import type {
@@ -26,6 +26,7 @@ import {
   assertPluginSystemPublicationAttached,
   capturePluginSystemTurnCapabilities,
   findLocalPlugin,
+  findLocalPluginById,
   ignoreFailure,
   normalizedPluginName,
   preparePluginSystemTurnCapabilities,
@@ -562,12 +563,33 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
   }
 
   async uninstallLocalPlugin(pluginName: string): Promise<LocalPluginMutationResult> {
+    return this.uninstallLocalPluginMatching((discovered) =>
+      findLocalPlugin(discovered, pluginName),
+    );
+  }
+
+  /**
+   * Uninstalls the local Plugin a PluginId addresses.
+   *
+   * A user-added marketplace can hold a Plugin of the same name as a LOCAL
+   * one, so the id — not the name — selects the package. Missing means missing;
+   * it never falls back to another marketplace's copy.
+   */
+  async uninstallLocalPluginById(id: PluginId): Promise<LocalPluginMutationResult> {
+    return this.uninstallLocalPluginMatching((discovered) =>
+      findLocalPluginById(discovered, id),
+    );
+  }
+
+  private async uninstallLocalPluginMatching(
+    match: (discovered: PluginSnapshot) => ReturnType<typeof findLocalPlugin>,
+  ): Promise<LocalPluginMutationResult> {
     await this.initialization.promise;
     this.assertUsable();
     return this.runExclusive(async () => {
       const inputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
       const discovered = this.marketplacePreview.buildFromInputs(inputs);
-      const target = findLocalPlugin(discovered, pluginName);
+      const target = match(discovered);
       if (!target) return { installExists: false, enabled: false };
       const rootPath = target.rootPath;
       const priorEnabled = this.options.repository.isLocalPluginEnabled(rootPath);
@@ -592,8 +614,8 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
         finalize: async () => {
           await staged?.discard();
           await this.options.mcpCredentials?.deleteLocalPlugin({
-            name: target.name,
-            marketplace: LOCAL_PLUGIN_MARKETPLACE,
+            name: target.id.name,
+            marketplace: target.id.marketplace,
           });
         },
       });

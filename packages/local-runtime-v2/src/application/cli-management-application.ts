@@ -525,10 +525,7 @@ function validateRequest(
   >;
   for (const [key, value] of Object.entries(input)) {
     const kind = allowed[key];
-    if (
-      !kind ||
-      (kind === "object" ? !isRecord(value) : typeof value !== kind)
-    ) {
+    if (!kind || !matchesFieldKind(kind, value)) {
       throw new Error(
         `Plugin management input is invalid for ${request.action}.`,
       );
@@ -538,11 +535,19 @@ function validateRequest(
     const value = input[key];
     if (
       !(key in input) ||
-      (kind === "object" ? !isRecord(value) : typeof value !== kind) ||
+      !matchesFieldKind(kind, value) ||
       (kind === "string" && !(value as string).trim())
     ) {
       throw new Error(`Plugin management input is missing ${key}.`);
     }
+  }
+  if (
+    request.action === "addPluginMarketplace" &&
+    input.sparsePaths !== undefined &&
+    (!Array.isArray(input.sparsePaths) ||
+      input.sparsePaths.some((item) => typeof item !== "string"))
+  ) {
+    throw new Error("Plugin management input is invalid for addPluginMarketplace.");
   }
   if (request.action === "importGithubPlugin" && !validGithubSource(input)) {
     throw new Error(
@@ -701,6 +706,13 @@ function isAgentDefinition(value: unknown): boolean {
       return false;
   }
   return true;
+}
+
+/** One runtime field-shape check for both required and optional fields. */
+function matchesFieldKind(kind: FieldKind, value: unknown): boolean {
+  if (kind === "array") return Array.isArray(value);
+  if (kind === "object") return isRecord(value);
+  return typeof value === kind;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -48,6 +48,7 @@ import type { MarketplaceCategoryName, ReadPluginPackage } from '../package/type
 import type { GithubPluginImporter } from '../import/github-plugin-importer.js';
 import type { PluginMarketplaceService } from '../marketplace/marketplace-service.js';
 import type { MarketplaceView, StoredMarketplaceSource } from '../marketplace/contracts.js';
+import { pluginMatchesKeyword } from '../marketplace/keyword-match.js';
 import type { OfficialPluginAuthBarrierOutcome } from './official-operations.js';
 import { PluginRegistryClient, type PluginMutationAction } from './registry-client.js';
 import { effectiveInstallationPolicy } from './repository.js';
@@ -719,6 +720,7 @@ function localInstalledItems(
         source: InstalledPluginSource.LOCAL,
         enabled: summary.enabled,
         installationPolicy: PluginInstallationPolicy.USER_MANAGED,
+        marketplace: plugin.id.marketplace,
         category: summary.category,
         ...(plugin.unavailableReason ? { unavailableReason: plugin.unavailableReason } : {}),
       },
@@ -730,7 +732,8 @@ function localMarketplaceSummary(
   plugin: PluginSnapshot['localPlugins'][number],
 ): PluginMarketplaceSummary {
   return {
-    name: plugin.name,
+    name: plugin.id.name,
+    marketplace: plugin.id.marketplace,
     ...(plugin.version ? { version: plugin.version } : {}),
     ...(plugin.displayName ? { displayName: plugin.displayName } : {}),
     ...(plugin.description ? { description: plugin.description } : {}),
@@ -979,10 +982,6 @@ function isOffset(value: unknown): value is number {
 
 function normalizedKeyword(value: string | undefined): string {
   return normalizedName(value ?? '');
-}
-
-function pluginMatchesKeyword(texts: readonly (string | undefined)[], keyword: string): boolean {
-  return texts.some((text) => text !== undefined && normalizedName(text).includes(keyword));
 }
 
 function normalizedName(value: string): string {

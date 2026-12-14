@@ -18,6 +18,7 @@ import { PluginItemDialog } from "./PluginItemDialog.js";
 import {
   PluginMarketplaceSourcesDialog,
   readWebuiPluginMarketplaceSources,
+  type WebuiPluginMarketplaceAddInput,
   type WebuiPluginMarketplaceSource,
 } from "./PluginMarketplaceSourcesDialog.js";
 import { projectWebuiPluginCatalogue } from "../projection/catalogue-view.js";
@@ -319,32 +320,36 @@ export function PluginCatalogue({
     setSourcesOpen(true);
     void loadSources();
   };
-  const changeSources = async (operation: () => Promise<unknown>): Promise<void> => {
+  const changeSources = async (operation: () => Promise<unknown>): Promise<boolean> => {
     setSourcesBusy(true);
     setSourcesError("");
     try {
       await operation();
       await loadSources();
+      return true;
     } catch (cause) {
       setSourcesError(sourcesFailure(cause));
+      return false;
     } finally {
       setSourcesBusy(false);
     }
   };
-  const addSource = (source: string): Promise<void> =>
-    changeSources(() => workflows?.addPluginMarketplace({ source }) ?? Promise.resolve());
+  const addSource = (input: WebuiPluginMarketplaceAddInput): Promise<boolean> =>
+    changeSources(() => workflows?.addPluginMarketplace(input) ?? Promise.resolve());
   const refreshSources = (name?: string): Promise<void> =>
     changeSources(() =>
       workflows?.refreshPluginMarketplaces(name ? { marketplaceName: name } : {}) ??
       Promise.resolve(),
-    );
+    ).then(() => undefined);
   const removeSource = (name: string): Promise<void> =>
-    changeSources(() => workflows?.removePluginMarketplace({ marketplaceName: name }) ?? Promise.resolve());
+    changeSources(() =>
+      workflows?.removePluginMarketplace({ marketplaceName: name }) ?? Promise.resolve(),
+    ).then(() => undefined);
   const setSourceAutoUpdate = (name: string, autoUpdate: boolean): Promise<void> =>
     changeSources(() =>
       workflows?.setPluginMarketplaceAutoUpdate({ marketplaceName: name, autoUpdate }) ??
       Promise.resolve(),
-    );
+    ).then(() => undefined);
   const refreshPlugins = (): void => {
     setCreateMenuOpen(false);
     void workflows?.refreshPlugins().catch((cause: unknown) => {

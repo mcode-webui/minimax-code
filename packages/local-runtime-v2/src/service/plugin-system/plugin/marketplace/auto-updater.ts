@@ -2,10 +2,10 @@ import { settleInBackground } from '../../plugin-system-helpers.js';
 
 /**
  * A marketplace syncs at most once per this interval, manual refreshes included.
- * @internal Exported for focused auto-sync timing tests.
+ * @internal Exported for the focused auto-sync timing tests (`auto-updater.test.ts`).
  */
 export const AUTO_SYNC_MIN_INTERVAL_MS = 10 * 60_000;
-/** @internal Exported for focused auto-sync timing tests. */
+/** @internal Exported for the focused auto-sync timing tests (`auto-updater.test.ts`). */
 export const AUTO_SYNC_FIRST_TICK_MS = 30_000;
 const TICK_INTERVAL_MS = 60_000;
 

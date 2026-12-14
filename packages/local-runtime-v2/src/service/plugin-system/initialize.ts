@@ -196,6 +196,8 @@ export function initializePluginService(
     installer: {
       listInstalled: async () => {
         const snapshot = await system.refreshLocalPluginsForMarketplace({ reuseCached: true });
+        // Every local package in this runtime is an owned copy below
+        // `<dataDir>/plugins`; linked packages are not a target capability yet.
         return snapshot.localPlugins.map((local) => ({
           id: local.id,
           rootPath: local.rootPath,
@@ -203,7 +205,9 @@ export function initializePluginService(
         }));
       },
       uninstall: async (id) => {
-        const result = await system.uninstallLocalPlugin(id.name);
+        // The id selects the package: a same-named LOCAL Plugin is not a
+        // substitute for a marketplace entry.
+        const result = await system.uninstallLocalPluginById(id);
         if (!result.installExists) {
           throw new PluginSystemError('PLUGIN_NOT_FOUND', 'Plugin is not installed');
         }

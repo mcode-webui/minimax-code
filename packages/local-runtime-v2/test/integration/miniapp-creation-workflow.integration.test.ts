@@ -29,7 +29,9 @@ afterEach(async () => {
 });
 
 async function setup(
-  overrides: Partial<MiniAppCreationWorkflowPorts> = {},
+  overrides: Partial<MiniAppCreationWorkflowPorts> & {
+    readonly accountId?: () => string | undefined;
+  } = {},
 ): Promise<{
   app: MiniAppLaunchpadApplication;
   ports: MiniAppCreationWorkflowPorts;
@@ -72,12 +74,13 @@ async function setup(
       aborted.push(sessionId);
     },
     listAvailableApps: async () => [],
+    hasPendingQuestion: async () => false,
     nowMs: () => 1_000,
     ...overrides,
   };
   const app = new MiniAppLaunchpadApplication(
     store,
-    () => 'alice',
+    overrides.accountId ?? (() => 'alice'),
     new MiniAppCreationWorkflow(store, ports),
   );
   return { app, ports, created, aborted };
@@ -168,6 +171,110 @@ describe('the Launchpad creation commands', () => {
 
     await app.start({ requestId: 'creation-2', requirements: '同样可删除' });
     expect(await app.remove('creation-2')).toEqual({ ok: true, success: true });
+  });
+
+  it('keeps a Session waiting on an answer as waiting, not building', async () => {
+    const { app } = await setup({
+      // The turn ended without a terminal frame, so the record settles as a guess.
+      sendMessage: async () => ({
+        ok: true as const,
+        source: (async function* frames(): AsyncIterable<MiniAppCreationStreamFrame> {
+          yield { dataJson: JSON.stringify({ type: 'session_status', session_status: { type: 'running' } }) };
+        })(),
+      }),
+      getSession: async (sessionId) => ({
+        sessionId,
+        title: '来源任务',
+        purpose: 'miniapp-authoring',
+        statusType: 1,
+      }),
+      hasPendingQuestion: async () => true,
+    });
+
+    await app.start({ requestId: 'creation-1', requirements: '需要澄清' });
+    await vi.waitFor(
+      async () => {
+        const listed = await app.list();
+        expect(listed).toMatchObject({
+          ok: true,
+          state: { creations: [{ id: 'creation-1', status: 'waiting' }] },
+        });
+      },
+      { timeout: 5_000 },
+    );
+  });
+
+  it('reconciles a detail read instead of returning the persisted guess', async () => {
+    const { app } = await setup({
+      sendMessage: async () => ({
+        ok: true as const,
+        source: (async function* frames(): AsyncIterable<MiniAppCreationStreamFrame> {
+          yield { dataJson: JSON.stringify({ type: 'session_status', session_status: { type: 'running' } }) };
+        })(),
+      }),
+      getSession: async (sessionId) => ({
+        sessionId,
+        title: '来源任务',
+        purpose: 'miniapp-authoring',
+        statusType: 2,
+      }),
+    });
+
+    await app.start({ requestId: 'creation-1', requirements: '会失败的回合' });
+    await vi.waitFor(async () => {
+      const detail = await app.get({ creationId: 'creation-1' });
+      expect(detail).toMatchObject({ ok: true, creation: { status: 'failed' } });
+    });
+  });
+
+  it('refuses to abort a Session that is not an authoring Session', async () => {
+    const { app, aborted } = await setup({
+      sendMessage: async () => ({
+        ok: true as const,
+        source: (async function* frames(): AsyncIterable<MiniAppCreationStreamFrame> {
+          await new Promise(() => undefined);
+        })(),
+      }),
+      getSession: async (sessionId) => ({
+        sessionId,
+        title: '不是创作会话',
+        purpose: 'conversation',
+        statusType: 1,
+      }),
+    });
+
+    await app.start({ requestId: 'creation-1', requirements: '长任务' });
+
+    expect(await app.stop('creation-1')).toEqual({ ok: false, code: 'invalid_request' });
+    expect(aborted).toEqual([]);
+  });
+
+  it('validates command shapes at the runtime layer', async () => {
+    const { app, created } = await setup();
+
+    expect(
+      await app.start({ requestId: 'bad id!', requirements: 'x' }),
+    ).toEqual({ ok: false, code: 'invalid_request' });
+    expect(
+      await app.start({ requestId: 'creation-1', requirements: 'x'.repeat(12_001) }),
+    ).toEqual({ ok: false, code: 'invalid_request' });
+    expect(await app.get({})).toEqual({ ok: false, code: 'invalid_request' });
+    expect(await app.stop('bad id!')).toEqual({ ok: false, code: 'invalid_request' });
+    expect(created).toEqual([]);
+  });
+
+  it('answers unavailable if the account changes while a start is in flight', async () => {
+    let call = 0;
+    const { app } = await setup({
+      accountId: () => {
+        call += 1;
+        return call === 1 ? 'alice' : 'bob';
+      },
+    });
+
+    expect(
+      await app.start({ requestId: 'creation-1', requirements: '切换账号' }),
+    ).toEqual({ ok: false, code: 'unavailable' });
   });
 
   it('reports source-empty and oversize references instead of inventing a prompt', async () => {

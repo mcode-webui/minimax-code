@@ -994,6 +994,16 @@ describe("the runtime adapter behind the port", () => {
             },
           };
         },
+        getMiniAppCreation: async () => ({
+          ok: true,
+          creation: { id: "creation-1", pluginId: "fixture.miniapp" },
+        }),
+        startMiniAppCreation: async () => ({
+          ok: true,
+          creation: { id: "creation-1", pluginId: "fixture.miniapp" },
+        }),
+        stopMiniAppCreation: async () => ({ ok: true, success: true }),
+        removeMiniAppCreation: async () => ({ ok: true, success: true }),
       } as never,
     };
     return { port: createHarnessPortFromHost(host), calls };

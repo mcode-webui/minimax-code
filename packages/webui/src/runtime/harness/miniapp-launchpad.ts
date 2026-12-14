@@ -96,7 +96,15 @@ export function createMiniAppLaunchpadAdapter(
 > {
   const requireLaunchpad = () => {
     const cliService = requireCliService(host);
-    if (typeof cliService.listMiniAppLaunchpad !== "function")
+    // The five members are one cell: a host with only the list would answer
+    // three operations with a TypeError instead of the capability refusal.
+    if (
+      typeof cliService.listMiniAppLaunchpad !== "function" ||
+      typeof cliService.getMiniAppCreation !== "function" ||
+      typeof cliService.startMiniAppCreation !== "function" ||
+      typeof cliService.stopMiniAppCreation !== "function" ||
+      typeof cliService.removeMiniAppCreation !== "function"
+    )
       throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
     return cliService;
   };

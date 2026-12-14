@@ -53,6 +53,8 @@ export interface MiniAppCreationWorkflowPorts {
   >;
   abortSession(sessionId: string): Promise<void>;
   listAvailableApps(): Promise<readonly { readonly pluginId: string; readonly source: 'official' | 'local' }[]>;
+  /** Whether the authoring Session is waiting on a person's answer. */
+  hasPendingQuestion?(sessionId: string): Promise<boolean>;
   nowMs(): number;
 }
 
@@ -148,10 +150,14 @@ export class MiniAppCreationWorkflow {
     const key = `${accountId}:${creation.id}`;
     this.stopped.add(key);
     try {
-      if (creation.sessionId)
-        await this.ports.abortSession(creation.sessionId).catch((error: unknown) => {
-          if (!isMissingSession(error)) throw error;
-        });
+      if (creation.sessionId) {
+        const session = await this.ports.getSession(creation.sessionId);
+        if (session && session.purpose !== 'miniapp-authoring') throw new Error('invalid_request');
+        if (session)
+          await this.ports.abortSession(creation.sessionId).catch((error: unknown) => {
+            if (!isMissingSession(error)) throw error;
+          });
+      }
       if (action === 'creation-remove') {
         const index = creations.findIndex((item) => item.id === creation.id);
         if (index !== -1) creations.splice(index, 1);
@@ -227,6 +233,11 @@ export class MiniAppCreationWorkflow {
     }
     const stopped = stoppedCreationStatus(status);
     if (stopped) return read(stopped);
+    // A Session that is still Started while a questionnaire is pending is
+    // waiting on a person, not building: the distinction drives the row's copy
+    // and keeps a waiting creation out of the building capacity slot.
+    if (creation.sessionId && (await this.ports.hasPendingQuestion?.(creation.sessionId)) === true)
+      return read('waiting');
     if (status === SessionStatusView.Started) return read('building');
     if ((await publishedApps()).has(creation.pluginId)) return read('ready');
     return ['failed', 'waiting'].includes(creation.status)
@@ -341,6 +352,11 @@ export class MiniAppCreationWorkflow {
       await this.update(accountId, creation.id, { status: settled }, true);
       return;
     }
+    if (
+      creation.sessionId &&
+      (await this.ports.hasPendingQuestion?.(creation.sessionId)) === true
+    )
+      outcome.waiting = true;
     const installed = (await this.ports.listAvailableApps()).some(
       (app) => app.pluginId === creation.pluginId,
     );

@@ -138,7 +138,10 @@ describe("the catalogue hosts the plugin detail", () => {
 
   it("starts a conversation through the shell's command when it has one", () => {
     expect(catalogue).toContain("onStartConversation");
-    expect(catalogue).toContain("void onStartConversation(query)");
+    expect(catalogue).toContain("onStartConversation(query)");
+    // A failure has to be said where the person was: the dialog closes first, so
+    // the start's rejection lands on the catalogue's own error line.
+    expect(catalogue).toContain("setLocalError(cause instanceof Error ? cause.message : String(cause))");
     // Without the command the props are absent, and the dialog renders inert pills.
     expect(catalogue).toContain("{...(onStartConversation");
   });

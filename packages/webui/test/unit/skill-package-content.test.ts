@@ -12,9 +12,12 @@ import { createRequire } from "node:module";
 import {
   SKILL_PACKAGE_CACHE_ENTRIES,
   SKILL_PACKAGE_MAX_BYTES,
+  SKILL_PACKAGE_MAX_REDIRECTS,
   SkillPackageContentError,
   clearSkillPackageContentCache,
+  isBlockedAddress,
   readSkillPackageContent,
+  type SkillPackageContentDeps,
 } from "../../src/server/skill-package.js";
 
 const require = createRequire(import.meta.url);
@@ -106,6 +109,16 @@ function serving(bytes: Buffer): { fetchImpl: typeof fetch; calls: () => number 
 
 const SOURCE = "https://example.invalid/skills/demo.zip";
 
+/** Every host resolves to one public address; the guard is exercised separately. */
+const PUBLIC_HOSTS: SkillPackageContentDeps["resolveHost"] = async () => [
+  { address: "203.0.113.10" },
+];
+const read = (
+  sourceUrl: string,
+  deps: SkillPackageContentDeps = {},
+): Promise<string> =>
+  readSkillPackageContent({ sourceUrl }, { resolveHost: PUBLIC_HOSTS, ...deps });
+
 describe("the skill package reader", () => {
   it("answers the one SKILL.md body", async () => {
     clearSkillPackageContentCache();
@@ -116,14 +129,14 @@ describe("the skill package reader", () => {
         { path: "demo/reference.md", body: "reference" },
       ]),
     );
-    await expect(readSkillPackageContent({ sourceUrl: SOURCE }, { fetchImpl })).resolves.toBe(body);
+    await expect(read(SOURCE, { fetchImpl })).resolves.toBe(body);
   });
 
   it("refuses a package with no SKILL.md, and says which failure it is", async () => {
     clearSkillPackageContentCache();
     const { fetchImpl } = serving(zipOf([{ path: "demo/README.md", body: "hi" }]));
     await expect(
-      readSkillPackageContent({ sourceUrl: SOURCE }, { fetchImpl }),
+      read(SOURCE, { fetchImpl }),
     ).rejects.toMatchObject({ code: "SKILL_MD_MISSING" });
   });
 
@@ -136,7 +149,7 @@ describe("the skill package reader", () => {
       ]),
     );
     await expect(
-      readSkillPackageContent({ sourceUrl: SOURCE }, { fetchImpl }),
+      read(SOURCE, { fetchImpl }),
     ).rejects.toMatchObject({ code: "SKILL_MD_AMBIGUOUS" });
   });
 
@@ -144,7 +157,7 @@ describe("the skill package reader", () => {
     clearSkillPackageContentCache();
     const { fetchImpl } = serving(zipOf([{ path: "SKILL.md", body: "   \n" }]));
     await expect(
-      readSkillPackageContent({ sourceUrl: SOURCE }, { fetchImpl }),
+      read(SOURCE, { fetchImpl }),
     ).rejects.toMatchObject({ code: "SKILL_MD_EMPTY" });
   });
 
@@ -161,16 +174,16 @@ describe("the skill package reader", () => {
     const body = Buffer.alloc(SKILL_PACKAGE_MAX_BYTES + 1, 0x20);
     const { fetchImpl } = serving(body);
     await expect(
-      readSkillPackageContent({ sourceUrl: SOURCE }, { fetchImpl }),
+      read(SOURCE, { fetchImpl }),
     ).rejects.toMatchObject({ code: "PACKAGE_TOO_LARGE" });
   });
 
   it("names a failed fetch and a timeout apart", async () => {
     clearSkillPackageContentCache();
     const failing = (async () => new Response("nope", { status: 404 })) as unknown as typeof fetch;
-    await expect(
-      readSkillPackageContent({ sourceUrl: SOURCE }, { fetchImpl: failing }),
-    ).rejects.toMatchObject({ code: "FETCH_FAILED" });
+    await expect(read(SOURCE, { fetchImpl: failing })).rejects.toMatchObject({
+      code: "FETCH_FAILED",
+    });
 
     clearSkillPackageContentCache();
     const slow = (async (_url: URL, init?: RequestInit) => {
@@ -180,33 +193,36 @@ describe("the skill package reader", () => {
       });
       throw new Error("unreachable");
     }) as unknown as typeof fetch;
-    await expect(
-      readSkillPackageContent({ sourceUrl: SOURCE }, { fetchImpl: slow, timeoutMs: 5 }),
-    ).rejects.toMatchObject({ code: "REQUEST_TIMEOUT" });
+    await expect(read(SOURCE, { fetchImpl: slow, timeoutMs: 5 })).rejects.toMatchObject({
+      code: "REQUEST_TIMEOUT",
+    });
   });
 
   it("caches by source URL, bounded, and never caches a failure", async () => {
     clearSkillPackageContentCache();
     const archive = zipOf([{ path: "SKILL.md", body: "# cached" }]);
     const { fetchImpl, calls } = serving(archive);
-    await readSkillPackageContent({ sourceUrl: SOURCE }, { fetchImpl });
-    await readSkillPackageContent({ sourceUrl: SOURCE }, { fetchImpl });
+    await read(SOURCE, { fetchImpl });
+    await read(SOURCE, { fetchImpl });
     expect(calls()).toBe(1);
 
     // A different URL is a different answer.
-    await readSkillPackageContent({ sourceUrl: "https://example.invalid/other.zip" }, { fetchImpl });
+    await read("https://example.invalid/other.zip", { fetchImpl });
     expect(calls()).toBe(2);
 
     // A failure is not remembered: the same URL is asked again.
     clearSkillPackageContentCache("https://example.invalid/broken.zip");
     const failing = (async () => new Response("nope", { status: 500 })) as unknown as typeof fetch;
     await expect(
-      readSkillPackageContent({ sourceUrl: "https://example.invalid/broken.zip" }, { fetchImpl: failing }),
+      readSkillPackageContent(
+        { sourceUrl: "https://example.invalid/broken.zip" },
+        { fetchImpl: failing, resolveHost: PUBLIC_HOSTS },
+      ),
     ).rejects.toBeInstanceOf(SkillPackageContentError);
     const retried = serving(archive);
     await readSkillPackageContent(
       { sourceUrl: "https://example.invalid/broken.zip" },
-      { fetchImpl: retried.fetchImpl },
+      { fetchImpl: retried.fetchImpl, resolveHost: PUBLIC_HOSTS },
     );
     expect(retried.calls()).toBe(1);
   });
@@ -216,18 +232,192 @@ describe("the skill package reader", () => {
     const archive = zipOf([{ path: "SKILL.md", body: "# bounded" }]);
     const { fetchImpl, calls } = serving(archive);
     for (let index = 0; index <= SKILL_PACKAGE_CACHE_ENTRIES; index += 1) {
-      await readSkillPackageContent(
-        { sourceUrl: `https://example.invalid/skill-${index}.zip` },
-        { fetchImpl },
-      );
+      await read(`https://example.invalid/skill-${index}.zip`, { fetchImpl });
     }
     const total = calls();
     // The first entry has been evicted, so asking for it again re-reads.
-    await readSkillPackageContent(
-      { sourceUrl: "https://example.invalid/skill-0.zip" },
-      { fetchImpl },
-    );
+    await read("https://example.invalid/skill-0.zip", { fetchImpl });
     expect(calls()).toBe(total + 1);
+  });
+});
+
+describe("the download's address guard", () => {
+  it.each([
+    ["127.0.0.1"],
+    ["127.1.2.3"],
+    ["10.1.2.3"],
+    ["172.16.4.5"],
+    ["192.168.1.1"],
+    ["169.254.169.254"],
+    ["100.64.0.1"],
+    ["0.0.0.0"],
+    ["224.0.0.1"],
+    ["::1"],
+    ["::"],
+    ["fd00::1"],
+    ["fe80::1"],
+    ["ff02::1"],
+    ["::ffff:127.0.0.1"],
+    ["::ffff:169.254.169.254"],
+  ])("treats %s as unreachable", (address) => {
+    expect(isBlockedAddress(address)).toBe(true);
+  });
+
+  it.each([
+    ["203.0.113.10"],
+    ["8.8.8.8"],
+    ["2606:4700:4700::1111"],
+    ["::ffff:8.8.8.8"],
+  ])("treats %s as public", (address) => {
+    expect(isBlockedAddress(address)).toBe(false);
+  });
+
+  it("refuses a literal private host without fetching it", async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return new Response(new Uint8Array(zipOf([{ path: "SKILL.md", body: "# x" }])));
+    }) as unknown as typeof fetch;
+    for (const sourceUrl of [
+      "https://127.0.0.1/skill.zip",
+      "https://10.0.0.5/skill.zip",
+      "https://169.254.169.254/latest/meta-data",
+      "https://[::1]/skill.zip",
+    ]) {
+      await expect(read(sourceUrl, { fetchImpl })).rejects.toMatchObject({
+        code: "PRIVATE_ADDRESS",
+      });
+    }
+    expect(calls).toBe(0);
+  });
+
+  it("refuses localhost and a name that resolves to a private address", async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return new Response("nope", { status: 200 });
+    }) as unknown as typeof fetch;
+    await expect(
+      read("https://localhost/skill.zip", { fetchImpl }),
+    ).rejects.toMatchObject({ code: "PRIVATE_ADDRESS" });
+    await expect(
+      read("https://anything.localhost/skill.zip", { fetchImpl }),
+    ).rejects.toMatchObject({ code: "PRIVATE_ADDRESS" });
+    // An allow-worthy public name can still resolve inside the network.
+    await expect(
+      read("https://skill-cdn.example.invalid/skill.zip", {
+        fetchImpl,
+        resolveHost: async () => [{ address: "10.0.0.7" }],
+      }),
+    ).rejects.toMatchObject({ code: "PRIVATE_ADDRESS" });
+    // One blocked answer among several is enough.
+    await expect(
+      read("https://mixed.example.invalid/skill.zip", {
+        fetchImpl,
+        resolveHost: async () => [
+          { address: "203.0.113.10" },
+          { address: "::1" },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "PRIVATE_ADDRESS" });
+    expect(calls).toBe(0);
+  });
+
+  it("validates every redirect hop and follows a public chain", async () => {
+    const archive = zipOf([{ path: "SKILL.md", body: "# redirected" }]);
+    const seen: string[] = [];
+    const fetchImpl = (async (input: URL) => {
+      seen.push(String(input));
+      if (seen.length === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://cdn.example.invalid/step-2.zip" },
+        });
+      }
+      return new Response(new Uint8Array(archive), {
+        status: 200,
+        headers: { "content-length": String(archive.byteLength) },
+      });
+    }) as unknown as typeof fetch;
+    await expect(read("https://mirror.example.invalid/skill.zip", { fetchImpl })).resolves.toBe(
+      "# redirected",
+    );
+    expect(seen).toHaveLength(2);
+
+    // A hop into the loopback is refused even though the first URL was public.
+    clearSkillPackageContentCache();
+    const redirectToLocal = (async () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: "http://127.0.0.1/skill.zip" },
+      })) as unknown as typeof fetch;
+    await expect(
+      read("https://mirror.example.invalid/skill.zip", { fetchImpl: redirectToLocal }),
+    ).rejects.toMatchObject({ code: "INVALID_SOURCE_URL" });
+
+    clearSkillPackageContentCache();
+    const redirectToMetadata = (async () =>
+      new Response(null, {
+        status: 307,
+        headers: { location: "https://169.254.169.254/latest/meta-data" },
+      })) as unknown as typeof fetch;
+    await expect(
+      read("https://mirror.example.invalid/skill.zip", { fetchImpl: redirectToMetadata }),
+    ).rejects.toMatchObject({ code: "PRIVATE_ADDRESS" });
+
+    clearSkillPackageContentCache();
+    const noLocation = (async () => new Response(null, { status: 302 })) as unknown as typeof fetch;
+    await expect(
+      read("https://mirror.example.invalid/skill.zip", { fetchImpl: noLocation }),
+    ).rejects.toMatchObject({ code: "FETCH_FAILED" });
+  });
+
+  it("refuses a chain longer than the bound", async () => {
+    let hops = 0;
+    const looping = (async () => {
+      hops += 1;
+      return new Response(null, {
+        status: 302,
+        headers: { location: `https://mirror.example.invalid/hop-${hops}.zip` },
+      });
+    }) as unknown as typeof fetch;
+    await expect(
+      read("https://mirror.example.invalid/skill.zip", { fetchImpl: looping }),
+    ).rejects.toMatchObject({ code: "TOO_MANY_REDIRECTS" });
+    expect(hops).toBe(SKILL_PACKAGE_MAX_REDIRECTS + 1);
+  });
+});
+
+describe("the download's size bound while streaming", () => {
+  it("stops a body that declares no length at the bound", async () => {
+    // No `content-length`: the early refusal cannot fire, so the stream must.
+    let served = 0;
+    const chunk = new Uint8Array(64 * 1024).fill(0x20);
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        served += chunk.byteLength;
+        controller.enqueue(chunk);
+        // Far more than the bound, and it never ends on its own.
+        if (served > SKILL_PACKAGE_MAX_BYTES * 2) controller.close();
+      },
+    });
+    const fetchImpl = (async () =>
+      new Response(stream, { status: 200 })) as unknown as typeof fetch;
+    await expect(read(SOURCE, { fetchImpl })).rejects.toMatchObject({
+      code: "PACKAGE_TOO_LARGE",
+    });
+    // It stopped near the bound rather than reading everything on offer.
+    expect(served).toBeLessThan(SKILL_PACKAGE_MAX_BYTES * 2);
+  });
+
+  it("still reads a body whose declared length is honest", async () => {
+    const archive = zipOf([{ path: "SKILL.md", body: "# streamed" }]);
+    const fetchImpl = (async () =>
+      new Response(new Uint8Array(archive), {
+        status: 200,
+        headers: { "content-length": String(archive.byteLength) },
+      })) as unknown as typeof fetch;
+    await expect(read(SOURCE, { fetchImpl })).resolves.toBe("# streamed");
   });
 });
 

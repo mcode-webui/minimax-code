@@ -29,6 +29,9 @@ export interface WebuiSkillDetailHeader {
   readonly description?: string;
   readonly author?: string;
   readonly sourceLabel?: string;
+  readonly locationUri?: string;
+  /** Milliseconds since the epoch, as the skill record carries it. */
+  readonly createdAtMs?: number;
   readonly useCount?: number;
   readonly installed: boolean;
 }
@@ -169,6 +172,18 @@ export function SkillDetailDialog({
               <>
                 <dt>使用</dt>
                 <dd>{header.useCount} 次</dd>
+              </>
+            ) : null}
+            {header.locationUri ? (
+              <>
+                <dt>位置</dt>
+                <dd className="webui-plugin-skill-meta-path">{header.locationUri}</dd>
+              </>
+            ) : null}
+            {typeof header.createdAtMs === "number" ? (
+              <>
+                <dt>创建</dt>
+                <dd>{new Date(header.createdAtMs).toLocaleDateString()}</dd>
               </>
             ) : null}
           </dl>

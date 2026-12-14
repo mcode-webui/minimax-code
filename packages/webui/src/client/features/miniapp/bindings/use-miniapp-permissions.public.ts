@@ -13,8 +13,11 @@
 // business, and publishing the whole owner would make every one of them reachable
 // from a peer surface: legal by shape, wrong by authority.
 
-import { useWebuiMiniAppWorkflows } from "./use-miniapp-workflows.js";
-import type { WebuiMiniAppWorkflows } from "../application/miniapp-workflows.js";
+import { useWebuiMiniAppWorkflows, useWebuiMiniAppWorkflowsState } from "./use-miniapp-workflows.js";
+import type {
+  WebuiMiniAppPermissionSlice,
+  WebuiMiniAppWorkflows,
+} from "../application/miniapp-workflows.js";
 
 /** The two permission commands, and nothing else the owner can do. */
 export type WebuiMiniAppPermissionCommands = Pick<
@@ -26,4 +29,30 @@ export function useWebuiMiniAppPermissionCommands(): WebuiMiniAppPermissionComma
   const workflows = useWebuiMiniAppWorkflows();
   if (!workflows) return undefined;
   return { loadPermissions: workflows.loadPermissions, setPermission: workflows.setPermission };
+}
+
+/** One package's declared permissions, in the state its switches render. */
+export type WebuiMiniAppPermissionView = Pick<
+  WebuiMiniAppPermissionSlice,
+  "items" | "loading" | "error" | "saving"
+>;
+
+/**
+ * Read one package's permission rows.
+ *
+ * `loadPermissions` answers `void` because the rows land in this business's state;
+ * a peer that only had the command would show "no declared permissions" for a
+ * package that declares several, which is what happened before this selector.
+ * Reading the state is the other half of the same contract, and it is what makes
+ * loading, a failed read and a genuinely empty list three different renderings.
+ */
+export function useWebuiMiniAppPermissionSlice(
+  pluginId: string | undefined,
+): WebuiMiniAppPermissionView | undefined {
+  const state = useWebuiMiniAppWorkflowsState();
+  if (!pluginId) return undefined;
+  const slice = state.permissions[pluginId];
+  return slice
+    ? { items: slice.items, loading: slice.loading, ...(slice.error ? { error: slice.error } : {}), ...(slice.saving ? { saving: slice.saving } : {}) }
+    : undefined;
 }

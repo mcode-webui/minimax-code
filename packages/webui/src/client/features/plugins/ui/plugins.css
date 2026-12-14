@@ -906,12 +906,13 @@
     color: var(--text_default_tertiary);
   }
 
+  /* Measured against the reference header: the entry's name is 20/28. */
   .webui-plugin-detail-name {
     min-width: 0;
     overflow: hidden;
-    font-size: var(--size_16);
+    font-size: var(--size_20);
     font-weight: 600;
-    line-height: var(--line_height_22);
+    line-height: var(--line_height_28);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -944,12 +945,13 @@
     background: linear-gradient(135deg, var(--blue_200) 0%, var(--blue_400) 100%);
   }
 
+  /* 44 tall, as the reference's case pills measure. */
   .webui-plugin-showcase-pill {
     display: inline-flex;
     max-width: 100%;
     align-items: center;
     gap: var(--spacing_12);
-    padding: var(--spacing_8) var(--spacing_8) var(--spacing_8) var(--spacing_16);
+    padding: 10px var(--spacing_8) 10px var(--spacing_16);
     border: 0;
     border-radius: 999px;
     background: var(--bg_default_primary);
@@ -1006,11 +1008,12 @@
     list-style: none;
   }
 
+  /* 44 tall: a 24px icon, a 20px line and 10px above and below. */
   .webui-plugin-detail-row {
     display: flex;
     align-items: center;
     gap: var(--spacing_12);
-    padding: var(--spacing_8) var(--spacing_12);
+    padding: 10px var(--spacing_12);
     border-radius: var(--radius_8);
     background: var(--bg_grouped_tertiary);
   }

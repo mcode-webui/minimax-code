@@ -138,6 +138,14 @@ export function installFixtureTransport() {
   // one action at a time (`{action, input}`), so a test stages exactly the
   // listing it wants (an MCP server list with connection states, say) and
   // every other action keeps the empty default.
+  /**
+   * Declared Mini App permissions per plugin id.
+   *
+   * A plugin's detail reads these through the Mini App business, so the fixture
+   * has to answer the permission operation the same way it answers the rest;
+   * without a case here the client only ever saw "no declared permissions".
+   */
+  const miniAppPermissions = {};
   const pluginManagementResults = {
     // The composer's skill pool is the runtime ROSTER, which the composer
     // reads through this facade's `listRuntimeSkills` action. One synthetic
@@ -696,6 +704,15 @@ export function installFixtureTransport() {
       accountLoginState = { state: "idle" };
       return { ok: true };
     }
+    if (operation === "listMiniAppPermissions") {
+      const pluginId = typeof body?.pluginId === "string" ? body.pluginId : "";
+      const entry = miniAppPermissions[pluginId];
+      if (entry === "fail") throw new Error("Mini App permission read failed");
+      return entry ? clone(entry) : { pluginId, source: "official", items: [] };
+    }
+    if (operation === "setMiniAppPermission") {
+      return { ok: true };
+    }
     if (operation === "pluginManagement") {
       const action = typeof body?.action === "string" ? body.action : "";
       return pluginManagementResults[action] ?? {};
@@ -1027,6 +1044,11 @@ export function installFixtureTransport() {
     setCandidateTestResult(result) { candidateTestResult = clone(result); },
     setCandidateSaveResult(result) { candidateSaveResult = clone(result); },
     setDiscoveredModels(models) { discoveredModels = clone(models); },
+    /** Seed one package's declared permissions; `"fail"` makes the read refuse. */
+    setMiniAppPermissions(pluginId, result) {
+      miniAppPermissions[pluginId] = result === undefined ? undefined : clone(result);
+      if (result === undefined) delete miniAppPermissions[pluginId];
+    },
     setPluginManagementResult(action, result) {
       pluginManagementResults[action] = result === undefined ? undefined : clone(result);
     },

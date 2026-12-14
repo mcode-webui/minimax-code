@@ -46,9 +46,17 @@ export interface PluginDetailDialogProps {
   /** `undefined` while loading, or when the answer carried no detail. */
   readonly detail?: WebuiPluginDetailView;
   readonly busy: boolean;
-  /** The declared Mini App permissions, once read; `undefined` while unknown. */
+  /**
+   * The declared Mini App permissions, once read.
+   *
+   * Three states, told apart on purpose: `undefined` means the read has not
+   * answered, `loading` means it is in flight, `error` means it failed, and an
+   * empty list is the only one that may claim the package declares none.
+   */
   readonly permissions?: readonly WebuiPluginPermissionRow[];
   readonly permissionsLoading?: boolean;
+  readonly permissionsError?: string;
+  readonly onReloadPermissions?: (() => void) | undefined;
   readonly onInstall: () => void;
   /** Reinstall, from the header's overflow menu, when the plugin is installed. */
   readonly onReinstall: () => void;
@@ -72,6 +80,8 @@ export function PluginDetailDialog({
   busy,
   permissions,
   permissionsLoading = false,
+  permissionsError,
+  onReloadPermissions,
   onInstall,
   onReinstall,
   onUninstall,
@@ -350,7 +360,25 @@ export function PluginDetailDialog({
               <h3 className="webui-plugin-detail-section-title">Mini App 权限</h3>
               {permissionsLoading ? (
                 <p className="webui-plugin-detail-row-copy">读取中…</p>
-              ) : permissions && permissions.length > 0 ? (
+              ) : permissionsError ? (
+                <div className="webui-plugin-detail-error">
+                  <p className="webui-plugin-detail-row-copy">
+                    无法读取这个 Mini App 的权限：{permissionsError}
+                  </p>
+                  {onReloadPermissions ? (
+                    <WebuiButton
+                      variant="secondary"
+                      size="compact"
+                      data-testid="plugin-detail-permissions-retry"
+                      onClick={onReloadPermissions}
+                    >
+                      重试
+                    </WebuiButton>
+                  ) : null}
+                </div>
+              ) : permissions === undefined ? (
+                <p className="webui-plugin-detail-row-copy">读取中…</p>
+              ) : permissions.length > 0 ? (
                 <ul className="webui-plugin-detail-rows">
                   {permissions.map((permission) => (
                     <li className="webui-plugin-detail-row" key={permission.id}>

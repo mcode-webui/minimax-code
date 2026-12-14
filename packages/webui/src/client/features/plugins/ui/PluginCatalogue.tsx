@@ -19,10 +19,12 @@ import { SkillDetailDialog } from "./SkillDetailDialog.js";
 import {
   projectWebuiPluginDetail,
   type WebuiPluginDetailView,
-  type WebuiPluginPermissionRow,
   type WebuiPluginSkillRow,
 } from "../projection/plugin-detail-view.js";
-import { useWebuiMiniAppPermissionCommands } from "../../miniapp/bindings/use-miniapp-permissions.public.js";
+import {
+  useWebuiMiniAppPermissionCommands,
+  useWebuiMiniAppPermissionSlice,
+} from "../../miniapp/bindings/use-miniapp-permissions.public.js";
 import type { WebuiSkillDetailHeader } from "./SkillDetailDialog.js";
 import { PluginItemDialog } from "./PluginItemDialog.js";
 import {
@@ -80,6 +82,23 @@ const sameSelection = (
   left.view === right.view &&
   left.query === right.query;
 
+/**
+ * The source a skill row names, in the words a person reads.
+ *
+ * The hub's `source_type` is a number in the wire DTO; unmapped stays absent so
+ * the header shows no source rather than a number pretending to be a name.
+ */
+function skillSourceLabel(sourceType: number | undefined): string | undefined {
+  switch (sourceType) {
+    case 1:
+      return "官方";
+    case 2:
+      return "用户";
+    default:
+      return undefined;
+  }
+}
+
 export function PluginCatalogue({
   initialArea = "plugins",
   onChatWithAgent,
@@ -135,10 +154,6 @@ export function PluginCatalogue({
   const [detail, setDetail] = useState<WebuiPluginDetailView | undefined>();
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
-  const [detailPermissions, setDetailPermissions] = useState<
-    readonly WebuiPluginPermissionRow[] | undefined
-  >();
-  const [permissionsLoading, setPermissionsLoading] = useState(false);
   const [skillTarget, setSkillTarget] = useState<
     { readonly skillName: string; readonly locationUri?: string; readonly installUrl?: string; readonly added: boolean } | null
   >(null);
@@ -176,6 +191,7 @@ export function PluginCatalogue({
   const snapshot = useWebuiPluginWorkflowsState();
   const miniAppCatalogue = useWebuiMiniAppCatalogueSummary();
   const miniAppWorkflows = useWebuiMiniAppPermissionCommands();
+  const permissionSlice = useWebuiMiniAppPermissionSlice(detail?.miniapp?.pluginId);
   const listing = snapshot.listing;
   const data = listing.rows;
   const marketPluginTotal = listing.pluginTotal ?? 0;
@@ -337,7 +353,6 @@ export function PluginCatalogue({
     setDetail(undefined);
     setDetailError("");
     setDetailLoading(true);
-    setDetailPermissions(undefined);
     if (!workflows) {
       setDetailLoading(false);
       setDetailError("插件管理未连接到运行时");
@@ -353,17 +368,11 @@ export function PluginCatalogue({
         if (pluginPreviewRequestRef.current !== request) return;
         const projected = projectWebuiPluginDetail(result);
         setDetail(projected);
+        // The rows land in the Mini App business's own state; the render below
+        // reads that state through its published selector. Loading or failing
+        // here is not this component's to remember.
         const pluginId = projected?.miniapp?.pluginId;
-        if (pluginId) {
-          setPermissionsLoading(true);
-          void miniAppWorkflows
-            ?.loadPermissions(pluginId)
-            .catch(() => undefined)
-            .finally(() => {
-              if (pluginPreviewRequestRef.current !== request) return;
-              setPermissionsLoading(false);
-            });
-        }
+        if (pluginId) void miniAppWorkflows?.loadPermissions(pluginId);
       })
       .catch((cause: unknown) => {
         if (pluginPreviewRequestRef.current !== request) return;
@@ -380,8 +389,6 @@ export function PluginCatalogue({
     setDetail(undefined);
     setDetailError("");
     setDetailLoading(false);
-    setDetailPermissions(undefined);
-    setPermissionsLoading(false);
   };
   /**
    * Open one skill's detail.
@@ -403,6 +410,7 @@ export function PluginCatalogue({
     readonly author?: string;
     readonly sourceLabel?: string;
     readonly useCount?: number;
+    readonly createdAtMs?: number;
     /** A body already in hand; when present it is shown and nothing is read. */
     readonly content?: string;
   }): void => {
@@ -421,6 +429,8 @@ export function PluginCatalogue({
       ...(target.description === undefined ? {} : { description: target.description }),
       ...(target.author === undefined ? {} : { author: target.author }),
       ...(target.sourceLabel === undefined ? {} : { sourceLabel: target.sourceLabel }),
+      ...(target.locationUri === undefined ? {} : { locationUri: target.locationUri }),
+      ...(target.createdAtMs === undefined ? {} : { createdAtMs: target.createdAtMs }),
       ...(target.useCount === undefined ? {} : { useCount: target.useCount }),
     });
     setSkillDownloadError("");
@@ -524,6 +534,20 @@ export function PluginCatalogue({
             : undefined;
       const installUrl = read(item, "url", "sourceUrl", "source_url");
       const content = read(item, "content");
+      // 来源: the hub's source type, named the way the reference names it.
+      const sourceType =
+        typeof item.sourceType === "number"
+          ? item.sourceType
+          : typeof item.source_type === "number"
+            ? item.source_type
+            : undefined;
+      const sourceLabel = skillSourceLabel(sourceType);
+      const createdAt =
+        typeof item.createdAt === "number"
+          ? item.createdAt
+          : typeof item.created_at === "number"
+            ? item.created_at
+            : undefined;
       openSkillDetail({
         skillName: row.name,
         added: view === "personal" ? true : item.added === true,
@@ -533,6 +557,8 @@ export function PluginCatalogue({
         ...(content ? { content } : {}),
         ...(row.description ? { description: row.description } : {}),
         ...(author ? { author } : {}),
+        ...(sourceLabel ? { sourceLabel } : {}),
+        ...(createdAt === undefined ? {} : { createdAtMs: createdAt }),
         ...(useCount === undefined ? {} : { useCount }),
       });
       return;
@@ -989,9 +1015,22 @@ export function PluginCatalogue({
         loading={detailLoading}
         {...(detailError ? { error: detailError } : {})}
         {...(detail ? { detail } : {})}
-        busy={busy}
-        {...(detailPermissions ? { permissions: detailPermissions } : {})}
-        permissionsLoading={permissionsLoading}
+        busy={busy || snapshot.mutating}
+        {...(permissionSlice
+          ? {
+              permissions: permissionSlice.items.map((item) => ({
+                id: item.id,
+                label: item.id,
+                enabled: item.enabled,
+              })),
+              permissionsLoading: permissionSlice.loading,
+              ...(permissionSlice.error ? { permissionsError: permissionSlice.error } : {}),
+            }
+          : {})}
+        onReloadPermissions={() => {
+          const pluginId = detail?.miniapp?.pluginId;
+          if (pluginId) void miniAppWorkflows?.loadPermissions(pluginId);
+        }}
         onClose={closePluginDetail}
         onRetry={() => {
           if (detailTarget) openPluginDetail(detailTarget);
@@ -1002,6 +1041,10 @@ export function PluginCatalogue({
             kind: "installPlugin",
             pluginName: detail.name,
             ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
+          }).then((accepted) => {
+            // The open dialog is a read of the state the mutation just changed; a
+            // stale label here let the same install be clicked twice.
+            if (accepted && detailTarget) openPluginDetail(detailTarget);
           });
         }}
         onReinstall={() => {
@@ -1010,6 +1053,8 @@ export function PluginCatalogue({
             kind: "installPlugin",
             pluginName: detail.name,
             ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
+          }).then((accepted) => {
+            if (accepted && detailTarget) openPluginDetail(detailTarget);
           });
         }}
         onUninstall={() => {
@@ -1018,13 +1063,19 @@ export function PluginCatalogue({
             kind: "uninstallPlugin",
             pluginName: detail.name,
             ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
+          }).then((accepted) => {
+            if (accepted && detailTarget) openPluginDetail(detailTarget);
           });
         }}
         {...(onStartConversation
           ? {
+              // The conversation starts outside this dialog, so a failure has to
+              // be said here: the catalogue's own error line reports it.
               onUseShowcase: (query: string) => {
                 closePluginDetail();
-                void onStartConversation(query);
+                onStartConversation(query).catch((cause: unknown) =>
+                  setLocalError(cause instanceof Error ? cause.message : String(cause)),
+                );
               },
               onTry: () => {
                 const prompt =
@@ -1032,7 +1083,9 @@ export function PluginCatalogue({
                   detail?.exampleQueries[0] ||
                   `试用插件 ${detail?.displayName ?? ""}`;
                 closePluginDetail();
-                void onStartConversation(prompt);
+                onStartConversation(prompt).catch((cause: unknown) =>
+                  setLocalError(cause instanceof Error ? cause.message : String(cause)),
+                );
               },
             }
           : {})}
@@ -1042,13 +1095,9 @@ export function PluginCatalogue({
               onSetPermission: (permission: string, enabled: boolean) => {
                 const pluginId = detail?.miniapp?.pluginId;
                 if (!pluginId) return;
-                void miniAppWorkflows.setPermission(pluginId, permission, enabled).then((accepted) => {
-                  if (accepted) setDetailPermissions((current) =>
-                    current?.map((row) =>
-                      row.id === permission ? { ...row, enabled } : row,
-                    ),
-                  );
-                });
+                // The switch's value is the business's state; a refused write
+                // leaves it as the runtime last reported it.
+                void miniAppWorkflows.setPermission(pluginId, permission, enabled);
               },
             }
           : {})}
@@ -1072,7 +1121,7 @@ export function PluginCatalogue({
         downloading={skillDownloading}
         {...(skillDownloadError ? { downloadError: skillDownloadError } : {})}
         onDownload={downloadSkillContent}
-        busy={busy}
+        busy={busy || snapshot.mutating}
         onClose={closeSkillDetail}
         {...(skillTarget?.installUrl
           ? {
@@ -1083,6 +1132,11 @@ export function PluginCatalogue({
                   kind: "installSkill",
                   url,
                   ...(skillHeader ? { displayName: skillHeader.displayName } : {}),
+                }).then((accepted) => {
+                  if (!accepted || !skillHeader) return;
+                  // 已添加 is a fact the mutation just made true; the open dialog
+                  // re-renders it instead of offering the same install again.
+                  setSkillHeader({ ...skillHeader, installed: true });
                 });
               },
             }
@@ -1092,7 +1146,9 @@ export function PluginCatalogue({
               onTry: () => {
                 const prompt = `试用技能 ${skillHeader.displayName}`;
                 closeSkillDetail();
-                void onStartConversation(prompt);
+                onStartConversation(prompt).catch((cause: unknown) =>
+                  setLocalError(cause instanceof Error ? cause.message : String(cause)),
+                );
               },
             }
           : {})}

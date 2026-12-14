@@ -15,7 +15,7 @@
 //   * an answer that carries no detail says so instead of rendering half a dialog;
 //   * Escape closes it.
 
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "@playwright/test";
@@ -23,17 +23,51 @@ import { expect } from "@playwright/test";
 import { openApp, test } from "./harness.mjs";
 
 /**
- * The comparison capture, written only when a directory is named.
+ * The comparison capture and measured geometry, written only when a directory is
+ * named.
  *
  * The dialog's geometry is the shell's (`wide`), not the reference's 687×680, so a
  * person still has to look at the two. What this records is the ported surface at
- * the three states a comparison needs: not installed, installed, and a skill.
+ * the states a comparison needs, plus the numbers under it: a screenshot shows a
+ * difference, the computed values say which rule produced it.
  */
-async function capture(page, name) {
+async function capture(page, name, dialog) {
   const directory = process.env.WEBUI_PLUGIN_DETAIL_SCREENSHOT_DIR;
   if (!directory) return;
   mkdirSync(directory, { recursive: true });
   await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true });
+  if (!dialog) return;
+  const metrics = await dialog.evaluate((root) => {
+    const measure = (selector) => {
+      const element = root.querySelector(selector);
+      if (!element) return null;
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return {
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+        fontSize: style.fontSize,
+        lineHeight: style.lineHeight,
+        borderRadius: style.borderRadius,
+        padding: style.padding,
+        color: style.color,
+        background: style.backgroundColor,
+      };
+    };
+    return {
+      dialog: measure("[role=dialog], .webui-dialog-surface") ?? measure(":scope"),
+      headerIcon: measure(".webui-plugin-detail-icon"),
+      title: measure(".webui-plugin-detail-name"),
+      description: measure(".webui-plugin-detail-description"),
+      showcase: measure(".webui-plugin-detail-showcase"),
+      pill: measure(".webui-plugin-showcase-pill"),
+      sectionTitle: measure(".webui-plugin-detail-section-title"),
+      row: measure(".webui-plugin-detail-row"),
+      status: measure(".webui-plugin-detail-status"),
+      primary: measure(".webui-plugin-detail-primary"),
+    };
+  });
+  writeFileSync(join(directory, `${name}.json`), `${JSON.stringify(metrics, null, 2)}\n`);
 }
 
 const MARKET_ROW = {
@@ -73,10 +107,18 @@ const DETAIL = {
   },
 };
 
+/** A detail that ships a Mini App, which is what gives it a permission section. */
+const MINIAPP_DETAIL = {
+  plugin: {
+    ...DETAIL.plugin,
+    miniapp: { plugin_id: "github" },
+  },
+};
+
 /** Seed one catalogue row and its detail, then open the plugin detail. */
-async function openDetail(page, detail) {
+async function openDetail(page, detail, permissions) {
   await page.addInitScript(
-    ({ row, payload }) => {
+    ({ row, payload, declared }) => {
       window.__WEBUI_FIXTURE_SETUP__ ??= [];
       window.__WEBUI_FIXTURE_SETUP__.push(() => {
         window.__fixture.setPluginManagementResult("listMarketplacePlugins", {
@@ -85,9 +127,12 @@ async function openDetail(page, detail) {
           tag_definitions: [],
         });
         window.__fixture.setPluginManagementResult("getMarketplacePlugin", payload);
+        if (declared !== undefined) {
+          window.__fixture.setMiniAppPermissions("github", declared);
+        }
       });
     },
-    { row: MARKET_ROW, payload: detail },
+    { row: MARKET_ROW, payload: detail, declared: permissions },
   );
   await openApp(page, "#session=A");
   // The rail opens the catalogue; the page's own tabs come after it exists.
@@ -108,7 +153,7 @@ test("a pending App never disables the install action", async ({ page }) => {
   await expect(dialog.getByTestId("plugin-detail-examples")).toBeVisible();
   // The shell supplied the conversation route, so the case is a live control.
   await expect(dialog.getByRole("button", { name: /分析这次失败的 GitHub Actions 日志/ })).toBeEnabled();
-  await capture(page, "plugin-detail-uninstalled");
+  await capture(page, "plugin-detail-uninstalled", dialog);
 });
 
 test("installing sends the install command for that row", async ({ page }) => {
@@ -143,13 +188,55 @@ test("an installed entry offers 试用 and keeps 重新安装 in the header menu
   await expect(page.getByRole("menuitem", { name: "重新安装" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "卸载" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await capture(page, "plugin-detail-installed");
+  await capture(page, "plugin-detail-installed", dialog);
 });
 
 test("an answer that carries no detail says so", async ({ page }) => {
   const dialog = await openDetail(page, {});
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("该插件暂无详情")).toBeVisible();
+});
+
+test("a Mini App's declared permissions are the switches the detail shows", async ({ page }) => {
+  const dialog = await openDetail(page, MINIAPP_DETAIL, {
+    items: [{ id: "microphone", enabled: true }, { id: "camera", enabled: false }],
+  });
+  const section = dialog.getByTestId("plugin-detail-miniapp-permissions");
+  await expect(section).toBeVisible();
+  // The rows are the package's own declarations, not an empty-by-default list.
+  await expect(section.getByRole("switch", { name: "microphone" })).toBeVisible();
+  await expect(section.getByRole("switch", { name: "camera" })).toBeVisible();
+  await expect(section.getByText("这个 Mini App 没有声明额外权限")).toHaveCount(0);
+});
+
+test("a Mini App that declares nothing says exactly that", async ({ page }) => {
+  const dialog = await openDetail(page, MINIAPP_DETAIL, { items: [] });
+  const section = dialog.getByTestId("plugin-detail-miniapp-permissions");
+  await expect(section).toBeVisible();
+  await expect(section.getByText("这个 Mini App 没有声明额外权限")).toBeVisible();
+  await expect(section.getByRole("switch")).toHaveCount(0);
+});
+
+test("a failed permission read is an error with a retry, not an empty list", async ({ page }) => {
+  // A refusal frame is how the fixture answers a failing operation; a thrown
+  // fixture would leave the request unanswered, which is a different case.
+  await page.addInitScript(() => {
+    window.__WEBUI_FIXTURE_SETUP__ ??= [];
+    window.__WEBUI_FIXTURE_SETUP__.push(() => {
+      window.__fixture.refuseOperation(
+        "listMiniAppPermissions",
+        "harness_error",
+        "Mini App permission read failed",
+      );
+    });
+  });
+  const dialog = await openDetail(page, MINIAPP_DETAIL, undefined);
+  const section = dialog.getByTestId("plugin-detail-miniapp-permissions");
+  await expect(section).toBeVisible();
+  await expect(section.getByText(/无法读取这个 Mini App 的权限/)).toBeVisible();
+  await expect(section.getByTestId("plugin-detail-permissions-retry")).toBeVisible();
+  // The one thing it must never say is that the package declares nothing.
+  await expect(section.getByText("这个 Mini App 没有声明额外权限")).toHaveCount(0);
 });
 
 test("Escape closes the detail", async ({ page }) => {

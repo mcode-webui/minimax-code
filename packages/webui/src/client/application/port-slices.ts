@@ -328,6 +328,11 @@ const MINIAPP_KEYS = [
   "stopMiniApp",
   "watchMiniAppPresentation",
   "miniappStandaloneUrl",
+  // The declared-permission switches. Without these the slice built a port whose
+  // two calls were `undefined`, and every permission panel — the Mini App row's
+  // and a plugin's detail — answered an empty declaration while saying nothing.
+  "listMiniAppPermissions",
+  "setMiniAppPermission",
   "pluginManagement",
   // The page channels. They belong to this slice because the business that frames the
   // page is the one that answers it: a slice that names them in its type but not here

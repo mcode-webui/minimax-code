@@ -252,11 +252,13 @@ test("the shared dialog's own size recipes are unchanged", async ({ page }) => {
   expect(widthPx).toBeLessThan(687);
 });
 
-test("the uninstalled entry still offers the header menu", async ({ page }) => {
+test("an uninstalled entry states the menu gap instead of faking one", async ({ page }) => {
+  // Desktop's menu on an uninstalled official entry holds 报告问题 alone — a
+  // feedback submission this client has no operation for. A disabled author row
+  // would look like a menu without doing anything, so it is absent and the gap is
+  // recorded in docs/verification/evidence/plugin-detail-vs-reference.md.
   const dialog = await openDetail(page, DETAIL);
-  await expect(dialog.getByTestId("plugin-detail-menu")).toBeVisible();
-  await dialog.getByTestId("plugin-detail-menu").click();
-  await expect(page.getByRole("menuitem", { name: /开发者 MiniMax|开发者/ })).toBeVisible();
+  await expect(dialog.getByTestId("plugin-detail-menu")).toHaveCount(0);
 });
 
 test("the reference-shaped detail is measured against 687×680", async ({ page }) => {
@@ -265,16 +267,61 @@ test("the reference-shaped detail is measured against 687×680", async ({ page }
   await capture(page, "plugin-detail-reference-shape", dialog);
   const geometry = await dialog.evaluate((root) => {
     const box = root.getBoundingClientRect();
+    const part = (selector) => Math.round(root.querySelector(selector)?.getBoundingClientRect().height ?? 0);
     return {
       width: Math.round(box.width),
       height: Math.round(box.height),
       band: Math.round((root.querySelector(".webui-plugin-detail-showcase")?.getBoundingClientRect().height ?? 0)),
+      header: part(".webui-dialog-header"),
+      body: part(".webui-dialog-body"),
+      footer: part(".webui-dialog-footer"),
+      intro: part(".webui-plugin-detail-intro"),
+      apps: part("[data-testid=plugin-detail-apps]"),
+      skills: part("[data-testid=plugin-detail-skills]"),
+      headerPad: getComputedStyle(root.querySelector(".webui-dialog-header")).padding,
+      icon: (() => {
+        const box = root.querySelector(".webui-plugin-detail-icon")?.getBoundingClientRect();
+        return box ? { x: Math.round(box.x - root.getBoundingClientRect().x), y: Math.round(box.y - root.getBoundingClientRect().y), w: Math.round(box.width) } : null;
+      })(),
+      titleBox: (() => {
+        const box = root.querySelector(".webui-plugin-detail-name")?.getBoundingClientRect();
+        return box ? { x: Math.round(box.x - root.getBoundingClientRect().x), y: Math.round(box.y - root.getBoundingClientRect().y) } : null;
+      })(),
+      authorBox: (() => {
+        const box = root.querySelector(".webui-plugin-detail-author")?.getBoundingClientRect();
+        return box ? { x: Math.round(box.x - root.getBoundingClientRect().x), y: Math.round(box.y - root.getBoundingClientRect().y) } : null;
+      })(),
+      bandBox: (() => {
+        const box = root.querySelector(".webui-plugin-detail-showcase")?.getBoundingClientRect();
+        return box ? { x: Math.round(box.x - root.getBoundingClientRect().x), y: Math.round(box.y - root.getBoundingClientRect().y), w: Math.round(box.width) } : null;
+      })(),
+      descriptionBox: (() => {
+        const box = root.querySelector(".webui-plugin-detail-description")?.getBoundingClientRect();
+        return box ? { y: Math.round(box.y - root.getBoundingClientRect().y) } : null;
+      })(),
+      heading: Math.round((root.querySelector(".webui-dialog-heading")?.getBoundingClientRect().height ?? 0)),
+      h2: Math.round((root.querySelector(".webui-dialog-heading h2")?.getBoundingClientRect().height ?? 0)),
+      author: Math.round((root.querySelector(".webui-dialog-heading p")?.getBoundingClientRect().height ?? 0)),
+      bodyPad: getComputedStyle(root.querySelector(".webui-dialog-body")).padding,
+      footerPad: getComputedStyle(root.querySelector(".webui-dialog-footer")).padding,
     };
   });
-  expect(geometry.width).toBe(687);
-  // The reference window is 687×680 for this content; the assertions are the
-  // numbers, so a padding or gap change that drifts from it fails here.
-  expect(geometry.height).toBe(680);
+  // The reference markup is a 600-wide surface; the user's screenshot is that
+  // surface at a ~1.145 device scale (600 × 1.145 ≈ 687).
+  expect(geometry.width).toBe(600);
+  // Height is `h-auto` between the reference's 60vh and 75vh bounds; the
+  // reference-shaped content lands at the 594 the user's capture scales to.
+  expect(geometry.height).toBeGreaterThanOrEqual(586);
+  expect(geometry.height).toBeLessThanOrEqual(600);
+  // The reference header: a 46 icon and an 18/26 title.
+  expect(geometry.icon?.w).toBe(46);
+  expect(geometry.band).toBe(188);
+  // The evidence a person compares against the user's capture, recorded with the
+  // same numbers in docs/verification/evidence/plugin-detail-vs-reference.md.
+  const directory = process.env.WEBUI_PLUGIN_DETAIL_SCREENSHOT_DIR;
+  if (directory) {
+    writeFileSync(join(directory, "plugin-detail-reference-shape.json"), `${JSON.stringify(geometry, null, 2)}\n`);
+  }
   // And the rendered surface is kept as a baseline next to the spec, so the
   // comparison the user asked for is reviewable in the repository rather than in
   // a temporary directory nobody keeps.

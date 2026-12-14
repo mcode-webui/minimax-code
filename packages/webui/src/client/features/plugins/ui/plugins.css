@@ -866,6 +866,73 @@
   text-align: center;
 }
 
+
+  /* ------------------------------------------------------- reference detail
+   *
+   * The reference's own numbers, read from its markup and the user's screenshot:
+   * a 600-wide surface (the screenshot is that surface at a ~1.145 device scale,
+   * 687 px), 20 radius, header `px-5 pb-2 pt-5 gap-4`, a 46 icon, an 18/26 title
+   * and a 12/16 author line, body `px-5 pb-5 pt-3` with 40 between blocks and 12
+   * inside the first one. The shell owns modal geometry, so these are scoped to
+   * this dialog's own testid rather than restated as shell rules.
+   */
+  [data-testid="plugin-detail-dialog"] {
+    width: min(600px, calc(100vw - 32px));
+    border-radius: 20px;
+  }
+
+  [data-testid="plugin-detail-dialog"] .webui-dialog-header {
+    align-items: flex-start;
+    gap: var(--spacing_16);
+    /* 20/20/5: the reference header is 74 tall for a 46 icon, and the shell's
+     * own bottom padding left it 3 over. The right side keeps the shell's 64 so
+     * the absolutely positioned close control does not sit over the actions. */
+    padding: 20px 64px 5px 20px;
+  }
+
+  /* The reference header: icon, then a column of title (18/26) and author (12/16). */
+  .webui-plugin-detail-header {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    align-items: flex-start;
+    gap: var(--spacing_16);
+  }
+
+  .webui-plugin-detail-heading {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+  }
+
+  /* The dialog's accessible name, for assistive technology only. */
+  .webui-dialog-title-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  [data-testid="plugin-detail-dialog"] .webui-dialog-body {
+    /* 12/20/17: the reference body ends 3 above the shell's 20, and 14 on the
+     * bottom keeps the content inside it so no scrollbar takes the band's width. */
+    padding: 12px 20px 14px;
+    scrollbar-gutter: auto;
+  }
+
+  .webui-plugin-detail-author {
+    font-size: var(--size_12);
+    line-height: var(--line_height_16);
+  }
+
+  .webui-plugin-detail-header .webui-plugin-detail-icon {
+    width: 46px;
+    height: 46px;
+  }
+
   /* ---------------------------------------------------------------- detail */
 
   /* The entry's name as the control, stretched over the card.
@@ -950,19 +1017,24 @@
     white-space: nowrap;
   }
 
-  /* 24 between blocks: the reference's section rhythm, measured from its band
-   * to the first section and between sections. */
+  /* The reference's body rhythm: 40 between blocks, 12 inside one. */
   .webui-plugin-detail {
     display: flex;
     flex-direction: column;
-    gap: var(--spacing_24);
+    gap: 40px;
   }
 
   .webui-plugin-detail-description {
     margin: 0;
     color: var(--text_default_secondary);
     font-size: var(--size_14);
-    line-height: var(--line_height_22);
+    line-height: var(--line_height_20);
+  }
+
+  .webui-plugin-detail-intro {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_12);
   }
 
   /* The showcase band: one gradient block, one pill per case, centred.
@@ -975,11 +1047,11 @@
   .webui-plugin-detail-showcase {
     display: flex;
     flex-direction: column;
-    /* 16 between cases and 25 above and below: the reference band measures 215
+    /* 8 between cases and 20 above and below: the reference band measures 188
      * for three 44px cases, which is those three numbers. */
-    gap: var(--spacing_16);
+    gap: var(--spacing_8);
     align-items: center;
-    padding: 25px var(--spacing_20);
+    padding: var(--spacing_20);
     border-radius: var(--radius_12);
     background: linear-gradient(160deg, #34cbfe 0%, #33b0ff 100%);
   }
@@ -1023,36 +1095,38 @@
     color: var(--icon_default_tertiary);
   }
 
+  /* The reference's titled section: its title, 4px, then the list. */
   .webui-plugin-detail-section {
     display: flex;
     flex-direction: column;
-    gap: var(--spacing_8);
+    gap: var(--spacing_4);
   }
 
   .webui-plugin-detail-section-title {
     margin: 0;
-    color: var(--text_default_tertiary);
-    font-size: var(--size_12);
-    font-weight: 500;
-    line-height: var(--line_height_16);
+    color: var(--text_default_secondary);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
   }
 
   .webui-plugin-detail-rows {
     display: flex;
     flex-direction: column;
-    gap: var(--spacing_4);
+    gap: 2px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  /* 44 tall: the reference's row height, which a 32px control also fits inside. */
+  /* 38 tall (44 in the user's scaled capture), which a 32px control fits inside. */
   .webui-plugin-detail-row {
     display: flex;
-    min-height: 44px;
+    min-height: 38px;
     align-items: center;
     gap: var(--spacing_12);
-    padding: 6px var(--spacing_12);
+    /* 3 + a 32px control + 3 = the reference's 38px row. */
+    padding: 3px var(--spacing_12);
     border-radius: var(--radius_8);
     background: var(--bg_grouped_tertiary);
   }
@@ -1189,8 +1263,10 @@
 
   /* The reference's footer action is 48 tall; the shell's dialog recipe is 37, so
    * the height is set on this business's own class rather than on the shell's. */
+  /* The reference's footer action is `h-9`: 36, not the shell's 37 or the 48 a
+   * first reading of the scaled screenshot suggested. */
   .webui-dialog-footer > .webui-plugin-detail-primary {
-    height: 48px;
+    height: 36px;
   }
 
   .webui-dialog-footer > .webui-mavis-button:not(.webui-plugin-detail-primary) {

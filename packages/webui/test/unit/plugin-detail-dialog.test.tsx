@@ -32,7 +32,7 @@ const catalogue = squashWhitespace(
 
 describe("the plugin detail dialog", () => {
   it("renders the reference order: header, description, showcase, sections", () => {
-    const header = dialog.indexOf("webui-plugin-detail-title");
+    const header = dialog.indexOf("webui-plugin-detail-header");
     const description = dialog.indexOf("webui-plugin-detail-description");
     const showcase = dialog.indexOf("webui-plugin-detail-showcase");
     const apps = dialog.indexOf("plugin-detail-apps");
@@ -99,8 +99,11 @@ describe("the plugin detail dialog", () => {
     expect(dialog).toContain('data-testid="plugin-detail-examples"');
   });
 
-  it("matches the reference geometry: 687 wide, 44 rows, a 32px App control", () => {
-    expect(dialog).toContain("widthPx={687}");
+  it("matches the reference geometry: 600 wide, a 46 icon, a 32px App control", () => {
+    // The reference markup is a 600-wide surface; the user's capture is that
+    // surface at a ~1.145 device scale.
+    expect(dialog).toContain("widthPx={600}");
+    expect(dialog).toContain("webui-plugin-detail-header");
     // The App row's control is the reference's 32px rounded button, disabled
     // because connecting belongs to the Apps surface.
     expect(dialog).toContain("data-app-status");

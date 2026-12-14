@@ -23,7 +23,7 @@
 // the owner (`plugin-workflows.ts`), and this surface renders the projection and
 // reports the commands it was given.
 
-import { useId, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { IconArrowRight, IconDots, IconFileCode, IconPlugConnected } from "@tabler/icons-react";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
@@ -98,7 +98,6 @@ export function PluginDetailDialog({
   trialError,
   onClose,
 }: PluginDetailDialogProps): ReactElement {
-  const headingId = useId();
   const { dom } = useWebuiBrowserCapabilities();
   const portalTarget = dom.portalTarget();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -111,25 +110,33 @@ export function PluginDetailDialog({
       open={open}
       loading={loading}
       width="wide"
-      widthPx={687}
+      widthPx={600}
       portalTarget={portalTarget}
       dismissOnEscape
       onClose={onClose}
-      title={
-        detail ? (
-          <span className="webui-plugin-detail-title" id={headingId}>
-            <span className="webui-plugin-detail-icon" aria-hidden="true">
-              {detail.iconUrl ? <img src={detail.iconUrl} alt="" loading="lazy" /> : "▦"}
-            </span>
-            <span className="webui-plugin-detail-name">{detail.displayName}</span>
+      title={detail?.displayName ?? "插件详情"}
+      headerContent={
+        <div className="webui-plugin-detail-header" data-testid="plugin-detail-header">
+          <span className="webui-plugin-detail-icon" aria-hidden="true">
+            {detail?.iconUrl ? <img src={detail.iconUrl} alt="" loading="lazy" /> : "▦"}
           </span>
-        ) : (
-          "插件详情"
-        )
+          <div className="webui-plugin-detail-heading">
+            <h2 className="webui-plugin-detail-name">{detail?.displayName ?? ""}</h2>
+            {detail?.authorLine ? (
+              <p className="webui-plugin-detail-author">{detail.authorLine}</p>
+            ) : null}
+          </div>
+        </div>
       }
-      description={detail?.authorLine || undefined}
       headerActions={
-        detail ? (
+        /*
+          Desktop's menu on an uninstalled official entry holds 报告问题 alone: a
+          feedback submission (`plugin_feedback`) this client has no operation for.
+          A disabled row is not that action, so the menu is absent until an
+          actionable item exists — the installed state, whose 重新安装/卸载 are both
+          real commands.
+        */
+        detail && installed ? (
           <WebuiDropdown
             managed
             managedLayerId="plugin-detail"
@@ -156,38 +163,22 @@ export function PluginDetailDialog({
               );
             }}
           >
-            {/*
-              The reference's menu exists on an entry that is not installed too.
-              Its 报告问题 item appears only for a plugin that has a share code
-              (`plugin_marketplace.report_issue` is built behind that check), which
-              this client's detail data does not carry — so the item is absent rather
-              than pointing at a link nobody supplied, and the author is the item the
-              data does support.
-            */}
-            {installed ? (
-              <>
-                <WebuiMenuItem
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onReinstall();
-                  }}
-                >
-                  重新安装
-                </WebuiMenuItem>
-                <WebuiMenuItem
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onUninstall();
-                  }}
-                >
-                  卸载
-                </WebuiMenuItem>
-              </>
-            ) : detail.authorLine ? (
-              <WebuiMenuItem disabled>{detail.authorLine}</WebuiMenuItem>
-            ) : (
-              <WebuiMenuItem disabled>{detail.displayName}</WebuiMenuItem>
-            )}
+            <WebuiMenuItem
+              onClick={() => {
+                setMenuOpen(false);
+                onReinstall();
+              }}
+            >
+              重新安装
+            </WebuiMenuItem>
+            <WebuiMenuItem
+              onClick={() => {
+                setMenuOpen(false);
+                onUninstall();
+              }}
+            >
+              卸载
+            </WebuiMenuItem>
           </WebuiDropdown>
         ) : undefined
       }
@@ -237,6 +228,9 @@ export function PluginDetailDialog({
         )
       ) : (
         <div className="webui-plugin-detail" data-testid="plugin-detail-body">
+          {/* The reference groups the description and the case band in one block
+              with 12 between them; the 40 belongs between blocks. */}
+          <div className="webui-plugin-detail-intro">
           {detail.description ? (
             <p className="webui-plugin-detail-description">{detail.description}</p>
           ) : null}
@@ -271,6 +265,7 @@ export function PluginDetailDialog({
               ))}
             </section>
           ) : null}
+          </div>
 
           {detail.apps.length > 0 ? (
             <section

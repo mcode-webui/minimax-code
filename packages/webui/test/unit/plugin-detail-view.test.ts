@@ -83,10 +83,13 @@ describe("the official detail projection", () => {
     const view = projectWebuiPluginDetail(official);
     expect(view?.installLabel).toBe("安装");
     expect(view?.canInstall).toBe(true);
+    // A reported disconnected App reads 待连接; an App nothing reported reads as
+    // unknown, because "we were not told" is not "we checked and you are out".
     const pending = view?.apps.find((app) => app.provider === "unknown-provider");
     expect(pending?.status).toBeUndefined();
-    expect(pending?.statusLabel).toBe("待连接");
+    expect(pending?.statusLabel).toBe("状态未知");
     expect(pending?.hasConnection).toBe(false);
+    expect(view?.apps.find((app) => app.provider === "github")?.statusLabel).toBe("待连接");
   });
 
   it("keeps the primary label for the uninstalled case only", () => {

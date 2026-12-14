@@ -10,9 +10,20 @@
 //     with a retry rather than an empty preview;
 //   * a skill with nowhere to install from disables the action and says why.
 
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
 import { expect } from "@playwright/test";
 
 import { openApp, test } from "./harness.mjs";
+
+/** The comparison capture, written only when a directory is named. */
+async function capture(page, name) {
+  const directory = process.env.WEBUI_PLUGIN_DETAIL_SCREENSHOT_DIR;
+  if (!directory) return;
+  mkdirSync(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true });
+}
 
 const SKILL_ROW = (overrides = {}) => ({
   name: "github-workflow",
@@ -61,6 +72,7 @@ test("the body the row already carries is what the preview shows", async ({ page
   // The header facts the list drops.
   await expect(dialog.getByText("MiniMax")).toBeVisible();
   await expect(dialog.getByText("12 次")).toBeVisible();
+  await capture(page, "plugin-skill-detail-preview");
 });
 
 test("the code tab shows the same file verbatim", async ({ page }) => {
@@ -71,6 +83,7 @@ test("the code tab shows the same file verbatim", async ({ page }) => {
   await expect(code).toBeVisible();
   await expect(code).toContainText("# GitHub Workflow");
   await expect(code).toContainText("处理 issue 并提交 PR。");
+  await capture(page, "plugin-skill-detail-code");
 });
 
 test("a row with no body offers the package read, and a failure can be retried", async ({ page }) => {

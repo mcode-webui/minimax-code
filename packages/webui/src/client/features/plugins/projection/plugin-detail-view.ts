@@ -135,8 +135,15 @@ const APP_STATUS_LABELS: Readonly<Record<string, string>> = {
   disabled: "已停用",
 };
 
-/** Shown when the catalogue holds no row for a declared provider. */
-const APP_PENDING_LABEL = "待连接";
+/**
+ * Shown when nothing reported the App's state.
+ *
+ * Deliberately not 待连接: that is the label for a *reported* disconnected App,
+ * and using it for an unknown one turns "we were not told" into "we checked and
+ * you are not connected" — which, for a signed-in account whose catalogue did not
+ * answer, is a false statement about the person's connection.
+ */
+const APP_UNKNOWN_LABEL = "状态未知";
 
 /**
  * Project one detail answer.
@@ -278,7 +285,8 @@ function readApps(value: unknown): readonly WebuiPluginAppRow[] {
       displayName: read(app, "displayName", "display_name") || provider,
       ...optionalLogo(app),
       ...(status ? { status } : {}),
-      statusLabel: status ? (APP_STATUS_LABELS[status] ?? status) : APP_PENDING_LABEL,
+      // An unlisted status keeps its own word rather than being mapped to a guess.
+      statusLabel: status ? (APP_STATUS_LABELS[status] ?? status) : APP_UNKNOWN_LABEL,
       hasConnection: Object.keys(connection).length > 0,
     };
   });

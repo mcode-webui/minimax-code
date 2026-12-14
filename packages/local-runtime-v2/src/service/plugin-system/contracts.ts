@@ -214,7 +214,6 @@ export interface ConnectorAppSummary {
   readonly provider: string;
   readonly displayName?: string;
   readonly logoUrl?: string;
-  readonly darkLogoUrl?: string;
   readonly status?: string;
   readonly connection?: PluginAppInfo["connection"];
   readonly actions?: PluginAppInfo["actions"];

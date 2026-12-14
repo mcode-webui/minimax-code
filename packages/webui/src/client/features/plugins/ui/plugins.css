@@ -1120,9 +1120,19 @@
     cursor: default;
   }
 
-  /* The reference action is one full-width fill at the bottom of the dialog. */
+  /* The reference action is one fill at the bottom of the dialog.
+   *
+   * `flex: 1` rather than `width: 100%`: the skill detail puts 试用 beside it, and
+   * a full-width child in a flex row squeezed its neighbour to a two-line sliver.
+   * Growing into the space left is the same look for the single-action dialog and
+   * a correct one when there are two. */
   .webui-plugin-detail-primary {
-    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .webui-dialog-actions > .webui-mavis-button:not(.webui-plugin-detail-primary) {
+    flex: none;
+    white-space: nowrap;
   }
 
   /* ------------------------------------------------------------ skill detail */

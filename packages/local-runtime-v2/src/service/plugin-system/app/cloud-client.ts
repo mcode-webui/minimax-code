@@ -83,7 +83,6 @@ export interface ConnectorCatalogEntry {
   readonly provider: string;
   readonly displayName?: string;
   readonly logoUrl?: string;
-  readonly darkLogoUrl?: string;
   readonly status?: string;
   readonly connection?: ConnectorConnectionView;
   readonly actions?: ConnectorActionState;
@@ -322,7 +321,6 @@ function readConnectorCatalogEntry(value: unknown): ConnectorCatalogEntry {
     provider: requireString(record, 'provider', 'provider'),
     ...optionalString(record, 'display_name', 'displayName', 'displayName'),
     ...optionalString(record, 'logo_url', 'logoUrl', 'logoUrl'),
-    ...optionalString(record, 'dark_logo_url', 'darkLogoUrl', 'darkLogoUrl'),
     ...optionalString(record, 'status', 'status', 'status'),
     ...(connection === undefined || connection === null
       ? {}

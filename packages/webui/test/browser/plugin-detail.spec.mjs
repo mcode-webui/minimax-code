@@ -15,9 +15,26 @@
 //   * an answer that carries no detail says so instead of rendering half a dialog;
 //   * Escape closes it.
 
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
 import { expect } from "@playwright/test";
 
 import { openApp, test } from "./harness.mjs";
+
+/**
+ * The comparison capture, written only when a directory is named.
+ *
+ * The dialog's geometry is the shell's (`wide`), not the reference's 687×680, so a
+ * person still has to look at the two. What this records is the ported surface at
+ * the three states a comparison needs: not installed, installed, and a skill.
+ */
+async function capture(page, name) {
+  const directory = process.env.WEBUI_PLUGIN_DETAIL_SCREENSHOT_DIR;
+  if (!directory) return;
+  mkdirSync(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true });
+}
 
 const MARKET_ROW = {
   name: "github",
@@ -91,6 +108,7 @@ test("a pending App never disables the install action", async ({ page }) => {
   await expect(dialog.getByTestId("plugin-detail-examples")).toBeVisible();
   // The shell supplied the conversation route, so the case is a live control.
   await expect(dialog.getByRole("button", { name: /分析这次失败的 GitHub Actions 日志/ })).toBeEnabled();
+  await capture(page, "plugin-detail-uninstalled");
 });
 
 test("installing sends the install command for that row", async ({ page }) => {
@@ -124,6 +142,8 @@ test("an installed entry offers 试用 and keeps 重新安装 in the header menu
   await dialog.getByTestId("plugin-detail-menu").click();
   await expect(page.getByRole("menuitem", { name: "重新安装" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "卸载" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await capture(page, "plugin-detail-installed");
 });
 
 test("an answer that carries no detail says so", async ({ page }) => {

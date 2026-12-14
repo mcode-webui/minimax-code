@@ -2200,6 +2200,7 @@
     "packages/local-runtime-v2/src/service/miniapp/process/node-runtime/runner-entry.ts",
     "packages/local-runtime-v2/src/service/miniapp/process/node-runtime/runtime-record.ts",
     "packages/local-runtime-v2/src/service/miniapp/runtime-log.ts",
+    "packages/local-runtime-v2/src/service/miniapp/speech/amadeus-client.ts",
     "packages/local-runtime-v2/src/service/miniapp/speech/contracts.ts",
     "packages/local-runtime-v2/src/service/miniapp/speech/index.ts",
     "packages/local-runtime-v2/src/service/miniapp/speech/sse.ts",

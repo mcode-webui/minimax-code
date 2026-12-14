@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { MINIAPP_SPEECH_MAX_AUDIO_BYTES } from '@mavis/shared/miniapp-speech';
 import {
+  AmadeusAsrClient,
   MiniAppSpeechFailure,
   MiniAppSpeechTranscriber,
   consumeAmadeusAsrSse,
@@ -154,5 +155,74 @@ describe('the transcriber', () => {
 
   it('exposes the shared byte ceiling used by the page contract', () => {
     expect(MINIAPP_SPEECH_MAX_AUDIO_BYTES).toBe(16_000_000);
+  });
+});
+
+describe('the Amadeus ASR client', () => {
+  function clientWith(
+    fetchImpl: typeof fetch,
+    token: string | undefined = 'account-token',
+  ): AmadeusAsrClient {
+    return new AmadeusAsrClient({
+      baseUrl: 'https://matrix.test/',
+      accessToken: () => token,
+      region: 'cn',
+      fetchImpl,
+    });
+  }
+
+  it('exchanges the account token, uploads one WAV and returns the transcript', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      if (url.endsWith('/matrix/api/v1/asr/session_token'))
+        return new Response(JSON.stringify({ token: 'session-token', expires_in: 60 }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      return sseResponse([
+        'data: {"index":0,"data":"你好","finish":false}\n\n',
+        'data: {"index":1,"data":"世界","finish":true}\n\n',
+      ]);
+    }) as typeof fetch;
+    const partials: string[] = [];
+
+    const result = await clientWith(fetchImpl).transcribe({
+      pcm: new Uint8Array(320),
+      onPartial: (text) => partials.push(text),
+    });
+
+    expect(result).toEqual({ text: '你好世界' });
+    expect(partials).toEqual(['你好']);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.url).toBe('https://matrix.test/matrix/api/v1/asr/session_token');
+    expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBe(
+      'Bearer account-token',
+    );
+    expect(calls[0]!.init.body).toBe(JSON.stringify({ provider: 'amadeus', region: 'cn' }));
+    expect(calls[1]!.url).toBe('https://matrix.test/matrix/asr/audio/transcribe');
+    expect((calls[1]!.init.headers as Record<string, string>).Authorization).toBe(
+      'Bearer session-token',
+    );
+    expect((calls[1]!.init.headers as Record<string, string>)['Content-Type']).toBe('audio/wav');
+    const bytes = calls[1]!.init.body as Uint8Array;
+    expect(Buffer.from(bytes.subarray(0, 4)).toString('ascii')).toBe('RIFF');
+  });
+
+  it('refuses without an account token and maps a rejected token request', async () => {
+    const anonymous = new AmadeusAsrClient({
+      baseUrl: 'https://matrix.test',
+      accessToken: () => undefined,
+      region: 'cn',
+      fetchImpl: (async () => new Response('')) as typeof fetch,
+    });
+    await expect(anonymous.transcribe({ pcm: new Uint8Array(2) })).rejects.toMatchObject({
+      code: 'runtime_unavailable',
+    });
+
+    await expect(
+      clientWith((async () => new Response('no', { status: 401 })) as typeof fetch).transcribe({
+        pcm: new Uint8Array(2),
+      }),
+    ).rejects.toMatchObject({ code: 'transcription_failed' });
   });
 });

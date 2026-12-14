@@ -42,6 +42,10 @@ import { createWebuiAccountWorkflows } from "../features/account/application/acc
 import { createWebuiModelsWorkflows } from "../features/models/application/models-workflows.js";
 import { createWebuiSettingsWorkflows } from "../features/settings/application/settings-workflows.js";
 import { createWebuiPluginWorkflows } from "../features/plugins/application/plugin-workflows.js";
+import {
+  createWebuiMcpAuthAttention,
+  type WebuiMcpAuthAttention,
+} from "../features/plugins/application/mcp-auth-attention.js";
 import { createWebuiSchedulingOwner } from "../features/scheduling/application/scheduling-owner.js";
 import { createWebuiRemoteOwner } from "../features/remote/application/remote-owner.js";
 import { createWebuiChannelOwner } from "../features/channel/application/channel-owner.js";
@@ -354,6 +358,11 @@ export interface WebuiApplication {
   readonly transcriptCommands: WebuiTranscriptCommands;
   /** The one owner of per-session activity writes. */
   readonly sessionActivity: WebuiSessionActivityController;
+  /**
+   * The session-scoped MCP authorization attention list, driven by the
+   * `mcp.auth_required` / `mcp.auth_updated` events the coordinator routes.
+   */
+  readonly mcpAuthAttention: WebuiMcpAuthAttention;
   /** The one owner of composer drafts and input history. */
   readonly composer: WebuiComposerStore;
   readonly composerController: WebuiComposerController;
@@ -521,6 +530,7 @@ export function createWebuiApplication(
   const readActiveSessionId =
     deps.readActiveSessionId ?? (() => store.getSelectedSessionId());
   const sessionActivity = createWebuiSessionActivityController(store);
+  const mcpAuthAttention = createWebuiMcpAuthAttention();
   const composer = deps.composer ?? createWebuiComposerStore();
   // The opaque identity/freshness context. Created once per instance so a remount
   // gets fresh tokens, and published because every owner that keys a resource by
@@ -659,6 +669,9 @@ export function createWebuiApplication(
       // cannot go stale whenever no view happens to be mounted.
       sessionFact: (fact) => sessionWorkflows.applyFact(fact),
       transcriptRewound: (sessionId) => replaceMutatedTranscript(sessionId, store.readSession(sessionId).stream.lastClaimedGeneration),
+      // MCP authorization facts: one session banner reads this list instead of
+      // each surface subscribing to the process channel on its own.
+      mcpAuthEvent: (event) => mcpAuthAttention.applyEvent(event),
     },
   });
   const turns = createWebuiTurnCoordinator({
@@ -1103,6 +1116,7 @@ export function createWebuiApplication(
     transcriptSettlement,
     transcriptCommands,
     sessionActivity,
+    mcpAuthAttention,
     composer,
     composerController,
     portSlices: slices,
@@ -1167,6 +1181,7 @@ export function createWebuiApplication(
         detach?.();
         detach = undefined;
       });
+      shutDown("MCP authorization attention", () => mcpAuthAttention.dispose());
       shutDown("transcript settlement owner", () => transcriptSettlement.dispose());
       shutDown("queue send workflow", () => queueSendWorkflow.dispose());
       // Close what this client is observing before fencing the store: the

@@ -289,6 +289,12 @@ export interface WebuiDomainEventRoutes {
   readonly sessionFact: (fact: WebuiSessionFact) => void;
   /** A committed history replacement, including edits/rewinds by another client. */
   readonly transcriptRewound: (sessionId: string) => void | Promise<unknown>;
+  /**
+   * An MCP authorization fact (`mcp.auth_required` / `mcp.auth_updated`). It is
+   * routed before the session check because a user/plugin event may name no
+   * session, while it still has to reach the session banner.
+   */
+  readonly mcpAuthEvent?: (event: WebuiRuntimeEvent) => void;
 }
 
 
@@ -358,6 +364,10 @@ export function createWebuiEventCoordinator(
     // application-wide invalidation hook, not a per-session effect, so the
     // workspace panels' git and review queries are invalidated through the
     // coordinator instead of a second subscription in the panels.
+    if (event.type === "mcp.auth_required" || event.type === "mcp.auth_updated") {
+      deps.routes.mcpAuthEvent?.(event);
+      return;
+    }
     if (event.type === "workspace.git.changed") {
       const rawWorkspace = event.payload.workspace;
       const rawAliases = event.payload.aliases;

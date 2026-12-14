@@ -190,6 +190,10 @@
     "features/plugins/ui/PluginMarketplaceSourcesDialog.tsx": {
       "disposition": "managed",
       "note": "the marketplace sources modal; a dismissal closes it and the add/remove rows stay in place"
+    },
+    "features/plugins/ui/McpAuthDialog.public.tsx": {
+      "disposition": "managed",
+      "note": "the MCP authorization dialog; Escape cancels the attempt and a dismissal leaves the notice for retry"
     }
   }
 }

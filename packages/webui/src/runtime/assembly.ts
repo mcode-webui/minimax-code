@@ -396,6 +396,13 @@ export async function createWebuiRuntimeHost(
           // `browserUseTooling` is still readiness-gated: the browser tool is
           // only usable when this client actually adopted a browser provider.
           browserUseTooling: browser.browserUseTooling,
+          // Third-party Plugin marketplaces are a first-party surface of this
+          // client, not the Desktop's internal-release experiment: a public
+          // WebUI build would otherwise resolve the internal-only rollout to
+          // false and could not opt in, because its configurable visibility is
+          // also internal. The Desktop's source parsing, name policy and
+          // confirmation rules still apply unchanged.
+          pluginMarketplaces: true,
         },
       };
     },

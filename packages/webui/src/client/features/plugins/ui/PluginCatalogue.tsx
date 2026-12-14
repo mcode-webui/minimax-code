@@ -37,17 +37,16 @@ import type {
   WebuiPluginIntent,
 } from "../contracts/plugin-actions.js";
 import { MiniAppAppsList } from "../../miniapp/ui/MiniAppAppsList.public.js";
-import { describeWebuiMcpAuth, isSafeMcpAuthorizationUrl } from "../projection/mcp-auth.js";
-import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
+import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
+import { useWebuiMcpAuthController } from "../bindings/use-mcp-auth.js";
+import { McpAuthDialog } from "./McpAuthDialog.public.js";
 import { useWebuiMiniAppCatalogueSummary } from "../../miniapp/bindings/use-miniapp-catalogue.public.js";
 import {
   FeedbackBusy,
 } from "../../../ui/feedback.js";
-import { useWebuiToastError } from "../../../ui/toast.js";
+import { useWebuiToast, useWebuiToastError } from "../../../ui/toast.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
 import { WebuiPage } from "../../../ui/page.js";
-import { WebuiDialog } from "../../../ui/dialog.js";
-import { WebuiField, WebuiTextInput } from "../../../ui/field.js";
 import { WebuiSegmentedControl } from "../../../ui/segmented-control.js";
 import { scrollWebuiContainerTo } from "../../../bindings/browser-effects.js";
 
@@ -94,14 +93,6 @@ export function PluginCatalogue({
   const [sources, setSources] = useState<readonly WebuiPluginMarketplaceSource[]>([]);
   const [sourcesBusy, setSourcesBusy] = useState(false);
   const [sourcesError, setSourcesError] = useState("");
-  const [mcpAuth, setMcpAuth] = useState<
-    { readonly attemptId: string; readonly authUrl: string; readonly serverName: string } | undefined
-  >();
-  const [mcpCallback, setMcpCallback] = useState("");
-  const [mcpAuthBusy, setMcpAuthBusy] = useState(false);
-  const [mcpAuthError, setMcpAuthError] = useState("");
-  const { dom } = useWebuiBrowserCapabilities();
-  const portalTarget = dom.portalTarget();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const pluginPageRef = useRef<HTMLElement>(null);
@@ -148,6 +139,13 @@ export function PluginCatalogue({
   // the snapshot; only detail/preview attachment identities stay local so a
   // late answer cannot populate a replacement dialog.
   const workflows = useWebuiPluginWorkflows();
+  const toast = useWebuiToast();
+  const mcpAuth = useWebuiMcpAuthController({
+    onAuthorized: (target) => {
+      toast.success("MCP 授权已完成");
+      void workflows?.reload();
+    },
+  });
   const snapshot = useWebuiPluginWorkflowsState();
   const miniAppCatalogue = useWebuiMiniAppCatalogueSummary();
   const listing = snapshot.listing;
@@ -356,72 +354,12 @@ export function PluginCatalogue({
       setLocalError(sourcesFailure(cause));
     });
   };
-  const authorizeMcp = async (name: string): Promise<void> => {
-    setMcpAuthError("");
-    setMcpAuthBusy(true);
-    try {
-      const result = await workflows?.startMcpAuth({
-        target: { kind: "user", serverName: name },
-      });
-      const answer = (result && typeof result === "object" ? result : {}) as Record<string, unknown>;
-      if (
-        answer.status === "pending" &&
-        typeof answer.attemptId === "string" &&
-        typeof answer.authUrl === "string"
-      ) {
-        if (!isSafeMcpAuthorizationUrl(answer.authUrl)) {
-          setMcpAuthError("授权地址不是 HTTPS 或本机回环地址，未打开。");
-          return;
-        }
-        setMcpCallback("");
-        setMcpAuth({ attemptId: answer.attemptId, authUrl: answer.authUrl, serverName: name });
-        window.open(answer.authUrl, "_blank", "noopener,noreferrer");
-        return;
-      }
-      if (answer.status === "already_authorized") {
-        await workflows?.reload();
-        return;
-      }
-      if (typeof answer.errorCode === "string") setMcpAuthError(answer.errorCode);
-    } catch (cause) {
-      setMcpAuthError(sourcesFailure(cause));
-    } finally {
-      setMcpAuthBusy(false);
-    }
-  };
-  const completeMcpAuth = async (): Promise<void> => {
-    if (!mcpAuth) return;
-    setMcpAuthError("");
-    setMcpAuthBusy(true);
-    try {
-      const result = await workflows?.completeMcpAuth({
-        attemptId: mcpAuth.attemptId,
-        callbackUrl: mcpCallback.trim(),
-      });
-      const answer = (result && typeof result === "object" ? result : {}) as Record<string, unknown>;
-      if (typeof answer.errorCode === "string") {
-        setMcpAuthError(answer.errorCode);
-        return;
-      }
-      setMcpAuth(undefined);
-      await workflows?.reload();
-    } catch (cause) {
-      setMcpAuthError(sourcesFailure(cause));
-    } finally {
-      setMcpAuthBusy(false);
-    }
-  };
-  const cancelMcpAuth = async (): Promise<void> => {
-    if (!mcpAuth) return;
-    try {
-      await workflows?.cancelMcpAuth({ attemptId: mcpAuth.attemptId });
-    } finally {
-      setMcpAuth(undefined);
-    }
-  };
   const authRows =
     managementOpen && area === "mcp"
-      ? listing.rows.filter((row) => describeWebuiMcpAuth(row)?.needsAttention)
+      ? listing.rows.filter((row) => {
+          const auth = describeWebuiMcpAuth(row);
+          return auth?.needsAttention === true || auth?.state === "failed";
+        })
       : [];
   const nameOf = (item: Row) =>
     read(
@@ -859,12 +797,15 @@ export function PluginCatalogue({
                       <WebuiButton
                         variant="secondary"
                         size="compact"
-                        loading={mcpAuthBusy}
+                        loading={mcpAuth.state.phase !== "idle"}
                         onClick={() => {
-                          void authorizeMcp(name);
+                          mcpAuth.controller?.authorize(
+                            { kind: "user", serverName: name },
+                            selectedSessionId,
+                          );
                         }}
                       >
-                        授权
+                        {auth?.state === "failed" ? "重试授权" : "授权"}
                       </WebuiButton>
                     </li>
                   );
@@ -905,63 +846,17 @@ export function PluginCatalogue({
           onImport={importPlugin}
           onClose={detachPluginImportDialog}
         />
-      <WebuiDialog
-        id="plugin-mcp-auth-dialog"
-        open={mcpAuth !== undefined}
-        title="MCP 授权"
-        description="在浏览器完成授权后，把回调地址粘贴到这里。"
-        onClose={() => {
-          void cancelMcpAuth();
+      <McpAuthDialog
+        state={mcpAuth.state}
+        onConfirm={() => mcpAuth.controller?.confirm()}
+        onCancel={() => {
+          void mcpAuth.controller?.cancel();
         }}
-        dismissOnEscape
-        width="standard"
-        portalTarget={portalTarget}
-        footer={
-          <>
-            <WebuiButton
-              variant="secondary"
-              size="dialog"
-              onClick={() => {
-                void cancelMcpAuth();
-              }}
-            >
-              取消
-            </WebuiButton>
-            <WebuiButton
-              variant="primary"
-              size="dialog"
-              loading={mcpAuthBusy}
-              disabled={!mcpCallback.trim()}
-              onClick={() => {
-                void completeMcpAuth();
-              }}
-            >
-              完成授权
-            </WebuiButton>
-          </>
-        }
-      >
-        <div className="webui-plugin-import-body">
-          {mcpAuth ? (
-            <p className="webui-plugin-mcp-auth-url">
-              授权地址：<code>{mcpAuth.authUrl}</code>
-            </p>
-          ) : null}
-          <WebuiField
-            className="wide"
-            label="回调地址"
-            control={(props) => (
-              <WebuiTextInput
-                {...props}
-                value={mcpCallback}
-                onChange={(event) => setMcpCallback(event.currentTarget.value)}
-                placeholder="http://127.0.0.1:.../callback?code=..."
-              />
-            )}
-          />
-          {mcpAuthError ? <p className="webui-plugin-import-error">{mcpAuthError}</p> : null}
-        </div>
-      </WebuiDialog>
+        onComplete={(callbackUrl) => {
+          void mcpAuth.controller?.complete(callbackUrl);
+        }}
+        onRetry={() => mcpAuth.controller?.retry()}
+      />
       <PluginMarketplaceSourcesDialog
         open={sourcesOpen}
         sources={sources}

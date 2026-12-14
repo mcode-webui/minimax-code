@@ -53,6 +53,7 @@ import { formatUsageResetLabel } from "../features/account/projection/usage.publ
 import { PluginCatalogue } from "../features/plugins/ui/PluginCatalogue.js";
 import { WebuiComposer } from "../features/composer/ui/WebuiComposer.js";
 import { WebuiExternalDeletionNotice } from "../features/sessions/ui/ExternalDeletionDraftNotice.public.js";
+import { McpAuthNotice } from "../features/plugins/ui/McpAuthNotice.public.js";
 import { WebuiSessionTranscript } from "../features/transcript/ui/SessionTranscript.js";
 import { SessionRailRegion } from "../features/sessions/ui/SessionRailRegion.js";
 import { useSessionRailState } from "../features/sessions/bindings/use-session-rail-state.js";
@@ -1280,6 +1281,7 @@ export function WebuiClientFoundationApp(
                 className="w-full max-w-[743px] justify-center rounded-lg border border-border_default bg-bg_default_secondary px-spacing_8 py-spacing_4"
               />}
               composerAndTranscript={<>
+                <McpAuthNotice sessionId={selectedSessionId} />
                 <WebuiExternalDeletionNotice
                   drafts={retainedDeletionDrafts}
                   onCopy={(sessionId) => {

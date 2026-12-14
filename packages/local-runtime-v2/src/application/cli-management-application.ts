@@ -438,14 +438,16 @@ async function pluginManagement(
     case "listMcpAuthStates": {
       const mcpAuth = options.application.mcpAuth;
       if (!mcpAuth) throw new Error("MCP Auth is unavailable");
-      return mcpAuth.listStates({
-        ...(typeof input.sessionId === "string"
-          ? { sessionId: input.sessionId }
-          : {}),
-        ...(typeof input.workspaceRoot === "string"
-          ? { workspaceRoot: input.workspaceRoot }
-          : {}),
-      });
+      return {
+        states: await mcpAuth.listStates({
+          ...(typeof input.sessionId === "string"
+            ? { sessionId: input.sessionId }
+            : {}),
+          ...(typeof input.workspaceRoot === "string"
+            ? { workspaceRoot: input.workspaceRoot }
+            : {}),
+        }),
+      };
     }
     case "startMcpAuth": {
       const mcpAuth = options.application.mcpAuth;
@@ -553,6 +555,9 @@ function validateRequest(
     throw new Error(
       "Plugin management input is invalid for importGithubPlugin.",
     );
+  }
+  if (request.action === "startMcpAuth" && !isMcpAuthTarget(input.target)) {
+    throw new Error("Plugin management input is invalid for startMcpAuth.");
   }
   if (
     (request.action === "createMcpServer" ||
@@ -706,6 +711,35 @@ function isAgentDefinition(value: unknown): boolean {
       return false;
   }
   return true;
+}
+
+/** The same target identity the delivery boundary accepts. */
+function isMcpAuthTarget(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const keys = Object.keys(value);
+  const only = (allowed: readonly string[]): boolean => keys.every((key) => allowed.includes(key));
+  if (value.kind === "user") {
+    return typeof value.serverName === "string" && value.serverName.trim().length > 0 &&
+      only(["kind", "serverName"]);
+  }
+  if (value.kind === "project") {
+    return (
+      typeof value.serverName === "string" && value.serverName.trim().length > 0 &&
+      typeof value.sessionId === "string" && value.sessionId.trim().length > 0 &&
+      typeof value.workspaceRoot === "string" && value.workspaceRoot.trim().length > 0 &&
+      only(["kind", "serverName", "sessionId", "workspaceRoot"])
+    );
+  }
+  if (value.kind === "plugin") {
+    return (
+      typeof value.serverName === "string" && value.serverName.trim().length > 0 &&
+      typeof value.pluginName === "string" && value.pluginName.trim().length > 0 &&
+      typeof value.pluginMarketplace === "string" && value.pluginMarketplace.trim().length > 0 &&
+      typeof value.pluginSource === "string" && value.pluginSource.trim().length > 0 &&
+      only(["kind", "serverName", "pluginName", "pluginMarketplace", "pluginSource"])
+    );
+  }
+  return false;
 }
 
 /** One runtime field-shape check for both required and optional fields. */

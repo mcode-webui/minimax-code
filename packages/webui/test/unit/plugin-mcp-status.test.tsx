@@ -26,6 +26,7 @@ import { readFileSync } from "node:fs";
 
 import { describeWebuiMcpServerStatus } from "../../src/client/features/plugins/projection/mcp-status.js";
 import {
+  describeMcpAuthError,
   describeWebuiMcpAuth,
   isSafeMcpAuthorizationUrl,
 } from "../../src/client/features/plugins/projection/mcp-auth.js";
@@ -189,5 +190,15 @@ describe("MCP authorization state", () => {
     expect(isSafeMcpAuthorizationUrl("http://auth.example.com/authorize")).toBe(false);
     expect(isSafeMcpAuthorizationUrl("https://user:secret@auth.example.com/authorize")).toBe(false);
     expect(isSafeMcpAuthorizationUrl("javascript:alert(1)")).toBe(false);
+  });
+});
+
+describe("MCP authorization errors", () => {
+  it("maps the runtime's stable codes and hides an unknown one behind plain words", () => {
+    expect(describeMcpAuthError("MCP_OAUTH_ATTEMPT_NOT_FOUND")).toContain("重新授权");
+    expect(describeMcpAuthError("MCP_OAUTH_UNSAFE_URL")).toContain("不安全");
+    expect(describeMcpAuthError(undefined)).toBe("授权失败，请重试");
+    expect(describeMcpAuthError("MCP_OAUTH_SOMETHING_NEW")).toBe("授权失败，请重试");
+    expect(describeMcpAuthError("MCP_OAUTH_SOMETHING_NEW")).not.toContain("MCP_OAUTH");
   });
 });

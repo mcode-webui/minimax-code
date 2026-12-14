@@ -168,7 +168,9 @@
     {"path":"ui/settings-layout.tsx","label":"settings-layout","kind":"concern","families":["structure","surfaces-and-content"],"disposition":"existing-shared-contract","reason":"the shared presentation home; this module is one of the contracts the rest of the client is classified against"},
     {"path":"ui/toast-store.ts","label":"toast-store","kind":"concern","families":["feedback-and-recovery"],"disposition":"newly-adopted-contract","reason":"the toast queue's decisions, kept free of React: the vocabulary of a notice, how long it lives, when a second one replaces the first, and the cap on a visible stack"},
     {"path":"ui/toast.tsx","label":"WebuiToast","kind":"concern","families":["feedback-and-recovery","overlays"],"disposition":"newly-adopted-contract","reason":"the shared transient notice (ADR 0030): the queue, the card, the lifetimes and the announcement. A toast is not a managed overlay — it is not dismissed by Escape and it never takes focus on its own"},
-    {"path":"features/plugins/ui/PluginMarketplaceSourcesDialog.tsx","label":"PluginMarketplaceSourcesDialog","kind":"surface","families":["overlays","controls-and-form-composition"],"disposition":"newly-adopted-contract"}
+    {"path":"features/plugins/ui/PluginMarketplaceSourcesDialog.tsx","label":"PluginMarketplaceSourcesDialog","kind":"surface","families":["overlays","controls-and-form-composition"],"disposition":"newly-adopted-contract"},
+    {"path":"features/plugins/ui/McpAuthDialog.public.tsx","label":"McpAuthDialog","kind":"surface","families":["overlays","controls-and-form-composition"],"disposition":"newly-adopted-contract"},
+    {"path":"features/plugins/ui/McpAuthNotice.public.tsx","label":"McpAuthNotice","kind":"surface","families":["feedback-and-recovery","surfaces-and-content"],"disposition":"newly-adopted-contract"}
   ],
   "reviewed": {
     "features/account/ui/AccountLoginPage.tsx": "37ae4e50a0f4dedb",
@@ -221,8 +223,10 @@
     "features/models/ui/ProviderFormPanel.public.tsx": "01e6482b62722ae8",
     "features/plugins/ui/AgentForm.tsx": "1e06361f6fc6c035",
     "features/plugins/ui/AgentSelect.public.tsx": "349d3a6aab897db5",
+    "features/plugins/ui/McpAuthDialog.public.tsx": "8577798c902f67c4",
+    "features/plugins/ui/McpAuthNotice.public.tsx": "4fc6668aa7165b03",
     "features/plugins/ui/McpServerForm.tsx": "7a4b6ac73a58a538",
-    "features/plugins/ui/PluginCatalogue.tsx": "7ba5121d4f90d934",
+    "features/plugins/ui/PluginCatalogue.tsx": "ccebdc0d8991e025",
     "features/plugins/ui/PluginIconSource.public.ts": "849f35005d68eec5",
     "features/plugins/ui/PluginImportDialog.tsx": "873e8ac556a67a35",
     "features/plugins/ui/PluginItemDialog.tsx": "638a2751a7739915",
@@ -310,7 +314,7 @@
     "shell/HomeOctoWalk.tsx": "c4aa322503c6fc6b",
     "shell/NotFound.tsx": "2705ba2b45d01bbc",
     "shell/StartupFallback.tsx": "460140a1f82acd58",
-    "shell/WebuiClientFoundationApp.tsx": "60cda0d5898a8a3b",
+    "shell/WebuiClientFoundationApp.tsx": "5acbbb476ba73fb1",
     "shell/WebuiErrorBoundary.tsx": "f86f0972a149db62",
     "shell/WebuiZoneBoundary.tsx": "b7370dd481ca6053",
     "shell/icons.tsx": "280815620c105565",

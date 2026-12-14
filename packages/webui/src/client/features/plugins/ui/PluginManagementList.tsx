@@ -17,6 +17,7 @@ import {
   PluginRowList,
 } from "../../plugins/ui/PluginRow.public.js";
 import { webuiPluginIconSource } from "./PluginIconSource.public.js";
+import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
 
 export type PluginManagementArea =
   "plugins" | "skills" | "apps" | "mcp" | "agents";
@@ -171,6 +172,11 @@ export function PluginManagementList({
               <PluginRowCopy>
                 <h2>{read(item, "displayName", "display_name") || name}</h2>
                 <p>{row.description || read(item, "transport")}</p>
+                {area === "mcp" && describeWebuiMcpAuth(item) ? (
+                  <span className="webui-plugin-mcp-auth-row-state">
+                    {describeWebuiMcpAuth(item)?.label}
+                  </span>
+                ) : null}
               </PluginRowCopy>
               {area === "apps" ? (
                 <span className="text-text_default_tertiary">

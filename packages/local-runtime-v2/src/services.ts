@@ -524,8 +524,6 @@ interface InitializedRuntimeServiceOwners {
   readonly miniAppComposition: RuntimeMiniAppComposition;
   /** Mini App Agent admission; absent when the Mini App service is off for this owner. */
   readonly miniAppAgent: BindableMiniAppAgentGateway | undefined;
-  /** The Launchpad's records; always composed, independent of the Mini App runtime. */
-  readonly miniAppLaunchpadStore: ReturnType<typeof initializeMiniAppLaunchpad>;
   readonly mcp: InitializedMcpService;
   readonly agentApplication: AgentApplication;
   readonly runtimeConversation: RuntimeConversation;
@@ -715,6 +713,24 @@ export async function createRuntimeServices(
   // creation history it has no page for.
   const ownsMiniAppLaunchpad =
     options.ownerPolicy.kind === "webui" || options.ownerPolicy.kind === "electron";
+  // The Launchpad's records are partitioned by account and deployment, like
+  // Plugin state; the account is read per request because sign-in can change.
+  // A committed change is published so another surface can refresh without
+  // polling; the UI keeps its poll as the fallback.
+  const miniAppLaunchpadStore = initializeMiniAppLaunchpad(
+    options.db,
+    `${getRuntimeRegion()}-${getRuntimeBuildEnv()}`,
+    (accountId) => {
+      try {
+        writeGlobalEvent({
+          type: "miniapp.launchpad.updated",
+          payload: { accountId },
+        });
+      } catch {
+        // A closed event channel must not fail the record write.
+      }
+    },
+  );
   // A creation waiting on a clarification is `waiting`, not `building`; the
   // questionnaire owner is the only party that knows, so the workflow asks it.
   const miniAppQuestionnaires = ownsMiniAppLaunchpad
@@ -722,9 +738,9 @@ export async function createRuntimeServices(
     : undefined;
   const miniAppLaunchpad = ownsMiniAppLaunchpad
     ? new MiniAppLaunchpadApplication(
-    owners.miniAppLaunchpadStore,
+    miniAppLaunchpadStore,
     () => options.compatibility.plugin.authContextGetter?.()?.realUserID,
-    new MiniAppCreationWorkflow(owners.miniAppLaunchpadStore, {
+    new MiniAppCreationWorkflow(miniAppLaunchpadStore, {
       createSession: async ({ title, workspaceDir }) => {
         const created = await owners.applications.session.lifecycle.createSession(
           {},
@@ -1061,13 +1077,6 @@ async function initializeRuntimeServiceOwners(
       input.turnCapabilities,
       (pluginName) => turnSystem?.pluginHooks?.deactivatePlugin(pluginName),
     );
-    // The Launchpad's records are partitioned by account and deployment, like
-    // Plugin state; the account is read per request because sign-in can change.
-    // Creation execution binds after the Session/conversation owners exist.
-    const miniAppLaunchpadStore = initializeMiniAppLaunchpad(
-      input.options.db,
-      `${getRuntimeRegion()}-${getRuntimeBuildEnv()}`,
-    );
     const pluginHooks = createRuntimePluginHookConfig(input, plugin, () => turnSystem);
     if (plugin.mcpAuthPort) mcp.bindPluginAuthPort(plugin.mcpAuthPort);
     bindTaskAgentBindingCapture(input as any, { plugin, mcp }, pluginLogger);
@@ -1225,7 +1234,6 @@ async function initializeRuntimeServiceOwners(
       plugin,
       miniAppComposition,
       miniAppAgent,
-      miniAppLaunchpadStore,
       mcp,
       agentApplication: sessionApplications.agentApplication,
       runtimeConversation: sessionApplications.runtimeConversation,

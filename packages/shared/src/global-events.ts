@@ -44,6 +44,7 @@ export const GLOBAL_EVENT_TYPES = [
   "thread_goal.updated",
   "thread_goal.cleared",
   "thread_goal.objective_updated_steering",
+  "miniapp.launchpad.updated",
   "workspace.git.changed",
   "subagent.execution",
   "mcp.auth_updated",
@@ -462,6 +463,7 @@ export type GlobalEventPayloadMap = {
     sessionId: string;
     goalId: string;
   };
+  "miniapp.launchpad.updated": { accountId: string };
   "workspace.git.changed": {
     /** Canonical realpath owned by the Runtime snapshot manager. */
     workspace: string;

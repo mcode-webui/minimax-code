@@ -106,10 +106,58 @@ describe("one application's detail", () => {
       app: { provider: "github", displayName: "GitHub", authType: "oauth_mcp" },
       status: { key: "unknown", label: "状态未知" },
       tools: [{ name: "search" }],
+      toolsState: "ready",
     });
+    expect(owner.getSnapshot().detail?.toolsError).toBeUndefined();
   });
 
-  it("keeps a failed detail as an error while a failed tool read stays empty", async () => {
+  it("records a failed tool read as a tools error rather than an empty tool list", async () => {
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "getDetail") {
+            return { app: { provider: "github", displayName: "GitHub" } };
+          }
+          if (request.action === "getStatus") return { status: "connected" };
+          throw new Error("tools failed");
+        },
+      },
+    });
+    await owner.openDetail("github");
+    const detail = owner.getSnapshot().detail;
+    expect(detail).toMatchObject({
+      provider: "github",
+      state: "ready",
+      tools: [],
+      toolsState: "error",
+    });
+    expect(detail?.toolsError).toBeTruthy();
+  });
+
+  it("clears the tool error when the retry succeeds", async () => {
+    let toolsFail = true;
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "getDetail") return { app: { provider: "github" } };
+          if (request.action === "getStatus") return { status: "connected" };
+          if (toolsFail) throw new Error("tools failed");
+          return { tools: [{ name: "search" }] };
+        },
+      },
+    });
+    await owner.openDetail("github");
+    expect(owner.getSnapshot().detail?.toolsState).toBe("error");
+    toolsFail = false;
+    await owner.openDetail("github");
+    expect(owner.getSnapshot().detail).toMatchObject({
+      toolsState: "ready",
+      tools: [{ name: "search" }],
+    });
+    expect(owner.getSnapshot().detail?.toolsError).toBeUndefined();
+  });
+
+  it("keeps a failed detail as an error while still recording the tool outcome", async () => {
     const owner = createWebuiConnectorWorkflows({
       port: {
         connectorApps: async (request) => {
@@ -124,8 +172,10 @@ describe("one application's detail", () => {
       provider: "github",
       state: "error",
       tools: [],
+      toolsState: "error",
     });
     expect(owner.getSnapshot().detail?.error).toBeTruthy();
+    expect(owner.getSnapshot().detail?.toolsError).toBeTruthy();
   });
 
   it("does not reopen a detail whose dialog was closed while the read was in flight", async () => {

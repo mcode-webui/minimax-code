@@ -40,6 +40,15 @@ export interface WebuiConnectorDetail {
   readonly state: ConnectorReadState;
   readonly app?: ConnectorAppRow;
   readonly tools: readonly ConnectorToolRow[];
+  /**
+   * The tool read's own state.
+   *
+   * Kept apart from `tools` on purpose: a failed tool read must not look like
+   * an application that exposes no tools, so the page tells "读取失败" with a
+   * retry instead of claiming a definite empty result.
+   */
+  readonly toolsState: ConnectorReadState;
+  readonly toolsError?: string;
   /** The status read, when it answered; absent means "not read yet". */
   readonly status?: ConnectorStatusView;
   readonly error?: string;
@@ -136,48 +145,72 @@ export function createWebuiConnectorWorkflows(deps: {
       if (!deps.port.connectorApps) {
         set({
           ...state,
-          detail: { provider, state: "unavailable", tools: [] },
+          detail: { provider, state: "unavailable", tools: [], toolsState: "unavailable" },
         });
         return;
       }
-      set({ ...state, detail: { provider, state: "loading", tools: [] } });
-      const [app, status, tools] = await Promise.all([
-        call({ action: "getDetail", input: { provider } }).then(
-          (answer) => ({ ok: true as const, value: projectConnectorAppDetail(answer) }),
-          (reason: unknown) => ({ ok: false as const, reason }),
-        ),
-        call({ action: "getStatus", input: { provider } }).then(
-          (answer) => ({ ok: true as const, value: projectConnectorStatus(answer).status }),
-          (reason: unknown) => ({ ok: false as const, reason }),
-        ),
-        call({ action: "listTools", input: { provider } }).then(
-          (answer) => ({ ok: true as const, value: projectConnectorTools(answer) }),
-          () => ({ ok: true as const, value: [] as readonly ConnectorToolRow[] }),
-        ),
-      ]);
+      set({ ...state, detail: { provider, state: "loading", tools: [], toolsState: "loading" } });
+      const appPromise = call({ action: "getDetail", input: { provider } }).then(
+        (answer) => ({ ok: true as const, value: projectConnectorAppDetail(answer) }),
+        (reason: unknown) => ({ ok: false as const, reason }),
+      );
+      const statusPromise = call({ action: "getStatus", input: { provider } }).then(
+        (answer) => ({ ok: true as const, value: projectConnectorStatus(answer).status }),
+        (reason: unknown) => ({ ok: false as const, reason }),
+      );
+      const toolsPromise = call({ action: "listTools", input: { provider } }).then(
+        (answer) => ({ ok: true as const, value: projectConnectorTools(answer) }),
+        (reason: unknown) => ({ ok: false as const, reason }),
+      );
+      // Detail lands first so the dialog can render before a slow tool read
+      // finishes; status and tools then patch the same detail when they settle.
+      const app = await appPromise;
       if (generation !== detailGeneration) return;
+      const patch = (
+        fields: Partial<Pick<WebuiConnectorDetail, "status" | "tools" | "toolsState" | "toolsError">>,
+      ): void => {
+        if (generation !== detailGeneration) return;
+        const current = state.detail;
+        if (!current || current.provider !== provider) return;
+        const next: WebuiConnectorDetail = { ...current, ...fields };
+        if (next.toolsState === "ready") delete (next as { toolsError?: string }).toolsError;
+        set({ ...state, detail: next });
+      };
       if (!app.ok) {
         set({
           ...state,
           detail: {
             provider,
             state: "error",
-            tools: tools.value,
+            tools: [],
+            toolsState: "loading",
             error: webuiPluginFailureTextFrom(app.reason),
           },
         });
-        return;
+      } else {
+        set({
+          ...state,
+          detail: {
+            provider,
+            state: "ready",
+            ...(app.value ? { app: app.value } : {}),
+            tools: [],
+            toolsState: "loading",
+          },
+        });
       }
-      set({
-        ...state,
-        detail: {
-          provider,
-          state: "ready",
-          ...(app.value ? { app: app.value } : {}),
-          tools: tools.value,
-          status: readConnectorStatus(status.ok ? status.value : undefined),
-        },
-      });
+      const [status, tools] = await Promise.all([statusPromise, toolsPromise]);
+      if (generation !== detailGeneration) return;
+      patch({ status: readConnectorStatus(status.ok ? status.value : undefined) });
+      if (tools.ok) {
+        patch({ tools: tools.value, toolsState: "ready" });
+      } else {
+        patch({
+          tools: [],
+          toolsState: "error",
+          toolsError: webuiPluginFailureTextFrom(tools.reason),
+        });
+      }
     },
 
     closeDetail() {

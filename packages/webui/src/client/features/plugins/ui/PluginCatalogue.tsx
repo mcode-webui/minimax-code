@@ -47,6 +47,7 @@ import type {
 } from "../contracts/plugin-actions.js";
 import { MiniAppAppsList } from "../../miniapp/ui/MiniAppAppsList.public.js";
 import { WebuiConnectorAppsPage } from "../../connectors/ui/ConnectorAppsPage.public.js";
+import { WebuiConnectorAppDetailDialog } from "../../connectors/ui/ConnectorAppDetailDialog.public.js";
 import { useWebuiMiniAppCatalogueSummary } from "../../miniapp/bindings/use-miniapp-catalogue.public.js";
 import {
   FeedbackBusy,
@@ -183,6 +184,8 @@ export function PluginCatalogue({
   const [detailError, setDetailError] = useState("");
   /** A failed 试用/案例 prepare, shown in the dialog rather than after it closed. */
   const [detailTrialError, setDetailTrialError] = useState("");
+  /** The app row whose Connector detail is open over the plugin detail. */
+  const [connectorAppProvider, setConnectorAppProvider] = useState<string | undefined>();
   const [skillTarget, setSkillTarget] = useState<
     { readonly skillName: string; readonly locationUri?: string; readonly installUrl?: string; readonly added: boolean } | null
   >(null);
@@ -419,6 +422,7 @@ export function PluginCatalogue({
   };
   const closePluginDetail = (): void => {
     pluginPreviewRequestRef.current += 1;
+    setConnectorAppProvider(undefined);
     setDetailTarget(null);
     setDetail(undefined);
     setDetailError("");
@@ -1055,6 +1059,11 @@ export function PluginCatalogue({
           {...(onChatWithAgent ? { onChatWithAgent } : {})}
           onClose={detachItemDialog}
         />
+      <WebuiConnectorAppDetailDialog
+        provider={connectorAppProvider}
+        open={connectorAppProvider !== undefined}
+        onClose={() => setConnectorAppProvider(undefined)}
+      />
       <PluginDetailDialog
         open={detailTarget !== null}
         loading={detailLoading}
@@ -1077,6 +1086,7 @@ export function PluginCatalogue({
           const pluginId = detail?.miniapp?.pluginId;
           if (pluginId) void miniAppWorkflows?.loadPermissions(pluginId);
         }}
+        onOpenApp={(app) => setConnectorAppProvider(app.provider)}
         onClose={closePluginDetail}
         {...(detailTrialError ? { trialError: detailTrialError } : {})}
         onRetry={() => {

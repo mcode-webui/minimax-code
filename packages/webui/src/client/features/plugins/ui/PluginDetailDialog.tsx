@@ -33,6 +33,7 @@ import { ToggleSwitch } from "../../../ui/ToggleSwitch.js";
 import { WebuiDropdown } from "../../../ui/Dropdown.js";
 import { WebuiMenuItem } from "../../../ui/menu-item.js";
 import type {
+  WebuiPluginAppRow,
   WebuiPluginDetailView,
   WebuiPluginPermissionRow,
   WebuiPluginSkillRow,
@@ -68,6 +69,14 @@ export interface PluginDetailDialogProps {
   /** Open one Host settings page named by the package's post-install action. */
   readonly onOpenSettingsPage?: ((page: string) => void) | undefined;
   readonly onOpenSkill: (skill: WebuiPluginSkillRow) => void;
+  /**
+   * Open one declared App's Connector detail.
+   *
+   * Desktop opens the app detail modal from the row (`plugin-app-detail-modal`
+   * reads getDetail/status/tools); when the host gives no opener the row stays
+   * a plain label, which is what a host without the Connector client renders.
+   */
+  readonly onOpenApp?: ((app: WebuiPluginAppRow) => void) | undefined;
   readonly onSetPermission?: ((permission: string, enabled: boolean) => void) | undefined;
   readonly onRetry?: (() => void) | undefined;
   /** A failed prepare, stated where the person was (Desktop's `detail.try_failed`). */
@@ -93,6 +102,7 @@ export function PluginDetailDialog({
   onTry,
   onOpenSettingsPage,
   onOpenSkill,
+  onOpenApp,
   onSetPermission,
   onRetry,
   trialError,
@@ -281,7 +291,7 @@ export function PluginDetailDialog({
               <h3 className="webui-plugin-detail-section-title">应用 {detail.apps.length}</h3>
               <ul className="webui-plugin-detail-rows">
                 {detail.apps.map((app) => (
-                  <li className="webui-plugin-detail-row" key={app.provider}>
+                  <li className="webui-plugin-detail-row webui-plugin-detail-app-target" key={app.provider}>
                     <span className="webui-plugin-detail-row-icon" aria-hidden="true">
                       {app.logoUrl ? (
                         <img src={app.logoUrl} alt="" loading="lazy" />
@@ -290,11 +300,28 @@ export function PluginDetailDialog({
                       )}
                     </span>
                     <span className="webui-plugin-detail-row-name">{app.displayName}</span>
+                    {onOpenApp ? (
+                      /*
+                        An invisible hit target over the row: the reference row
+                        paints only its name and status control, so the open
+                        control adds no pixels and the status button keeps its
+                        own layer.
+                      */
+                      <button
+                        type="button"
+                        className="webui-plugin-detail-app-open"
+                        data-testid="plugin-detail-app-open"
+                        data-app-provider={app.provider}
+                        aria-label={`${app.displayName} 应用详情`}
+                        onClick={() => onOpenApp(app)}
+                      />
+                    ) : null}
                     {/*
                       The reference's App row ends in a 32px rounded control. This
                       one is the same control in the same place and is disabled:
                       connecting a provider is the Apps surface's command, and a
                       button here would offer an action this dialog cannot perform.
+                      Clicking the row's name opens its read-only Connector detail.
                     */}
                     <button
                       type="button"

@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ConnectorCloudClient } from '../../../src/service/plugin-system/app/cloud-client.js';
+import { createCliManagementApplication } from '../../../src/application/cli-management-application.js';
 
 interface Call {
   readonly method?: string;
@@ -110,28 +111,93 @@ describe('the status read', () => {
 });
 
 describe('the detail read', () => {
-  it('reads auth_type and falls back to credential.inputs for the field list', async () => {
-    const client = clientWith({
-      app: {
-        provider: 'gitlab',
-        display_name: 'GitLab',
-        auth_type: 'credential_mcp',
-        credential: { inputs: [{ name: 'api_url', label: 'API URL' }] },
+  it('reads the cloud envelope {connector}, like Desktop module 39444', async () => {
+    const calls: Call[] = [];
+    const client = clientWith(
+      {
+        connector: {
+          provider: 'gitlab',
+          display_name: 'GitLab',
+          auth_type: 'credential_mcp',
+          credential: { inputs: [{ name: 'api_url', label: 'API URL' }] },
+        },
       },
-    });
+      calls,
+    );
     await expect(client.getDetail('gitlab')).resolves.toMatchObject({
       provider: 'gitlab',
       displayName: 'GitLab',
       authType: 'credential_mcp',
       credentialFields: [{ name: 'api_url', label: 'API URL' }],
     });
+    expect(calls[0]).toMatchObject({
+      path: '/minimax-cloud/api/v1/connectors/gitlab',
+      auth: 'required',
+    });
   });
 
-  it('refuses an answer with no provider', async () => {
-    const client = clientWith({ display_name: 'GitHub' });
-    await expect(client.getDetail('github')).rejects.toMatchObject({
+  it('keeps a nested {app} and a bare record readable for adapted hosts', async () => {
+    await expect(
+      clientWith({ app: { provider: 'notion' } }).getDetail('notion'),
+    ).resolves.toMatchObject({ provider: 'notion' });
+    await expect(clientWith({ provider: 'notion' }).getDetail('notion')).resolves.toMatchObject({
+      provider: 'notion',
+    });
+  });
+
+  it('refuses an answer with no provider, including an empty connector envelope', async () => {
+    await expect(clientWith({ display_name: 'GitHub' }).getDetail('github')).rejects.toMatchObject({
       code: 'RESPONSE_INVALID',
     });
+    await expect(clientWith({ connector: null }).getDetail('github')).rejects.toMatchObject({
+      code: 'RESPONSE_INVALID',
+    });
+  });
+});
+
+describe('the CLI management wrapper', () => {
+  function managementWith(client: ConnectorCloudClient) {
+    return createCliManagementApplication({
+      application: {
+        plugins: {
+          listConnectedConnectorApps: (input?: { readonly keyword?: string }) =>
+            client.listConnected(input),
+          getConnectorApp: (provider: string) => client.getDetail(provider),
+          getConnectorAppStatus: (provider: string) => client.getStatus(provider),
+          listConnectorAppTools: (
+            provider: string,
+            input?: { readonly includeDisabled?: boolean },
+          ) => client.listTools(provider, input),
+        },
+      } as never,
+      canvas: {} as never,
+      mcp: {} as never,
+    });
+  }
+
+  it('wraps the real {connector} detail answer as {app} for the browser', async () => {
+    const client = clientWith({
+      connector: { provider: 'github', display_name: 'GitHub', auth_type: 'oauth_mcp' },
+    });
+    const result = await managementWith(client).connectorApps({
+      action: 'getDetail',
+      input: { provider: 'github' },
+    });
+    expect(result).toEqual({
+      app: { provider: 'github', displayName: 'GitHub', authType: 'oauth_mcp' },
+    });
+  });
+
+  it('lets a failed tool read reject instead of answering an empty list', async () => {
+    const client = clientWith(() => {
+      throw new Error('tools failed');
+    });
+    await expect(
+      managementWith(client).connectorApps({
+        action: 'listTools',
+        input: { provider: 'github' },
+      }),
+    ).rejects.toThrow('tools failed');
   });
 });
 

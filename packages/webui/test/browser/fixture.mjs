@@ -792,6 +792,25 @@ export function installFixtureTransport() {
         queueMicrotask(() => this.emit("message", { data: JSON.stringify({ protocolVersion: 1, kind: "error", requestId: frame.requestId, ...refusals.get(frame.operation) }) }));
         return;
       }
+      // One Connector read staged as `"fail"` answers a protocol error, so a
+      // case can observe the failure state instead of a hung request.
+      if (frame.operation === "connectorApps") {
+        const action = typeof frame.body?.action === "string" ? frame.body.action : "";
+        if (connectorAppsResults[action] === "fail") {
+          queueMicrotask(() =>
+            this.emit("message", {
+              data: JSON.stringify({
+                protocolVersion: 1,
+                kind: "error",
+                requestId: frame.requestId,
+                code: "connector_apps_failed",
+                message: `connectorApps ${action} failed`,
+              }),
+            }),
+          );
+          return;
+        }
+      }
       if (frame.operation === "watchEvents") {
         this.isWatcher = true;
         // The real server registers its watcher when it *answers* the

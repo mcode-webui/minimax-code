@@ -35,10 +35,19 @@ export function readConnectedAppsResponse(payload: unknown): readonly ConnectorA
   return apps.map(readConnectorAppInfo).map(freeze);
 }
 
+/**
+ * The detail answer is `{ connector: {...} }`.
+ *
+ * Desktop's renderer reads `t.connector` and throws when it is missing
+ * (`87373` module 39444). That envelope comes first here; a nested `app` and a
+ * bare record stay accepted because a test or an adapted host may pass them,
+ * but the cloud shape is the one that must win, and a record that carries
+ * neither an app nor a top-level `provider` still fails as `RESPONSE_INVALID`.
+ */
 export function readConnectorAppDetailResponse(payload: unknown): ConnectorAppInfo {
   const record = requireRecord(payload, 'Connector detail response');
-  const nested = field(record, 'app', 'app');
-  const app = nested === undefined || nested === null ? record : requireRecord(nested, 'app');
+  const nested = field(record, 'connector', 'connector') ?? field(record, 'app', 'app');
+  const app = nested === undefined || nested === null ? record : requireRecord(nested, 'connector');
   return freeze(readConnectorAppInfo(app));
 }
 

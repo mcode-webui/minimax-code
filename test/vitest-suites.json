@@ -745,7 +745,8 @@
       "packages/webui/test/unit/webui-toast.test.tsx",
       "packages/webui/test/integration/design-connector-reference.test.ts",
       "packages/webui/test/unit/connector-workflows.test.ts",
-      "packages/webui/test/unit/connector-view.test.ts"
+      "packages/webui/test/unit/connector-view.test.ts",
+      "packages/webui/test/unit/connector-apps-page.test.ts"
     ],
     "code-sdk": [
       "packages/code-sdk/test/args.test.ts",

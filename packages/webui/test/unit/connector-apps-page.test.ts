@@ -1,0 +1,75 @@
+// The 应用 page's truthfulness rules, asserted on the source because this
+// package's unit environment has no DOM and the shared dialog renders into a
+// portal. The behaviour behind them is covered in connector-workflows.test.ts
+// and the browser spec connector-apps.spec.mjs.
+//
+// Three claims the review asked for:
+//
+//  1. A host without the Connector capability (no provider, or `canRead` false)
+//     shows "未接入", never the empty-account state — "idle" is not "empty".
+//  2. A failed tool read shows a failure with a retry, never the definite
+//     "该应用没有报告可用的工具。" claim.
+//  3. The plugin detail's App row opens the shared Connector detail dialog,
+//     so the row is wired to the real getDetail/getStatus/listTools chain.
+
+import { describe, expect, it } from "vitest";
+
+import { readWebuiSource, squashWhitespace } from "./support/source-text.js";
+
+const page = squashWhitespace(
+  readWebuiSource("features/connectors/ui/ConnectorAppsPage.public.tsx"),
+);
+const dialog = squashWhitespace(
+  readWebuiSource("features/connectors/ui/ConnectorAppDetailDialog.public.tsx"),
+);
+const pluginDialog = squashWhitespace(
+  readWebuiSource("features/plugins/ui/PluginDetailDialog.tsx"),
+);
+const catalogue = squashWhitespace(
+  readWebuiSource("features/plugins/ui/PluginCatalogue.tsx"),
+);
+
+describe("the connector apps page", () => {
+  it("reports an unwired host as unavailable instead of an empty account", () => {
+    expect(page).toContain(
+      "const unavailable = !workflows || !workflows.canRead || listing.state === \"unavailable\";",
+    );
+    expect(page).toContain("listing.state === \"idle\" || listing.state === \"loading\"");
+    expect(page.indexOf("connector-apps-unavailable")).toBeLessThan(
+      page.indexOf("connector-apps-empty"),
+    );
+    // The effect must not treat "no owner" as a load that could reach a ready state.
+    expect(page).toContain("if (!workflows) return;");
+  });
+
+  it("does not let a failed tool read read as an application with no tools", () => {
+    expect(dialog).toContain("toolsState === \"error\"");
+    expect(dialog).toContain("connector-app-detail-tools-error");
+    expect(dialog).toContain("工具列表读取失败");
+    const errorBranch = dialog.indexOf("toolsState === \"error\"");
+    const emptyBranch = dialog.indexOf("该应用没有报告可用的工具。");
+    expect(errorBranch).toBeGreaterThan(-1);
+    expect(emptyBranch).toBeGreaterThan(errorBranch);
+    // The empty sentence lives only after the ready/empty check, not in the page.
+    expect(dialog).toContain("tools.length === 0 ?");
+  });
+
+  it("names the truncation when a provider reports more tools than it lists", () => {
+    expect(dialog).toContain("仅显示前");
+    expect(dialog).toContain("const VISIBLE_TOOLS = 20;");
+  });
+});
+
+describe("the plugin detail's App row", () => {
+  it("opens the shared Connector detail from the row's name", () => {
+    expect(pluginDialog).toContain("plugin-detail-app-open");
+    expect(pluginDialog).toContain("onOpenApp");
+    expect(pluginDialog).toContain("onClick={() => onOpenApp(app)}");
+  });
+
+  it("mounts the Connector detail dialog from the catalogue with the live provider", () => {
+    expect(catalogue).toContain("WebuiConnectorAppDetailDialog");
+    expect(catalogue).toContain("onOpenApp={(app) => setConnectorAppProvider(app.provider)}");
+    expect(catalogue).toContain("provider={connectorAppProvider}");
+  });
+});

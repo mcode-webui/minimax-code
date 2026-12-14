@@ -1,4 +1,10 @@
+import { totalmem } from 'node:os';
+
 import type { MiniAppSurfaceSummary } from '@mavis/shared/miniapp-surface';
+import {
+  createMiniAppMemoryCoordinator,
+  deviceMiniAppCapacity,
+} from '../../service/miniapp/memory/index.js';
 
 import {
   miniAppBusyReason,
@@ -41,6 +47,40 @@ export function createProcessLocalMiniAppApplication(
 ): ProcessLocalMiniAppApplication | undefined {
   if (!supervisor) return undefined;
 
+  /**
+   * Admission and pressure run beside the Supervisor, not inside it: the
+   * application owns what a person asked to open, and the Supervisor owns the
+   * process. A normal backend is slept only to free a slot or under critical
+   * memory pressure; opening it again restores it through the ordinary launch.
+   */
+  const memory = createMiniAppMemoryCoordinator({
+    capacity: deviceMiniAppCapacity(totalmem()),
+    readRunning: async () => {
+      const statuses = new Map(supervisor.inspect().map((status) => [status.pluginId, status]));
+      return plugins
+        .listAcceptedMiniApps()
+        .map((accepted) => accepted.candidate.pluginId)
+        .filter((pluginId) => plugins.isAcceptedMiniAppRunning(pluginId))
+        .map((pluginId) => {
+          const status = statuses.get(pluginId);
+          return {
+            pluginId,
+            ...(status ? { phase: status.phase } : {}),
+            ...(status?.phase === 'starting' || status?.phase === 'preparing'
+              ? { starting: true }
+              : {}),
+          };
+        });
+    },
+    heldForTurn: () => false,
+    activity: () => ({ inFlight: 0 }),
+    tabs: () => [],
+    stop: async (pluginId) => {
+      await plugins.stopMiniApp({ pluginId });
+      return !plugins.isAcceptedMiniAppRunning(pluginId);
+    },
+  });
+
   const requireDefinition = async (pluginId: string): Promise<AvailableMiniAppDefinition> => {
     const miniApp = (await plugins.listAvailableMiniApps()).find(
       (candidate) => candidate.pluginId === pluginId,
@@ -81,6 +121,7 @@ export function createProcessLocalMiniAppApplication(
   ): Promise<ProcessLocalMiniAppLaunch> => {
     signal?.throwIfAborted();
     const miniApp = await requireDefinition(pluginId);
+    await memory.admit(pluginId);
     try {
       await plugins.activateMiniApp({ pluginId, ...(signal ? { signal } : {}) });
     } catch (error) {
@@ -89,6 +130,7 @@ export function createProcessLocalMiniAppApplication(
       throw Object.assign(applicationError('BUSY', { cause: error }), { busyReason });
     }
     signal?.throwIfAborted();
+    memory.recordAttention(pluginId);
     return launch(miniApp, supervisor.inspect(pluginId)[0]);
   };
 

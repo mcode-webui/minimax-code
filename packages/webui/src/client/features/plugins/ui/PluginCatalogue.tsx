@@ -4,6 +4,7 @@ import { InstalledPluginSource } from "@mavis/protocol/local";
 import {
   useWebuiPluginWorkflows,
   useWebuiPluginWorkflowsState,
+  useWebuiSettingsWorkflowsState,
 } from "../../../bindings/use-query-state.js";
 import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
 import { WebuiDropdown } from "../../../ui/Dropdown.js";
@@ -39,6 +40,7 @@ import type {
 import { MiniAppAppsList } from "../../miniapp/ui/MiniAppAppsList.public.js";
 import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
 import { webuiPluginFailureTextFrom } from "../../../projection/common/plugin-failure-text.js";
+import { webuiPluginPublishUrl } from "../projection/marketplace-links.js";
 import {
   describeMarketplaceRemoveFailure,
   readWebuiMarketplaceEntries,
@@ -162,6 +164,8 @@ export function PluginCatalogue({
     },
   });
   const snapshot = useWebuiPluginWorkflowsState();
+  const settingsState = useWebuiSettingsWorkflowsState();
+  const publishPluginUrl = webuiPluginPublishUrl(settingsState.runtimeVersion.value?.region);
   const miniAppCatalogue = useWebuiMiniAppCatalogueSummary();
   const listing = snapshot.listing;
   const data = listing.rows;
@@ -636,6 +640,14 @@ export function PluginCatalogue({
                   }}
                 >
                   从 Git 仓库导入插件
+                </WebuiMenuItem>
+                <WebuiMenuItem
+                  onClick={() => {
+                    setCreateMenuOpen(false);
+                    window.open(publishPluginUrl, "_blank", "noopener,noreferrer");
+                  }}
+                >
+                  发布插件（浏览器打开）
                 </WebuiMenuItem>
                 <WebuiMenuItem onClick={openSources}>管理插件市场源</WebuiMenuItem>
                 <WebuiMenuItem onClick={refreshPlugins}>刷新插件列表</WebuiMenuItem>

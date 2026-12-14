@@ -1,0 +1,54 @@
+/**
+ * The Launchpad section's host gate.
+ *
+ * Rendering is server-side here: the section's data read is an effect, and what
+ * this file proves is the wiring decision — a host with the five commands renders
+ * the entry, and a host without them renders nothing rather than a form that
+ * would fail on submit.
+ */
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { MiniAppLaunchpadSection } from "../../src/client/features/miniapp/ui/MiniAppLaunchpad.public.js";
+import { WebuiPortSlicesProvider } from "../../src/client/bindings/port-slices-context.js";
+import type { WebuiPortSlices } from "../../src/client/application/port-slices.js";
+
+const command = async () => undefined as never;
+
+function slices(miniapp: Record<string, unknown>): WebuiPortSlices {
+  return { miniapp } as unknown as WebuiPortSlices;
+}
+
+describe("the Launchpad section", () => {
+  it("renders the creation entry when the host exposes the commands", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        WebuiPortSlicesProvider,
+        {
+          slices: slices({
+            listMiniAppLaunchpad: async () => ({ creations: [] }),
+            startMiniAppCreation: command,
+            stopMiniAppCreation: command,
+            removeMiniAppCreation: command,
+          }),
+          children: createElement(MiniAppLaunchpadSection),
+        },
+      ),
+    );
+
+    expect(html).toContain('data-testid="miniapp-launchpad"');
+    expect(html).toContain('data-testid="miniapp-launchpad-open"');
+  });
+
+  it("renders nothing when the host has no Launchpad cell", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        WebuiPortSlicesProvider,
+        { slices: slices({}), children: createElement(MiniAppLaunchpadSection) },
+      ),
+    );
+
+    expect(html).toBe("");
+  });
+});

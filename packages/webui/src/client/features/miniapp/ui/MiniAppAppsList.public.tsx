@@ -3,6 +3,7 @@
 // own lifecycle state and actions, the same runtime rows the launcher reads.
 
 import { useState, type ReactElement } from "react";
+import { MiniAppLaunchpadSection } from "./MiniAppLaunchpad.public.js";
 import {
   IconDots,
   IconDownload,
@@ -165,6 +166,7 @@ export function MiniAppAppsList({
   return (
     <WebuiSkeletonProjection>
       <div className="webui-miniapp-apps" data-testid="miniapp-apps">
+        <MiniAppLaunchpadSection />
         {listingRows.length === 0 ? (
           <FeedbackEmpty
             className="webui-plugin-empty"

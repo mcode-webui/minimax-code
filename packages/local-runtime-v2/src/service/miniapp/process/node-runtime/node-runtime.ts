@@ -18,6 +18,7 @@ import { MINIAPP_LOOPBACK_HEALTH_PATH, MINIAPP_LOOPBACK_TOKEN_HEADER } from '../
 import { selectFailureAfterCleanup } from '../../supervisor/cleanup-settlement.js';
 import { MiniAppCleanupUnprovenError, markMiniAppRootTerminationProven } from '../../errors.js';
 import { sanitizeMiniAppRuntimeLogEvent } from '../../runtime-log.js';
+import { deviceMiniAppCapacity } from '../../memory/capacity.js';
 import type { MiniAppRunnerInitMessage } from './host-runner.js';
 import { waitForLoopbackReadiness } from './loopback-readiness.js';
 import {
@@ -108,6 +109,8 @@ interface NodeRuntimeOptions {
   readonly tcpConnectTimeoutMs?: number;
   readonly tcpRetryMs?: number;
   readonly maxPortAttempts?: number;
+  /** Distinct Mini App backends allowed at once; defaults to the device capacity. */
+  readonly maxRunningPluginServices?: number;
 }
 
 type ResolvedOptions = Required<
@@ -162,7 +165,11 @@ export function createMiniAppNodeRuntimeAdapter(
   options: NodeRuntimeOptions,
 ): MiniAppNodeRuntimeFactory {
   const resolved = resolveOptions(options);
-  const physicalRoots = createPhysicalRootCapacity(MAX_RUNNING_PLUGIN_SERVICES);
+  const physicalRoots = createPhysicalRootCapacity(
+    options.maxRunningPluginServices ??
+      deviceMiniAppCapacity(os.totalmem()) ??
+      MAX_RUNNING_PLUGIN_SERVICES,
+  );
   return {
     async ownerClient(pluginId) {
       const dataDir = await resolveDataDir(resolved, pluginId);

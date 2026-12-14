@@ -169,7 +169,7 @@ export function webuiMiniAppRunningRows(
 export function webuiMiniAppCapacityText(rows: readonly WebuiMiniAppRow[]): string {
   const names = webuiMiniAppRunningRows(rows).map((row) => row.name);
   const running = names.length > 0 ? names.join("、") : "其他应用";
-  return `同时最多运行 ${WEBUI_MINIAPP_CAPACITY} 个 Mini App，正在运行：${running}。请先停止一个再打开。`;
+  return `同时运行的 Mini App 已达上限，正在运行：${running}。请先停止一个再打开。`;
 }
 
 /**

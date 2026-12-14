@@ -60,12 +60,22 @@ function service(
     installer: {
       install: async (input) => {
         calls.push(`install:${input.id.name}@${input.id.marketplace}`);
-        return { id: input.id, rootPath: `/tmp/${input.id.name}@${input.id.marketplace}`, enabled: true };
+        return {
+          id: input.id,
+          rootPath: `/tmp/${input.id.name}@${input.id.marketplace}`,
+          enabled: true,
+          contentDigest: 'digest-installed',
+        };
       },
       listInstalled: async () => options.installed ?? [],
       update: async (input) => {
         calls.push(`update:${input.id.name}@${input.id.marketplace}`);
-        return { id: input.id, rootPath: `/tmp/${input.id.name}@${input.id.marketplace}`, enabled: true };
+        return {
+          id: input.id,
+          rootPath: `/tmp/${input.id.name}@${input.id.marketplace}`,
+          enabled: true,
+          contentDigest: 'digest-updated',
+        };
       },
       uninstall: async (id) => {
         calls.push(`uninstall:${id.name}@${id.marketplace}`);
@@ -127,6 +137,62 @@ describe('plugin marketplace service', () => {
     await expect(marketplaces.add({ source: root })).rejects.toMatchObject({
       code: 'PLUGIN_MARKETPLACE_DISABLED',
     });
+  });
+
+  it('reports update availability and local edits from install records', async () => {
+    const root = await tempRoot();
+    const folder = await catalogFolder(root);
+    await mkdir(join(folder, 'plugins', 'one'), { recursive: true });
+    await writeFile(
+      join(folder, '.agents', 'plugins', 'marketplace.json'),
+      JSON.stringify({
+        name: 'team-tools',
+        metadata: { pluginRoot: 'plugins' },
+        plugins: [{ name: 'one', version: '1.0.0', source: './one' }],
+      }),
+      'utf8',
+    );
+    const { marketplaces } = service(join(root, 'data'));
+    await marketplaces.add({ source: folder });
+    await marketplaces.install({ name: 'one', marketplace: 'team-tools' });
+
+    // Rewrite the catalog version, then refresh: the installed copy is older.
+    await writeFile(
+      join(folder, '.agents', 'plugins', 'marketplace.json'),
+      JSON.stringify({
+        name: 'team-tools',
+        metadata: { pluginRoot: 'plugins' },
+        plugins: [{ name: 'one', version: '2.0.0', source: './one' }],
+      }),
+      'utf8',
+    );
+    await marketplaces.refresh('team-tools');
+    const states = await marketplaces.describeInstalled([
+      {
+        id: { name: 'one', marketplace: 'team-tools' },
+        rootPath: '/tmp/one@team-tools',
+        ownership: 'owned',
+        enabled: true,
+        version: '1.0.0',
+        contentDigest: 'digest-installed',
+      },
+    ]);
+    expect(states.get('one@team-tools')).toEqual({
+      updateAvailable: true,
+      hasLocalChanges: false,
+    });
+
+    const edited = await marketplaces.describeInstalled([
+      {
+        id: { name: 'one', marketplace: 'team-tools' },
+        rootPath: '/tmp/one@team-tools',
+        ownership: 'owned',
+        enabled: true,
+        version: '1.0.0',
+        contentDigest: 'someone-edited-the-package',
+      },
+    ]);
+    expect(edited.get('one@team-tools')?.hasLocalChanges).toBe(true);
   });
 
   it('reports a policy-blocked marketplace separately from a build gate', async () => {

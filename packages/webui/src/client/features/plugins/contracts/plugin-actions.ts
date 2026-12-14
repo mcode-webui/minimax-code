@@ -282,6 +282,12 @@ export type WebuiPluginIntent =
       readonly source?: number;
       readonly marketplace?: string;
     }
+  | {
+      readonly kind: "updatePlugin";
+      readonly pluginName: string;
+      readonly source?: number;
+      readonly marketplace?: string;
+    }
   | { readonly kind: "importGithubPlugin"; readonly source: WebuiPluginGithubSource }
   | {
       readonly kind: "installSkill";

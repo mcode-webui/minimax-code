@@ -173,7 +173,12 @@ export function PluginManagementList({
                 )}
               </PluginRowIcon>
               <PluginRowCopy>
-                <h2>{read(item, "displayName", "display_name") || name}</h2>
+                <h2>
+                  {read(item, "displayName", "display_name") || name}
+                  {row.updateAvailable ? (
+                    <span className="webui-plugin-update-badge">可更新</span>
+                  ) : null}
+                </h2>
                 <p>{row.description || read(item, "transport")}</p>
                 {area === "mcp" && describeWebuiMcpAuth(item) ? (
                   <span className="webui-plugin-mcp-auth-row-state">
@@ -235,25 +240,46 @@ export function PluginManagementList({
                     </WebuiMenuItem>
                   </>
                 ) : area === "plugins" ? (
-                  <WebuiMenuItem
-                    danger
-                    icon={<IconTrash size={18} stroke={1.7} />}
-                    onClick={() => {
-                      setOpenMenuKey(undefined);
-                      void onConfirmMutation("卸载插件", {
-                        kind: "uninstallPlugin",
-                        pluginName: name,
-                        ...(row.pluginSource === undefined
-                          ? {}
-                          : { source: row.pluginSource }),
-                        ...(row.marketplace === undefined
-                          ? {}
-                          : { marketplace: row.marketplace }),
-                      });
-                    }}
-                  >
-                    卸载
-                  </WebuiMenuItem>
+                  <>
+                    {row.updateAvailable ? (
+                      <WebuiMenuItem
+                        onClick={() => {
+                          setOpenMenuKey(undefined);
+                          void onConfirmMutation("更新插件", {
+                            kind: "updatePlugin",
+                            pluginName: name,
+                            ...(row.pluginSource === undefined
+                              ? {}
+                              : { source: row.pluginSource }),
+                            ...(row.marketplace === undefined
+                              ? {}
+                              : { marketplace: row.marketplace }),
+                          });
+                        }}
+                      >
+                        更新
+                      </WebuiMenuItem>
+                    ) : null}
+                    <WebuiMenuItem
+                      danger
+                      icon={<IconTrash size={18} stroke={1.7} />}
+                      onClick={() => {
+                        setOpenMenuKey(undefined);
+                        void onConfirmMutation("卸载插件", {
+                          kind: "uninstallPlugin",
+                          pluginName: name,
+                          ...(row.pluginSource === undefined
+                            ? {}
+                            : { source: row.pluginSource }),
+                          ...(row.marketplace === undefined
+                            ? {}
+                            : { marketplace: row.marketplace }),
+                        });
+                      }}
+                    >
+                      卸载
+                    </WebuiMenuItem>
+                  </>
                 ) : (
                   <WebuiMenuItem
                     danger

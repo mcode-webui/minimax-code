@@ -1,4 +1,4 @@
-import { formatPluginId, isValidPluginMarketplaceName } from '@mavis/shared';
+import { formatPluginId, isValidPluginMarketplaceName, pluginIdKey } from '@mavis/shared';
 import {
   InstalledPluginSource,
   MarketplaceCategory,
@@ -209,8 +209,16 @@ export class PluginDesktopFacade {
       this.options.system.forbiddenPluginNames,
     );
     const local = localInstalledItems(localSnapshot, filter, official);
+    const enriched =
+      this.options.marketplaces && localSnapshot.localPlugins.length > 0
+        ? await withInstalledMarketplaceState(
+            this.options.marketplaces,
+            local,
+            localSnapshot,
+          )
+        : local;
     return installedSnapshotPage(
-      [...official, ...local],
+      [...official, ...enriched],
       filter,
       limit,
       cursor?.stage === 'snapshot' ? cursor.offset : 0,
@@ -762,6 +770,40 @@ function overlayOfficialSummary(
       ? { unavailableReason: 'FORBIDDEN_BY_CONFIG' }
       : {}),
   };
+}
+
+/** Adds update/local-change flags from the marketplace's install records. */
+async function withInstalledMarketplaceState(
+  marketplaces: PluginMarketplaceService,
+  local: readonly InstalledPluginSummary[],
+  snapshot: PluginSnapshot,
+): Promise<InstalledPluginSummary[]> {
+  {
+    const states = await marketplaces.describeInstalled(
+      snapshot.localPlugins.map((plugin) => ({
+        id: plugin.id,
+        rootPath: plugin.rootPath,
+        ownership: 'owned' as const,
+        enabled: plugin.enabled,
+        ...(plugin.version ? { version: plugin.version } : {}),
+        contentDigest: plugin.contentDigest,
+      })),
+    );
+    if (states.size === 0) return [...local];
+    return local.map((item) => {
+      if (!item.marketplace) return item;
+      const state = states.get(
+        pluginIdKey({ name: item.name, marketplace: item.marketplace }),
+      );
+      return state
+        ? {
+            ...item,
+            updateAvailable: state.updateAvailable,
+            hasLocalChanges: state.hasLocalChanges,
+          }
+        : item;
+    });
+  }
 }
 
 function localInstalledItems(

@@ -226,6 +226,7 @@ export function initializePluginService(
           rootPath: local.rootPath,
           ownership: 'owned' as const,
           ...(local.version ? { version: local.version } : {}),
+          contentDigest: local.contentDigest,
         }));
       },
       install: async (input) => system.installMarketplaceEntry(input),

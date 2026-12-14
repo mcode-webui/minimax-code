@@ -1052,4 +1052,13 @@
     gap: var(--spacing_8);
     font-size: var(--size_14);
   }
+  .webui-plugin-update-badge {
+    margin-left: var(--spacing_8);
+    padding: 1px var(--spacing_6);
+    border-radius: var(--radius_4);
+    background: var(--bg_grouped_tertiary);
+    color: var(--text_status_blue);
+    font-size: var(--size_12);
+    font-weight: normal;
+  }
 }

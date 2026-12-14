@@ -173,4 +173,10 @@ export interface MarketplaceInstallResult {
   readonly id: PluginId;
   readonly rootPath: string;
   readonly enabled: boolean;
+  readonly contentDigest?: string;
+}
+
+export interface MarketplaceInstalledState {
+  readonly updateAvailable: boolean;
+  readonly hasLocalChanges: boolean;
 }

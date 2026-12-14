@@ -12,12 +12,14 @@ import type {
   MarketplaceEntryPage,
   MarketplaceEntryView,
   MarketplaceInstallResult,
+  MarketplaceInstalledState,
   MarketplaceView,
   StoredMarketplace,
 } from './contracts.js';
 import { findCatalogEntry } from './catalog.js';
 import { pluginMatchesKeyword } from './keyword-match.js';
 import { checkout as checkoutGit } from '../source/git-checkout.js';
+import { InstallRecords } from './installs.js';
 import type { CatalogEntry, CatalogEntrySourceGit } from './contracts.js';
 import {
   errorCodeOf,
@@ -51,6 +53,7 @@ export interface InstalledMarketplacePlugin {
   readonly ownership: 'owned' | 'linked';
   readonly enabled?: boolean;
   readonly version?: string;
+  readonly contentDigest?: string;
 }
 
 export interface PluginMarketplaceLogger {
@@ -118,6 +121,9 @@ export interface PluginMarketplaceService {
   ): Promise<MarketplaceEntryPage>;
   install(id: PluginId): Promise<MarketplaceInstallResult>;
   update(id: PluginId): Promise<MarketplaceInstallResult>;
+  describeInstalled(
+    plugins: readonly InstalledMarketplacePlugin[],
+  ): Promise<ReadonlyMap<string, MarketplaceInstalledState>>;
   start(): void;
   dispose(): Promise<void>;
 }
@@ -125,6 +131,7 @@ export interface PluginMarketplaceService {
 class MarketplaceService implements PluginMarketplaceService {
   private readonly now: () => number;
   private readonly registry: MarketplaceRegistry;
+  private readonly installs: InstallRecords;
   private readonly autoUpdater: AutoUpdater;
   private readonly exclusive = createSerialQueue();
   private started = false;
@@ -133,6 +140,7 @@ class MarketplaceService implements PluginMarketplaceService {
   constructor(private readonly options: PluginMarketplaceServiceOptions) {
     this.now = options.now ?? Date.now;
     this.registry = new MarketplaceRegistry({ dataDir: options.dataDir, now: this.now });
+    this.installs = new InstallRecords(this.registry.stateDir);
     this.autoUpdater = new AutoUpdater(
       { candidates: () => this.autoSyncCandidates(), sync: (name) => this.autoSync(name) },
       { now: this.now, onError: (error) => this.reportBackgroundFailure(error) },
@@ -283,7 +291,12 @@ class MarketplaceService implements PluginMarketplaceService {
             id,
             sourceRoot: materialized.sourceRoot,
           });
-          return { ...installed, version: entry.version ?? materialized.commitSha };
+          await this.recordInstall(installed, installed.contentDigest, entry.version, materialized.commitSha);
+          return {
+            ...installed,
+            version: entry.version ?? materialized.commitSha,
+            remoteHead: materialized.commitSha,
+          };
         } finally {
           await materialized.discard();
         }
@@ -311,7 +324,9 @@ class MarketplaceService implements PluginMarketplaceService {
         );
       }
       try {
-        return await this.options.installer.install({ id, sourceRoot });
+        const installed = await this.options.installer.install({ id, sourceRoot });
+        await this.recordInstall(installed, installed.contentDigest, entry.version);
+        return installed;
       } catch (error) {
         throw normalizeMarketplaceError(error);
       }
@@ -344,7 +359,9 @@ class MarketplaceService implements PluginMarketplaceService {
             'SOURCE_MISSING',
           );
         }
-        return this.options.installer.update({ id, sourceRoot });
+        const updated = await this.options.installer.update({ id, sourceRoot });
+        await this.recordInstall(updated, updated.contentDigest, entry.version);
+        return updated;
       }
       let materialized: GitMaterializedEntry;
       try {
@@ -357,7 +374,12 @@ class MarketplaceService implements PluginMarketplaceService {
           id,
           sourceRoot: materialized.sourceRoot,
         });
-        return { ...updated, version: entry.version ?? materialized.commitSha };
+        await this.recordInstall(updated, updated.contentDigest, entry.version, materialized.commitSha);
+        return {
+          ...updated,
+          version: entry.version ?? materialized.commitSha,
+          remoteHead: materialized.commitSha,
+        };
       } finally {
         await materialized.discard();
       }
@@ -380,6 +402,66 @@ class MarketplaceService implements PluginMarketplaceService {
       commitSha: checkout.commitSha,
       discard: checkout.discard,
     };
+  }
+
+  /** Update availability and local-edit state of installed marketplace Plugins. */
+  async describeInstalled(
+    plugins: readonly InstalledMarketplacePlugin[],
+  ): Promise<ReadonlyMap<string, MarketplaceInstalledState>> {
+    const states = new Map<string, MarketplaceInstalledState>();
+    if (plugins.length === 0) return states;
+    const [records, list] = await Promise.all([this.installs.read(plugins), this.registry.list()]);
+    const markets = new Map<string, MarketplaceCatalog | undefined>();
+    for (const plugin of plugins) {
+      const record = records.get(pluginIdKey(plugin.id));
+      const key = pluginIdKey(plugin.id);
+      let catalog: MarketplaceCatalog | undefined = markets.get(plugin.id.marketplace);
+      if (!markets.has(plugin.id.marketplace)) {
+        const stored = list.find((item) => item.name === plugin.id.marketplace);
+        catalog = stored ? (await this.loadMarket(stored)).catalog : undefined;
+        markets.set(plugin.id.marketplace, catalog);
+      }
+      const entry = catalog ? findCatalogEntry(catalog, plugin.id.name) : undefined;
+      const latest = entry?.version;
+      states.set(key, {
+        updateAvailable:
+          latest !== undefined &&
+          record?.version !== undefined &&
+          latest !== record.version &&
+          !entry?.unavailableReason,
+        hasLocalChanges:
+          record?.installedDigest !== undefined &&
+          plugin.contentDigest !== undefined &&
+          plugin.contentDigest !== record.installedDigest,
+      });
+    }
+    return states;
+  }
+
+  private async recordInstall(
+    installed: MarketplaceInstallResult,
+    contentDigest: string | undefined,
+    version: string | undefined,
+    remoteHead?: string,
+  ): Promise<void> {
+    if (!contentDigest) return;
+    try {
+      await this.installs.put(
+        {
+          id: installed.id,
+          rootPath: installed.rootPath,
+          installedDigest: contentDigest,
+          ...(version ? { version } : {}),
+          ...(remoteHead ? { remoteHead } : {}),
+        },
+        await this.installedOrEmpty(),
+      );
+    } catch (error) {
+      this.options.logger.warn('plugin marketplace install record failed', {
+        marketplace: installed.id.marketplace,
+        code: errorCodeOf(error),
+      });
+    }
   }
 
   private entryView(
@@ -507,12 +589,39 @@ class MarketplaceService implements PluginMarketplaceService {
       }));
   }
 
-  /** Refreshes one marketplace catalog. Installed Plugin updates land with the install block. */
+  /** Refreshes one marketplace, then updates its installed entries that have no local edits. */
   private async autoSync(name: string): Promise<void> {
     if (this.idle()) return;
-    await this.exclusive(async () =>
+    const record = await this.exclusive(async () =>
       (await this.registry.find(name)) ? this.refreshOne(name, 'auto') : undefined,
     );
+    if (!record || record.lastErrorCode || this.idle()) return;
+    const owned = (await this.installedOrEmpty()).filter(
+      (plugin) => plugin.id.marketplace === name && plugin.ownership === 'owned',
+    );
+    const states = await this.describeInstalled(owned);
+    for (const plugin of owned) {
+      if (this.idle()) return;
+      const state = states.get(pluginIdKey(plugin.id));
+      if (state?.updateAvailable && !state.hasLocalChanges) {
+        await this.autoUpdate(plugin.id);
+      }
+    }
+  }
+
+  private async autoUpdate(id: PluginId): Promise<void> {
+    const startedAt = this.now();
+    try {
+      await this.update(id);
+      this.observe('update', { result: 'ok', trigger: 'auto' }, startedAt);
+    } catch (error) {
+      const code = errorCodeOf(error);
+      this.observe('update', { result: 'error', trigger: 'auto', code }, startedAt);
+      this.options.logger.warn('plugin marketplace auto update failed', {
+        marketplace: id.marketplace,
+        code,
+      });
+    }
   }
 
   private reportBackgroundFailure(error: unknown): void {

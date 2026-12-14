@@ -240,6 +240,12 @@ function runWebuiPluginIntent(
         ...(intent.source === undefined ? {} : { source: intent.source }),
         ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
+    case "updatePlugin":
+      return workflows.updatePlugin({
+        pluginName: intent.pluginName,
+        ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
+      });
     case "importGithubPlugin":
       return workflows.importGithubPlugin({ source: intent.source });
     case "installSkill":

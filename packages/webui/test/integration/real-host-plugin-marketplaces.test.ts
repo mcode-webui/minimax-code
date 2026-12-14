@@ -317,6 +317,83 @@ describe("MCP authorization entry against the real host", () => {
     });
   }, 90_000);
 
+  it("marks and applies an update from refreshed catalog metadata", async () => {
+    const host = await bootRealHost();
+    const client = await connect(host.url);
+    const marketplace = join(host.dataDir, "updating-market");
+    const entryName = "update.miniapp";
+    await writeMiniAppPackage(join(marketplace, "plugins", entryName), { name: entryName });
+    await mkdir(join(marketplace, ".agents", "plugins"), { recursive: true });
+    const writeCatalog = async (version: string): Promise<void> => {
+      await writeFile(
+        join(marketplace, ".agents", "plugins", "marketplace.json"),
+        JSON.stringify({
+          name: "updating-tools",
+          metadata: { pluginRoot: "plugins" },
+          plugins: [{ name: entryName, version, source: `./${entryName}` }],
+        }),
+        "utf8",
+      );
+    };
+    await writeCatalog("1.0.0");
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "addPluginMarketplace",
+        input: { source: marketplace },
+      }),
+    );
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "installPlugin",
+        input: { pluginName: entryName, marketplace: "updating-tools" },
+      }),
+    );
+
+    const installedRow = async (): Promise<Record<string, unknown> | undefined> => {
+      const answer = expectAnswered(
+        await client.call("pluginManagement", {
+          action: "listInstalledPlugins",
+          input: { limit: 100 },
+        }),
+      );
+      return (bodyOf(answer).plugins as Record<string, unknown>[]).find(
+        (item) => item.name === entryName && item.marketplace === "updating-tools",
+      );
+    };
+    expect(await installedRow()).toMatchObject({ updateAvailable: false });
+
+    await writeCatalog("2.0.0");
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "refreshPluginMarketplaces",
+        input: { marketplaceName: "updating-tools" },
+      }),
+    );
+    const marked = await waitFor(
+      async () => {
+        const row = await installedRow();
+        return row?.updateAvailable === true ? row : undefined;
+      },
+      "the installed entry to report an available update",
+    );
+    expect(marked.hasLocalChanges).toBe(false);
+
+    expectAnswered(
+      await client.call("pluginManagement", {
+        action: "updatePlugin",
+        input: { pluginName: entryName, marketplace: "updating-tools" },
+      }),
+    );
+    const settled = await waitFor(
+      async () => {
+        const row = await installedRow();
+        return row?.updateAvailable === false ? row : undefined;
+      },
+      "the update to settle",
+    );
+    expect(settled.marketplace).toBe("updating-tools");
+  }, 90_000);
+
   it("refuses a same-named Plugin from another marketplace instead of shadowing it", async () => {
     const host = await bootRealHost();
     const client = await connect(host.url);

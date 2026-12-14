@@ -597,6 +597,11 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
           installDirectoryName(id),
         );
         const nextInputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
+        const updatedEntry = nextInputs.localPackages.find(
+          (item) =>
+            normalizedPluginName(item.plugin.name) === key &&
+            path.basename(item.plugin.rootPath) === installDirectoryName(id),
+        );
         const completion = deferred<void>();
         const next = this.miniAppPublication.buildPublicationSnapshot(nextInputs, {});
         await this.miniAppPublication.prepareSnapshotPublication(next, {
@@ -612,7 +617,12 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
         stagedOld = undefined;
         this.localStateRevision += 1;
         this.marketplacePreview.invalidate();
-        return { id, rootPath: accepted.rootPath, enabled: priorEnabled };
+        return {
+          id,
+          rootPath: accepted.rootPath,
+          enabled: priorEnabled,
+          ...(updatedEntry ? { contentDigest: updatedEntry.contentDigest } : {}),
+        };
       } catch (error) {
         let restoreFailed = false;
         try {
@@ -701,11 +711,12 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
         );
         try {
           const nextInputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
-          const installed = nextInputs.localPackages.find(
+          const installedEntry = nextInputs.localPackages.find(
             (item) =>
               normalizedPluginName(item.plugin.name) === key &&
               path.basename(item.plugin.rootPath) === installDirectoryName(id),
-          )?.plugin;
+          );
+          const installed = installedEntry?.plugin;
           if (!installed) {
             throw new PluginSystemError('PLUGIN_INSTALL_INVALID', 'installed Plugin is not readable');
           }
@@ -719,7 +730,12 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
           });
           this.localStateRevision += 1;
           this.marketplacePreview.invalidate();
-          return { id, rootPath: accepted.rootPath, enabled: true };
+          return {
+            id,
+            rootPath: accepted.rootPath,
+            enabled: true,
+            ...(installedEntry ? { contentDigest: installedEntry.contentDigest } : {}),
+          };
         } catch (error) {
           try {
             await accepted.restore();

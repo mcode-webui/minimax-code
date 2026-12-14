@@ -2376,6 +2376,7 @@
     "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/catalog.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/contracts.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/errors.ts",
+    "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/installs.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/keyword-match.test.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/keyword-match.ts",
     "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/marketplace-name.ts",

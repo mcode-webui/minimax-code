@@ -717,7 +717,9 @@ export async function createRuntimeServices(
     options.ownerPolicy.kind === "webui" || options.ownerPolicy.kind === "electron";
   // A creation waiting on a clarification is `waiting`, not `building`; the
   // questionnaire owner is the only party that knows, so the workflow asks it.
-  const miniAppQuestionnaires = options.compatibility.questionnaires.createService();
+  const miniAppQuestionnaires = ownsMiniAppLaunchpad
+    ? options.compatibility.questionnaires.createService()
+    : undefined;
   const miniAppLaunchpad = ownsMiniAppLaunchpad
     ? new MiniAppLaunchpadApplication(
     owners.miniAppLaunchpadStore,
@@ -782,10 +784,17 @@ export async function createRuntimeServices(
         await conversation.abortSession({}, { id: sessionId, reason: "user_stop" });
       },
       listAvailableApps: () => owners.plugin.listAvailableMiniApps(),
-      hasPendingQuestion: async (sessionId) => {
-        const pending = await miniAppQuestionnaires.getPending({ agentName: "mavis", sessionId });
-        return pending !== null;
-      },
+      ...(miniAppQuestionnaires
+        ? {
+            hasPendingQuestion: async (sessionId: string) => {
+              const pending = await miniAppQuestionnaires.getPending({
+                agentName: "mavis",
+                sessionId,
+              });
+              return pending !== null;
+            },
+          }
+        : {}),
       nowMs: options.nowMs ?? Date.now,
     }),
       )
@@ -963,7 +972,7 @@ export async function createRuntimeServices(
     },
     close: () => {
       closePromise ??= (async () => {
-        miniAppLaunchpad?.close();
+        await miniAppLaunchpad?.close();
         await recovery.close();
         bunnyStore.close();
       })();

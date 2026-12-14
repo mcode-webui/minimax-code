@@ -47,15 +47,14 @@ export class MiniAppLaunchpadApplication {
     readonly creationId?: string;
     readonly sessionId?: string;
   }): Promise<MiniAppLaunchpadResponse> {
-    const valid = validateLookup(input);
-    if (!valid) return { ok: false, code: 'invalid_request' };
     const accountId = this.currentAccountId();
     if (!accountId) return { ok: false, code: 'unavailable' };
-    const selection = valid;
+    const selection = validateLookup(input);
+    if (!selection) return { ok: false, code: 'invalid_request' };
     try {
-      await this.reconcile(accountId);
       return await this.store.transaction(accountId, selection, async (state) => {
         if (this.currentAccountId() !== accountId) return { ok: false, code: 'unavailable' };
+        await this.reconcileState(accountId, state);
         const creation = state.creations.find((item: MiniAppCreation) =>
           input.creationId !== undefined
             ? item.id === input.creationId
@@ -128,8 +127,8 @@ export class MiniAppLaunchpadApplication {
   }
 
   /** Stops the workflow's in-flight observers; the host calls this at shutdown. */
-  close(): void {
-    this.workflow?.close();
+  async close(): Promise<void> {
+    await this.workflow?.close();
   }
 
   /** The rows a read returns, without the full requirements body. */
@@ -141,14 +140,22 @@ export class MiniAppLaunchpadApplication {
   private async reconcile(accountId: string): Promise<void> {
     if (!this.workflow) return;
     await this.store.transaction(accountId, { kind: 'unfinished' }, async (state) => {
-      if (this.closed()) return;
-      const repaired = await this.workflow!.reconcile(accountId, state);
-      if (repaired.changed || repaired.confirmed.size > 0)
-        await this.store.write(accountId, state, {
-          unobserved: repaired.guessed,
-          confirmed: repaired.confirmed,
-        });
+      await this.reconcileState(accountId, state);
     });
+  }
+
+  /** Reconcile exactly the records one transaction read, never the whole account. */
+  private async reconcileState(
+    accountId: string,
+    state: Parameters<Parameters<Store['transaction']>[2]>[0],
+  ): Promise<void> {
+    if (!this.workflow || this.closed()) return;
+    const repaired = await this.workflow.reconcile(accountId, state);
+    if (repaired.changed || repaired.confirmed.size > 0)
+      await this.store.write(accountId, state, {
+        unobserved: repaired.guessed,
+        confirmed: repaired.confirmed,
+      });
   }
 
   private closed(): boolean {

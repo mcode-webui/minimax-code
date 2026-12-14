@@ -1075,6 +1075,20 @@ describe("the runtime adapter behind the port", () => {
     expect(JSON.stringify(state)).not.toContain("private");
   });
 
+  it("refuses the whole Launchpad when the host has only the list member", async () => {
+    const port = createHarnessPortFromHost({
+      apiHost: { close: async () => {} },
+      cliService: {
+        listMiniAppLaunchpad: async () => ({ ok: true, state: { creations: [] } }),
+      } as never,
+    });
+
+    const failure = await port.listMiniAppLaunchpad!().catch((error: unknown) => error);
+    expect((failure as { readonly code?: unknown }).code).toBe(
+      WebuiErrorCode.capabilityUnavailable,
+    );
+  });
+
   it("refuses when the runtime's facade has no Mini App cell", async () => {
     const port = createHarnessPortFromHost({
       apiHost: { close: async () => {} },

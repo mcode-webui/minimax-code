@@ -151,7 +151,7 @@ export class MiniAppCreationWorkflow {
     this.stopped.add(key);
     try {
       if (creation.sessionId) {
-        const session = await this.ports.getSession(creation.sessionId);
+        const session = await this.maintenanceSession(creation.sessionId);
         if (session && session.purpose !== 'miniapp-authoring') throw new Error('invalid_request');
         if (session)
           await this.ports.abortSession(creation.sessionId).catch((error: unknown) => {
@@ -209,12 +209,17 @@ export class MiniAppCreationWorkflow {
     return { changed, guessed, confirmed };
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.closed = true;
-    for (const stream of this.streams) {
-      void stream.return?.(undefined).catch(() => undefined);
-    }
+    const closing = [...this.streams].map(async (stream) => {
+      try {
+        await stream.return?.(undefined);
+      } catch {
+        // The runtime may already have closed the stream during shutdown.
+      }
+    });
     this.streams.clear();
+    await Promise.all(closing);
   }
 
   private async recoveredStatus(
@@ -243,6 +248,24 @@ export class MiniAppCreationWorkflow {
     return ['failed', 'waiting'].includes(creation.status)
       ? kept
       : { status: 'interrupted', observed: false };
+  }
+
+  /**
+   * The Session the record points at, or `undefined` when its chat was deleted.
+   *
+   * A deleted authoring chat must still let the person drop or interrupt the
+   * record: only an authoritative missing Session is absence; a transport failure
+   * still propagates so a stop cannot silently lose a live turn.
+   */
+  private async maintenanceSession(
+    sessionId: string,
+  ): Promise<MiniAppCreationSessionView | undefined> {
+    try {
+      return await this.ports.getSession(sessionId);
+    } catch (error) {
+      if (isMissingSession(error)) return undefined;
+      throw error;
+    }
   }
 
   private async readSessionStatus(sessionId: string | undefined): Promise<SessionStatusView | null | undefined> {

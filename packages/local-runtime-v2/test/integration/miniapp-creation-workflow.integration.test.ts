@@ -189,6 +189,13 @@ describe('the Launchpad creation commands', () => {
         statusType: 1,
       }),
       hasPendingQuestion: async () => true,
+      // Started while a question is pending: the reconcile path must see the question.
+      getSession: async (sessionId) => ({
+        sessionId,
+        title: '来源任务',
+        purpose: 'miniapp-authoring',
+        statusType: 1,
+      }),
     });
 
     await app.start({ requestId: 'creation-1', requirements: '需要澄清' });
@@ -263,18 +270,114 @@ describe('the Launchpad creation commands', () => {
     expect(created).toEqual([]);
   });
 
-  it('answers unavailable if the account changes while a start is in flight', async () => {
+  it('answers unavailable if the account changes after the workflow ran', async () => {
     let call = 0;
-    const { app } = await setup({
+    // start entry and the transaction's pre-check see alice; the post-check sees bob.
+    const { app, created } = await setup({
       accountId: () => {
         call += 1;
-        return call === 1 ? 'alice' : 'bob';
+        return call <= 2 ? 'alice' : 'bob';
       },
     });
 
     expect(
       await app.start({ requestId: 'creation-1', requirements: '切换账号' }),
     ).toEqual({ ok: false, code: 'unavailable' });
+    // The side effect happened before the post-check, which is exactly why the
+    // check exists: the caller must not receive the previous account's record.
+    expect(created).toEqual(['session-1']);
+  });
+
+  it('answers unavailable if the account changes while a stop runs', async () => {
+    let account = 'alice';
+    const { app, aborted } = await setup({
+      sendMessage: async () => ({
+        ok: true as const,
+        source: (async function* frames(): AsyncIterable<MiniAppCreationStreamFrame> {
+          await new Promise(() => undefined);
+        })(),
+      }),
+      accountId: () => account,
+      abortSession: async (sessionId) => {
+        // The mutation runs first; the account changes before the post-check.
+        aborted.push(sessionId);
+        account = 'bob';
+      },
+    });
+
+    await app.start({ requestId: 'creation-1', requirements: '长任务' });
+    expect(await app.stop('creation-1')).toEqual({ ok: false, code: 'unavailable' });
+    expect(aborted).toEqual(['session-1']);
+  });
+
+  it('still stops and removes when the authoring chat was deleted', async () => {
+    const missing = () =>
+      Object.assign(new Error('session not found'), { key: 'SESSION_NOT_FOUND' });
+    const stopped = await setup({
+      sendMessage: async () => ({
+        ok: true as const,
+        source: (async function* frames(): AsyncIterable<MiniAppCreationStreamFrame> {
+          await new Promise(() => undefined);
+        })(),
+      }),
+      getSession: async () => {
+        throw missing();
+      },
+    });
+
+    await stopped.app.start({ requestId: 'creation-1', requirements: '聊天被删' });
+    expect(await stopped.app.stop('creation-1')).toEqual({ ok: true, success: true });
+    expect(stopped.aborted).toEqual([]);
+    expect(await stopped.app.get({ creationId: 'creation-1' })).toMatchObject({
+      ok: true,
+      creation: { status: 'interrupted' },
+    });
+
+    const removed = await setup({
+      getSession: async () => {
+        throw missing();
+      },
+    });
+    await removed.app.start({ requestId: 'creation-1', requirements: '聊天被删' });
+    expect(await removed.app.remove('creation-1')).toEqual({ ok: true, success: true });
+    expect(await removed.app.get({ creationId: 'creation-1' })).toEqual({
+      ok: false,
+      code: 'invalid_request',
+    });
+  });
+
+  it('settles a completed turn as waiting while a question is pending', async () => {
+    const { app } = await setup({
+      sendMessage: async () => ({
+        ok: true as const,
+        source: (async function* frames(): AsyncIterable<MiniAppCreationStreamFrame> {
+          yield { dataJson: JSON.stringify({ type: 'session_status', session_status: { type: 'completed' } }) };
+        })(),
+      }),
+      // The package is published, so without the pending question this would be ready.
+      listAvailableApps: async () =>
+        ({ some: () => true } as unknown) as readonly {
+          readonly pluginId: string;
+          readonly source: 'official' | 'local';
+        }[],
+      hasPendingQuestion: async () => true,
+      // Started while a question is pending: the reconcile path must see the question.
+      getSession: async (sessionId) => ({
+        sessionId,
+        title: '来源任务',
+        purpose: 'miniapp-authoring',
+        statusType: 1,
+      }),
+    });
+
+    await app.start({ requestId: 'creation-1', requirements: '需要澄清' });
+    await vi.waitFor(
+      async () => {
+        const detail = await app.get({ creationId: 'creation-1' });
+        expect(detail).toMatchObject({ ok: true, creation: { status: 'waiting' } });
+      },
+      { timeout: 5_000 },
+    );
   });
 
   it('reports source-empty and oversize references instead of inventing a prompt', async () => {

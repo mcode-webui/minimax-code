@@ -289,6 +289,11 @@ export interface WebuiDomainEventRoutes {
   readonly sessionFact: (fact: WebuiSessionFact) => void;
   /** A committed history replacement, including edits/rewinds by another client. */
   readonly transcriptRewound: (sessionId: string) => void | Promise<unknown>;
+  /**
+   * A Launchpad creation record was written. It carries no session id: the
+   * Launchpad owner refreshes its list, and other surfaces keep their own state.
+   */
+  readonly launchpadUpdated?: () => void;
 }
 
 
@@ -358,6 +363,10 @@ export function createWebuiEventCoordinator(
     // application-wide invalidation hook, not a per-session effect, so the
     // workspace panels' git and review queries are invalidated through the
     // coordinator instead of a second subscription in the panels.
+    if (event.type === "miniapp.launchpad.updated") {
+      deps.routes.launchpadUpdated?.();
+      return;
+    }
     if (event.type === "workspace.git.changed") {
       const rawWorkspace = event.payload.workspace;
       const rawAliases = event.payload.aliases;

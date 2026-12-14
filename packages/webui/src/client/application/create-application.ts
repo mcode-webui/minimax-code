@@ -47,6 +47,7 @@ import { createWebuiRemoteOwner } from "../features/remote/application/remote-ow
 import { createWebuiChannelOwner } from "../features/channel/application/channel-owner.js";
 import { createWebuiRemoteControlOwner } from "../features/remote-control/application/remote-control-owner.js";
 import { createWebuiSshOwner } from "../features/ssh/application/ssh-owner.js";
+import { bumpLaunchpadRevision } from "../features/miniapp/application/launchpad-events.js";
 import { createWebuiMiniAppWorkflows } from "../features/miniapp/application/miniapp-workflows.js";
 import type { WebuiPluginManagementAction } from "../../shared/plugin-management.js";
 import { createWebuiComposerPluginCatalogue } from "../features/plugins/application/composer-catalogue.js";
@@ -652,6 +653,7 @@ export function createWebuiApplication(
       // mounted view arranges. It is resolved per event, so it cannot be missing
       // for the one event that mattered because a view was not on screen.
       workspaceGitChanged: (payload) => workspaceQueries.invalidateWorkspaceGit(payload),
+      launchpadUpdated: () => bumpLaunchpadRevision(),
       // Another client or the CLI changed a session's identity or presentation.
       // The sessions owner owns the catalogue those facts describe, so they go
       // there rather than into a per-session turn effect that has no stream to

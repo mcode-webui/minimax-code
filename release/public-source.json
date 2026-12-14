@@ -5508,6 +5508,7 @@
     "packages/webui/src/client/features/interactions/ui/PlanModeCards.tsx",
     "packages/webui/src/client/features/interactions/ui/interactions.css",
     "packages/webui/src/client/features/interactions/ui/plan-mode.css",
+    "packages/webui/src/client/features/miniapp/application/launchpad-events.ts",
     "packages/webui/src/client/features/miniapp/application/miniapp-agent-bridge.ts",
     "packages/webui/src/client/features/miniapp/application/miniapp-bridge.ts",
     "packages/webui/src/client/features/miniapp/application/miniapp-tool-bridge.ts",

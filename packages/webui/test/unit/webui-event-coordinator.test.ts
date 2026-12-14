@@ -26,6 +26,7 @@ function coordinator() {
   // owner is the application's, so a goal event commits with nothing registered.
   const goals = createWebuiGoalSessionOwners({ store });
   const facts: unknown[] = [];
+  const launchpadUpdates: unknown[] = [];
   const events = createWebuiEventCoordinator({
     store,
     leases,
@@ -40,9 +41,10 @@ function coordinator() {
       workspaceGitChanged: () => undefined,
       sessionFact: (fact) => facts.push(fact),
       transcriptRewound: () => undefined,
+      launchpadUpdated: () => launchpadUpdates.push(1),
     },
   });
-  return { store, events, goals, facts };
+  return { store, events, goals, facts, launchpadUpdates };
 }
 
 const event = (type: string, payload: Record<string, unknown>) =>
@@ -147,5 +149,18 @@ describe("V36 · session lifecycle facts from other clients reach this page", ()
 
     expect(harness.facts).toHaveLength(0);
     expect(harness.store.readSession("session-a").sending).toBe(false);
+  });
+});
+
+describe("the coordinator routes the Launchpad event without a session", () => {
+  it("calls the Launchpad refresh route once and touches no session", () => {
+    const { events, launchpadUpdates, store } = coordinator();
+
+    events.handleEvent(
+      event("miniapp.launchpad.updated", { accountId: "alice" }),
+    );
+
+    expect(launchpadUpdates).toEqual([1]);
+    expect(store.readSession("A").goal).toBeUndefined();
   });
 });

@@ -3,9 +3,13 @@
 // Creation runs as an ordinary Session, so this section starts one through the
 // runtime and lists what it recorded. It reads from the same Mini App port slice
 // the catalogue uses; a host without the Launchpad simply renders nothing.
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactElement } from "react";
 
 import { useWebuiMiniAppLaunchpad } from "../bindings/use-miniapp-launchpad.js";
+import {
+  getLaunchpadRevision,
+  subscribeLaunchpadRevision,
+} from "../application/launchpad-events.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiTextarea } from "../../../ui/field.js";
 import type {
@@ -39,6 +43,11 @@ export function MiniAppLaunchpadSection(): ReactElement | null {
   const [creations, setCreations] = useState<readonly WebuiMiniAppCreationSummary[]>([]);
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
+  const revision = useSyncExternalStore(
+    subscribeLaunchpadRevision,
+    getLaunchpadRevision,
+    getLaunchpadRevision,
+  );
 
   useEffect(() => {
     if (!available) return undefined;
@@ -58,7 +67,8 @@ export function MiniAppLaunchpadSection(): ReactElement | null {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [available, launchpad]);
+    // The event signal refreshes immediately; the poll stays as the fallback.
+  }, [available, launchpad, revision]);
 
   if (!available) return null;
 

@@ -33,6 +33,7 @@ import {
   setMiniAppPermissionOperation,
   stopMiniAppOperation,
   updateMiniAppOperation,
+  watchMiniAppPermissionsOperation,
   watchMiniAppPresentationOperation,
   watchMiniAppPresenterOperation,
 } from "../miniapp.js";
@@ -56,6 +57,7 @@ import { miniAppPageBridge } from "../../miniapp/bridge.js";
 import type { MiniAppPresenterView } from "../../miniapp/presenter.js";
 import type {
   WebuiMiniAppCatalogue,
+  WebuiMiniAppPermissionList,
   WebuiMiniAppPresentationState,
   WebuiMiniAppSurfaceReport,
   WebuiMiniAppView,
@@ -674,6 +676,71 @@ export function createMiniAppHandlerEntries(
   };
 
   /**
+   * One package's permission list as it changes on any client.
+   *
+   * A stream so the revocation reaches every open frame without polling: the
+   * gateways read the switches per call, while a frame that this client shows
+   * must also end its host subscriptions and rebuild its device allow list the
+   * moment another client toggles one.
+   */
+  const watchMiniAppPermissions: DedicatedHandler<
+    typeof watchMiniAppPermissionsOperation
+  > = async (context: WebuiOperationContext, body) => {
+    requireMiniAppPermissions(port);
+    const watch = port.watchMiniAppPermissions;
+    if (typeof watch !== "function")
+      throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+    const source = (async function* () {
+      const queued: WebuiMiniAppPermissionList[] = [];
+      let wake: (() => void) | undefined;
+      let failure: Error | undefined;
+      const stop = watch.call(
+        port,
+        { pluginId: body.pluginId },
+        (frame) => {
+          queued.push(frame);
+          wake?.();
+        },
+        (error) => {
+          failure = error;
+          wake?.();
+        },
+      );
+      try {
+        while (!context.signal?.aborted) {
+          const frame = queued.shift();
+          if (frame) {
+            yield frame;
+            continue;
+          }
+          if (failure) throw failure;
+          await new Promise<void>((resolve) => {
+            const finish = (): void => {
+              context.signal?.removeEventListener("abort", finish);
+              wake = undefined;
+              resolve();
+            };
+            if (context.signal?.aborted) {
+              finish();
+              return;
+            }
+            wake = finish;
+            context.signal?.addEventListener("abort", finish, { once: true });
+          });
+        }
+      } finally {
+        stop();
+      }
+    })();
+    return {
+      stream: {
+        ok: true,
+        source: source as unknown as AsyncIterable<Record<string, unknown>>,
+      },
+    };
+  };
+
+  /**
    * One page tool request.
    *
    * A refusal is a body, not an envelope error: the page compares `ok` and acts on the
@@ -809,6 +876,13 @@ export function createMiniAppHandlerEntries(
       {
         operation: setMiniAppPermissionOperation,
         handle: setMiniAppPermission as WebuiOperationHandler<unknown>,
+      },
+    ],
+    [
+      watchMiniAppPermissionsOperation.name,
+      {
+        operation: watchMiniAppPermissionsOperation,
+        handle: watchMiniAppPermissions as WebuiOperationHandler<unknown>,
       },
     ],
     [

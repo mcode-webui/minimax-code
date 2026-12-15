@@ -36,6 +36,7 @@ import {
   SET_MINI_APP_PERMISSION_OPERATION_NAME,
   STOP_MINI_APP_OPERATION_NAME,
   UPDATE_MINI_APP_OPERATION_NAME,
+  WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTATION_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTER_OPERATION_NAME,
 } from "../../shared/operation-names.js";
@@ -250,6 +251,20 @@ export const setMiniAppPermissionOperation: WebuiOperation<
       body: { pluginId: plugin.body.pluginId, permission: permission.trim(), enabled },
     };
   },
+};
+
+/**
+ * One package's permission list as it changes on any client.
+ *
+ * The body is only the package id; the runtime owns the declaration and the
+ * stored switches, and the stream carries its complete list each time.
+ */
+export const watchMiniAppPermissionsOperation: WebuiOperation<{
+  readonly pluginId: string;
+}> = {
+  name: WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME,
+  validate: (body) =>
+    validatePluginId(WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME, body),
 };
 
 /**

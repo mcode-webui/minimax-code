@@ -209,6 +209,45 @@ export function createProcessLocalMiniAppApplication(
     // when a call arrives, so turning one off does not restart or stop anything here.
     listPermissions: (pluginId) => plugins.listMiniAppPermissions(pluginId),
     setPermission: (input) => plugins.setMiniAppPermission(input),
+    watchPermissions(pluginId, onChange, onFailure) {
+      let stopped = false;
+      let refreshing = false;
+      let refreshAgain = false;
+      const emit = async (): Promise<void> => {
+        if (stopped) return;
+        if (refreshing) {
+          refreshAgain = true;
+          return;
+        }
+        refreshing = true;
+        try {
+          const list = await plugins.listMiniAppPermissions(pluginId);
+          if (!stopped) onChange(list);
+        } catch (error) {
+          if (!stopped) {
+            onFailure?.(
+              error instanceof Error ? error : applicationError('UNAVAILABLE'),
+            );
+          }
+        } finally {
+          refreshing = false;
+          if (refreshAgain && !stopped) {
+            refreshAgain = false;
+            void emit();
+          }
+        }
+      };
+      // The first frame is the list as it stands, so a client that subscribes
+      // after another client's change starts converged rather than stale.
+      void emit();
+      const stop = plugins.watchMiniAppPermissionChanges((change) => {
+        if (change.pluginId === pluginId) void emit();
+      });
+      return () => {
+        stopped = true;
+        stop();
+      };
+    },
     /**
      * The prompts waiting for a person.
      *

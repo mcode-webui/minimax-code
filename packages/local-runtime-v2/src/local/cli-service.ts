@@ -10,6 +10,7 @@ import type {
 import type { ProjectListInput } from "../service/session-system/projects/contracts.js";
 import type { MiniAppToolApprovalPending } from "../service/miniapp/tool-approvals.js";
 import type { MiniAppToolAnswer } from "../service/miniapp/tool-sessions.js";
+import type { MiniAppPermissionListResult } from "../service/plugin-system/plugin/runtime/miniapp/permissions.js";
 import type { MiniAppVisibleSurface } from "@mavis/shared/miniapp-surface";
 import type { SessionQueryApplication } from "../application/session/query-application.js";
 import type { PinnedItemRef } from "../application/session/pin-application.js";
@@ -403,6 +404,24 @@ export class CliService {
     readonly enabled: boolean;
   }) {
     return this.requireCapability("miniApps", "Mini App").setPermission(input);
+  }
+
+  /**
+   * Declared Mini App permissions as they change.
+   *
+   * Emits the current list once, then on every stored switch that changes, so
+   * another client's toggle reaches every open document through a stream.
+   */
+  watchMiniAppPermissions(
+    pluginId: string,
+    onChange: (list: MiniAppPermissionListResult) => void,
+    onFailure?: (error: Error) => void,
+  ) {
+    return this.requireCapability("miniApps", "Mini App").watchPermissions(
+      pluginId,
+      onChange,
+      onFailure,
+    );
   }
 
   /** One page speech utterance, transcribed through the Host's ASR path. */

@@ -172,6 +172,7 @@ export type WebuiOperationPort = Pick<
   | "setMiniAppPermission"
   | "miniAppToolCall"
   | "watchMiniAppToolApprovals"
+  | "watchMiniAppPermissions"
   | "replyMiniAppToolApproval"
   | "runMiniAppAgentTurn"
   | "answerMiniAppAgentQuestion"

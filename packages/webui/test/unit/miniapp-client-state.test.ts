@@ -743,4 +743,59 @@ describe("the Mini App permission switches", () => {
     expect(slice.error).toBe("permission not declared by this package");
     expect(slice.saving).toBeUndefined();
   });
+
+  it("applies a permission list pushed from another client and releases the watch on dispose", async () => {
+    let push:
+      | ((list: {
+          readonly pluginId: string;
+          readonly source: "local" | "official";
+          readonly items: typeof DECLARED;
+        }) => void)
+      | undefined;
+    let stopped = 0;
+    const base = permissionPort({
+      answer: async (request) => ({
+        pluginId: request.pluginId,
+        source: "official",
+        items: DECLARED,
+      }),
+    });
+    const port = {
+      ...base.port,
+      watchMiniAppPermissions: (
+        _request: { readonly pluginId: string },
+        onFrame: (list: {
+          readonly pluginId: string;
+          readonly source: "local" | "official";
+          readonly items: typeof DECLARED;
+        }) => void,
+      ) => {
+        push = onFrame;
+        return () => {
+          stopped += 1;
+        };
+      },
+    } satisfies WebuiMiniAppPortSlice;
+    const workflows = createWebuiMiniAppWorkflows({ port });
+    await workflows.loadPermissions("com.minimax.pet");
+    expect(workflows.getSnapshot().permissions["com.minimax.pet"]?.items).toEqual(DECLARED);
+
+    // Another client revoked the microphone; the server pushes the new list.
+    push?.({
+      pluginId: "com.minimax.pet",
+      source: "official",
+      items: [
+        { id: "agent:run", enabled: true },
+        { id: "device:microphone", enabled: false },
+      ],
+    });
+    expect(workflows.getSnapshot().permissions["com.minimax.pet"]?.items).toEqual([
+      { id: "agent:run", enabled: true },
+      { id: "device:microphone", enabled: false },
+    ]);
+    expect(workflows.getSnapshot().permissions["com.minimax.pet"]?.error).toBeUndefined();
+
+    workflows.dispose();
+    expect(stopped).toBe(1);
+  });
 });

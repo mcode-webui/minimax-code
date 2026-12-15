@@ -34,7 +34,10 @@ import type {
   OfficialPluginMutationState,
   PreparedOfficialPluginReconciliation,
 } from "./plugin/runtime/official-reconciler.js";
-import type { MiniAppPermissionListResult } from './plugin/runtime/miniapp/permissions.js';
+import type {
+  MiniAppPermissionChange,
+  MiniAppPermissionListResult,
+} from './plugin/runtime/miniapp/permissions.js';
 import type {
   OfficialPluginInstallationRecord,
   OfficialPluginRepositoryState,
@@ -268,6 +271,16 @@ export interface MiniAppPluginControl {
     readonly permission: string;
     readonly enabled: boolean;
   }): Promise<MiniAppPermissionListResult>;
+  /**
+   * A stored switch actually changed.
+   *
+   * The same publication the Mini App gateways subscribe to, exposed so the
+   * WebUI can keep every open document's permission list in step without
+   * polling. A no-op write publishes nothing, matching the gateways' view.
+   */
+  watchMiniAppPermissionChanges(
+    listener: (change: MiniAppPermissionChange) => void,
+  ): () => void;
   activateMiniApp(input: {
     readonly pluginId: string;
     readonly signal?: AbortSignal;

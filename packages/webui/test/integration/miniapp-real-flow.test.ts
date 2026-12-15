@@ -341,4 +341,84 @@ describe("the Mini App business flow against the real host", () => {
       `${name} to leave the catalogue`,
     );
   }, 120_000);
+
+  it("pushes a permission revoked by one client to another client's watch", async () => {
+    const host = await bootRealHost();
+    const writer = await connect(host.url);
+    const watcher = await connect(host.url);
+    const name = "permission-sync.miniapp";
+    await publishLocalPackage(host.dataDir, name, {
+      permissions: { host: ["navigation.read"], device: ["microphone"] },
+    });
+    expectAnswered(await writer.call("pluginManagement", {
+      action: "enablePlugin",
+      input: { pluginName: name, source: LOCAL_SOURCE },
+    }));
+    await waitFor(
+      async () =>
+        rowsOf(await writer.call("listMiniApps")).find((entry) => entry.pluginId === name),
+      `${name} to appear in the catalogue`,
+    );
+
+    const states = (frame: Record<string, unknown>): Record<string, boolean> =>
+      Object.fromEntries(
+        ((frame.items as { readonly id: string; readonly enabled: boolean }[] | undefined) ?? [])
+          .map((item) => [item.id, item.enabled]),
+      );
+    const frames: Record<string, unknown>[] = [];
+    const stream = await watcher.watch(
+      "watchMiniAppPermissions",
+      { pluginId: name },
+      (frame) => frames.push(frame),
+    );
+    expect(states(frames[0]!)).toEqual({
+      "host:navigation.read": true,
+      "device:microphone": true,
+    });
+
+    // The writer client is a different connection from the watcher.
+    const written = expectAnswered(await writer.call("setMiniAppPermission", {
+      pluginId: name,
+      permission: "host:navigation.read",
+      enabled: false,
+    }));
+    expect(states(bodyOf(written))["host:navigation.read"]).toBe(false);
+    const revoked = await waitFor(
+      async () => frames.map(states).find((state) => state["host:navigation.read"] === false),
+      "the watcher to receive the revoked permission list",
+    );
+    expect(revoked).toEqual({
+      "host:navigation.read": false,
+      "device:microphone": true,
+    });
+
+    // A fresh read on the watcher connection agrees with the pushed list.
+    const read = expectAnswered(await watcher.call("listMiniAppPermissions", { pluginId: name }));
+    expect(states(bodyOf(read))).toEqual(revoked);
+
+    expectAnswered(await writer.call("setMiniAppPermission", {
+      pluginId: name,
+      permission: "host:navigation.read",
+      enabled: true,
+    }));
+    const restored = await waitFor(
+      async () => {
+        const list = frames.map(states);
+        const last = list.at(-1);
+        return list.length > 1 &&
+          last?.["host:navigation.read"] === true &&
+          last?.["device:microphone"] === true
+          ? last
+          : undefined;
+      },
+      "the watcher to receive the restored permission list",
+    );
+    expect(restored).toEqual({
+      "host:navigation.read": true,
+      "device:microphone": true,
+    });
+    stream.close();
+    writer.close();
+    watcher.close();
+  }, 120_000);
 });

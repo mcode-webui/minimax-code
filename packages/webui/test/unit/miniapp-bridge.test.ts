@@ -22,6 +22,10 @@ import {
   WEBUI_MINIAPP_BRIDGE_APPEND_REQUEST,
   WEBUI_MINIAPP_COMPOSER_MAX_TEXT_LENGTH,
 } from "../../src/shared/contracts/miniapp.js";
+import {
+  WEBUI_MINIAPP_BRIDGE_TITLE_EVENT,
+  webuiMiniAppTitleEvent,
+} from "../../src/shared/contracts/miniapp-host.js";
 import { miniAppPageBridge } from "../../src/server/miniapp/bridge.js";
 import { miniAppRouteShim } from "../../src/server/miniapp/route-shim.js";
 import { miniappFrameUrl } from "../../src/client/platform/miniapp-frame-url.js";
@@ -296,24 +300,68 @@ describe("the Mini App route shim", () => {
     expect(opened[0]).toBe("ws://127.0.0.1:49152/socket?mcode_route=fixture.miniapp");
   });
 
-  it("keeps each Mini App's own storage, on an origin they now share", () => {
-    const store = new Map<string, string>();
+  it("stamps XMLHttpRequest, EventSource and sendBeacon on this origin", () => {
+    const headers: string[] = [];
+    const eventSources: string[] = [];
+    const beacons: string[] = [];
+    class FakeXhr {
+      open(_method: string, _url: string) {}
+      setRequestHeader(name: string, value: string) {
+        headers.push(`${name}: ${value}`);
+      }
+    }
+    class FakeEventSource {
+      constructor(url: string) {
+        eventSources.push(url);
+      }
+    }
     const window = {
       location: LOCATION,
-      localStorage: {
-        get length() {
-          return store.size;
+      XMLHttpRequest: FakeXhr,
+      EventSource: FakeEventSource,
+      navigator: {
+        sendBeacon: (url: string, _data?: unknown) => {
+          beacons.push(url);
+          return true;
         },
-        key: (index: number) => [...store.keys()][index] ?? null,
-        getItem: (key: string) => store.get(key) ?? null,
-        setItem: (key: string, value: string) => {
-          store.set(key, value);
-        },
-        removeItem: (key: string) => {
-          store.delete(key);
-        },
-        clear: () => store.clear(),
       },
+    };
+    runInNewContext(miniAppRouteShim("fixture.miniapp"), { window, URL, Promise });
+
+    const xhr = new window.XMLHttpRequest();
+    xhr.open("GET", "/api/bootstrap");
+    expect(headers).toEqual(["x-mcode-miniapp-route: fixture.miniapp"]);
+
+    new window.EventSource("/events");
+    expect(eventSources).toEqual([
+      "http://127.0.0.1:49152/events?mcode_route=fixture.miniapp",
+    ]);
+
+    window.navigator.sendBeacon("/beacon", undefined);
+    expect(beacons).toEqual(["http://127.0.0.1:49152/beacon?mcode_route=fixture.miniapp"]);
+  });
+
+  it("keeps each Mini App's own storage, on an origin they now share", () => {
+    const store = new Map<string, string>();
+    const sessionStore = new Map<string, string>();
+    const storage = (backing: Map<string, string>) => ({
+      get length() {
+        return backing.size;
+      },
+      key: (index: number) => [...backing.keys()][index] ?? null,
+      getItem: (key: string) => backing.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        backing.set(key, value);
+      },
+      removeItem: (key: string) => {
+        backing.delete(key);
+      },
+      clear: () => backing.clear(),
+    });
+    const window = {
+      location: LOCATION,
+      localStorage: storage(store),
+      sessionStorage: storage(sessionStore),
     };
     runInNewContext(miniAppRouteShim("fixture.miniapp"), { window, URL, Promise, Proxy });
 
@@ -332,6 +380,201 @@ describe("the Mini App route shim", () => {
     expect(window.localStorage.getItem("theme")).toBe("dark");
     expect(window.localStorage.length).toBe(1);
     expect(Object.keys(window.localStorage)).toEqual(["theme"]);
+
+    // sessionStorage is per-tab but still shared by every Mini App framed in
+    // the same tab, so it receives the same namespace.
+    window.sessionStorage.setItem("draft", "mine");
+    expect([...sessionStore.keys()]).toEqual(["mcode.miniapp.fixture.miniapp.draft"]);
+    sessionStore.set("mcode.miniapp.other.miniapp.draft", "other");
+    expect(window.sessionStorage.getItem("draft")).toBe("mine");
+    expect(window.sessionStorage.length).toBe(1);
+  });
+
+  function scopedContext(
+    pluginId: string,
+    shared: {
+      readonly cookies: Map<string, string>;
+      readonly caches: {
+        open(name: string): Promise<{ match(request: unknown): Promise<unknown> }>;
+        keys(): Promise<string[]>;
+        has(name: string): Promise<boolean>;
+        delete(name: string): Promise<boolean>;
+      };
+      readonly cacheStore: Map<string, Map<string, unknown>>;
+      readonly broadcastNames: string[];
+      readonly serviceWorker: {
+        register: (url: string) => Promise<unknown>;
+        getRegistrations: () => Promise<unknown[]>;
+      };
+    },
+  ) {
+    const posted: unknown[] = [];
+    const parent = { postMessage: (data: unknown) => posted.push(data) };
+    const document = {
+      title: "My Dashboard",
+      readyState: "complete",
+      documentElement: null as unknown,
+      cookie: "",
+    };
+    Object.defineProperty(document, "cookie", {
+      configurable: true,
+      enumerable: true,
+      get: () =>
+        [...shared.cookies.entries()].map(([name, value]) => `${name}=${value}`).join("; "),
+      set: (raw: string) => {
+        const first = String(raw).split(";")[0] ?? "";
+        const separator = first.indexOf("=");
+        if (separator < 0) return;
+        shared.cookies.set(first.slice(0, separator).trim(), first.slice(separator + 1));
+      },
+    });
+    class FakeBroadcastChannel {
+      constructor(name: string) {
+        shared.broadcastNames.push(name);
+      }
+    }
+    const window = {
+      location: LOCATION,
+      parent,
+      document,
+      navigator: { serviceWorker: shared.serviceWorker },
+      caches: shared.caches,
+      BroadcastChannel: FakeBroadcastChannel,
+    };
+    runInNewContext(miniAppRouteShim(pluginId), {
+      window,
+      document,
+      float: undefined,
+      URL,
+      Promise,
+      encodeURIComponent,
+    });
+    return { window, document, posted };
+  }
+
+  it("scopes document.cookie, CacheStorage, BroadcastChannel and Service Worker to the Mini App", async () => {
+    const cookies = new Map<string, string>([
+      ["mcode.other.miniapp.sid", "other"],
+      ["mcode.fixture.miniapp.sid", "mine"],
+      ["__Host-shared", "shared"],
+    ]);
+    const cacheStore = new Map<string, Map<string, unknown>>();
+    const broadcastNames: string[] = [];
+    const serviceWorker = {
+      register: async () => ({ scope: "/" }),
+      getRegistrations: async () => [{ scope: "/" }],
+    };
+    const shared = {
+      cookies,
+      cacheStore,
+      broadcastNames,
+      serviceWorker,
+      caches: {
+        open: async (name: string) => {
+          if (!cacheStore.has(name)) cacheStore.set(name, new Map());
+          const entries = cacheStore.get(name)!;
+          return {
+            match: async (request: unknown) => entries.get(String(request)),
+          };
+        },
+        keys: async () => [...cacheStore.keys()],
+        has: async (name: string) => cacheStore.has(name),
+        delete: async (name: string) => cacheStore.delete(name),
+      },
+    };
+    const fixture = scopedContext("fixture.miniapp", shared);
+
+    // Only this Mini App's cookies are visible, with the shared-origin prefix
+    // removed; an unprefixed __Host cookie stays unavailable on this origin.
+    expect(fixture.document.cookie).toBe("sid=mine");
+    fixture.document.cookie = "sid=new; Path=/; HttpOnly";
+    expect(cookies.get("mcode.fixture.miniapp.sid")).toBe("new");
+    expect(cookies.get("mcode.other.miniapp.sid")).toBe("other");
+
+    // CacheStorage is namespaced by cache name, and keys/matches see only ours.
+    const cache = await fixture.window.caches.open("data");
+    await (cache.match as (request: unknown) => Promise<unknown>)("remote");
+    const underlying = [...cacheStore.keys()];
+    expect(underlying).toEqual(["mcode.miniapp.fixture.miniapp.cache.data"]);
+    expect(await fixture.window.caches.keys()).toEqual(["data"]);
+    expect(await fixture.window.caches.has("data")).toBe(true);
+    expect(await fixture.window.caches.has("absent")).toBe(false);
+
+    new fixture.window.BroadcastChannel("updates");
+    expect(broadcastNames).toEqual(["mcode.miniapp.fixture.miniapp.bc.updates"]);
+
+    // A Service Worker would claim the whole shared origin, so registration is
+    // refused and enumeration is empty on this surface.
+    await expect(fixture.window.navigator.serviceWorker.register("/sw.js")).rejects.toThrow(
+      "service_worker_unavailable",
+    );
+    await expect(fixture.window.navigator.serviceWorker.getRegistrations()).resolves.toEqual([]);
+
+    // The raw same-origin store is still shared: the shim scopes the page's
+    // views, it is not an origin boundary (documented in the isolation note).
+    expect(cookies.has("mcode.other.miniapp.sid")).toBe(true);
+  });
+
+  it("reports the page title to its host and validates the title event", () => {
+    const shared = {
+      cookies: new Map<string, string>(),
+      cacheStore: new Map<string, Map<string, unknown>>(),
+      broadcastNames: [] as string[],
+      serviceWorker: {
+        register: async () => undefined,
+        getRegistrations: async () => [],
+      },
+      caches: {
+        open: async () => ({ match: async () => undefined }),
+        keys: async () => [],
+        has: async () => false,
+        delete: async () => false,
+      },
+    };
+    const fixture = scopedContext("fixture.miniapp", shared);
+    expect(fixture.posted).toContainEqual({
+      type: WEBUI_MINIAPP_BRIDGE_TITLE_EVENT,
+      title: "My Dashboard",
+    });
+    expect(
+      webuiMiniAppTitleEvent({ type: WEBUI_MINIAPP_BRIDGE_TITLE_EVENT, title: "  New title  " }),
+    ).toEqual({ type: WEBUI_MINIAPP_BRIDGE_TITLE_EVENT, title: "New title" });
+    expect(webuiMiniAppTitleEvent({ type: WEBUI_MINIAPP_BRIDGE_TITLE_EVENT, title: 7 })).toBeUndefined();
+    expect(
+      webuiMiniAppTitleEvent({ type: WEBUI_MINIAPP_BRIDGE_TITLE_EVENT, title: "x".repeat(257) }),
+    ).toBeUndefined();
+  });
+
+  it("namespaces IndexedDB databases and hides another app's names from databases()", async () => {
+    const opened: string[] = [];
+    const deleted: string[] = [];
+    const window = {
+      location: LOCATION,
+      indexedDB: {
+        open: (name: string) => {
+          opened.push(name);
+          return {};
+        },
+        deleteDatabase: (name: string) => {
+          deleted.push(name);
+          return {};
+        },
+        cmp: () => 0,
+        databases: async () => [
+          { name: "mcode.miniapp.fixture.miniapp.notes", version: 1 },
+          { name: "mcode.miniapp.other.miniapp.notes", version: 1 },
+        ],
+      },
+    };
+    runInNewContext(miniAppRouteShim("fixture.miniapp"), { window, URL, Promise, Proxy });
+
+    window.indexedDB.open("notes");
+    window.indexedDB.deleteDatabase("notes");
+    expect(opened).toEqual(["mcode.miniapp.fixture.miniapp.notes"]);
+    expect(deleted).toEqual(["mcode.miniapp.fixture.miniapp.notes"]);
+    await expect(window.indexedDB.databases()).resolves.toEqual([
+      { name: "notes", version: 1 },
+    ]);
   });
 });
 

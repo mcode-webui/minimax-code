@@ -79,6 +79,7 @@ import {
 } from "../application/miniapp-files-bridge.js";
 import {
   webuiMiniAppHostRequest,
+  webuiMiniAppTitleEvent,
 } from "../../../../shared/contracts/miniapp-host.js";
 import {
   webuiMiniAppFilesRequest,
@@ -501,6 +502,11 @@ export function MiniAppView({
         hostBridgeRef.current?.handleRequest(hostRequest);
         return;
       }
+      const titleEvent = webuiMiniAppTitleEvent(event.data);
+      if (titleEvent) {
+        setPageTitle(titleEvent.title);
+        return;
+      }
       const filesRequest = webuiMiniAppFilesRequest(event.data);
       if (filesRequest) getFilesBroker().handleRequest(filesRequest);
     };
@@ -550,6 +556,24 @@ export function MiniAppView({
    * never reaches this panel.
    */
   const [toolPrompts, setToolPrompts] = useState<readonly WebuiMiniAppToolApprovalPrompt[]>([]);
+  /**
+   * The page's own document title, reported over the bridge.
+   *
+   * An iframe's title is not visible to the parent cross-origin, so the page
+   * reports it; the standalone document title and the iframe's accessible name
+   * then follow it. Native notifications are not available to this surface, so
+   * this title is the attention cue that remains.
+   */
+  const [pageTitle, setPageTitle] = useState("");
+  const presentationKey = presentation?.kind === "open" ? presentation.viewUrl : undefined;
+  useEffect(() => {
+    setPageTitle("");
+  }, [pluginId, presentationKey]);
+  const resolvedTitle = pageTitle || title || name;
+  useEffect(() => {
+    if (!standalone) return;
+    dom.setDocumentTitle(resolvedTitle);
+  }, [resolvedTitle, standalone, dom]);
   /**
    * Whether the load being reported is the one this view asked for.
    *
@@ -977,7 +1001,7 @@ export function MiniAppView({
       // floating surface changes only its fixed geometry and does not reload the Mini App.
       style={frameStyle}
       allow={deviceGrants.length > 0 ? deviceGrants.join("; ") : undefined}
-      title={title ?? name}
+      title={resolvedTitle}
       src={miniappFrameUrl(presentation.viewUrl)}
       onLoad={() => {
         frameLoadsRef.current += 1;

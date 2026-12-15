@@ -127,6 +127,13 @@ export async function bootRealHost(
 
 export interface Client {
   call(operation: string, body?: unknown): Promise<Record<string, unknown>>;
+  /** Opens one stream on its own socket and resolves after the first event. */
+  watch(
+    operation: string,
+    body: unknown,
+    onFrame: (frame: Record<string, unknown>) => void,
+    onError?: (frame: Record<string, unknown>) => void,
+  ): Promise<{ close(): void }>;
   close(): void;
 }
 
@@ -160,10 +167,63 @@ export function connect(url: string): Promise<Client> {
       if (body !== undefined) frame.body = body;
       ws.send(JSON.stringify(frame));
     });
+  const watch = (
+    operation: string,
+    body: unknown,
+    onFrame: (frame: Record<string, unknown>) => void,
+    onError?: (frame: Record<string, unknown>) => void,
+  ) =>
+    new Promise<{ close(): void }>((resolve, reject) => {
+      const stream = new WebSocket(url);
+      stream.on("error", (error) => reject(error));
+      const requestId = `w${(counter += 1)}`;
+      let ready = false;
+      const onMessage = (raw: RawData) => {
+        let frame: Record<string, unknown>;
+        try {
+          frame = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
+        } catch (error) {
+          if (!ready) {
+            ready = true;
+            reject(error);
+          }
+          return;
+        }
+        if (frame.requestId !== requestId) return;
+        if (frame.kind === "event") {
+          onFrame((frame.body ?? {}) as Record<string, unknown>);
+          if (!ready) {
+            ready = true;
+            resolve({ close: () => stream.close() });
+          }
+          return;
+        }
+        if (frame.kind === "error") {
+          onError?.(frame);
+          if (!ready) {
+            ready = true;
+            stream.close();
+            reject(new Error(String(frame.message ?? frame.code ?? "stream refused")));
+          }
+        }
+      };
+      stream.on("message", onMessage);
+      stream.addEventListener("open", () => {
+        const frame: Record<string, unknown> = {
+          protocolVersion: WEBUI_PROTOCOL_VERSION,
+          kind: "request",
+          requestId,
+          operation,
+        };
+        if (body !== undefined) frame.body = body;
+        stream.send(JSON.stringify(frame));
+      });
+    });
   return new Promise((resolve) => {
     ws.addEventListener("open", () => {
       resolve({
         call,
+        watch,
         close: () => ws.close(),
       });
     });
@@ -179,7 +239,12 @@ export function connect(url: string): Promise<Client> {
  */
 export async function writeMiniAppPackage(
   root: string,
-  options: { readonly name: string; readonly entry?: string; readonly broken?: boolean },
+  options: {
+    readonly name: string;
+    readonly entry?: string;
+    readonly broken?: boolean;
+    readonly permissions?: Readonly<Record<string, readonly string[]>>;
+  },
 ): Promise<void> {
   const entry = options.entry ?? "server.js";
   await mkdir(join(root, ".minimax-plugin"), { recursive: true });
@@ -219,6 +284,7 @@ export async function writeMiniAppPackage(
       artifacts: { client: ["./miniapp/client"], node: ["./miniapp/node"] },
       runtime: { kind: "process", entry: `./miniapp/node/${entry}` },
       surface: { path: "/dashboard" },
+      ...(options.permissions ? { permissions: options.permissions } : {}),
     }),
   );
   await writeFile(
@@ -255,7 +321,11 @@ export async function writeMiniAppPackage(
 export async function publishLocalPackage(
   dataDir: string,
   name: string,
-  options: { readonly entry?: string; readonly broken?: boolean } = {},
+  options: {
+    readonly entry?: string;
+    readonly broken?: boolean;
+    readonly permissions?: Readonly<Record<string, readonly string[]>>;
+  } = {},
 ): Promise<void> {
   const stagingParent = join(dataDir, "v2", "plugin-import");
   await mkdir(stagingParent, { recursive: true });

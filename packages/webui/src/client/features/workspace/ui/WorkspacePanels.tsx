@@ -50,6 +50,7 @@ import { DesignSurface } from "../../design/ui/DesignSurface.public.js";
 import { WebuiWorkspaceLauncher, WebuiWorkspaceTabStrip, webuiWorkspaceLauncherOpenPage, webuiWorkspaceLauncherUrl } from "./WebuiWorkspaceTabStrip.public.js";
 import { WebuiDiffFileSection } from "./WorkspaceDiffFileSection.js";
 import { WebuiFilePreview } from "./WorkspaceFilePreview.js";
+import { WorkspaceFileFallbackAction } from "./WorkspaceFileFallbackAction.js";
 import {
   WEBUI_WORKSPACE_REVIEW_DIFF_BATCH_SIZE,
   chunkWebuiWorkspaceReviewFileIds,
@@ -560,6 +561,26 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
         <WebuiButton variant="segmented" size="compact" className="webui-workspace-file-mode-button" aria-pressed={fileCodeMode} onClick={() => setFileCodeMode(true)}>代码</WebuiButton>
       </div> : null}
       {activeTab?.content.kind === "file-preview" ? <WebuiButton variant="quiet-action" size="inline" className="webui-workspace-panel-action" aria-label="编辑文件（暂未支持）" disabled><IconEdit aria-hidden="true" className="size-[18px]" size={18} stroke={1.7} /></WebuiButton> : null}
+      {activeTab?.content.kind === "file-preview" ? (
+        <WorkspaceFileFallbackAction
+          path={activeTab.content.path}
+          {...(workspaceFileUrl
+            ? {
+                fileUrl: workspaceFileUrl({
+                  workspaceDir: activeTab.content.workspaceDir,
+                  path: activeTab.content.path,
+                }),
+              }
+            : {})}
+          onUnavailable={(message) => {
+            toast.show({
+              tone: "error",
+              message,
+              testId: "workspace-file-download-error",
+            });
+          }}
+        />
+      ) : null}
       {activeTab?.content.kind === "file-preview" && fileHandlerMatches.matches.length > 0
         ? fileHandlerMatches.matches.map((match) => (
             <WebuiButton

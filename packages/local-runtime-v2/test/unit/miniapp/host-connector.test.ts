@@ -3533,4 +3533,45 @@ describe('Mini App Host Connector permission switches', () => {
     });
     expect(call).not.toHaveBeenCalled();
   });
+
+  it('lets an already-dispatched call finish when the provider is turned off; the next call is refused', async () => {
+    // Matches Desktop's connector switch view: a switch is consulted when a
+    // call is admitted, so it hides the provider and refuses later calls
+    // without aborting a call that already reached the gateway.
+    let enabled = true;
+    let started!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const call = vi.fn(async () => {
+      started();
+      await gate;
+      return { resultJson: '{"temperature":21}' };
+    });
+    const { gateway } = weatherGateway(call);
+    const { runtime, session } = bridge(gateway, {
+      permissionSwitches: { isEnabled: () => enabled },
+    });
+    session.activate();
+    const inventory = await runtime.client.list();
+    const tool = inventory.tools[0];
+    if (!tool) throw new Error('Expected Host Connector inventory tool');
+    const pending = runtime.client.call(tool.toolRef, {});
+    await startedPromise;
+    enabled = false;
+    release();
+    await expect(pending).resolves.toEqual({
+      invocationId: 'invocation-real-1',
+      value: { temperature: 21 },
+    });
+    await expect(runtime.client.call(tool.toolRef, {})).rejects.toMatchObject({
+      code: 'TOOL_REF_STALE',
+      disposition: 'not_dispatched',
+    });
+    expect(call).toHaveBeenCalledTimes(1);
+  });
 });

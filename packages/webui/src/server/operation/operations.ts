@@ -73,10 +73,13 @@ export {
 } from "./miniapp-launchpad.js";
 export {
   listMiniAppsOperation,
+  listMiniAppPermissionsOperation,
   openMiniAppOperation,
   restartMiniAppOperation,
+  setMiniAppPermissionOperation,
   stopMiniAppOperation,
   updateMiniAppOperation,
+  watchMiniAppPermissionsOperation,
   watchMiniAppPresentationOperation,
   watchMiniAppPresenterOperation,
 } from "./miniapp.js";
@@ -386,8 +389,13 @@ export function createOperationRegistry(
   registerOperation(registry, entry("listMiniApps"));
   registerOperation(registry, entry("openMiniApp"));
   registerOperation(registry, entry("stopMiniApp"));
+  registerOperation(registry, entry("restartMiniApp"));
+  registerOperation(registry, entry("updateMiniApp"));
+  registerOperation(registry, entry("listMiniAppPermissions"));
+  registerOperation(registry, entry("setMiniAppPermission"));
   registerOperation(registry, entry("watchMiniAppPresentation"));
   registerOperation(registry, entry("watchMiniAppPresenter"));
+  registerOperation(registry, entry("watchMiniAppPermissions"));
   // The page bridge, appended so the registry order before it is unchanged.
   registerOperation(registry, entry("watchMiniAppAgentTurn"));
   registerOperation(registry, entry("miniAppAgentCall"));

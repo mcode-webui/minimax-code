@@ -3578,6 +3578,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/workspace/ui/WorkspaceFileFallbackAction.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "workspace",
+      "home": "target"
+    },
+    {
       "path": "client/features/workspace/ui/WorkspaceFilePreview.tsx",
       "layers": [
         "bindings"

@@ -71,6 +71,7 @@ export type WebuiMiniAppPortSlice = Pick<
   | "cancelMiniAppSuggestion"
   | "listMiniAppPermissions"
   | "setMiniAppPermission"
+  | "watchMiniAppPermissions"
   | "watchMiniAppPresenter"
   | "openMiniApp"
   | "stopMiniApp"
@@ -599,17 +600,59 @@ export function createWebuiMiniAppWorkflows(deps: {
     pluginId: string,
     patch: Partial<WebuiMiniAppPermissionSlice>,
   ): void => {
-    set((current) => ({
-      ...current,
-      permissions: {
-        ...current.permissions,
-        [pluginId]: {
-          items: current.permissions[pluginId]?.items ?? [],
-          loading: false,
-          ...patch,
+    set((current) => {
+      const merged = {
+        items: current.permissions[pluginId]?.items ?? [],
+        loading: false,
+        ...patch,
+      };
+      const next: WebuiMiniAppPermissionSlice = {
+        items: merged.items,
+        loading: merged.loading,
+        ...(merged.error !== undefined ? { error: merged.error } : {}),
+        ...(merged.saving !== undefined ? { saving: merged.saving } : {}),
+      };
+      return {
+        ...current,
+        permissions: {
+          ...current.permissions,
+          [pluginId]: next,
         },
+      };
+    });
+  };
+
+  const permissionWatchers = new Map<string, () => void>();
+  const startPermissionWatch = (pluginId: string): void => {
+    if (disposed || permissionWatchers.has(pluginId)) return;
+    const watch = port.watchMiniAppPermissions;
+    if (!watch) return;
+    const stop = watch.call(
+      port,
+      { pluginId },
+      (result) => {
+        if (disposed) return;
+        if (result.pluginId !== pluginId) return;
+        const existing = state.permissions[pluginId];
+        if (
+          existing !== undefined &&
+          existing.loading === false &&
+          existing.error === undefined &&
+          JSON.stringify(existing.items) === JSON.stringify(result.items)
+        ) {
+          return;
+        }
+        patchPermissions(pluginId, {
+          items: result.items,
+          loading: false,
+        });
       },
-    }));
+      (error) => {
+        if (disposed) return;
+        patchPermissions(pluginId, { loading: false, error: refusalOf(error).message });
+      },
+    );
+    permissionWatchers.set(pluginId, stop);
   };
 
   const clearSaving = (pluginId: string): void => {
@@ -627,6 +670,7 @@ export function createWebuiMiniAppWorkflows(deps: {
   const loadPermissions = async (pluginId: string): Promise<void> => {
     const list = port.listMiniAppPermissions;
     if (!list) return;
+    startPermissionWatch(pluginId);
     patchPermissions(pluginId, { loading: true });
     try {
       const result = await list.call(port, pluginId);
@@ -1507,6 +1551,8 @@ export function createWebuiMiniAppWorkflows(deps: {
       for (const cancel of selectionWaiters) cancel();
       for (const cancel of reconnectWaiters) cancel();
       for (const release of standaloneReleases) release();
+      for (const stop of permissionWatchers.values()) stop();
+      permissionWatchers.clear();
       if (state.agentShown) void closePanel(state.agentShown);
       listeners.clear();
     },

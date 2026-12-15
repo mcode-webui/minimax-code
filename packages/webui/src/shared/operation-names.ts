@@ -209,6 +209,8 @@ export const UPDATE_MINI_APP_OPERATION_NAME = "updateMiniApp" as const;
 export const LIST_MINI_APP_PERMISSIONS_OPERATION_NAME = "listMiniAppPermissions" as const;
 /** Stores one Mini App permission switch and answers the same list. */
 export const SET_MINI_APP_PERMISSION_OPERATION_NAME = "setMiniAppPermission" as const;
+/** One package's permission list, pushed whenever a switch changes on any client. */
+export const WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME = "watchMiniAppPermissions" as const;
 /**
  * One request from a framed page's tool channel.
  *
@@ -1149,6 +1151,18 @@ export interface OperationSpec {
     response: WebuiMiniAppPermissionList;
   };
   /**
+   * One package's declared permissions and switches, as they change.
+   *
+   * A stream rather than polling: a client that framed the page must end its
+   * host subscriptions and rebuild its device grant as soon as another client
+   * revokes a switch. The first frame is the current list; every later frame
+   * is the complete list after a stored change.
+   */
+  watchMiniAppPermissions: {
+    request: { readonly pluginId: string };
+    response: WebuiMiniAppPermissionStreamEnvelope;
+  };
+  /**
    * One page tool request, answered with the channel's own shape.
    *
    * A refusal is a body (`ok: false` with the runtime's code), not an envelope error: the
@@ -1454,6 +1468,7 @@ export const WEBUI_STREAM_OPERATION_NAMES = [
   WATCH_BROWSER_WEB_TABS_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTATION_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTER_OPERATION_NAME,
+  WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME,
   WATCH_MINI_APP_AGENT_TURN_OPERATION_NAME,
   WATCH_MINI_APP_AGENT_OBSERVATIONS_OPERATION_NAME,
   WATCH_REMOTE_CONTROL_STATUS_OPERATION_NAME,
@@ -1527,6 +1542,14 @@ export interface WebuiMiniAppPresentationStreamEnvelope {
   readonly stream: {
     readonly ok: true;
     readonly source: AsyncIterable<WebuiMiniAppPresentationState>;
+  };
+}
+
+/** The `{ stream }` envelope for one package's permission list. */
+export interface WebuiMiniAppPermissionStreamEnvelope {
+  readonly stream: {
+    readonly ok: true;
+    readonly source: AsyncIterable<WebuiMiniAppPermissionList>;
   };
 }
 

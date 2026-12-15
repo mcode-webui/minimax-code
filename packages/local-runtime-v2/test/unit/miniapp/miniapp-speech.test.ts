@@ -112,6 +112,20 @@ describe('the transcriber', () => {
     expect(await transcriber().transcribe({ pluginId: 'app', pcm })).toBe('转写结果');
   });
 
+  it('refuses the next utterance after the microphone switch is turned off', async () => {
+    let enabled = true;
+    const cloud = { transcribe: async () => ({ text: 'ok' }) };
+    const gate = new MiniAppSpeechTranscriber({
+      isMicrophoneEnabled: async () => enabled,
+      cloud,
+    });
+    await expect(gate.transcribe({ pluginId: 'app', pcm })).resolves.toBe('ok');
+    enabled = false;
+    await expect(gate.transcribe({ pluginId: 'app', pcm })).rejects.toMatchObject({
+      code: 'not_permitted',
+    });
+  });
+
   it('refuses without the microphone switch, over the ceiling, and twice at once', async () => {
     const denied = transcriber({ enabled: false });
     await expect(denied.transcribe({ pluginId: 'app', pcm })).rejects.toMatchObject({

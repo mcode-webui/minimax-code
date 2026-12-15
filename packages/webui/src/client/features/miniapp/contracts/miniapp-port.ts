@@ -131,6 +131,17 @@ export interface MiniAppPort {
     readonly enabled: boolean;
   }) => Promise<WebuiMiniAppPermissionList>;
   /**
+   * One package's permission list as it changes on any client.
+   *
+   * The first frame is the current list; a revocation from another client
+   * reaches this one through this stream without a poll.
+   */
+  readonly watchMiniAppPermissions?: (
+    request: { readonly pluginId: string },
+    onFrame: (list: WebuiMiniAppPermissionList) => void,
+    onFailure?: (error: Error) => void,
+  ) => () => void;
+  /**
    * Starts one Mini App and answers with the loopback URL the panel frames.
    *
    * A refusal is the runtime's: `OWNED_ELSEWHERE` names the client that holds the

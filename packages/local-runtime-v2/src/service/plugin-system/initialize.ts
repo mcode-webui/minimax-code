@@ -257,6 +257,8 @@ export function initializePluginService(
     listMiniAppPermissions: (pluginId) =>
       system.miniAppPublication.permissionList(pluginId),
     setMiniAppPermission: (input) => system.miniAppPublication.setPermission(input),
+    watchMiniAppPermissionChanges: (listener) =>
+      system.miniAppPublication.permissionSwitches.subscribe(listener),
     /** The switches the Mini App service reads; a stored change reaches the gateways through it. */
     miniAppPermissionSwitches: system.miniAppPublication.permissionSwitches,
     activateMiniApp: (input) => system.miniAppPublication.activate(input),

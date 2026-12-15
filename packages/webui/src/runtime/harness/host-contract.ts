@@ -753,6 +753,8 @@ export interface WebuiRuntimeCliService {
   setMiniAppPermission?(
     input: WebuiHostRequest<"setMiniAppPermission">,
   ): Promise<HostResult<"setMiniAppPermission">>;
+  /** One package's permission list as it changes, with the current list first. */
+  watchMiniAppPermissions?: CliService["watchMiniAppPermissions"];
   /**
    * One request from a framed page's tool channel.
    *

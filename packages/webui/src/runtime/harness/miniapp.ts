@@ -144,6 +144,7 @@ export function createMiniAppAdapter(
   | "updateMiniApp"
   | "listMiniAppPermissions"
   | "setMiniAppPermission"
+  | "watchMiniAppPermissions"
   | "miniAppToolCall"
   | "watchMiniAppToolApprovals"
   | "replyMiniAppToolApproval"
@@ -218,6 +219,21 @@ export function createMiniAppAdapter(
           permission: request.permission,
           enabled: request.enabled,
         }),
+      );
+    },
+
+    watchMiniAppPermissions(input, onFrame, onFailure) {
+      const cliService = requireCliService(host);
+      const watch = cliService.watchMiniAppPermissions;
+      if (!watch) {
+        onFailure?.(new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT));
+        return () => undefined;
+      }
+      return watch.call(
+        cliService,
+        input.pluginId,
+        (list) => onFrame(toWebuiMiniAppPermissionList(list)),
+        (error) => onFailure?.(error),
       );
     },
 

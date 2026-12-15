@@ -213,6 +213,7 @@ import {
   WATCH_MINI_APP_TOOL_APPROVALS_OPERATION_NAME,
   REPLY_MINI_APP_TOOL_APPROVAL_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTATION_OPERATION_NAME,
+  WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTER_OPERATION_NAME,
   WATCH_MINI_APP_AGENT_OBSERVATIONS_OPERATION_NAME,
   WATCH_MINI_APP_AGENT_TURN_OPERATION_NAME,
@@ -241,6 +242,7 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     watchBrowserFrames,
     watchBrowserWebTabs,
     watchMiniAppPresentation,
+    watchMiniAppPermissions,
     watchMiniAppPresenter,
     watchMiniAppToolApprovals,
     watchMiniAppAgentTurn,
@@ -417,6 +419,8 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     listMiniAppPermissions: (pluginId) =>
       request(LIST_MINI_APP_PERMISSIONS_OPERATION_NAME, { pluginId }),
     setMiniAppPermission: (body) => request(SET_MINI_APP_PERMISSION_OPERATION_NAME, body),
+    watchMiniAppPermissions: (body, onFrame, onFailure) =>
+      watchMiniAppPermissions(WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME, body, onFrame, onFailure),
     watchMiniAppPresentation: (body, onFrame, onFailure) =>
       watchMiniAppPresentation(WATCH_MINI_APP_PRESENTATION_OPERATION_NAME, body, onFrame, onFailure),
     watchMiniAppPresenter: (onFrame, onFailure) =>

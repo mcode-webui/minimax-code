@@ -14,6 +14,8 @@ import type { WebuiMiniAppComposerResult } from "./miniapp.js";
 
 export const WEBUI_MINIAPP_BRIDGE_HOST_REQUEST = "mcode:miniapp:host-request" as const;
 export const WEBUI_MINIAPP_BRIDGE_HOST_RESULT = "mcode:miniapp:host-result" as const;
+/** The page's document title, reported so the host tab can reflect it. */
+export const WEBUI_MINIAPP_BRIDGE_TITLE_EVENT = "mcode:miniapp:title" as const;
 export const WEBUI_MINIAPP_BRIDGE_HOST_EVENT = "mcode:miniapp:host-event" as const;
 
 export type WebuiMiniAppHostRequest =
@@ -59,6 +61,26 @@ export interface WebuiMiniAppHostErrorEvent {
 }
 
 export type WebuiMiniAppHostEvent = WebuiMiniAppHostStateEvent | WebuiMiniAppHostErrorEvent;
+
+export interface WebuiMiniAppTitleEvent {
+  readonly type: typeof WEBUI_MINIAPP_BRIDGE_TITLE_EVENT;
+  /** Trimmed title; empty means the document has no title and the host falls back. */
+  readonly title: string;
+}
+
+/**
+ * Reads one title report from a message's data.
+ *
+ * The host still checks the sender and frame origin: this validator only bounds
+ * what a message may carry, it does not decide whether the message may be read.
+ */
+export function webuiMiniAppTitleEvent(data: unknown): WebuiMiniAppTitleEvent | undefined {
+  if (!isRecord(data) || data.type !== WEBUI_MINIAPP_BRIDGE_TITLE_EVENT) return undefined;
+  if (typeof data.title !== "string") return undefined;
+  const title = data.title.trim();
+  if (title.length > 256) return undefined;
+  return { type: WEBUI_MINIAPP_BRIDGE_TITLE_EVENT, title };
+}
 
 const SUBSCRIPTION_ID = /^[A-Za-z0-9_-]{1,128}$/u;
 

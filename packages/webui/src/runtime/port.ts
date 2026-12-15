@@ -828,6 +828,18 @@ export interface WebuiHarnessPort {
     readonly enabled: boolean;
   }): Promise<WebuiMiniAppPermissionList>;
   /**
+   * One package's permission list, as another client changes it.
+   *
+   * Emits the current list immediately, then the full list after every stored
+   * change. A Host without this member lets `watchMiniAppPermissions` refuse
+   * with `capability_unavailable` instead of pretending the list cannot change.
+   */
+  watchMiniAppPermissions?(
+    input: { readonly pluginId: string },
+    onFrame: (list: WebuiMiniAppPermissionList) => void,
+    onFailure?: (error: Error) => void,
+  ): () => void;
+  /**
    * One request from a framed page's tool channel.
    *
    * Separate from the permission cell: a Host can publish switches before it composes

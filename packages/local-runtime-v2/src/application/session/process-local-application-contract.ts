@@ -252,6 +252,23 @@ export interface LocalRuntimeApplication {
       readonly items: readonly { readonly id: string; readonly enabled: boolean }[];
     }>;
     /**
+     * Watches one package's permission list.
+     *
+     * Emits the list as it stands when the watch starts, then once for every
+     * stored switch that actually changes. The callback shape is the same
+     * list `listPermissions` answers, so a watcher never has to merge a delta
+     * onto a stale copy.
+     */
+    watchPermissions(
+      pluginId: string,
+      onChange: (list: {
+        readonly pluginId: string;
+        readonly source: 'local' | 'official';
+        readonly items: readonly { readonly id: string; readonly enabled: boolean }[];
+      }) => void,
+      onFailure?: (error: Error) => void,
+    ): () => void;
+    /**
      * One request from a framed page's tool channel.
      *
      * `pluginId` and `processGeneration` are the Host's, resolved from the view that

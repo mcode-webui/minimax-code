@@ -70,6 +70,9 @@ const EXPECTED: Record<
     "reviewMiniAppSuggestion", "dismissMiniAppSuggestion",
     "cancelMiniAppSuggestion",
     "openMiniApp", "stopMiniApp",
+    // The permission panel and cross-client revocation: read, write, and the
+    // stream that keeps every open document converged.
+    "listMiniAppPermissions", "setMiniAppPermission", "watchMiniAppPermissions",
     "reportMiniAppSurfaces",
     // Restart and update are lifecycle mutations of the framed package: the same
     // business that opens a page owns replacing the process behind it.

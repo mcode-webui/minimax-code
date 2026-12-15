@@ -34,6 +34,12 @@ const PAGE_CHANNELS = [
   "miniAppToolCall",
 ] as const;
 
+const PERMISSION_CHANNELS = [
+  "listMiniAppPermissions",
+  "setMiniAppPermission",
+  "watchMiniAppPermissions",
+] as const;
+
 describe("the Mini App port slice", () => {
   it("carries every page channel its type promises", () => {
     const slices = createWebuiPortSlices(source() as never);
@@ -50,6 +56,15 @@ describe("the Mini App port slice", () => {
 
     for (const name of ["listMiniApps", "openMiniApp", "stopMiniApp", "watchMiniAppPresentation"]) {
       expect(typeof miniapp[name]).toBe("function");
+    }
+  });
+
+  it("carries the permission channels the permission panel and watch stream promise", () => {
+    const slices = createWebuiPortSlices(source() as never);
+    const miniapp = slices.miniapp as unknown as Record<string, unknown>;
+
+    for (const name of PERMISSION_CHANNELS) {
+      expect(typeof miniapp[name], `${name} is missing from MINIAPP_KEYS`).toBe("function");
     }
   });
 });

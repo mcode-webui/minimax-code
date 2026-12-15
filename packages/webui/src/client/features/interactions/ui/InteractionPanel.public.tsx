@@ -33,6 +33,9 @@ export function WebuiInteractionPanel({
   onOpenPluginManagement,
   onDismissPluginRecommendation,
   onCheckPluginReadiness,
+  onInstallPlugin,
+  onEnablePlugin,
+  onConnectPluginApp,
 }: {
   readonly sessionId: string;
   readonly permissions: readonly WebuiPendingPermission[];
@@ -50,6 +53,12 @@ export function WebuiInteractionPanel({
   readonly onOpenPluginManagement?: (area: "plugins" | "skills") => void;
   readonly onDismissPluginRecommendation?: (pluginName: string) => Promise<void>;
   readonly onCheckPluginReadiness?: (
+    pluginName: string,
+    requiredApps?: readonly string[],
+  ) => Promise<WebuiPluginPreparationReadiness>;
+  readonly onInstallPlugin?: (pluginName: string) => Promise<void>;
+  readonly onEnablePlugin?: (pluginName: string) => Promise<void>;
+  readonly onConnectPluginApp?: (
     pluginName: string,
     requiredApps?: readonly string[],
   ) => Promise<WebuiPluginPreparationReadiness>;
@@ -253,6 +262,9 @@ export function WebuiInteractionPanel({
           {...(onCheckPluginReadiness
             ? { onCheckReadiness: onCheckPluginReadiness }
             : {})}
+          {...(onInstallPlugin ? { onInstallPlugin } : {})}
+          {...(onEnablePlugin ? { onEnablePlugin } : {})}
+          {...(onConnectPluginApp ? { onConnectPluginApp } : {})}
         />
       ) : null}
       {questionnaire &&

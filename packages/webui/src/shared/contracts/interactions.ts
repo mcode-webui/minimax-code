@@ -104,6 +104,7 @@ export interface WebuiQuestionnaireRequest {
       readonly pluginName: string;
       readonly reason: string;
       readonly requiredApps?: readonly string[];
+      readonly readiness?: WebuiPluginPreparationReadiness;
       readonly outcome?: "ready" | "declined";
     };
   };

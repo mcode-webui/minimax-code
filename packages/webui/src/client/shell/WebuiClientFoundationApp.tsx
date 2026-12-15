@@ -86,6 +86,7 @@ import { WebuiSshOwnerProvider } from "../bindings/ssh-owner-context.js";
 import { WebuiRemoteControlOwnerProvider } from "../bindings/remote-control-owner-context.js";
 import { createPortal } from "react-dom";
 import { getPluginPreparationReadiness } from "@mavis/shared/questionnaire";
+import { InstalledPluginSource } from "@mavis/protocol/local";
 import { SettingsModal } from "../features/settings/ui/SettingsModal.public.js";
 import { RemoteControlPairingDialogHost } from "../features/remote-control/ui/RemoteControlPanel.public.js";
 import { WebuiApplicationProvider } from "../bindings/application-context.js";
@@ -1328,8 +1329,7 @@ export function WebuiClientFoundationApp(
                   onCheckPluginReadiness={async (pluginName, requiredApps) => {
                     const response = (await pluginWorkflows.getMarketplacePlugin({
                       pluginName,
-                      // InstalledPluginSource.OFFICIAL
-                      source: 1,
+                      source: InstalledPluginSource.OFFICIAL,
                     })) as {
                       plugin?: Parameters<typeof getPluginPreparationReadiness>[0];
                     };
@@ -1337,6 +1337,22 @@ export function WebuiClientFoundationApp(
                       ? getPluginPreparationReadiness(response.plugin, requiredApps)
                       : "unknown";
                   }}
+                  onInstallPlugin={(pluginName) =>
+                    pluginWorkflows
+                      .installPlugin({
+                        pluginName,
+                        source: InstalledPluginSource.OFFICIAL,
+                      })
+                      .then(() => undefined)
+                  }
+                  onEnablePlugin={(pluginName) =>
+                    pluginWorkflows
+                      .enablePlugin({
+                        pluginName,
+                        source: InstalledPluginSource.OFFICIAL,
+                      })
+                      .then(() => undefined)
+                  }
                   onSessionCreated={handleSessionCreatedViewEffect}
                 /></WebuiZoneBoundary></Composer>
                 {selectedSessionId && loadMessages ? <Transcript><WebuiZoneBoundary

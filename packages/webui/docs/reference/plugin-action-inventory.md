@@ -48,9 +48,9 @@ plugin works in WebUI.
 | 2 | `listInstalledPlugins` | owner; also `application/composer-catalogue.ts` for the composer's `@` menu | `plugins` |
 | 3 | `previewGithubPlugin` | owner | `plugins` |
 | 4 | `importGithubPlugin` | owner; `ui/PluginImportDialog.tsx` | `plugins` |
-| 5 | `installPlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx` | `plugins` |
+| 5 | `installPlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx`, interaction plugin-preparation card | `plugins` |
 | 6 | `uninstallPlugin` | owner; `ui/PluginManagementList.tsx` | `plugins` |
-| 7 | `enablePlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx` | `plugins` |
+| 7 | `enablePlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx`, interaction plugin-preparation card | `plugins` |
 | 8 | `disablePlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx` | `plugins` |
 | 30 | `refreshPlugins` | owner (management refresh) | `plugins` |
 | 31 | `listEnabledPlugins` | owner (enabled roster read) | `plugins` |

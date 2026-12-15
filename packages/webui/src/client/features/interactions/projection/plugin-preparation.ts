@@ -39,3 +39,26 @@ export function webuiPluginPreparationBlockedMessage(
       return undefined;
   }
 }
+
+/**
+ * The card's primary button reflects what is actually missing. A connection
+ * step only names itself when the host can start it; otherwise it stays an
+ * honest navigation to the plugin marketplace where that connection is set up.
+ */
+export function webuiPluginPreparationActionLabel(
+  readiness: WebuiPluginPreparationReadiness | undefined,
+  options: { readonly canConnectApp?: boolean } = {},
+): string {
+  switch (readiness) {
+    case "needs-install":
+      return "安装";
+    case "needs-enable":
+      return "启用";
+    case "needs-app-connection":
+      return options.canConnectApp ? "连接应用" : "去插件市场连接";
+    case "ready":
+      return "已就绪，继续";
+    default:
+      return "检查状态";
+  }
+}

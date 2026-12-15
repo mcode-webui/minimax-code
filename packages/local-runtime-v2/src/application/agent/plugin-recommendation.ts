@@ -10,8 +10,7 @@ import { defineRuntimeTool } from '@mavis/agent-core/tools';
 import type { AgentExtension } from '@mavis/agent-runtime';
 import {
   getPluginPreparationReadiness,
-  type AskQuestionnaireRequest,
-  type PluginPreparationRequest,
+  QUESTIONNAIRE_TTL_MS,
 } from '@mavis/shared/questionnaire';
 import type { LocalQuestionnaireService } from '@mavis/local-runtime';
 import { Type } from '@sinclair/typebox';
@@ -71,6 +70,12 @@ const RequestSchema = Type.Object(
       Type.Array(Type.String({ minLength: 1, maxLength: 160 }), {
         maxItems: MAX_REQUIRED_APPS,
         uniqueItems: true,
+      }),
+    ),
+    user_requested: Type.Optional(
+      Type.Boolean({
+        description:
+          "Only for retrying a plugin the user declined in this conversation when their latest message explicitly asks for it. Never overrides a global dismissal.",
       }),
     ),
   },
@@ -140,9 +145,13 @@ export function createPluginRecommendationExtension(
         plugin_name: string;
         reason: string;
         required_apps?: string[];
+        user_requested?: boolean;
       };
       const pluginName = input.plugin_name.trim();
       const reason = input.reason.trim();
+      if (!pluginName || !reason) {
+        return toolText(REQUEST_TOOL, { error: 'invalid_request' });
+      }
       if (!enabled()) {
         return toolText(REQUEST_TOOL, {
           card: 'not_created',
@@ -164,23 +173,33 @@ export function createPluginRecommendationExtension(
         toolCallId?: string;
         agentName?: string;
       };
+      const sessionStates = await readSessionStates(
+        questionnaires,
+        turnContext.sessionId,
+      );
+      const current = sessionStates.get(pluginName);
+      if (current?.state === 'pending') {
+        return toolText(REQUEST_TOOL, {
+          card: 'pending',
+          plugin_name: pluginName,
+          request_id: current.requestId,
+        });
+      }
+      if (current?.state === 'declined' && input.user_requested !== true) {
+        return toolText(REQUEST_TOOL, {
+          card: 'not_created',
+          reason: 'declined',
+          message:
+            'The user declined this plugin in this conversation. Do not recommend it again unless their latest message explicitly asks for it; then retry with user_requested: true.',
+        });
+      }
+
       const turnCards = cardsByTurn.get(turnContext.turnId) ?? new Set<string>();
       if (!turnCards.has(pluginName) && turnCards.size >= MAX_CARDS_PER_TURN) {
         return toolText(REQUEST_TOOL, {
           card: 'not_created',
           reason: 'turn_limit',
           message: 'At most two plugin cards can be offered in one reply.',
-        });
-      }
-      const pending = await readPendingPreparation(questionnaires, {
-        sessionId: turnContext.sessionId,
-        agentName: turnContext.agentName ?? 'mavis',
-      });
-      if (pending?.pluginName === pluginName) {
-        return toolText(REQUEST_TOOL, {
-          card: 'pending',
-          plugin_name: pluginName,
-          request_id: pending.requestId,
         });
       }
 
@@ -238,23 +257,45 @@ export function createPluginRecommendationExtension(
   };
 }
 
-async function readPendingPreparation(
-  questionnaires: LocalQuestionnaireService,
-  context: { sessionId: string; agentName: string },
-): Promise<(PluginPreparationRequest & { requestId: string }) | undefined> {
-  const record = await questionnaires.getPending({
-    agentName: context.agentName,
-    sessionId: context.sessionId,
-  });
-  return readPluginPreparation(record?.request);
+interface PluginSuggestionState {
+  state: 'none' | 'pending' | 'ready' | 'declined';
+  requestId: string;
 }
 
-function readPluginPreparation(
-  request: AskQuestionnaireRequest | undefined,
-): (PluginPreparationRequest & { requestId: string }) | undefined {
-  if (!request || request.mode !== 'plugin-preparation') return undefined;
-  const preparation = request.modePayload?.pluginPreparation;
-  return preparation ? { ...preparation, requestId: request.id } : undefined;
+/**
+ * Latest suggestion state per plugin in one conversation. Mirrors Desktop's
+ * `summarizePreparations`: an expired pending card carries no state, an
+ * answered card is ready, and a dismissed card stays declined for the rest of
+ * this conversation unless the user explicitly asks again.
+ */
+async function readSessionStates(
+  questionnaires: LocalQuestionnaireService,
+  sessionId: string,
+): Promise<Map<string, PluginSuggestionState>> {
+  const records = await questionnaires.listPluginPreparations(sessionId);
+  const now = Date.now();
+  const states = new Map<string, PluginSuggestionState>();
+  for (const record of records) {
+    const existing = states.get(record.pluginName) ?? {
+      state: 'none',
+      requestId: record.requestId,
+    };
+    let state: PluginSuggestionState['state'] = 'none';
+    if (record.status === 'pending') {
+      const expiresAt = record.expiresAt ?? record.createdAt + QUESTIONNAIRE_TTL_MS;
+      state = expiresAt > now ? 'pending' : 'none';
+    } else if (record.status === 'answered') {
+      state = 'ready';
+    } else if (record.status === 'dismissed') {
+      state = 'declined';
+    }
+    if (state !== 'none') {
+      existing.state = state;
+      existing.requestId = record.requestId;
+    }
+    states.set(record.pluginName, existing);
+  }
+  return states;
 }
 
 async function readOfficialDetail(
@@ -280,5 +321,3 @@ function toolText(
   const text = JSON.stringify(payload);
   return { tool_name: toolName, text, content: [{ type: 'text', text }] };
 }
-
-void MAX_CARDS_PER_TURN;

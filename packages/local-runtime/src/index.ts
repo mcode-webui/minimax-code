@@ -61,6 +61,7 @@ export { SqliteSessionAssetStore } from "./session-assets/session-asset-store.js
 
 export {
   LocalQuestionnaireService,
+  type PluginPreparationSnapshot,
   type QuestionnaireOwnedActionHandler,
   type QuestionnaireRequestAdmission,
 } from "./questionnaire/service.js";

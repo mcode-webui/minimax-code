@@ -38,7 +38,13 @@ function harness(options: {
     readonly dismissedPlugins?: readonly string[];
   };
   readonly plugin?: PluginMarketplaceDetail;
-  readonly pending?: unknown;
+  readonly preparations?: readonly {
+    readonly requestId: string;
+    readonly pluginName: string;
+    readonly status: 'pending' | 'answered' | 'dismissed' | 'expired' | 'superseded';
+    readonly createdAt?: number;
+    readonly expiresAt?: number;
+  }[];
   readonly searchPlugin?: Record<string, unknown>;
 }) {
   const tools: Tool[] = [];
@@ -68,7 +74,8 @@ function harness(options: {
       }),
     }),
     questionnaires: () => ({
-      getPending: async () => options.pending ?? null,
+      listPluginPreparations: async () =>
+        options.preparations ?? [],
       beginPluginPreparation,
     }),
     config: () => ({ pluginRecommendation: options.recommendation ?? { enabled: true } }),
@@ -233,5 +240,86 @@ describe("plugin recommendation search", () => {
         },
       ],
     });
+  });
+});
+
+describe("plugin recommendation conversation state", () => {
+  it("does not re-offer a plugin declined in this conversation unless the user asks again", async () => {
+    const { tools, beginPluginPreparation } = harness({
+      preparations: [
+        {
+          requestId: "ask_old",
+          pluginName: "feishu",
+          status: "dismissed",
+          createdAt: Date.now() - 1_000,
+        },
+      ],
+    });
+    const request = tools.find((tool) => tool.def.name === "request_plugin")!;
+
+    const declined = await request.impl.execute(context, {
+      plugin_name: "feishu",
+      reason: "r",
+    });
+    expect(JSON.parse(String(declined.text))).toMatchObject({
+      card: "not_created",
+      reason: "declined",
+    });
+    expect(beginPluginPreparation).not.toHaveBeenCalled();
+
+    const retried = await request.impl.execute(context, {
+      plugin_name: "feishu",
+      reason: "r",
+      user_requested: true,
+    });
+    expect(JSON.parse(String(retried.text))).toMatchObject({
+      card: "created",
+      plugin_name: "feishu",
+    });
+    expect(beginPluginPreparation).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses a still-pending card instead of creating a duplicate", async () => {
+    const { tools, beginPluginPreparation } = harness({
+      preparations: [
+        {
+          requestId: "ask_open",
+          pluginName: "feishu",
+          status: "pending",
+          createdAt: Date.now() - 1_000,
+          expiresAt: Date.now() + 60_000,
+        },
+      ],
+    });
+    const request = tools.find((tool) => tool.def.name === "request_plugin")!;
+
+    const result = await request.impl.execute(context, {
+      plugin_name: "feishu",
+      reason: "r",
+    });
+    expect(JSON.parse(String(result.text))).toMatchObject({
+      card: "pending",
+      plugin_name: "feishu",
+      request_id: "ask_open",
+    });
+    expect(beginPluginPreparation).not.toHaveBeenCalled();
+  });
+
+  it("does not let user_requested override a global dismissal", async () => {
+    const { tools, beginPluginPreparation } = harness({
+      recommendation: { enabled: true, dismissedPlugins: ["feishu"] },
+    });
+    const request = tools.find((tool) => tool.def.name === "request_plugin")!;
+
+    const result = await request.impl.execute(context, {
+      plugin_name: "feishu",
+      reason: "r",
+      user_requested: true,
+    });
+    expect(JSON.parse(String(result.text))).toMatchObject({
+      card: "not_created",
+      reason: "dismissed",
+    });
+    expect(beginPluginPreparation).not.toHaveBeenCalled();
   });
 });

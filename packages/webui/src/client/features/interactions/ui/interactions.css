@@ -182,6 +182,12 @@
     color: var(--text_default_secondary);
   }
 
+  .webui-plugin-preparation-state {
+    margin: 0;
+    font-size: var(--size_12);
+    color: var(--text_default_tertiary);
+  }
+
   .webui-plugin-preparation-error {
     font-size: var(--size_13);
     color: var(--text_status_error);

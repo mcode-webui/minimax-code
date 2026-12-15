@@ -19,6 +19,15 @@ function createService(): {
     }),
     supersedePendingBySession: vi.fn(async () => []),
     get: vi.fn(async (requestId: string) => records.get(requestId) ?? null),
+    findPluginPreparationsBySession: vi.fn(async (sessionId: string) =>
+      [...records.values()]
+        .filter(
+          (record) =>
+            record.sessionId === sessionId &&
+            record.request.mode === 'plugin-preparation',
+        )
+        .sort((left, right) => left.createdAt - right.createdAt),
+    ),
     settleReply: vi.fn(async () => true),
     markInjected: vi.fn(async () => true),
   };
@@ -81,5 +90,49 @@ describe('Plugin preparation questionnaire', () => {
 
     expect(isOwnedQuestionnaireRequest(record.request)).toBe(false);
     expect(record.request.mode).toBe('plugin-preparation');
+  });
+
+  it('lists this conversation card states for the recommendation extension', async () => {
+    const { service, records } = createService();
+    const pending = await service.beginPluginPreparation({
+      sessionId: 'session-1',
+      agentName: 'mavis',
+      pluginName: 'feishu',
+      reason: 'reason',
+      readiness: 'needs-install',
+    });
+    const dismissed = await service.beginPluginPreparation({
+      sessionId: 'session-1',
+      agentName: 'mavis',
+      pluginName: 'notion',
+      reason: 'reason',
+    });
+    const notion = records.get(dismissed.requestId)!;
+    records.set(dismissed.requestId, {
+      ...notion,
+      status: 'dismissed',
+      dismissedAt: 20,
+    });
+
+    expect(await service.listPluginPreparations('session-1')).toEqual([
+      {
+        requestId: pending.requestId,
+        pluginName: 'feishu',
+        status: 'pending',
+        createdAt: pending.record.createdAt,
+        ...(pending.record.request.expiresAt !== undefined
+          ? { expiresAt: pending.record.request.expiresAt }
+          : {}),
+      },
+      {
+        requestId: dismissed.requestId,
+        pluginName: 'notion',
+        status: 'dismissed',
+        createdAt: dismissed.record.createdAt,
+        ...(dismissed.record.request.expiresAt !== undefined
+          ? { expiresAt: dismissed.record.request.expiresAt }
+          : {}),
+      },
+    ]);
   });
 });

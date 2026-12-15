@@ -197,6 +197,9 @@ export function WebuiComposer({
   onOpenPluginManagement,
   onDismissPluginRecommendation,
   onCheckPluginReadiness,
+  onInstallPlugin,
+  onEnablePlugin,
+  onConnectPluginApp,
   seedAttachment,
 }: {
   readonly sessionId?: string;
@@ -257,6 +260,12 @@ export function WebuiComposer({
   readonly onOpenPluginManagement?: (area: "plugins" | "skills") => void;
   readonly onDismissPluginRecommendation?: (pluginName: string) => Promise<void>;
   readonly onCheckPluginReadiness?: (
+    pluginName: string,
+    requiredApps?: readonly string[],
+  ) => Promise<import("../../../../shared/contracts/interactions.js").WebuiPluginPreparationReadiness>;
+  readonly onInstallPlugin?: (pluginName: string) => Promise<void>;
+  readonly onEnablePlugin?: (pluginName: string) => Promise<void>;
+  readonly onConnectPluginApp?: (
     pluginName: string,
     requiredApps?: readonly string[],
   ) => Promise<import("../../../../shared/contracts/interactions.js").WebuiPluginPreparationReadiness>;
@@ -847,6 +856,9 @@ export function WebuiComposer({
           {...(onCheckPluginReadiness
             ? { onCheckPluginReadiness }
             : {})}
+          {...(onInstallPlugin ? { onInstallPlugin } : {})}
+          {...(onEnablePlugin ? { onEnablePlugin } : {})}
+          {...(onConnectPluginApp ? { onConnectPluginApp } : {})}
         />
       ) : null}
       {!sessionLayout ? (

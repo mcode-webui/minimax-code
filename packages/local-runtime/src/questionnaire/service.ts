@@ -1,6 +1,7 @@
 import {
   QUESTIONNAIRE_TTL_MS,
   type AskQuestionnaireReplyPayload,
+  type AskQuestionnaireStatus,
   type OrdinaryQuestionnaireResponseOrigin,
   type PluginPreparationRequest,
 } from '@mavis/shared/questionnaire';
@@ -28,6 +29,7 @@ import {
 import {
   PLUGIN_PREPARATION_MODE,
   pluginPreparationToolInput,
+  readPluginPreparationRequest,
 } from './plugin-preparation.js';
 import {
   isOwnedQuestionnaireRequest,
@@ -48,6 +50,13 @@ import { GoalQuestionnaireService } from './goal-questionnaire-service.js';
 export { GOAL_QUESTIONNAIRE_AUTO_REPLY_MS } from './contracts.js';
 export { QUESTIONNAIRE_TTL_MS };
 export { LocalQuestionnaireError };
+export interface PluginPreparationSnapshot {
+  readonly requestId: string;
+  readonly pluginName: string;
+  readonly status: AskQuestionnaireStatus;
+  readonly createdAt: number;
+  readonly expiresAt?: number;
+}
 export type {
   BeginQuestionnaireInput,
   BeginQuestionnaireResult,
@@ -124,6 +133,31 @@ export class LocalQuestionnaireService extends GoalQuestionnaireService {
       mode: PLUGIN_PREPARATION_MODE,
       modePayload: { pluginPreparation: request },
     });
+  }
+
+  /**
+   * The recommendation cards already offered in one conversation, oldest
+   * first. Desktop keeps the same per-conversation history: a card dismissed
+   * with "not now" stays declined in that conversation, while a global
+   * `pluginRecommendation.dismissedPlugins` entry is a settings decision.
+   */
+  async listPluginPreparations(sessionId: string): Promise<PluginPreparationSnapshot[]> {
+    const records = await this.deps.store.findPluginPreparationsBySession(sessionId);
+    const snapshots: PluginPreparationSnapshot[] = [];
+    for (const record of records) {
+      const preparation = readPluginPreparationRequest(record.request);
+      if (!preparation) continue;
+      snapshots.push({
+        requestId: record.requestId,
+        pluginName: preparation.pluginName,
+        status: record.status,
+        createdAt: record.createdAt,
+        ...(record.request.expiresAt !== undefined
+          ? { expiresAt: record.request.expiresAt }
+          : {}),
+      });
+    }
+    return snapshots;
   }
 
   async reply(input: ReplyQuestionnaireInput): Promise<ReplyQuestionnaireResult> {

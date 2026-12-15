@@ -619,6 +619,18 @@ export type GlobalUiRequestTarget =
   | {
       operation: 'panel.open_review';
       target: { path?: string; line?: number };
+    }
+  | {
+      operation: 'composer.fill';
+      target: { pluginId: string; text: string; mode: 'replace' | 'append' };
+    }
+  | {
+      operation: 'composer.suggest';
+      target: { pluginId: string; text: string };
+    }
+  | {
+      operation: 'composer.read';
+      target: { pluginId: string };
     };
 
 

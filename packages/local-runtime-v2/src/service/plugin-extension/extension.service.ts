@@ -30,6 +30,7 @@ import {
   assertSession,
   EXTENSION_TEST_FILE,
   validateExtensionPackage,
+  type ExtensionDeclaredCall,
 } from "./extension-package.js";
 import { ExtensionWorkerClient, type WorkerResponse } from "./extension-worker-client.js";
 
@@ -106,7 +107,7 @@ export interface ExtensionToolSignal {
   readonly toolCallId: string;
   readonly toolName: string;
   readonly server?: string;
-  readonly status: "running" | "ok" | "error";
+  readonly status: "running" | "ok" | "error" | "denied";
   readonly input?: unknown;
   readonly output?: unknown;
   readonly startedAt?: number;
@@ -128,20 +129,24 @@ export interface ExtensionHostHandlers {
     readonly pluginId: string;
     readonly text: string;
     readonly mode: "replace" | "append";
+    readonly signal?: AbortSignal;
   }) => Promise<Record<string, unknown>> | Record<string, unknown>;
   readonly promptSuggest?: (input: {
     readonly sessionId: string;
     readonly pluginId: string;
     readonly text: string;
+    readonly signal?: AbortSignal;
   }) => Promise<Record<string, unknown>> | Record<string, unknown>;
   readonly promptRead?: (input: {
     readonly sessionId: string;
     readonly pluginId: string;
+    readonly signal?: AbortSignal;
   }) => Promise<Record<string, unknown>> | Record<string, unknown>;
   readonly modelComplete?: (input: {
     readonly sessionId: string;
     readonly pluginId: string;
     readonly request: Record<string, unknown>;
+    readonly signal?: AbortSignal;
   }) => Promise<Record<string, unknown>> | Record<string, unknown>;
   readonly mcpCall?: (input: {
     readonly sessionId: string;
@@ -149,15 +154,21 @@ export interface ExtensionHostHandlers {
     readonly server: string;
     readonly tool: string;
     readonly args: unknown;
+    readonly signal?: AbortSignal;
   }) => Promise<Record<string, unknown>> | Record<string, unknown>;
   readonly agentList?: (input: {
     readonly sessionId: string;
     readonly pluginId: string;
+    readonly tier: "preview" | "installed";
+    readonly signal?: AbortSignal;
   }) => Promise<readonly Record<string, unknown>[]> | readonly Record<string, unknown>[];
   readonly agentSpawn?: (input: {
     readonly sessionId: string;
     readonly pluginId: string;
     readonly spec: Record<string, unknown>;
+    readonly tier: "preview" | "installed";
+    readonly activationId: number;
+    readonly signal?: AbortSignal;
   }) => Promise<Record<string, unknown>> | Record<string, unknown>;
   /** Committed tools/usage of a session, read when a turn settles. */
   readonly turnSignals?: (
@@ -170,6 +181,7 @@ export interface ExtensionHostHandlers {
     readonly action: "mcp.call";
     readonly tier: "preview" | "installed";
     readonly detail: Readonly<Record<string, unknown>>;
+    readonly signal?: AbortSignal;
   }) =>
     | Promise<
         | { readonly decision: "allow" }
@@ -209,6 +221,36 @@ export interface CreateExtensionServiceOptions {
   readonly timeouts?: ExtensionWorkerTimeouts;
   readonly handlers?: ExtensionHostHandlers;
   readonly onLifecycleError?: (error: unknown) => void;
+  /**
+   * Routes a terminal turn event to the session whose activations observe it
+   * (a plugin-spawned child routes to its parent with `agentId`, and that
+   * spawner plugin alone receives the child's `answer`/`reason`).
+   */
+  readonly resolveTurn?: (input: {
+    readonly sessionId: string;
+    readonly turnId: string;
+    readonly status: "completed" | "aborted" | "error";
+  }) =>
+    | Promise<
+        | {
+            readonly sessionId: string;
+            readonly agentId?: string;
+            readonly spawner?: {
+              readonly pluginId: string;
+              readonly fields: Readonly<Record<string, unknown>>;
+            };
+          }
+        | undefined
+      >
+    | {
+        readonly sessionId: string;
+        readonly agentId?: string;
+        readonly spawner?: {
+          readonly pluginId: string;
+          readonly fields: Readonly<Record<string, unknown>>;
+        };
+      }
+    | undefined;
 }
 
 type HookDescriptor =
@@ -234,6 +276,7 @@ interface Activation {
   readonly sourceDir: string;
   readonly digest: string;
   readonly entry: string;
+  readonly declaredCalls?: readonly ExtensionDeclaredCall[];
   hooks: HookDescriptor[];
   readonly worker: ExtensionWorkerClient;
   readonly panes: Map<string, { readonly title: string }>;
@@ -318,7 +361,11 @@ export class ExtensionService {
   private readonly sessionDiagnostics = new Map<string, ExtensionDiagnostic[]>();
   private readonly commands = new Map<string, Map<string, CommandRecord>>();
   private readonly deletedSessions = new Set<string>();
-  private readonly measureSignatures = new Map<string, string>();
+  private readonly measureBaselines = new Map<
+    string,
+    { readonly signature: string; readonly context: Readonly<Record<string, unknown>> }
+  >();
+  private readonly measureSlots = new Map<string, { pending: boolean }>();
   private readonly observedToolSignals = new Map<string, Set<string>>();
   private readonly lifecycleQueues = new Map<string, Promise<unknown>>();
   private readonly generations = new Map<string, number>();
@@ -910,7 +957,8 @@ export class ExtensionService {
       this.sessions.delete(sessionId);
     }
     this.commands.delete(sessionId);
-    this.measureSignatures.delete(sessionId);
+    this.measureBaselines.delete(sessionId);
+    this.measureSlots.delete(sessionId);
     this.observedToolSignals.delete(sessionId);
     this.restored.delete(sessionId);
     this.sessionDiagnostics.delete(sessionId);
@@ -1076,26 +1124,56 @@ export class ExtensionService {
           : event.type === "session.abort"
             ? "aborted"
             : "error";
-      await this.enqueueSession(sessionId, async () => {
-        const generation = this.generation(sessionId);
-        await this.ensureRestored(sessionId);
-        if (this.generation(sessionId) !== generation) return;
-        const session = this.sessions.get(sessionId);
+      const turnId = typeof payload.turnId === "string" ? payload.turnId : "";
+      let route:
+        | {
+            readonly sessionId: string;
+            readonly agentId?: string;
+            readonly spawner?: {
+              readonly pluginId: string;
+              readonly fields: Readonly<Record<string, unknown>>;
+            };
+          }
+        | undefined;
+      try {
+        route = await this.options.resolveTurn?.({ sessionId, turnId, status });
+      } catch {
+        route = undefined;
+      }
+      const targetSessionId = route?.sessionId ?? sessionId;
+      await this.enqueueSession(targetSessionId, async () => {
+        const generation = this.generation(targetSessionId);
+        await this.ensureRestored(targetSessionId);
+        await this.syncInstalled(targetSessionId);
+        if (this.generation(targetSessionId) !== generation) return;
+        const session = this.sessions.get(targetSessionId);
         if (!session) return;
-        const turnId = typeof payload.turnId === "string" ? payload.turnId : "";
         const observePayload = {
-          sessionId,
+          sessionId: targetSessionId,
           turnId,
           status,
           durationMs: 0,
+          ...(route?.agentId ? { agentId: route.agentId } : {}),
         };
         for (const activation of [...session.values()]) {
-          await this.dispatchObserve(activation, "turn.complete", observePayload).catch(
-            () => undefined,
-          );
+          const activationPayload =
+            route?.spawner && activation.pluginId === route.spawner.pluginId
+              ? { ...observePayload, ...route.spawner.fields }
+              : observePayload;
+          await this.dispatchObserve(
+            activation,
+            "turn.complete",
+            activationPayload,
+          ).catch(() => undefined);
         }
-        await this.deliverTurnSignals(sessionId, session, turnId).catch(() => undefined);
-        await this.reloadSessionNow(sessionId, generation);
+        // A spawned child's completion informs its spawner; only the main
+        // Agent turn measures the session and reloads previews.
+        if (route?.agentId) return;
+        await this.deliverTurnSignals(targetSessionId, session, turnId).catch(
+          () => undefined,
+        );
+        await this.measureSession(targetSessionId).catch(() => undefined);
+        await this.reloadSessionNow(targetSessionId, generation);
       });
       return;
     }
@@ -1105,6 +1183,7 @@ export class ExtensionService {
       await this.enqueueSession(sessionId, async () => {
         const generation = this.generation(sessionId);
         await this.ensureRestored(sessionId);
+        await this.syncInstalled(sessionId);
         if (this.generation(sessionId) !== generation) return;
         const session = this.sessions.get(sessionId);
         if (!session) return;
@@ -1122,11 +1201,177 @@ export class ExtensionService {
     }
   }
 
+  private listenersFor(sessionId: string, event: string): readonly Activation[] {
+    const session = this.sessions.get(sessionId);
+    if (!session) return [];
+    return [...session.values()].filter(
+      (activation) =>
+        !activation.broken &&
+        activation.hooks.some(
+          (hook) => hook.kind === "observe" && hook.event === event,
+        ),
+    );
+  }
+
+  /** Live `tool.call` delivered while the turn is still running. */
+  public async deliverToolCall(input: {
+    readonly sessionId: string;
+    readonly turnId: string;
+    readonly toolCallId: string;
+    readonly toolName: string;
+    readonly server?: string;
+    readonly startedAt?: number;
+    readonly input?: unknown;
+  }): Promise<void> {
+    const session = this.sessions.get(input.sessionId);
+    if (!session) return;
+    const delivered =
+      this.observedToolSignals.get(input.sessionId) ?? new Set<string>();
+    this.observedToolSignals.set(input.sessionId, delivered);
+    const callKey = `${input.toolCallId}:call`;
+    if (delivered.has(callKey)) return;
+    delivered.add(callKey);
+    const payload = {
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      toolCallId: input.toolCallId,
+      toolName: input.toolName,
+      ...(input.server === undefined ? {} : { server: input.server }),
+      startedAt: input.startedAt ?? Date.now(),
+      ...(input.input === undefined ? {} : { input: input.input }),
+    };
+    for (const activation of [...session.values()]) {
+      await this.dispatchObserve(activation, "tool.call", payload).catch(
+        () => undefined,
+      );
+    }
+  }
+
+  /** Live `tool.result` delivered when the tool settles. */
+  public async deliverToolResult(input: {
+    readonly sessionId: string;
+    readonly turnId: string;
+    readonly toolCallId: string;
+    readonly toolName: string;
+    readonly server?: string;
+    readonly status: "ok" | "error" | "denied";
+    readonly durationMs?: number;
+    readonly output?: unknown;
+  }): Promise<void> {
+    const session = this.sessions.get(input.sessionId);
+    if (!session) return;
+    const delivered =
+      this.observedToolSignals.get(input.sessionId) ?? new Set<string>();
+    this.observedToolSignals.set(input.sessionId, delivered);
+    const resultKey = `${input.toolCallId}:result:${input.status}`;
+    if (delivered.has(resultKey)) return;
+    delivered.add(resultKey);
+    const payload = {
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      toolCallId: input.toolCallId,
+      toolName: input.toolName,
+      ...(input.server === undefined ? {} : { server: input.server }),
+      status: input.status,
+      durationMs: input.durationMs ?? 0,
+      ...(input.output === undefined ? {} : { output: input.output }),
+    };
+    for (const activation of [...session.values()]) {
+      await this.dispatchObserve(activation, "tool.result", payload).catch(
+        () => undefined,
+      );
+    }
+  }
+
   /**
-   * Projects committed tool calls and context measurements of a settled turn
-   * into `tool.call` / `tool.result` / `session.measure` observe hooks. These
-   * signals are read from the runtime's committed session messages at turn
-   * settlement, not streamed mid-turn.
+   * Reports the main session's context measurement after a turn. Calls that
+   * arrive while a measurement is running are coalesced into one more read.
+   */
+  public async measureSession(sessionId: string): Promise<void> {
+    if (this.listenersFor(sessionId, "session.measure").length === 0) return;
+    const existing = this.measureSlots.get(sessionId);
+    if (existing) {
+      existing.pending = true;
+      return;
+    }
+    const slot = { pending: false };
+    this.measureSlots.set(sessionId, slot);
+    try {
+      do {
+        slot.pending = false;
+        await this.measureOnce(sessionId, slot);
+      } while (
+        slot.pending &&
+        this.measureSlots.get(sessionId) === slot &&
+        !this.deletedSessions.has(sessionId)
+      );
+    } finally {
+      if (this.measureSlots.get(sessionId) === slot) {
+        this.measureSlots.delete(sessionId);
+      }
+    }
+  }
+
+  private async measureOnce(
+    sessionId: string,
+    slot: { pending: boolean },
+  ): Promise<void> {
+    try {
+      const listeners = this.listenersFor(sessionId, "session.measure");
+      if (listeners.length === 0) return;
+      const signature = listeners
+        .map((activation) => `${activation.pluginId}:${activation.activationId}`)
+        .join(",");
+      let context: Readonly<Record<string, unknown>> | undefined;
+      const usageHandler = this.options.handlers?.sessionUsage;
+      if (usageHandler) {
+        const usage = await usageHandler(sessionId);
+        if (
+          usage &&
+          typeof usage === "object" &&
+          usage.context &&
+          typeof usage.context === "object" &&
+          !Array.isArray(usage.context)
+        ) {
+          context = usage.context as Readonly<Record<string, unknown>>;
+        }
+      }
+      if (!context) {
+        const signals = await this.options.handlers?.turnSignals?.(sessionId);
+        context = signals?.usage?.context;
+      }
+      if (!context) return;
+      if (this.measureSlots.get(sessionId) !== slot) return;
+      const baseline = this.measureBaselines.get(sessionId);
+      const previous =
+        baseline?.signature === signature ? baseline.context : undefined;
+      if (previous && !measurementChanged(previous, context)) return;
+      this.measureBaselines.set(sessionId, { signature, context });
+      const payload = {
+        sessionId,
+        context,
+        rateLimits: [],
+        changed: ["context"],
+      };
+      for (const activation of listeners) {
+        await this.dispatchObserve(activation, "session.measure", payload).catch(
+          () => undefined,
+        );
+      }
+    } catch (error) {
+      try {
+        this.options.onLifecycleError?.(error);
+      } catch {
+        // Measurement failure must not break the lifecycle queue.
+      }
+    }
+  }
+
+  /**
+   * Projects committed tool calls of a settled turn into `tool.call` /
+   * `tool.result` observe hooks. This is the idempotent fallback for calls the
+   * live stream did not deliver; a delivered live event's key suppresses the
+   * duplicate.
    */
   private async deliverTurnSignals(
     sessionId: string,
@@ -1137,67 +1382,30 @@ export class ExtensionService {
     if (!handler) return;
     const signals = await handler(sessionId);
     if (!signals) return;
-    if (signals.usage?.context) {
-      const context = signals.usage.context;
-      const signature = JSON.stringify(context);
-      const prior = this.measureSignatures.get(sessionId);
-      if (prior !== signature) {
-        this.measureSignatures.set(sessionId, signature);
-        const payload = {
-          sessionId,
-          context,
-          rateLimits: signals.usage.rateLimits ?? [],
-          changed: prior === undefined ? ["context"] : ["context"],
-        };
-        for (const activation of [...session.values()]) {
-          await this.dispatchObserve(activation, "session.measure", payload).catch(
-            () => undefined,
-          );
-        }
-      }
-    }
-    const delivered =
-      this.observedToolSignals.get(sessionId) ?? new Set<string>();
-    this.observedToolSignals.set(sessionId, delivered);
     for (const call of signals.toolCalls ?? []) {
       if (!call || typeof call.toolCallId !== "string" || typeof call.toolName !== "string") {
         continue;
       }
-      const callKey = `${call.toolCallId}:call`;
-      const resultKey = `${call.toolCallId}:result:${call.status}`;
-      const common = {
+      await this.deliverToolCall({
         sessionId,
         turnId,
         toolCallId: call.toolCallId,
         toolName: call.toolName,
         ...(call.server === undefined ? {} : { server: call.server }),
-      };
-      if (!delivered.has(callKey)) {
-        delivered.add(callKey);
-        const payload = {
-          ...common,
-          startedAt: call.startedAt ?? 0,
-          ...(call.input === undefined ? {} : { input: call.input }),
-        };
-        for (const activation of [...session.values()]) {
-          await this.dispatchObserve(activation, "tool.call", payload).catch(
-            () => undefined,
-          );
-        }
-      }
-      if (call.status !== "running" && !delivered.has(resultKey)) {
-        delivered.add(resultKey);
-        const payload = {
-          ...common,
+        startedAt: call.startedAt ?? 0,
+        ...(call.input === undefined ? {} : { input: call.input }),
+      });
+      if (call.status !== "running") {
+        await this.deliverToolResult({
+          sessionId,
+          turnId,
+          toolCallId: call.toolCallId,
+          toolName: call.toolName,
+          ...(call.server === undefined ? {} : { server: call.server }),
           status: call.status,
           durationMs: call.durationMs ?? 0,
           ...(call.output === undefined ? {} : { output: call.output }),
-        };
-        for (const activation of [...session.values()]) {
-          await this.dispatchObserve(activation, "tool.result", payload).catch(
-            () => undefined,
-          );
-        }
+        });
       }
     }
   }
@@ -1259,6 +1467,7 @@ export class ExtensionService {
         readonly errors: readonly ExtensionDiagnostic[];
         readonly warnings: readonly ExtensionDiagnostic[];
         readonly code?: string;
+        readonly declaredCalls?: readonly ExtensionDeclaredCall[];
       }
     | {
         readonly ok: false;
@@ -1272,6 +1481,7 @@ export class ExtensionService {
         readonly errors: readonly ExtensionDiagnostic[];
         readonly warnings: readonly ExtensionDiagnostic[];
         readonly code?: string;
+        readonly declaredCalls?: readonly ExtensionDeclaredCall[];
       }
   > {
     const validation = await validateExtensionPackage(pluginId, sourceDir);
@@ -1313,6 +1523,9 @@ export class ExtensionService {
       errors: [],
       warnings: validation.warnings,
       code: compiled.code,
+      ...(validation.declaredCalls
+        ? { declaredCalls: validation.declaredCalls }
+        : {}),
     };
   }
 
@@ -1368,8 +1581,8 @@ export class ExtensionService {
       return { ok: false, errors: validation.errors, warnings: validation.warnings };
     }
     let activationRef: Activation | undefined;
-    const worker = new ExtensionWorkerClient((method, args) =>
-      this.handleWorkerCall(activationRef, sessionId, pluginId, method, args),
+    const worker = new ExtensionWorkerClient((method, args, signal) =>
+      this.handleWorkerCall(activationRef, sessionId, pluginId, method, args, signal),
     );
     const response = await worker.send(
       "load",
@@ -1424,6 +1637,9 @@ export class ExtensionService {
       sourceDir: validation.root,
       digest: validation.digest,
       entry: validation.entry,
+      ...(validation.declaredCalls
+        ? { declaredCalls: validation.declaredCalls }
+        : {}),
       hooks,
       worker,
       panes: new Map(options.panes ?? []),
@@ -1751,6 +1967,7 @@ export class ExtensionService {
     pluginId: string,
     method: string,
     rawArgs: unknown,
+    signal?: AbortSignal,
   ): Promise<unknown> {
     const current = activation ? this.activation(sessionId, pluginId) : undefined;
     if (!activation || !current || current.activationId !== activation.activationId) {
@@ -1760,6 +1977,15 @@ export class ExtensionService {
       rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)
         ? (rawArgs as Record<string, unknown>)
         : {};
+    if (
+      activation.declaredCalls &&
+      !hostCallDeclared(activation.declaredCalls, method, input, pluginId)
+    ) {
+      throw new ExtensionHostError(
+        "CALL_NOT_DECLARED",
+        `Host call ${method} is not declared in this package's calls list.`,
+      );
+    }
     switch (method) {
       case "command.register": {
         if (typeof input.name !== "string" || !EXTENSION_COMMAND_NAME_PATTERN.test(input.name)) {
@@ -1897,17 +2123,51 @@ export class ExtensionService {
         return await handler(sessionId);
       }
       case "prompt.fill": {
-        const text = typeof input.text === "string" ? input.text : "";
+        if (
+          typeof input.text !== "string" ||
+          input.text.length > 100_000 ||
+          (input.mode !== undefined &&
+            input.mode !== "replace" &&
+            input.mode !== "append")
+        ) {
+          throw new ExtensionHostError(
+            "ARGUMENT_INVALID",
+            "prompt.fill takes { text, mode?: 'replace' | 'append' }",
+          );
+        }
+        const text = input.text;
         const mode = input.mode === "append" ? "append" : "replace";
         const handler = this.options.handlers?.promptFill;
         if (!handler) return { written: false, reason: "no-composer" };
-        return await handler({ sessionId, pluginId, text, mode });
+        return await handler({
+          sessionId,
+          pluginId,
+          text,
+          mode,
+          ...(signal ? { signal } : {}),
+        });
       }
       case "prompt.suggest": {
-        const text = typeof input.text === "string" ? input.text : "";
+        if (
+          typeof input.text !== "string" ||
+          input.text.trim() === "" ||
+          input.text.length > 120 ||
+          /[\r\n]/u.test(input.text)
+        ) {
+          throw new ExtensionHostError(
+            "ARGUMENT_INVALID",
+            "prompt.suggest takes { text }: non-blank, one line, at most 120 characters",
+          );
+        }
+        const text = input.text;
         const handler = this.options.handlers?.promptSuggest;
         if (!handler) return { isShown: false, reason: "no-composer" };
-        return await handler({ sessionId, pluginId, text });
+        return await handler({
+          sessionId,
+          pluginId,
+          text,
+          ...(signal ? { signal } : {}),
+        });
       }
       case "prompt.read": {
         const handler = this.options.handlers?.promptRead;
@@ -1917,7 +2177,11 @@ export class ExtensionService {
             "prompt.read is not available without a live composer.",
           );
         }
-        return await handler({ sessionId, pluginId });
+        return await handler({
+          sessionId,
+          pluginId,
+          ...(signal ? { signal } : {}),
+        });
       }
       case "model.complete": {
         if (typeof input.model !== "string" || input.model.trim() === "") {
@@ -1928,7 +2192,12 @@ export class ExtensionService {
         }
         const handler = this.options.handlers?.modelComplete;
         if (!handler) return { isAnswered: false, reason: "model-unavailable" };
-        return await handler({ sessionId, pluginId, request: input });
+        return await handler({
+          sessionId,
+          pluginId,
+          request: input,
+          ...(signal ? { signal } : {}),
+        });
       }
       case "mcp.call": {
         if (typeof input.server !== "string" || typeof input.tool !== "string") {
@@ -1946,6 +2215,7 @@ export class ExtensionService {
               tool: input.tool,
               args: input.args,
             },
+            ...(signal ? { signal } : {}),
           });
           if (outcome.decision === "deny") {
             throw new ExtensionHostError(
@@ -1967,12 +2237,18 @@ export class ExtensionService {
           server: input.server,
           tool: input.tool,
           args: input.args,
+          ...(signal ? { signal } : {}),
         });
       }
       case "agent.list": {
         const handler = this.options.handlers?.agentList;
         if (!handler) return [];
-        return await handler({ sessionId, pluginId });
+        return await handler({
+          sessionId,
+          pluginId,
+          tier: activation.tier,
+          ...(signal ? { signal } : {}),
+        });
       }
       case "agent.spawn": {
         if (typeof input.prompt !== "string" || input.prompt.trim() === "") {
@@ -1985,7 +2261,14 @@ export class ExtensionService {
             "Spawning an extension agent is not available on this host.",
           );
         }
-        return await handler({ sessionId, pluginId, spec: input });
+        return await handler({
+          sessionId,
+          pluginId,
+          spec: input,
+          tier: activation.tier,
+          activationId: activation.activationId,
+          ...(signal ? { signal } : {}),
+        });
       }
       default:
         throw new ExtensionHostError(
@@ -2635,4 +2918,40 @@ interface RenderTargetResult {
 
 export function createExtensionService(options: CreateExtensionServiceOptions): ExtensionService {
   return new ExtensionService(options);
+}
+
+function measurementChanged(
+  previous: Readonly<Record<string, unknown>>,
+  current: Readonly<Record<string, unknown>>,
+): boolean {
+  return (["window", "tokens", "percent"] as const).some(
+    (key) => !Object.is(previous[key], current[key]),
+  );
+}
+
+function hostCallDeclared(
+  declared: readonly ExtensionDeclaredCall[],
+  qualified: string,
+  input: Readonly<Record<string, unknown>>,
+  pluginId: string,
+): boolean {
+  const dot = qualified.indexOf(".");
+  if (dot <= 0) return false;
+  const domain = qualified.slice(0, dot);
+  const method = qualified.slice(dot + 1);
+  const server = typeof input.server === "string" ? input.server : undefined;
+  const tool = typeof input.tool === "string" ? input.tool : undefined;
+  return declared.some((call) => {
+    if (call.domain !== domain || call.method !== method) return false;
+    if (call.server !== undefined) {
+      if (server === undefined) return false;
+      const matchesServer =
+        server === call.server ||
+        server === `${pluginId}/${call.server}` ||
+        server.endsWith(`/${call.server}`);
+      if (!matchesServer) return false;
+    }
+    if (call.tool !== undefined && tool !== call.tool) return false;
+    return true;
+  });
 }

@@ -323,6 +323,26 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     return call.call(this.mcpRuntime, input);
   }
 
+  extensionMcpServers(input: {
+    readonly pluginId?: string;
+    readonly source?: string;
+  }) {
+    return this.mcpRuntime.extensionServers?.(input) ?? [];
+  }
+
+  callExtensionMcpTool(input: {
+    readonly pluginName: string;
+    readonly source?: string;
+    readonly server: string;
+    readonly tool: string;
+    readonly args: Record<string, unknown>;
+    readonly signal?: AbortSignal;
+  }): Promise<unknown> {
+    const call = this.mcpRuntime.callExtensionTool;
+    if (!call) throw new Error('Plugin MCP runtime does not serve plugin extensions');
+    return call.call(this.mcpRuntime, input);
+  }
+
   attachPublicationPort(port: AgentHostTurnPublicationPort): void {
     if (this.publicationPort)
       throw new PluginSystemError('ALREADY_ATTACHED', 'publication port is already attached');

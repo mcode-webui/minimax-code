@@ -53,6 +53,11 @@ import {
 import { formatUsageResetLabel } from "../features/account/projection/usage.public.js";
 import { PluginCatalogue } from "../features/plugins/ui/PluginCatalogue.js";
 import { WebuiComposer } from "../features/composer/ui/WebuiComposer.js";
+import {
+  answerWebuiComposerRequest,
+  appendWebuiComposerDraft,
+  isWebuiComposerDialogOpen,
+} from "../features/extension/application/composer-port.js";
 import { WebuiExternalDeletionNotice } from "../features/sessions/ui/ExternalDeletionDraftNotice.public.js";
 import { McpAuthNotice } from "../features/plugins/ui/McpAuthNotice.public.js";
 import { WebuiSessionTranscript } from "../features/transcript/ui/SessionTranscript.js";
@@ -415,6 +420,14 @@ export function WebuiClientFoundationApp(
   const composerKeyRef = useRef(composerKey);
   composerKeyRef.current = composerKey;
   const draft = composerState.drafts[composerKey] ?? "";
+  const [extensionSuggestion, setExtensionSuggestion] = useState<{
+    readonly sessionId: string;
+    readonly text: string;
+  } | null>(null);
+  const dismissedExtensionSuggestions = useRef(new Set<string>());
+  useEffect(() => {
+    setExtensionSuggestion(null);
+  }, [selectedSessionId]);
   const setDraft = useCallback(
     (next: string) => {
       composerStore.setDraft(composerKeyRef.current, next);
@@ -1014,6 +1027,40 @@ export function WebuiClientFoundationApp(
     const target = rawTarget && typeof rawTarget === "object" && !Array.isArray(rawTarget)
       ? rawTarget as Record<string, unknown>
       : {};
+    if (operation.startsWith("composer.")) {
+      const key = selectedSessionId ?? WEBUI_COMPOSER_HOME_KEY;
+      const result = answerWebuiComposerRequest(
+        {
+          operation,
+          ...(callerSessionId ? { sessionId: callerSessionId } : {}),
+          target,
+        },
+        {
+          ...(selectedSessionId ? { selectedSessionId } : {}),
+          draft: composerStore.readDraft(key),
+          phase: application.reads.stream(selectedSessionId).phase,
+          dialogOpen: isWebuiComposerDialogOpen(),
+          dismissed: callerSessionId
+            ? dismissedExtensionSuggestions.current.has(callerSessionId)
+            : false,
+          fillDraft: (text, mode) => {
+            if (!callerSessionId) return;
+            const current = composerStore.readDraft(callerSessionId);
+            composerStore.setDraft(
+              callerSessionId,
+              mode === "append" ? appendWebuiComposerDraft(current, text) : text,
+            );
+          },
+          showSuggestion: (text) => {
+            if (callerSessionId) setExtensionSuggestion({ sessionId: callerSessionId, text });
+          },
+        },
+      );
+      if (result) {
+        reply(result);
+        return;
+      }
+    }
     if (operation === "session.open") {
       const sessionId = typeof target.sessionId === "string" ? target.sessionId : undefined;
       if (!sessionId) {
@@ -1070,7 +1117,7 @@ export function WebuiClientFoundationApp(
       });
       reply({ ok: true, data: { opened: "review", ...(path !== undefined ? { path } : {}) } });
     }
-  }), [application, selectedSessionId, selectedSession?.workspaceDir, selectSession, dispatchWorkspacePanel]);
+  }), [application, composerStore, selectedSessionId, selectedSession?.workspaceDir, selectSession, dispatchWorkspacePanel]);
   const [floatingMiniApp, setFloatingMiniApp] = useState<{ readonly pluginId: string; readonly sessionId?: string }>();
   const [miniAppMountTarget, setMiniAppMountTarget] = useState<HTMLDivElement | null>(null);
   const [miniAppToolbarTarget, setMiniAppToolbarTarget] = useState<HTMLDivElement | null>(null);
@@ -1498,6 +1545,35 @@ export function WebuiClientFoundationApp(
                   }}
                 />
                 <ExtensionBand owner={application.extensionOwner} sessionId={selectedSessionId} />
+                {extensionSuggestion &&
+                extensionSuggestion.sessionId === selectedSessionId &&
+                draft === "" ? (
+                  <div
+                    role="status"
+                    data-webui-extension-suggestion="true"
+                    style={{ display: "flex", alignItems: "center", gap: "8px", padding: "4px 12px" }}
+                  >
+                    <span>{extensionSuggestion.text}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        composerStore.setDraft(composerKey, extensionSuggestion.text);
+                        setExtensionSuggestion(null);
+                      }}
+                    >
+                      Use suggestion
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dismissedExtensionSuggestions.current.add(extensionSuggestion.sessionId);
+                        setExtensionSuggestion(null);
+                      }}
+                    >
+                      Dismiss suggestion
+                    </button>
+                  </div>
+                ) : null}
                 <Composer><WebuiZoneBoundary zone="composer"><WebuiComposer
                   sessionId={selectedSessionId}
                   sessionLayout={!homeMode}

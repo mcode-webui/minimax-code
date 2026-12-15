@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { RuntimeEventType } from "@mavis/agent-core/protocol";
 
 import {
+  createExtensionToolEventObserver,
   createRuntimeExtensionHandlers,
+  parseExtensionAgentSpawnSpec,
   projectExtensionSessionUsage,
   projectExtensionTurnSignals,
   type ExtensionRuntimeCliLike,
@@ -221,5 +224,169 @@ describe("extension runtime bridge", () => {
       pluginId: "sprint-board",
       request: { model: "provider/model", prompt: "hi" },
     })).toEqual({ isAnswered: false, reason: "model-unavailable" });
+  });
+
+  it("maps live composer query outcomes and passes the invocation abort signal", async () => {
+    const calls: Record<string, unknown>[] = [];
+    const controller = new AbortController();
+    const handlers = createRuntimeExtensionHandlers({
+      cli: () => cli,
+      requestComposer: async (input) => {
+        calls.push(input);
+        if (input.operation === "composer.fill") {
+          return input.target.mode === "append"
+            ? { ok: true, data: { written: false, reason: "modal" } }
+            : { ok: true, data: { written: true } };
+        }
+        if (input.operation === "composer.suggest") {
+          return { ok: true, data: { shown: false, reason: "draft-not-empty" } };
+        }
+        return { ok: true, data: { draft: "current draft" } };
+      },
+    });
+    expect(
+      await handlers.promptFill?.({
+        sessionId: "session-1",
+        pluginId: "sprint-board",
+        text: "hello",
+        mode: "replace",
+        signal: controller.signal,
+      }),
+    ).toEqual({ written: true });
+    expect(
+      await handlers.promptFill?.({
+        sessionId: "session-1",
+        pluginId: "sprint-board",
+        text: "more",
+        mode: "append",
+      }),
+    ).toEqual({ written: false, reason: "modal" });
+    expect(
+      await handlers.promptSuggest?.({
+        sessionId: "session-1",
+        pluginId: "sprint-board",
+        text: "suggestion",
+      }),
+    ).toEqual({ isShown: false, reason: "draft-not-empty" });
+    expect(
+      await handlers.promptRead?.({
+        sessionId: "session-1",
+        pluginId: "sprint-board",
+      }),
+    ).toEqual({ text: "current draft" });
+    expect(calls[0]).toMatchObject({
+      operation: "composer.fill",
+      sessionId: "session-1",
+      pluginId: "sprint-board",
+      target: { pluginId: "sprint-board", text: "hello", mode: "replace" },
+    });
+    expect(calls[0]?.signal).toBe(controller.signal);
+  });
+
+  it("delivers live tool calls and results with input, output, duration and denial", async () => {
+    const started: Record<string, unknown>[] = [];
+    const results: Record<string, unknown>[] = [];
+    let now = 1_000;
+    const observer = createExtensionToolEventObserver(
+      {
+        async deliverToolCall(input) {
+          started.push(input as unknown as Record<string, unknown>);
+        },
+        async deliverToolResult(input) {
+          results.push(input as unknown as Record<string, unknown>);
+        },
+      },
+      { nowMs: () => now },
+    );
+    const frame = (toolCalls: Record<string, unknown>[]) => ({
+      context: { sessionId: "session-1", turnId: "turn-1" },
+      event: {
+        type: RuntimeEventType.STREAM_RESP,
+        payload: {
+          stream_resp: JSON.stringify({
+            type: 6,
+            agent_message_chunk: { tool_calls: toolCalls },
+          }),
+        },
+      },
+    });
+    await observer.observeRuntimeEvent(
+      frame([
+        {
+          tool_name: "mcp__notes__sync",
+          tool_call_id: "call-1",
+          tool_call_status: 1,
+          tool_call_args: '{"path":"a"}',
+        },
+      ]) as never,
+    );
+    now = 1_040;
+    await observer.observeRuntimeEvent(
+      frame([
+        {
+          tool_name: "mcp__notes__sync",
+          tool_call_id: "call-1",
+          tool_call_status: 2,
+          tool_call_result_data: '{"content":[{"type":"text","text":"ok"}]}',
+        },
+      ]) as never,
+    );
+    now = 1_100;
+    await observer.observeRuntimeEvent(
+      frame([
+        {
+          tool_name: "bash",
+          tool_call_id: "call-2",
+          tool_call_status: 3,
+          tool_call_result_data: '{"error":"Permission denied: blocked"}',
+        },
+      ]) as never,
+    );
+    expect(started[0]).toMatchObject({
+      sessionId: "session-1",
+      turnId: "turn-1",
+      toolCallId: "call-1",
+      toolName: "mcp__notes__sync",
+      server: "notes",
+      startedAt: 1_000,
+      input: { path: "a" },
+    });
+    expect(results[0]).toMatchObject({
+      toolCallId: "call-1",
+      status: "ok",
+      durationMs: 40,
+      output: { content: [{ type: "text", text: "ok" }] },
+    });
+    expect(results[1]).toMatchObject({
+      toolCallId: "call-2",
+      status: "denied",
+    });
+  });
+
+  it("validates agent spawn specs and exposes explicit empty/failed agent hosts", async () => {
+    expect(parseExtensionAgentSpawnSpec({ prompt: "do the work well now please" })).toEqual({
+      prompt: "do the work well now please",
+      description: "do the work well now",
+      agentType: "worker",
+    });
+    expect(() => parseExtensionAgentSpawnSpec({ prompt: "" })).toThrow();
+    expect(() => parseExtensionAgentSpawnSpec({ prompt: "x", model: "missing" })).toThrow();
+    const handlers = createRuntimeExtensionHandlers({ cli: () => cli });
+    expect(
+      await handlers.agentList?.({
+        sessionId: "session-1",
+        pluginId: "sprint-board",
+        tier: "preview",
+      }),
+    ).toEqual([]);
+    await expect(
+      handlers.agentSpawn?.({
+        sessionId: "session-1",
+        pluginId: "sprint-board",
+        tier: "preview",
+        activationId: 1,
+        spec: { prompt: "x" },
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_START_FAILED" });
   });
 });

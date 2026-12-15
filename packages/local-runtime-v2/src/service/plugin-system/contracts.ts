@@ -33,7 +33,10 @@ import type {
 import type { AppDb } from "../../infra/db/client.js";
 import type { HostProcessConnectorGateway } from "../host-connector-system/index.js";
 import type { ConnectorRuntimePort } from "./app/runtime.js";
-import type { PluginMcpRuntimePort } from "./mcp/runtime.js";
+import type {
+  PluginExtensionMcpServerTarget,
+  PluginMcpRuntimePort,
+} from "./mcp/runtime.js";
 import type { PluginMcpAuthRequiredEvent, PluginMcpCredentialCleanup } from "./mcp/oauth.js";
 import type { GithubPluginImporter } from "./plugin/import/github-plugin-importer.js";
 import type {
@@ -178,6 +181,20 @@ export interface PluginServiceFacade {
   extensionPackages(): readonly PluginExtensionSnapshot[];
   /** Follows installed extension package revisions. */
   subscribeExtensionPackages(listener: () => void): () => void;
+  /** Installed plugin MCP servers reachable by a plugin extension, with identity. */
+  extensionMcpServers(input: {
+    readonly pluginId?: string;
+    readonly source?: string;
+  }): readonly PluginExtensionMcpServerTarget[];
+  /** Calls an installed plugin MCP server under its plugin identity. */
+  callExtensionMcpTool(input: {
+    readonly pluginName: string;
+    readonly source?: string;
+    readonly server: string;
+    readonly tool: string;
+    readonly args: Record<string, unknown>;
+    readonly signal?: AbortSignal;
+  }): Promise<unknown>;
   listMarketplacePlugins(
     req: ListMarketplacePluginsInput,
   ): Promise<ListMarketplacePluginsResult>;

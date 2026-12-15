@@ -30,8 +30,9 @@ type PluginManifestKind =
 
 export interface PluginReaderDiagnostic {
   readonly code: string;
-  readonly capability?: 'MCP' | 'SKILL' | 'APP' | 'HOOK' | 'AGENT';
+  readonly capability?: 'MCP' | 'SKILL' | 'APP' | 'HOOK' | 'AGENT' | 'EXTENSION';
   readonly name?: string;
+  readonly fix?: string;
 }
 
 export interface PluginAppReference {

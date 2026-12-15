@@ -21,6 +21,7 @@ export interface WorkerResponse {
 export type ExtensionHostCallHandler = (
   method: string,
   args: unknown,
+  signal?: AbortSignal,
 ) => Promise<unknown> | unknown;
 
 interface PendingRequest {
@@ -48,6 +49,7 @@ export class ExtensionWorkerClient {
   private buffer = "";
   private nextId = 1;
   private pending = new Map<number, PendingRequest>();
+  private readonly hostCalls = new Map<number, AbortController>();
   private chain: Promise<void> = Promise.resolve();
   private dead = false;
   private deadReason = "Worker is not running.";
@@ -151,10 +153,22 @@ export class ExtensionWorkerClient {
       });
       return;
     }
+    const callId = message.callId;
+    const controller = new AbortController();
+    this.hostCalls.set(callId, controller);
+    const renewal = setInterval(() => this.extendPendingForHostCall(), 10_000);
+    renewal.unref?.();
     try {
-      const value = await this.hostCall(message.method, message.args);
-      reply({ ok: true, value: value === undefined ? null : value });
+      const value = await this.hostCall(
+        message.method,
+        message.args,
+        controller.signal,
+      );
+      if (!controller.signal.aborted) {
+        reply({ ok: true, value: value === undefined ? null : value });
+      }
     } catch (error) {
+      if (controller.signal.aborted) return;
       const record =
         typeof error === "object" && error !== null
           ? (error as { code?: unknown; message?: unknown })
@@ -172,6 +186,11 @@ export class ExtensionWorkerClient {
               : String(error).slice(0, 2_000),
         },
       });
+    } finally {
+      clearInterval(renewal);
+      if (this.hostCalls.get(callId) === controller) {
+        this.hostCalls.delete(callId);
+      }
     }
   }
 
@@ -214,6 +233,10 @@ export class ExtensionWorkerClient {
     if (this.dead && this.pending.size === 0) return;
     this.dead = true;
     this.deadReason = reason;
+    for (const controller of this.hostCalls.values()) {
+      controller.abort(reason);
+    }
+    this.hostCalls.clear();
     for (const [id, pending] of this.pending) {
       clearTimeout(pending.timer);
       pending.resolve({

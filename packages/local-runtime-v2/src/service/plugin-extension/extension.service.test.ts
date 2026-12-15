@@ -1003,4 +1003,225 @@ export const register = (on: any) => {
     const third = JSON.stringify((await service.ui({ action: "read", sessionId: "session-1" })).band);
     expect(third).toContain("|2|50");
   });
+
+  it("delivers live tool events before turn settlement and keeps the committed fallback idempotent", async () => {
+    const dataDir = await tempDataDir();
+    const service = serviceFor(dataDir, undefined, {
+      turnSignals: () => ({
+        usage: {
+          startedAt: 10,
+          context: { window: 100, tokens: 25, percent: 25 },
+          rateLimits: [],
+        },
+        toolCalls: [
+          {
+            toolCallId: "c1",
+            toolName: "mcp__notes__sync",
+            server: "notes",
+            status: "denied",
+            input: { a: 1 },
+            output: { error: "Permission denied" },
+            startedAt: 10,
+            durationMs: 25,
+          },
+        ],
+      }),
+    });
+    const root = path.join(dataDir, "live-signals");
+    await writePackage(
+      root,
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ seen: { default: "" } });
+export const register = (on: any) => {
+  on("tool.call", (ctx: any, e: any) => {
+    const n = Number(ctx.state.get("calls") ?? 0) + 1;
+    ctx.state.set("calls", n);
+    ctx.state.set("call", [n, e.toolName, e.server, e.input.a, e.startedAt].join(":"));
+  });
+  on("tool.result", (ctx: any, e: any) => {
+    const n = Number(ctx.state.get("results") ?? 0) + 1;
+    ctx.state.set("results", n);
+    ctx.state.set("result", [n, e.status, e.durationMs, e.output.error].join(":"));
+  });
+  on("session.measure", (ctx: any, e: any) => {
+    const n = Number(ctx.state.get("measures") ?? 0) + 1;
+    ctx.state.set("measures", n);
+    ctx.state.set("measure", n + ":" + e.context.percent);
+  });
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Text", {}, [
+      ctx.state.get("call") ?? "",
+      "|", ctx.state.get("result") ?? "",
+      "|", ctx.state.get("measure") ?? "",
+    ].join("")));
+};\n`,
+    );
+    expect(await service.preview("session-1", { pluginId: "sprint-board", sourcePath: root })).toMatchObject({
+      status: "activated",
+    });
+    // Mid-turn, before any session.finish event.
+    await service.deliverToolCall({
+      sessionId: "session-1",
+      turnId: "turn-live",
+      toolCallId: "c1",
+      toolName: "mcp__notes__sync",
+      server: "notes",
+      startedAt: 10,
+      input: { a: 1 },
+    });
+    let band = JSON.stringify((await service.ui({ action: "read", sessionId: "session-1" })).band);
+    expect(band).toContain("1:mcp__notes__sync:notes:1:10");
+    await service.deliverToolResult({
+      sessionId: "session-1",
+      turnId: "turn-live",
+      toolCallId: "c1",
+      toolName: "mcp__notes__sync",
+      server: "notes",
+      status: "denied",
+      durationMs: 25,
+      output: { error: "Permission denied" },
+    });
+    band = JSON.stringify((await service.ui({ action: "read", sessionId: "session-1" })).band);
+    expect(band).toContain("1:denied:25:Permission denied");
+    // A second live delivery and the settlement fallback do not duplicate it.
+    await service.deliverToolResult({
+      sessionId: "session-1",
+      turnId: "turn-live",
+      toolCallId: "c1",
+      toolName: "mcp__notes__sync",
+      server: "notes",
+      status: "denied",
+      durationMs: 25,
+      output: { error: "Permission denied" },
+    });
+    await service.handleRuntimeEvent({
+      type: "session.finish",
+      payload: { sessionId: "session-1", turnId: "turn-live" },
+    });
+    const after = await service.ui({ action: "read", sessionId: "session-1" });
+    const text = JSON.stringify(after.band);
+    expect(text).toContain("1:mcp__notes__sync:notes:1:10");
+    expect(text).toContain("1:denied:25:Permission denied");
+    expect(text).toContain("1:25");
+  });
+
+  it("routes a child agent completion to its spawner with answer and skips main-turn measurement", async () => {
+    const dataDir = await tempDataDir();
+    let measureReads = 0;
+    const service = createExtensionService({
+      dataDir,
+      handlers: {
+        sessionUsage: () => {
+          measureReads += 1;
+          return { startedAt: 1, context: { window: 100, tokens: 50, percent: 50 }, rateLimits: [] };
+        },
+      },
+      resolveTurn: async (input) =>
+        input.sessionId === "child"
+          ? {
+              sessionId: "parent",
+              agentId: "child",
+              spawner: {
+                pluginId: "alpha",
+                fields: { answer: "finished answer", reason: "answer" },
+              },
+            }
+          : undefined,
+    });
+    services.push(service);
+    for (const pluginId of ["alpha", "beta"]) {
+      const root = path.join(dataDir, pluginId);
+      await writePackage(
+        root,
+        `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ seen: { default: "" } });
+export const register = (on: any) => {
+  on("turn.complete", (ctx: any, e: any) => {
+    ctx.state.set("seen", [e.agentId ?? "", e.status, e.answer ?? "", e.reason ?? ""].join("|"));
+  });
+  on("session.measure", (ctx: any, e: any) => {
+    ctx.state.set("measure", String(e.context.percent));
+  });
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Text", {}, (ctx.state.get("seen") ?? "") + "#" + (ctx.state.get("measure") ?? "")));
+};\n`,
+      );
+      await writeFile(
+        path.join(root, ".minimax-plugin", "plugin.json"),
+        JSON.stringify({ name: pluginId, title: pluginId, hooks: ["hooks/hooks.json"] }),
+      );
+      expect(await service.preview("parent", { pluginId, sourcePath: root })).toMatchObject({
+        status: "activated",
+      });
+    }
+    await service.handleRuntimeEvent({
+      type: "session.finish",
+      payload: { sessionId: "child", turnId: "child-turn" },
+    });
+    const view = await service.ui({ action: "read", sessionId: "parent" });
+    const rows = view.band?.rows ?? [];
+    const alpha = rows.find((row) => row.pluginId === "alpha");
+    const beta = rows.find((row) => row.pluginId === "beta");
+    expect(JSON.stringify(alpha?.tree)).toContain("child|completed|finished answer|answer");
+    expect(JSON.stringify(beta?.tree)).toContain("child|completed||#");
+    expect(JSON.stringify(beta?.tree)).not.toContain("finished answer");
+    expect(measureReads).toBe(0);
+  });
+
+  it("enforces manifest calls declarations", async () => {
+    const dataDir = await tempDataDir();
+    const service = serviceFor(dataDir, undefined, {
+      promptFill: () => ({ written: true }),
+      mcpCall: () => ({ content: [{ type: "text", text: "unexpected" }] }),
+    });
+    const root = path.join(dataDir, "declared-calls");
+    await writePackage(
+      root,
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ out: { default: "" } });
+export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Box", {}, [
+      h("Text", {}, ctx.state.get("out") || "idle"),
+      h("Button", {
+        label: "Run",
+        onPress: async () => {
+          const fill = await ctx.prompt.fill({ text: "hi" });
+          let mcp = "allowed";
+          try {
+            await ctx.mcp.call("notes", "sync", {});
+          } catch (error) {
+            mcp = error.code;
+          }
+          ctx.state.set("out", "fill:" + fill.written + "|mcp:" + mcp);
+        },
+      }),
+    ]));
+};\n`,
+    );
+    await writeFile(
+      path.join(root, ".minimax-plugin", "plugin.json"),
+      JSON.stringify({
+        name: "sprint-board",
+        title: "Sprint Board",
+        hooks: ["hooks/hooks.json"],
+        calls: ["prompt.fill"],
+      }),
+    );
+    expect(await service.preview("session-1", { pluginId: "sprint-board", sourcePath: root })).toMatchObject({
+      status: "activated",
+    });
+    const before = await service.ui({ action: "read", sessionId: "session-1" });
+    const row = before.band!.rows[0]!;
+    const button = findNode(row.tree, "Button", "Run");
+    const handle = (button!.props as { onPress: { handle: number } }).onPress;
+    const after = await service.ui({
+      action: "press",
+      sessionId: "session-1",
+      pluginId: "sprint-board",
+      handle: handle.handle,
+      renderSeq: row.renderSeq,
+    });
+    expect(JSON.stringify(after.band)).toContain("fill:true|mcp:CALL_NOT_DECLARED");
+  });
 });

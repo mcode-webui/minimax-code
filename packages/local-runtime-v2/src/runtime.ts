@@ -1,4 +1,5 @@
 import { DeferredRuntimeConversation } from "@mavis/conversation-contract";
+import { parseSubagentConfig } from "@mavis/config";
 import {
   LocalQuestionnaireService,
   createDeferredLocalAgentRuntimePort,
@@ -35,7 +36,11 @@ import {
 import { createCliService } from "./local/app.js";
 import { createExtensionService } from "./service/plugin-extension/extension.service.js";
 import type { ExtensionService } from "./service/plugin-extension/extension.service.js";
-import { createRuntimeExtensionHandlers } from "./service/plugin-extension/extension-runtime-bridge.js";
+import {
+  createExtensionToolEventObserver,
+  createRuntimeExtensionHandlers,
+} from "./service/plugin-extension/extension-runtime-bridge.js";
+import { createExtensionAgentRuntime } from "./service/plugin-extension/extension-agent-runtime.js";
 import { createExtensionToolAdapter } from "./service/plugin-extension/extension-tool-adapter.js";
 import {
   createWebuiDesktopToolAdapters,
@@ -156,9 +161,186 @@ async function createLocalRuntimeHostV2Internal(
       ),
   );
   const agentTelemetry = createDeferredAgentRuntimeTelemetry();
+  const extensionAgentRuntime = createExtensionAgentRuntime({
+    sessions: {
+      get: async (sessionId) =>
+        (await ownerRuntime?.services.sessionSystem.repositories.sessions.get(
+          sessionId,
+        )) as never,
+      listChildren: async (parentSessionId) =>
+        (await ownerRuntime?.services.sessionSystem.repositories.sessions.listChildren(
+          parentSessionId,
+        )) as never,
+    },
+    cli: {
+      createSession: async (request) =>
+        (await cliServiceRef!.createSession(request as never)) as never,
+      sendMessage: async (request) =>
+        (await cliServiceRef!.sendMessage(request as never)) as never,
+      listPendingPermissions: async () =>
+        (await cliServiceRef!.listPendingPermissions({})) as never,
+      getActiveTurn: (sessionId) => cliServiceRef?.getActiveTurn(sessionId),
+      getMessages: async (request) =>
+        (await cliServiceRef!.getMessages(request)) as never,
+    },
+    resolveAgentName: async (requested) => {
+      const agent = ownerRuntime?.services.agent;
+      if (!agent) throw new Error("Agent service is unavailable.");
+      return await agent.resolveAgentWriteTarget(requested);
+    },
+    getMaxConcurrentPerSession: () =>
+      parseSubagentConfig(
+        (getConfig() as { readonly subagent?: unknown } | undefined)?.subagent,
+      ).maxConcurrentPerSession,
+  });
+  type ResolvedExtensionMcpTarget =
+    | {
+        readonly kind: "plugin";
+        readonly pluginName: string;
+        readonly source: string;
+        readonly server: string;
+        readonly runtimeServerName?: string;
+        readonly packageContentDigest: string;
+      }
+    | { readonly kind: "configured"; readonly server: string };
+  const resolveExtensionMcpTarget = async (input: {
+    readonly sessionId: string;
+    readonly pluginId: string;
+    readonly server: string;
+  }): Promise<ResolvedExtensionMcpTarget> => {
+    const plugin = ownerRuntime?.services.plugin;
+    const pluginTarget = (entry: {
+      readonly pluginName: string;
+      readonly source: string;
+      readonly server: string;
+      readonly runtimeServerName?: string;
+      readonly packageContentDigest: string;
+    }): ResolvedExtensionMcpTarget => ({
+      kind: "plugin",
+      pluginName: entry.pluginName,
+      source: entry.source,
+      server: entry.server,
+      ...(entry.runtimeServerName
+        ? { runtimeServerName: entry.runtimeServerName }
+        : {}),
+      packageContentDigest: entry.packageContentDigest,
+    });
+    const missing = () =>
+      Object.assign(
+        new Error(`no connected MCP server "${input.server}" in this session`),
+        { code: "MCP_SERVER_NOT_FOUND" },
+      );
+    const own =
+      typeof plugin?.extensionMcpServers === "function"
+        ? plugin.extensionMcpServers({ pluginId: input.pluginId })
+        : [];
+    const ownMatches = own.filter((entry) => entry.server === input.server);
+    if (ownMatches.length > 0) {
+      if (ownMatches.length > 1) {
+        throw Object.assign(
+          new Error(
+            `MCP server "${input.server}" matches ${ownMatches.length} package servers`,
+          ),
+          { code: "MCP_SERVER_AMBIGUOUS" },
+        );
+      }
+      return pluginTarget(ownMatches[0]!);
+    }
+    const slash = input.server.indexOf("/");
+    if (slash > 0) {
+      const requestedPlugin = input.server.slice(0, slash);
+      const requestedServer = input.server.slice(slash + 1);
+      const matches =
+        typeof plugin?.extensionMcpServers === "function"
+          ? plugin
+              .extensionMcpServers({ pluginId: requestedPlugin })
+              .filter((entry) => entry.server === requestedServer)
+          : [];
+      if (matches.length === 0) throw missing();
+      if (matches.length > 1) {
+        throw Object.assign(
+          new Error(`MCP server "${input.server}" is ambiguous`),
+          { code: "MCP_SERVER_AMBIGUOUS" },
+        );
+      }
+      return pluginTarget(matches[0]!);
+    }
+    const candidates: ResolvedExtensionMcpTarget[] = [];
+    const mcp = ownerRuntime?.services.mcpRuntime;
+    if (mcp) {
+      const configured = await mcp
+        .getServerConfig(input.server, {
+          sessionId: input.sessionId,
+          dataDir: options.dataDir,
+        })
+        .catch(() => undefined);
+      if (configured && configured.enabled !== false) {
+        candidates.push({ kind: "configured", server: input.server });
+      }
+    }
+    const otherPlugin =
+      typeof plugin?.extensionMcpServers === "function"
+        ? plugin
+            .extensionMcpServers({})
+            .filter(
+              (entry) =>
+                entry.pluginName.trim().toLowerCase() !==
+                  input.pluginId.trim().toLowerCase() &&
+                entry.server === input.server,
+            )
+        : [];
+    for (const entry of otherPlugin) candidates.push(pluginTarget(entry));
+    if (candidates.length === 0) throw missing();
+    if (candidates.length > 1) {
+      throw Object.assign(
+        new Error(
+          `MCP server "${input.server}" matches ${candidates.length} servers; write '<plugin>/<server>'`,
+        ),
+        { code: "MCP_SERVER_AMBIGUOUS" },
+      );
+    }
+    return candidates[0]!;
+  };
   const extensionHandlers = createRuntimeExtensionHandlers({
     cli: () => cliServiceRef as never,
+    requestComposer: async (input) => {
+      const host = v1?.apiHost;
+      if (!host || typeof host.requestUiControl !== "function") {
+        return {
+          ok: false as const,
+          code: "UI_UNAVAILABLE",
+          message: "No UI client is bound to this runtime host.",
+        };
+      }
+      return await host.requestUiControl(
+        {
+          sessionId: input.sessionId,
+          operation: input.operation,
+          target: input.target,
+        } as never,
+        input.signal,
+      );
+    },
     authorizeMcpCall: async (input) => {
+      const target = await resolveExtensionMcpTarget({
+        sessionId: input.sessionId,
+        pluginId: input.pluginId,
+        server: input.server,
+      });
+      if (target.kind === "plugin" && input.signal?.aborted) {
+        return {
+          decision: "deny" as const,
+          code: "CANCELLED",
+          message: "The MCP tool call was cancelled.",
+        };
+      }
+      if (target.kind === "configured" && input.signal?.aborted) {
+        return {
+          decision: "deny" as const,
+          code: "CANCELLED",
+          message: "The MCP tool call was cancelled.",
+        };
+      }
       const route = v1?.apiHost.permissionRouteContext();
       if (!route) {
         return {
@@ -167,11 +349,24 @@ async function createLocalRuntimeHostV2Internal(
           message: "Permission service is unavailable.",
         };
       }
-      const toolName = `mcp__${input.server}__${input.tool}`;
+      const runtimeServerName =
+        target.kind === "plugin"
+          ? (target.runtimeServerName ?? target.server)
+          : target.server;
+      const toolName = `mcp__${runtimeServerName}__${input.tool}`;
+      const ruleSubject =
+        target.kind === "plugin"
+          ? {
+              plugin: target.pluginName,
+              server: target.server,
+              tool: input.tool,
+              ...(input.tier === "preview" ? { inheritAllow: false } : {}),
+            }
+          : { server: target.server, tool: input.tool, inheritAllow: true };
       const permissionService = route.permissionService as unknown as {
         checkPermission(params: Record<string, unknown>): Promise<{
           readonly behavior: "allow" | "ask" | "deny";
-          readonly reason: unknown;
+          readonly reason: string;
           readonly ruleContents?: string[];
           readonly ruleMatchers?: unknown;
           readonly permissionMode?: string;
@@ -179,19 +374,13 @@ async function createLocalRuntimeHostV2Internal(
       };
       const decision = await permissionService.checkPermission({
         toolName,
-        input: { server: input.server, tool: input.tool },
+        input: { server: runtimeServerName, tool: input.tool },
         agentName: route.agentName,
         sessionId: input.sessionId,
         permissionModeOverride: route.configGetter().permissionMode,
-        trustedMcpRuleSubject: {
-          plugin: input.pluginId,
-          server: input.server,
-          tool: input.tool,
-          ...(input.tier === "preview" ? { inheritAllow: false } : {}),
-        },
+        trustedMcpRuleSubject: ruleSubject,
         trustedWithoutTurn: true,
       });
-      if (decision.behavior === "allow") return { decision: "allow" as const };
       if (decision.behavior === "deny") {
         return {
           decision: "deny" as const,
@@ -202,33 +391,40 @@ async function createLocalRuntimeHostV2Internal(
               : "The MCP tool call was denied.",
         };
       }
+      // MCP tools have no deterministic checker in this host; the core policy
+      // allows them by default when no rule matches. An extension call still
+      // asks the user unless a rule or bypass mode explicitly allowed it.
+      const defaultUnknownToolAllow =
+        decision.behavior === "allow" &&
+        /No permission checker registered/u.test(decision.reason);
+      if (decision.behavior === "allow" && !defaultUnknownToolAllow) {
+        return { decision: "allow" as const };
+      }
       const approvalService = route.approvalService as unknown as {
-        begin(input: Record<string, unknown>): {
+        begin(input: Record<string, unknown>, signal?: AbortSignal): {
           readonly requestId: string;
           readonly promise: Promise<string>;
         };
       };
-      const handle = approvalService.begin({
-        sessionId: input.sessionId,
-        agentName: route.agentName,
-        turnId: `ext:${input.pluginId}`,
-        toolName,
-        toolInput: JSON.stringify({ server: input.server, tool: input.tool }),
-        toolDescription: `Extension ${input.pluginId} calls MCP tool ${input.server}/${input.tool}`,
-        ruleContents: decision.ruleContents ?? [toolName],
-        ...(decision.ruleMatchers ? { ruleMatchers: decision.ruleMatchers } : {}),
-        persistWholeToolRuleOnReply: false,
-        reason: decision.reason,
-        ...(decision.permissionMode ? { permissionMode: decision.permissionMode } : {}),
-      });
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const reply = await Promise.race([
-        handle.promise,
-        new Promise<"deny">((resolve) => {
-          timer = setTimeout(() => resolve("deny"), 25_000);
-        }),
-      ]);
-      if (timer !== undefined) clearTimeout(timer);
+      const handle = approvalService.begin(
+        {
+          sessionId: input.sessionId,
+          agentName: route.agentName,
+          turnId: `ext:${input.pluginId}`,
+          toolName,
+          toolInput: JSON.stringify({
+            server: target.server,
+            tool: input.tool,
+          }),
+          toolDescription: `Extension ${input.pluginId} calls MCP tool ${target.server}/${input.tool}`,
+          ruleContents: [],
+          persistWholeToolRuleOnReply: false,
+          reason: decision.reason,
+          ...(decision.permissionMode ? { permissionMode: decision.permissionMode } : {}),
+        },
+        input.signal,
+      );
+      const reply = await handle.promise;
       if (reply === "allowOnce" || reply === "allowAlways") {
         return { decision: "allow" as const };
       }
@@ -240,7 +436,8 @@ async function createLocalRuntimeHostV2Internal(
     },
     callMcp: async (input) => {
       const mcp = ownerRuntime?.services.mcpRuntime;
-      if (!mcp) {
+      const plugin = ownerRuntime?.services.plugin;
+      if (!mcp && !plugin) {
         throw Object.assign(new Error("MCP runtime is unavailable."), {
           code: "ARGUMENT_INVALID",
         });
@@ -249,8 +446,34 @@ async function createLocalRuntimeHostV2Internal(
         input.args && typeof input.args === "object" && !Array.isArray(input.args)
           ? (input.args as Record<string, unknown>)
           : {};
-      return (await mcp.call(input.server, input.tool, args, {
+      const target = await resolveExtensionMcpTarget({
+        sessionId: input.sessionId,
+        pluginId: input.pluginId,
+        server: input.server,
+      });
+      if (target.kind === "plugin") {
+        if (!plugin) {
+          throw Object.assign(new Error("Plugin MCP runtime is unavailable."), {
+            code: "ARGUMENT_INVALID",
+          });
+        }
+        return (await plugin.callExtensionMcpTool({
+          pluginName: target.pluginName,
+          source: target.source,
+          server: target.server,
+          tool: input.tool,
+          args,
+          ...(input.signal ? { signal: input.signal } : {}),
+        })) as Record<string, unknown>;
+      }
+      if (!mcp) {
+        throw Object.assign(new Error("MCP runtime is unavailable."), {
+          code: "ARGUMENT_INVALID",
+        });
+      }
+      return (await mcp.call(target.server, input.tool, args, {
         context: { sessionId: input.sessionId, dataDir: options.dataDir },
+        ...(input.signal ? { signal: input.signal } : {}),
       })) as unknown as Record<string, unknown>;
     },
     resolveModel: async (input) => {
@@ -268,14 +491,30 @@ async function createLocalRuntimeHostV2Internal(
       });
       return resolved as unknown as Record<string, unknown>;
     },
+    agentList: async (input) =>
+      await extensionAgentRuntime.list({
+        sessionId: input.sessionId,
+        pluginId: input.pluginId,
+        ...(input.signal ? { signal: input.signal } : {}),
+      }),
+    agentSpawn: async (input) =>
+      await extensionAgentRuntime.spawn({
+        sessionId: input.sessionId,
+        pluginId: input.pluginId,
+        activationId: input.activationId,
+        spec: input.spec,
+        ...(input.signal ? { signal: input.signal } : {}),
+      }),
   });
   const extensionService = createExtensionService({
     dataDir: options.dataDir,
     handlers: extensionHandlers,
+    resolveTurn: (input) => extensionAgentRuntime.resolveTurn(input),
     onLifecycleError: (error) => {
       logger.warn({ err: error }, "plugin extension lifecycle event failed");
     },
   });
+  const extensionEventObserver = createExtensionToolEventObserver(extensionService);
   const spaceService = createSpaceService({
     ...(options.authContextGetter
       ? { authContextGetter: options.authContextGetter }
@@ -441,6 +680,7 @@ async function createLocalRuntimeHostV2Internal(
             initialization.disabledLegacyScheduleCount,
           options,
           overrides,
+          extensionEventObserver,
         }),
       );
       const resolvedOwnerRuntime = ownerRuntime;
@@ -1072,6 +1312,7 @@ async function initializeOwnerRuntime(input: {
   readonly options: CreateLocalRuntimeHostOptions;
   readonly overrides: LocalRuntimeV2TestOverrides;
   readonly sandboxOperationsFactory: DeferredLocalSandboxBashOperationsFactory;
+  readonly extensionEventObserver?: import("@mavis/harness").AgentEventBestEffortObserver;
 }): Promise<InitializedOwnerRuntime> {
   const {
     v1,
@@ -1149,6 +1390,9 @@ async function initializeOwnerRuntime(input: {
         : {}),
       runtimeOwnerIdentity: background.clients.runtimeOwnerIdentity,
       sandboxOperationsFactory,
+      ...(input.extensionEventObserver
+        ? { extensionEventObserver: input.extensionEventObserver }
+        : {}),
       ...sandboxRuntimeOptions(options),
       ...(overrides.services ? { overrides: overrides.services } : {}),
       ...(options.webuiPtcDefaultPort

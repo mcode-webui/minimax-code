@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { createWebuiExtensionOwner, webuiExtensionErrorText } from "../../src/client/features/extension/application/extension-owner.js";
+import {
+  answerWebuiComposerRequest,
+  appendWebuiComposerDraft,
+  type WebuiComposerPortState,
+} from "../../src/client/features/extension/application/composer-port.js";
 import type { WebuiExtensionRequest, WebuiExtensionResponse } from "../../src/shared/contracts/extension.js";
 
 function view(label: string): WebuiExtensionResponse {
@@ -107,5 +112,113 @@ describe("WebUI extension owner", () => {
     expect(owner.getSnapshot().panes).toHaveLength(1);
     await owner.closePane("session-1", "sprint-board", "board");
     expect(owner.getSnapshot().panes).toEqual([]);
+  });
+});
+
+describe("WebUI extension composer port", () => {
+  function portState(overrides: Partial<WebuiComposerPortState> = {}) {
+    const fills: Array<{ text: string; mode: string }> = [];
+    const suggestions: string[] = [];
+    const state: WebuiComposerPortState = {
+      selectedSessionId: "session-1",
+      draft: "",
+      phase: "done",
+      dialogOpen: false,
+      dismissed: false,
+      fillDraft: (text, mode) => fills.push({ text, mode }),
+      showSuggestion: (text) => suggestions.push(text),
+      ...overrides,
+    };
+    return { state, fills, suggestions };
+  }
+
+  it("reads, fills and appends only when the dialog and draft allow it", () => {
+    const { state, fills } = portState({ draft: "existing" });
+    expect(
+      answerWebuiComposerRequest(
+        { operation: "composer.read", sessionId: "session-1", target: { pluginId: "demo" } },
+        state,
+      ),
+    ).toEqual({ ok: true, data: { draft: "existing" } });
+    expect(
+      answerWebuiComposerRequest(
+        {
+          operation: "composer.fill",
+          sessionId: "session-1",
+          target: { pluginId: "demo", text: "new", mode: "replace" },
+        },
+        state,
+      ),
+    ).toEqual({ ok: true, data: { written: false, reason: "draft" } });
+    expect(
+      answerWebuiComposerRequest(
+        {
+          operation: "composer.fill",
+          sessionId: "session-1",
+          target: { pluginId: "demo", text: "more", mode: "append" },
+        },
+        state,
+      ),
+    ).toEqual({ ok: true, data: { written: true } });
+    expect(fills).toEqual([{ text: "more", mode: "append" }]);
+    expect(appendWebuiComposerDraft("existing", "more")).toBe("existing\nmore");
+    expect(appendWebuiComposerDraft("", "first")).toBe("first");
+
+    const modal = portState({ draft: "", dialogOpen: true });
+    expect(
+      answerWebuiComposerRequest(
+        {
+          operation: "composer.fill",
+          sessionId: "session-1",
+          target: { pluginId: "demo", text: "new", mode: "replace" },
+        },
+        modal.state,
+      ),
+    ).toEqual({ ok: true, data: { written: false, reason: "modal" } });
+    expect(modal.fills).toEqual([]);
+  });
+
+  it("refuses composer access from a different session", () => {
+    const { state, fills, suggestions } = portState({ selectedSessionId: "session-1" });
+    for (const operation of ["composer.read", "composer.fill", "composer.suggest"]) {
+      expect(
+        answerWebuiComposerRequest(
+          {
+            operation,
+            sessionId: "session-2",
+            target: { pluginId: "demo", text: "hi", mode: "replace" },
+          },
+          state,
+        ),
+      ).toMatchObject({ ok: false, code: "SESSION_NOT_ACTIVE" });
+    }
+    expect(fills).toEqual([]);
+    expect(suggestions).toEqual([]);
+  });
+
+  it("answers suggestion queries with Desktop refusal reasons", () => {
+    const base = {
+      operation: "composer.suggest",
+      sessionId: "session-1",
+      target: { pluginId: "demo", text: "Try this" },
+    };
+    expect(
+      answerWebuiComposerRequest(base, portState({ phase: "idle" }).state),
+    ).toEqual({ ok: true, data: { shown: false, reason: "no-turn" } });
+    expect(
+      answerWebuiComposerRequest(base, portState({ phase: "streaming" }).state),
+    ).toEqual({ ok: true, data: { shown: false, reason: "turn-running" } });
+    expect(
+      answerWebuiComposerRequest(base, portState({ phase: "done", draft: "typed" }).state),
+    ).toEqual({ ok: true, data: { shown: false, reason: "draft-not-empty" } });
+    expect(
+      answerWebuiComposerRequest(base, portState({ dismissed: true }).state),
+    ).toEqual({ ok: true, data: { shown: false, reason: "dismissed" } });
+    const accepted = portState({ phase: "done" });
+    expect(answerWebuiComposerRequest(base, accepted.state)).toEqual({
+      ok: true,
+      data: { shown: true },
+    });
+    expect(accepted.suggestions).toEqual(["Try this"]);
   });
 });

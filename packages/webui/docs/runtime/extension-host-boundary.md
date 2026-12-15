@@ -23,7 +23,11 @@ boundary for Agent-written or third-party code.
 - **Supervisor (host)**: serializes requests, enforces synchronous and async deadlines, kills the
   child on timeout/crash, and reports `EXTENSION_TIMEOUT`/`EXTENSION_HANDLER_FAILED` diagnostics
   instead of hanging the runtime. A killed activation is retired; preview remains inspectable
-  and withdrawable.
+  and withdrawable. While a host call is in flight (an MCP permission card or a composer query),
+  both the worker invocation and the supervisor request deadline are extended (`+30 s` after
+  each host-call message, capped at `90 s` from the request start); retiring the worker aborts
+  every in-flight host call, and that abort signal cancels the pending permission card or UI
+  query.
 - **Lifecycle**: the runtime global event stream drives `session.deleted` (reclaim previews,
   dev directories, preview records, store overlays and commands), terminal turn events
   (`session.finish`/`session.error`/`session.abort` dispatch `turn.complete` and reload changed
@@ -36,10 +40,63 @@ boundary for Agent-written or third-party code.
   activates them per session and reconciles revision changes; a session preview of the same
   plugin overrides the installed activation until withdrawn, and deleting a session removes its
   installed and preview workers. Installed activations are not persisted as preview records and
-  `withdraw` refuses them.
-- **Turn signals**: when a turn settles, the runtime projects committed session message records
-  into `tool.call` / `tool.result` events (deduplicated by tool call id) and a `session.measure`
-  event when the context figure changes. These signals arrive at settlement, not live mid-turn.
+  `withdraw` refuses them. Local packages under `<dataDir>/plugins/<directory>` are picked up by
+  the plugin system; a package update is a new content digest, `disablePlugin`/`enablePlugin`
+  retire/restore the installed activation, and `uninstallPlugin` removes it. MiniMax-local and
+  compatible (`.claude-plugin`/`.codex-plugin`) manifests are read through the validating
+  extension-package path; a `hooks/hooks.json` `modules` entry is resolved relative to the hooks
+  document for both readers (compatible-format extension modules are a host choice and may be
+  ignored by Desktop's compatibility reader).
+- **Live tool events and measurement**: an `AgentEventBestEffortObserver` on the real runtime
+  event stream parses `stream_resp` tool-call lifecycle frames into `tool.call` (on start, with
+  `startedAt` and parsed `input`) and `tool.result` (on finish/fail, with `status`
+  `ok`/`error`/`denied`, `durationMs` and parsed `output`; MCP names expose the `server` segment).
+  The extension service also projects committed session messages at turn settlement as a
+  fallback; both paths share idempotency keys (`<toolCallId>:call`, `<toolCallId>:result:<status>`)
+  so a live event is never delivered twice. `session.measure` runs only after a main-session turn
+  settles, coalesces concurrent requests, delivers the first and then only changed context
+  figures (`window`/`tokens`/`percent`), not on every settle.
+- **Composer port**: `ctx.prompt.fill/suggest/read` call `composer.fill`/`composer.suggest`/
+  `composer.read` on the runtime host's UI-request adapter, which publishes a `ui.request` global
+  event and waits up to 2 s for the mounted shell to answer via `replyUiRequest`. The WebUI
+  composer port refuses requests for a session that is not on screen (`SESSION_NOT_ACTIVE`),
+  refuses replace-fill when the draft is non-empty or a dialog is open, appends with a newline,
+  and answers suggestion queries with Desktop reasons (`no-turn`, `turn-running`, `dismissed`,
+  `draft-not-empty`). Unanswered/timed-out queries map to `no-composer` for fill/suggest and
+  `PROMPT_READ_UNAVAILABLE` for read. The WebUI shell renders an accepted suggestion above the
+  composer with use/dismiss actions. There is no separate `ctx.query` SDK method; composer
+  queries ride the `ui.request` channel.
+- **Child agents**: `ctx.agent.list/spawn` are backed by real runtime sessions. `spawn` validates
+  the Desktop request shape, serializes spawns per `(session, plugin)`, enforces
+  `subagent.maxConcurrentPerSession`, resolves the agent type through the runtime agent service,
+  creates a hidden task child session with purpose `plugin-extension:<pluginId>`, passes the
+  optional `provider/model`, sends the prompt with `clientIntent: "extension-spawn"`, and scrubs
+  the prompt text from failure messages. The receipt returns `{agentId, model}`. `list` walks
+  descendants (bounded to 200), maps session state to `running`/`waiting`/`idle`/`failed`/
+  `killed`, derives `parentId` for nested descendants and `spawnedBy`, and never returns prompt,
+  result, model or token fields. When a child turn settles, the completion routes to the root
+  session's activations with `agentId`; only the spawning plugin additionally receives `answer`
+  (read from the child's final message, up to 10 s, truncated to 32 KiB with
+  `answerTruncated: true`) and `reason` (`answer`/`aborted`/`error`). An ordinary (non-extension)
+  child completion carries `agentId` without an answer.
+- **MCP identity and permission**: `ctx.mcp.call(server, tool, args)` resolves bundled servers
+  through the plugin MCP runtime by plugin identity: the calling package's own declared server
+  first, then `<plugin>/<server>`, then a configured runtime MCP server; ambiguity is
+  `MCP_SERVER_AMBIGUOUS` and a missing target is `MCP_SERVER_NOT_FOUND`. Calls execute on the
+  plugin MCP runtime when resolved to a package server and fall back to the runtime's configured
+  MCP service otherwise. Permission checks use the runtime permission service with the MCP rule
+  subject `(plugin, server, tool)`; installed activations inherit stored plugin/server/tool
+  allow rules, while preview activations set `inheritAllow: false` and only inherit an allow
+  granted in their own session (otherwise they ask with reason `mcpAllowNotInherited`). The host
+  core policy allows unknown MCP tools by default when no rule matches, so the extension bridge
+  turns that default-allow into a real ask card in default mode; bypass mode still allows
+  without a card. Cards only offer allow-once/deny (no always-allow rule is persisted), and the
+  pending card is aborted when the worker retires or its session is deleted.
+- **Manifest `calls` declarations**: manifests may declare `calls` (strings
+  `"domain.method"`, `"domain.method:server"`, `"domain.method:server/tool"` or objects
+  `{domain, method, server?, tool?}`). When present, the extension service rejects undeclared
+  host calls with `CALL_NOT_DECLARED` (`calls: []` denies all); packages without `calls` remain
+  unrestricted. Invalid entries fail validation with `EXTENSION_CALLS_INVALID`.
 - **Commands and renders**: preview activations register `/` commands through `ctx.command.register`
   (validated against reserved names, other plugins and session/activation quotas); `command.run`
   answers a text shown as a toast, and the composer `/` palette lists the session's commands.
@@ -57,6 +114,9 @@ boundary for Agent-written or third-party code.
 - `init`, `inspect` and `withdraw` run no package code and are allowed.
 - The checker lives in `packages/agent-modules/permission/src/tools/extension-checker.ts` and is
   registered by `registerDefaultCheckers`.
+- Extension MCP calls use the normal permission rules with the MCP rule subject and are limited
+  to the MCP tools exposed by a package's own server or a configured server; a preview cannot
+  inherit an installed package's stored allow rule.
 
 ## What is tested (falsifiable)
 
@@ -89,6 +149,23 @@ boundary for Agent-written or third-party code.
   (same tool call and same measurement are delivered once; a changed context measurement arrives)
   and in `extension-runtime-bridge.test.ts` for message-view projection plus runtime-backed
   `session.usage`, `model.complete` (stub stream), `mcp.call`, and explicit composer answers.
+- Real-host capabilities (`packages/webui/test/integration/real-host-extension-capabilities.test.ts`,
+  isolated data directory and a local stub model/MCP process): a real local installed package is
+  activated, updated, disabled, re-enabled and uninstalled; a bundled stdio MCP server is called
+  through real permission deny/allowOnce cards and a session delete clears a held card; live
+  `tool.call`/`tool.result` arrives before turn settlement and the settlement fallback and
+  repeated settles do not duplicate events or measurements; a mounted-window reply channel
+  answers `composer.read`/`composer.fill`, an unanswered suggestion times out to `no-composer`;
+  a real hidden child agent is spawned, listed without prompt/result/model/tokens, and its
+  completion answer reaches the spawner's `turn.complete`.
+- Agent runtime (`extension-agent-runtime.test.ts`): list statuses/fields, spawn validation,
+  concurrency limit, unknown agent, prompt scrubbing from failures, root routing and 32 KiB
+  answer truncation.
+- Manifest calls enforcement and compatibility-format hooks modules are covered in
+  `extension.service.test.ts` and `plugin-system/plugin/package/local-plugin-apps.test.ts`.
+- Preview MCP rule non-inheritance is unit-tested against the permission core in the real-host
+  capabilities test file (`mcpAllowNotInherited`), and preview-vs-installed behavior is exercised
+  through real host permission cards.
 - SDK host-call bridge and renderer (`extension.service.test.ts`, `extension-render.test.tsx`):
   injected `session.usage`/`prompt.fill`/`model.complete`/`mcp.call`/`agent.*` handlers, explicit
   unavailability otherwise; renderSeq stability and stale-gesture refusal; hover scope, icons,
@@ -106,15 +183,14 @@ boundary for Agent-written or third-party code.
   process count; one worker per activation/test file is intentional and capped by the number of
   previews/tests.
 - Not implemented or not yet verified in this round: appearance/theme/backdrop sites, `ctx.clock`
-  timers, live mid-turn `tool.call`/`tool.result` streaming (currently delivered when the turn
-  settles from committed messages), a live WebUI composer binding for `ctx.prompt.*` (`fill`/
-  `suggest` answer `no-composer`, `read` raises `PROMPT_READ_UNAVAILABLE`), runtime-backed
-  `ctx.agent.list`/`spawn` handlers, plugin-package bundled MCP server binding and `ctx.query`,
-  a real-provider `model.complete` call (unit-tested with a stub resolver only), generated editor
-  types and the Desktop authoring trace UI. `ctx.mcp.call` is permission-checked through the
-  runtime permission service with the MCP rule subject and approval card; its approval wait and
-  deny path are unit-tested at the bridge boundary but not yet exercised end-to-end in the real
-  host. These are not claimed as Desktop parity.
+  timers, a real-provider `model.complete` call (unit-tested with a stub resolver only),
+  generated editor types, the Desktop authoring trace UI, and a real browser assertion for the
+  suggestion bar's DOM interactions (the composer port and the mounted-window reply wire are
+  covered by unit/real-host tests, not by a browser spec). The extension MCP approval wait is
+  capped by the worker supervisor (`+30 s` renewals up to `90 s`), unlike Desktop's open-ended
+  approval wait; a user who waits longer than the cap sees the worker retired and the card
+  cancelled. Live tool delivery is best-effort: a missed stream frame still settles through the
+  committed-message fallback. These are not claimed as Desktop parity.
 
 ## Related
 
@@ -127,3 +203,6 @@ boundary for Agent-written or third-party code.
   escape and lifecycle coverage.
 - `packages/webui/test/integration/real-host-extension-flow.test.ts` — isolated agent ->
   preview -> WebUI operation flow with a local stub model.
+- `packages/webui/test/integration/real-host-extension-capabilities.test.ts` — installed package
+  lifecycle, bundled MCP permission cards, live signals, composer port wire and child-agent
+  completion with local stubs.

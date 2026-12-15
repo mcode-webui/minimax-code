@@ -39,6 +39,14 @@ export interface PackageValidation {
   readonly snapshot?: PackageSnapshot;
   readonly errors: readonly ExtensionDiagnostic[];
   readonly warnings: readonly ExtensionDiagnostic[];
+  readonly declaredCalls?: readonly ExtensionDeclaredCall[];
+}
+
+export interface ExtensionDeclaredCall {
+  readonly domain: string;
+  readonly method: string;
+  readonly server?: string;
+  readonly tool?: string;
 }
 
 export function assertPluginId(pluginId: string): void {
@@ -226,12 +234,22 @@ export async function validateExtensionPackage(
     errors,
     warnings,
   });
-  const manifestText = snapshot.contents.get(".minimax-plugin/plugin.json");
-  if (!manifestText) {
+  const manifestPaths = [
+    ".minimax-plugin/plugin.json",
+    ".claude-plugin/plugin.json",
+    ".codex-plugin/plugin.json",
+  ] as const;
+  const manifestPath = manifestPaths.find((candidate) =>
+    snapshot.contents.has(candidate),
+  );
+  const manifestText = manifestPath
+    ? snapshot.contents.get(manifestPath)
+    : undefined;
+  if (!manifestText || !manifestPath) {
     errors.push(
       diagnostic(
         "EXTENSION_PACKAGE_INVALID",
-        "Missing or unreadable .minimax-plugin/plugin.json.",
+        "Missing or unreadable .minimax-plugin/plugin.json (or a compatible plugin manifest).",
         { file: ".minimax-plugin/plugin.json" },
       ),
     );
@@ -244,8 +262,8 @@ export async function validateExtensionPackage(
     errors.push(
       diagnostic(
         "EXTENSION_PACKAGE_INVALID",
-        "Missing or unreadable .minimax-plugin/plugin.json.",
-        { file: ".minimax-plugin/plugin.json" },
+        `Missing or unreadable ${manifestPath}.`,
+        { file: manifestPath },
       ),
     );
     return fail();
@@ -254,18 +272,21 @@ export async function validateExtensionPackage(
     errors.push(
       diagnostic(
         "EXTENSION_NAME_MISMATCH",
-        `plugin.json name must be ${pluginId}.`,
-        { file: ".minimax-plugin/plugin.json" },
+        `${manifestPath} name must be ${pluginId}.`,
+        { file: manifestPath },
       ),
     );
   }
   const title =
     typeof manifest.title === "string" && manifest.title.trim()
       ? manifest.title.trim()
+      : typeof manifest.displayName === "string" && manifest.displayName.trim()
+        ? manifest.displayName.trim()
       : pluginId;
 
   const hooksText = snapshot.contents.get("hooks/hooks.json");
   let modules: unknown;
+  let hooksDocument: Record<string, unknown> = {};
   if (!hooksText) {
     errors.push(
       diagnostic("HOOK_MODULES_INVALID", "Missing or unreadable hooks/hooks.json.", {
@@ -275,7 +296,12 @@ export async function validateExtensionPackage(
     return fail();
   }
   try {
-    modules = (JSON.parse(hooksText) as { modules?: unknown }).modules;
+    const parsedHooks = JSON.parse(hooksText) as unknown;
+    hooksDocument =
+      parsedHooks && typeof parsedHooks === "object" && !Array.isArray(parsedHooks)
+        ? (parsedHooks as Record<string, unknown>)
+        : {};
+    modules = hooksDocument.modules;
   } catch {
     errors.push(
       diagnostic("HOOK_MODULES_INVALID", "Missing or unreadable hooks/hooks.json.", {
@@ -350,6 +376,34 @@ export async function validateExtensionPackage(
     );
     return fail();
   }
+  const declaredCalls: ExtensionDeclaredCall[] = [];
+  for (const candidate of [manifest.calls, hooksDocument.calls]) {
+    if (candidate === undefined) continue;
+    const parsed = parseDeclaredCalls(candidate);
+    if (!parsed) {
+      errors.push(
+        diagnostic(
+          "EXTENSION_CALLS_INVALID",
+          "calls must list host calls as 'domain.method', 'domain.method:<server>' or objects { domain, method, server?, tool? }.",
+          { file: manifestPath },
+        ),
+      );
+      continue;
+    }
+    for (const call of parsed) {
+      if (
+        !declaredCalls.some(
+          (existing) =>
+            existing.domain === call.domain &&
+            existing.method === call.method &&
+            existing.server === call.server &&
+            existing.tool === call.tool,
+        )
+      ) {
+        declaredCalls.push(call);
+      }
+    }
+  }
   return {
     ok: errors.length === 0,
     title,
@@ -359,5 +413,67 @@ export async function validateExtensionPackage(
     snapshot,
     errors,
     warnings,
+    ...((manifest.calls !== undefined || hooksDocument.calls !== undefined)
+      ? { declaredCalls }
+      : {}),
   };
+}
+
+const HOST_CALL_IDENTIFIER = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+$/u;
+
+function parseDeclaredCalls(value: unknown): ExtensionDeclaredCall[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const calls: ExtensionDeclaredCall[] = [];
+  for (const entry of value) {
+    if (typeof entry === "string") {
+      const [qualified, ...rest] = entry.split(":");
+      const serverPart = rest.length > 0 ? rest.join(":") : undefined;
+      if (!qualified || !HOST_CALL_IDENTIFIER.test(qualified)) return undefined;
+      const dot = qualified.indexOf(".");
+      const domain = qualified.slice(0, dot);
+      const method = qualified.slice(dot + 1);
+      if (serverPart !== undefined && serverPart.trim() === "") return undefined;
+      let server: string | undefined;
+      let tool: string | undefined;
+      if (serverPart !== undefined) {
+        const slash = serverPart.indexOf("/");
+        if (slash >= 0) {
+          server = serverPart.slice(0, slash);
+          tool = serverPart.slice(slash + 1);
+          if (!server || !tool) return undefined;
+        } else {
+          server = serverPart;
+        }
+      }
+      calls.push({
+        domain,
+        method,
+        ...(server === undefined ? {} : { server }),
+        ...(tool === undefined ? {} : { tool }),
+      });
+      continue;
+    }
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return undefined;
+    const record = entry as Record<string, unknown>;
+    const domain = typeof record.domain === "string" ? record.domain.trim() : "";
+    const method = typeof record.method === "string" ? record.method.trim() : "";
+    if (!domain || !method) return undefined;
+    if (
+      (record.server !== undefined && typeof record.server !== "string") ||
+      (record.tool !== undefined && typeof record.tool !== "string")
+    ) {
+      return undefined;
+    }
+    calls.push({
+      domain,
+      method,
+      ...(typeof record.server === "string" && record.server
+        ? { server: record.server }
+        : {}),
+      ...(typeof record.tool === "string" && record.tool
+        ? { tool: record.tool }
+        : {}),
+    });
+  }
+  return calls;
 }

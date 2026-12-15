@@ -25,6 +25,7 @@ export function extensionWorkerMain() {
   let messageBuffer = "";
   let realm = null;
   let queue = Promise.resolve();
+  const pendingHostCallIds = new Set();
 
   function write(message) {
     process.stdout.write(JSON.stringify(message) + "\n");
@@ -1504,13 +1505,22 @@ export function extensionWorkerMain() {
       }
       return { ok: false, error: pickHostError(error) };
     }
-    const deadline = Date.now() + asyncTimeout;
+    let deadline = Date.now() + asyncTimeout;
     for (;;) {
+      if (pendingHostCallIds.size > 0) {
+        // A host call can wait on the user (an MCP permission card or the
+        // composer query broker). The supervisor owns that deadline; keep the
+        // worker invocation alive while its request is still in flight.
+        deadline = Math.max(deadline, Date.now() + asyncTimeout);
+      }
       const drained = realm.drain();
       if (drained && drained !== "[]") {
         try {
           const calls = JSON.parse(drained);
           for (const call of calls) {
+            if (typeof call.callId === "number") {
+              pendingHostCallIds.add(call.callId);
+            }
             write({
               op: "host-call",
               callId: call.callId,
@@ -1546,6 +1556,7 @@ export function extensionWorkerMain() {
 
   async function handle(message) {
     if (message.op === "load") {
+      pendingHostCallIds.clear();
       try {
         realm = createRealm(message);
         write({ id: message.id, ok: true, hooks: realm.hooks, logs: realm.logs });
@@ -1579,6 +1590,9 @@ export function extensionWorkerMain() {
         continue;
       }
       if (message && message.op === "host-reply") {
+        if (typeof message.callId === "number") {
+          pendingHostCallIds.delete(message.callId);
+        }
         if (realm && typeof realm.reply === "function") {
           realm.reply(JSON.stringify(message));
         }

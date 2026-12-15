@@ -261,6 +261,7 @@ import {
   type SessionSystemOwner,
 } from "./service/session-system/index.js";
 import {
+  type AgentEventBestEffortObserver,
   AgentHostTurnCapabilityLifecycle,
   CliSunsetNotice,
   combineAgentEventObservers,
@@ -450,6 +451,8 @@ export interface CreateRuntimeServicesOptions
   readonly sandboxConfig?: Parameters<
     typeof composeLocalSandboxService
   >[0]["sandboxConfig"];
+  /** Observes live turn frames for plugin extensions (tool events). */
+  readonly extensionEventObserver?: AgentEventBestEffortObserver;
   readonly overrides?: RuntimeServicesTestOverrides;
 }
 type ResolvedCreateRuntimeServicesOptions = Omit<
@@ -1543,6 +1546,7 @@ async function initializeRuntimeTurnSystem(
           input.turnLifecycleEvents,
           input.bunnyStateObserver,
           input.bunnyTurnTiming,
+          input.options.extensionEventObserver,
         ),
         turnTiming: input.bunnyTurnTiming,
         segmentMediaDescriptions: createBunnyMediaDescriptionRepository({

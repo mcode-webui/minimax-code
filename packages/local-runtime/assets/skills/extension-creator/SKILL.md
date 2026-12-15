@@ -115,9 +115,15 @@ OBSERVE EVENTS, COMMANDS AND HOST SERVICES. `on("session.start" | "turn.start" |
 "session.measure" | "ui.close" { id? } | "tool.call" | "tool.result" | "command.run" { command }, ...)`
 subscribes observe hooks. `session.start` fires once per activation (including restore/reload);
 turn start/complete and pane close are dispatched from the runtime lifecycle and UI events.
-The runtime projects committed tool calls (`tool.call` / `tool.result`) and the changed context
-measurement (`session.measure`) from the session's committed messages when a turn settles; these
-arrive after the turn ends rather than live mid-turn, and identical measurements are suppressed.
+`tool.call` (start, with `startedAt`, parsed `input` and `server` for MCP tools) and `tool.result`
+(finish/fail, with `status` `ok`/`error`/`denied`, `durationMs` and parsed `output`) arrive live
+from the runtime event stream during the turn; committed messages at turn settlement are an
+idempotent fallback, so one tool call id is delivered at most once. `session.measure` fires after
+a main-session turn settles, first delivery and then only when the context figure changes
+(`window`/`tokens`/`percent`); identical measurements are suppressed. A child-agent completion is
+observed on the parent conversation with `agentId`; the spawning plugin also receives `answer`
+(truncated to 32 KiB with `answerTruncated: true`), `reason` (`answer`/`aborted`/`error`) and
+`status`.
 
 `ctx.command.register({ name, description, argumentHint? })` registers a `/` command for the
 conversation (reserved built-in names, another plugin's name, or the 32-command session limit are
@@ -130,12 +136,32 @@ per-plugin store persisted under the runtime data directory. `ctx.session.usage(
 `ctx.prompt.fill/suggest/read`, `ctx.model.complete`, `ctx.mcp.call` and `ctx.agent.list/spawn` cross
 a JSON host-call bridge. The runtime wires `session.usage` (from committed message context usage),
 `model.complete` (the session's model resolver and stream, no conversation history) and
-`mcp.call` (the runtime MCP service; permission-checked with the normal MCP rules and approval
-card, where denying returns `PERMISSION_DENIED`). `prompt.fill`/`suggest` currently answer
-`no-composer` and `prompt.read` raises `PROMPT_READ_UNAVAILABLE` because the WebUI runtime has no
-server-side composer draft binding yet; `ctx.agent.list`/`spawn` still need a runtime handler.
-Unwired capabilities return an explicit unavailable result or coded error (never faked success).
+`ctx.prompt.fill/suggest/read` (the WebUI composer port: fill `{text, mode?: "replace"|"append"}`
+answers `{written, reason?}` with `draft`/`modal`/`no-composer` refusals; suggest answers
+`{isShown, reason?}` with `no-turn`/`turn-running`/`dismissed`/`draft-not-empty`/`no-composer`;
+read answers `{text}` or throws `PROMPT_READ_UNAVAILABLE`; queries are bound to the calling
+session and time out after 2 s with no mounted window), `ctx.mcp.call` (the runtime plugin MCP
+runtime for the calling package's bundled servers, falling back to configured runtime servers;
+permission-checked with the MCP rule subject `(plugin, server, tool)` and an allow-once/deny card,
+where denying returns `PERMISSION_DENIED`; preview activations do not inherit stored allow rules
+from the installed package, only session rules; a missing server is `MCP_SERVER_NOT_FOUND` and an
+ambiguous name is `MCP_SERVER_AMBIGUOUS`) and `ctx.agent.list/spawn` (real hidden task child
+sessions: spawn returns `{agentId, model}` after admitting the prompt; list returns descendants
+`{id, description, type, status, parentId?, spawnedBy?}` without prompt/result/model/tokens;
+statuses are `running`/`waiting`/`idle`/`failed`/`killed`; spawn enforces the subagent
+concurrency limit (`AGENT_CONCURRENCY_LIMIT`), resolves the agent type
+(`AGENT_UNKNOWN_TYPE`), and scrubs the prompt from failures; a spawned child's completion answer
+is delivered to the spawning plugin on `turn.complete` with `agentId` and `reason`). Unwired
+capabilities return an explicit unavailable result or coded error (never faked success).
 `ctx.clock` currently exposes `now()` only; `after`/`every` are refused.
+
+MANIFEST `calls` DECLARATIONS. A package manifest may list `calls` to restrict which host calls
+it may make: strings `"domain.method"`, `"domain.method:server"`, `"domain.method:server/tool"` or
+objects `{ "domain": "...", "method": "...", "server"?: "...", "tool"?: "..." }`. When present,
+undeclared calls are rejected with `CALL_NOT_DECLARED` (`[]` denies every call); omitting `calls`
+keeps the default unrestricted behavior. An invalid declaration fails validation with
+`EXTENSION_CALLS_INVALID`. Compatible packages (`.claude-plugin`/`.codex-plugin`) may also
+declare `hooks/hooks.json` extension modules under this host's package validation.
 
 PREVIEW, INSPECT, TEST, WITHDRAW, INSTALLED TIER.
 
@@ -190,11 +216,13 @@ and do not treat untrusted third-party code as OS-isolated. Sessions and package
 normal review.
 
 WHAT THIS HOST DOES NOT DO YET. No backdrop/appearance/theme sites or `ctx.theme` (appearance
-extensions are out of this round), no `ctx.clock` timers, no live mid-turn `tool.call`/`tool.result`
-streaming (signals are projected at turn settlement), no live WebUI composer binding for
-`ctx.prompt.*`, no `ctx.agent.*` runtime wiring, no verified plugin-package bundled MCP server
-binding or `ctx.query` service, no generated editor types/tsconfig, and no full Desktop authoring
-trace UI. Read diagnostics and apply their `fix`.
+extensions are out of this round), no `ctx.clock` timers, no real-provider `model.complete`
+verification (stub resolver only), no generated editor types/tsconfig, and no full Desktop
+authoring trace UI. MCP approval waits are capped by the worker supervisor (extended while a
+host call is pending, up to 90 s), so a very slow user reply retires the worker and cancels the
+card; live tool events are best-effort with the committed-message settlement fallback. The
+suggestion bar's DOM interaction is covered by unit/real-host wire tests, not a browser spec.
+Read diagnostics and apply their `fix`.
 
 CHECKLIST. 1. `init` created the package; edit only under `packagePath`. 2. One entry module with
 `register`; relative imports stay inside the package; no bare imports or dynamic imports.

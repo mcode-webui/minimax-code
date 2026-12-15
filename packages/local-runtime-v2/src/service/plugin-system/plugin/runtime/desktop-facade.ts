@@ -126,6 +126,24 @@ export class PluginDesktopFacade {
     return this.options.system.subscribeExtensionPackages(listener);
   }
 
+  extensionMcpServers(input: {
+    readonly pluginId?: string;
+    readonly source?: string;
+  }) {
+    return this.options.system.extensionMcpServers(input);
+  }
+
+  callExtensionMcpTool(input: {
+    readonly pluginName: string;
+    readonly source?: string;
+    readonly server: string;
+    readonly tool: string;
+    readonly args: Record<string, unknown>;
+    readonly signal?: AbortSignal;
+  }): Promise<unknown> {
+    return this.options.system.callExtensionMcpTool(input);
+  }
+
   setLocalPluginEnabled(name: string, enabled: boolean): Promise<LocalPluginMutationResult> {
     return this.options.system.setLocalPluginEnabled(name, enabled);
   }

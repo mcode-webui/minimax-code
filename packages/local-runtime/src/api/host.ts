@@ -230,6 +230,8 @@ import {
   readLocalPermissionMode,
   type LocalDesktopToolAdapters,
   type LocalRuntimeApiHostOptions,
+  type LocalUiRequestInput,
+  type LocalUiRequestResult,
 } from "./host-helpers.js";
 import {
   isReadOnlyLegacySession,
@@ -1742,6 +1744,25 @@ export class LocalRuntimeApiHost {
     adapters: LocalDesktopToolAdapters,
   ): void {
     this.desktopToolAdapters = { ...this.desktopToolAdapters, ...adapters };
+  }
+  /**
+   * Ask the mounted client to perform one UI-dependent operation (e.g. a
+   * plugin extension's composer query). Without a bound UI adapter the answer
+   * is an explicit unavailability, never a fabricated success.
+   */
+  public requestUiControl(
+    input: LocalUiRequestInput,
+    signal?: AbortSignal,
+  ): Promise<LocalUiRequestResult> {
+    const adapter = this.desktopToolAdapters.uiRequestAdapter;
+    if (!adapter) {
+      return Promise.resolve({
+        ok: false,
+        code: "UI_UNAVAILABLE",
+        message: "No UI client is bound to this runtime host.",
+      });
+    }
+    return adapter.request(input, signal);
   }
   public subscribeGlobalEvents(subscriber: GlobalEventSubscriber): () => void {
     return this.globalEvents.subscribe(subscriber);

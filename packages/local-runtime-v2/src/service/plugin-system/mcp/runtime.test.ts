@@ -182,3 +182,59 @@ describe('The page channel reads the servers this Host serves', () => {
     expect(overrides?.headers?.[MINIAPP_LOOPBACK_TOKEN_HEADER]).toBe(HOST_LOOPBACK_CREDENTIAL);
   });
 });
+
+describe('Plugin extensions reach bundled installed MCP servers by identity', () => {
+  it('lists and calls one package server under its plugin identity', async () => {
+    const { pool, callTool } = recordingPool();
+    const runtime = new PluginMcpRuntime({ pool });
+    await runtime.reconcile(
+      [
+        {
+          ...ordinaryPluginServer('demo-tools'),
+          pluginId: { name: 'demo-tools', marketplace: 'official' },
+          server: {
+            ...ordinaryPluginServer('demo-tools').server,
+            name: 'demo',
+          },
+        },
+      ],
+      { inventoryMode: 'discover' },
+    );
+    expect(runtime.extensionServers({ pluginId: 'demo-tools' })).toEqual([
+      {
+        pluginName: 'demo-tools',
+        source: 'OFFICIAL',
+        server: 'demo',
+        packageContentDigest: 'sha256-tree-v1:notes',
+      },
+    ]);
+    const result = await runtime.callExtensionTool({
+      pluginName: 'demo-tools',
+      server: 'demo',
+      tool: 'echo',
+      args: { text: 'hi' },
+    });
+    expect(result).toEqual({ content: [{ type: 'text', text: 'ok' }] });
+    expect(callTool).toHaveBeenCalledWith(
+      JSON.stringify(['plugin', 'OFFICIAL', 'demo-tools', 'demo']),
+      'echo',
+      { text: 'hi' },
+      undefined,
+      undefined,
+    );
+  });
+
+  it('refuses a server that belongs to no such plugin', async () => {
+    const { pool } = recordingPool();
+    const runtime = new PluginMcpRuntime({ pool });
+    await runtime.reconcile([ordinaryPluginServer('notes')], { inventoryMode: 'discover' });
+    await expect(
+      runtime.callExtensionTool({
+        pluginName: 'other',
+        server: 'notes',
+        tool: 'echo',
+        args: {},
+      }),
+    ).rejects.toMatchObject({ code: 'MCP_SERVER_NOT_FOUND' });
+  });
+});

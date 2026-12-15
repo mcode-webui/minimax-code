@@ -25,9 +25,16 @@ export type { WebuiUiRequestBroker } from "./harness/host-contract.js";
  * instead of assuming the request was performed.
  */
 const DEFAULT_TIMEOUT_MS = 10_000;
+/** Composer queries are short-lived: a window that is not there is no composer. */
+const COMPOSER_TIMEOUT_MS = 2_000;
 /** Operations that leave the renderer to reach a remote service. */
 const SLOW_TIMEOUT_MS = 30_000;
 const SLOW_OPERATIONS = new Set(["usage.get", "app.update_check"]);
+const COMPOSER_OPERATIONS = new Set([
+  "composer.fill",
+  "composer.suggest",
+  "composer.read",
+]);
 /** How many settled ids stay remembered so a late second reply is not "unknown". */
 const SETTLED_MEMORY = 200;
 
@@ -55,6 +62,7 @@ const KNOWN_FAILURE_CODES = new Set([
 ]);
 
 export function defaultUiRequestTimeoutMs(operation: string): number {
+  if (COMPOSER_OPERATIONS.has(operation)) return COMPOSER_TIMEOUT_MS;
   return SLOW_OPERATIONS.has(operation) ? SLOW_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
 }
 
@@ -245,6 +253,38 @@ export function createWebuiUiRequestAdapter(options: {
           return broker.request(input, signal);
         }
         case "panel.open_review":
+          return broker.request(input, signal);
+        case "composer.fill": {
+          const pluginId =
+            typeof target.pluginId === "string" ? target.pluginId.trim() : "";
+          const text = typeof target.text === "string" ? target.text : undefined;
+          const mode = target.mode;
+          if (
+            !pluginId ||
+            text === undefined ||
+            (mode !== "replace" && mode !== "append")
+          ) {
+            return {
+              ok: false,
+              code: "INVALID_ARGUMENT",
+              message: "composer.fill needs pluginId, text and mode.",
+            };
+          }
+          return broker.request(input, signal);
+        }
+        case "composer.suggest": {
+          const pluginId =
+            typeof target.pluginId === "string" ? target.pluginId.trim() : "";
+          if (!pluginId || typeof target.text !== "string") {
+            return {
+              ok: false,
+              code: "INVALID_ARGUMENT",
+              message: "composer.suggest needs pluginId and text.",
+            };
+          }
+          return broker.request(input, signal);
+        }
+        case "composer.read":
           return broker.request(input, signal);
         case "session.mark_read":
           return {

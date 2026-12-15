@@ -131,6 +131,7 @@ export type {
 
 // ── MCP rule identity `(plugin, server, tool)` ──
 export {
+  decideMcpAllow,
   MCP_ALLOW_NOT_INHERITED,
   MCP_PLUGIN_RULE_PREFIX,
   mcpPluginRuleKey,

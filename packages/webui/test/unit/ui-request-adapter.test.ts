@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createWebuiUiRequestAdapter,
   createWebuiUiRequestBroker,
+  defaultUiRequestTimeoutMs,
 } from "../../src/runtime/ui-request-adapter.js";
 
 describe("createWebuiUiRequestAdapter", () => {
@@ -166,5 +167,45 @@ describe("createWebuiUiRequestAdapter", () => {
         target: { agentName: "mavis", viewMode: "recents" },
       }),
     ).resolves.toMatchObject({ ok: false, code: "UI_REQUEST_FAILED" });
+  });
+
+  it("forwards composer queries to the mounted shell with the short timeout", async () => {
+    expect(defaultUiRequestTimeoutMs("composer.read")).toBe(2_000);
+    expect(defaultUiRequestTimeoutMs("composer.fill")).toBe(2_000);
+    expect(defaultUiRequestTimeoutMs("composer.suggest")).toBe(2_000);
+    const publish = vi.fn();
+    let nextId = 0;
+    const broker = createWebuiUiRequestBroker({
+      publishGlobalEvent: publish,
+      newRequestId: () => `ui_${++nextId}`,
+    });
+    const adapter = createWebuiUiRequestAdapter({
+      appVersion: () => "1.2.3",
+      publishGlobalEvent: publish,
+      broker,
+    });
+    const fill = adapter.request({
+      sessionId: "session-1",
+      operation: "composer.fill",
+      target: { pluginId: "demo", text: "hello", mode: "replace" },
+    });
+    expect(publish).toHaveBeenCalledWith({
+      type: "ui.request",
+      payload: {
+        requestId: "ui_1",
+        operation: "composer.fill",
+        sessionId: "session-1",
+        target: { pluginId: "demo", text: "hello", mode: "replace" },
+      },
+    });
+    broker.reply("ui_1", { ok: true, data: { written: true } });
+    await expect(fill).resolves.toEqual({ ok: true, data: { written: true } });
+    await expect(
+      adapter.request({
+        sessionId: "session-1",
+        operation: "composer.fill",
+        target: { pluginId: "demo", text: "hello", mode: "invalid" },
+      } as never),
+    ).resolves.toMatchObject({ ok: false, code: "INVALID_ARGUMENT" });
   });
 });

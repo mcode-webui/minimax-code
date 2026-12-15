@@ -21,8 +21,12 @@ import type {
   LocalSidebarManageAdapter,
   LocalSidebarToolsAdapter,
   LocalUiRequestAdapter,
+  LocalUiRequestInput,
+  LocalUiRequestResult,
   LocalExtensionToolAdapter,
 } from "@mavis/agent-tools/desktop";
+
+export type { LocalUiRequestInput, LocalUiRequestResult };
 import type { RuntimeConversation } from "@mavis/conversation-contract";
 import type { CronStorePort } from "@mavis/cron";
 import type { PermissionRuleMatcher, ShellFamily } from "@mavis/permission";

@@ -1019,6 +1019,32 @@ describe("the device access a Mini App is framed with", () => {
     expect(markup).toContain('allow="microphone"');
   });
 
+  it("frames the page with the camera when that switch is on", async () => {
+    const markup = await framed(list([{ id: "device:camera", enabled: true }]));
+
+    expect(markup).toContain("miniapp-view-frame");
+    expect(markup).toContain('allow="camera"');
+  });
+
+  it("frames both camera and microphone when both switches are on", async () => {
+    const markup = await framed(
+      list([
+        { id: "device:microphone", enabled: true },
+        { id: "device:camera", enabled: true },
+      ]),
+    );
+
+    expect(markup).toContain('allow="microphone; camera"');
+  });
+
+  it("does not invent a browser allow entry for notifications", async () => {
+    const markup = await framed(list([{ id: "device:notifications", enabled: true }]));
+
+    expect(markup).toContain("miniapp-view-frame");
+    expect(markup).not.toContain("allow=");
+    expect(markup).not.toContain("notifications");
+  });
+
   it("frames it without the microphone once the switch is off", async () => {
     const markup = await framed(list([{ id: "device:microphone", enabled: false }]));
 

@@ -158,6 +158,9 @@ export function createMiniAppAgentGateway(
       if (change.permission === MINIAPP_AGENT_RUN_PERMISSION && !change.enabled) {
         abortPluginRuns(state, change.pluginId);
       }
+      if (change.permission === MINIAPP_AGENT_READ_PERMISSION && !change.enabled) {
+        state.observations.cancelAll(change.pluginId);
+      }
     });
   };
   return {

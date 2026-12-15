@@ -102,7 +102,15 @@ const SCRIPT = `(function () {
     "agent.sessions",
     "agent.session",
     "agent.observe",
+    "session.get",
+    "session.list",
+    "session.observe",
+    "tool.request",
     "window",
+    "window.getState",
+    "window.update",
+    "window.focus",
+    "window.onDidChangeState",
     "speech.transcribe"
   ];
   mcode.miniapp.capabilities = mcode.miniapp.capabilities || {};
@@ -312,6 +320,20 @@ const SCRIPT = `(function () {
       }
     }
   };
+  // The current spelling of the conversation namespace. The legacy "agent"
+  // namespace above stays because packages wrote against it; both reach the same
+  // host channel and the same permission.
+  mcode.miniapp.session = {
+    list: function () {
+      return mcode.miniapp.agent.sessions();
+    },
+    get: function (sessionId) {
+      return mcode.miniapp.agent.session(sessionId);
+    },
+    observe: function (input, options) {
+      return mcode.miniapp.agent.observe(input, options);
+    }
+  };
   // ---------------------------------------------------------------------
   // The tool block: window.mcode.miniapp.tools.
   //
@@ -375,6 +397,13 @@ const SCRIPT = `(function () {
     call: function (name, input) {
       if (typeof name !== "string" || name.length === 0) return rejectInvalid();
       return toolRequest("call", { name: name, arguments: input });
+    }
+  };
+  // The current page-side tool surface: one approval-gated request, no listing
+  // or call. The legacy "tools" namespace above keeps its broader old shape.
+  mcode.miniapp.tool = {
+    request: function (names) {
+      return mcode.miniapp.tools.request(names);
     }
   };
   // ---------------------------------------------------------------------
@@ -573,9 +602,16 @@ const SCRIPT = `(function () {
         })
         .finally(function () {
           if (speechController === controller) speechController = null;
-        });
+      });
     }
   };
+  // Both names point at one object: window.miniapp is the current spelling,
+  // window.mcode.miniapp is the compatibility shell the older packages import.
+  try {
+    window.miniapp = mcode.miniapp;
+  } catch (error) {
+    // A page that froze its global object keeps the legacy name it was written for.
+  }
 })();
 `;
 

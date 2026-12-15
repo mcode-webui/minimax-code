@@ -76,10 +76,26 @@ describe("the injected page capability list", () => {
     // Honoured as a watch over the runtime's settled turns, so a page stops treating
     // its task list as unsupported.
     expect(has("agent.observe")).toBe(true);
+    expect(has("session.list")).toBe(true);
+    expect(has("session.get")).toBe(true);
+    expect(has("session.observe")).toBe(true);
+    expect(has("tool.request")).toBe(true);
     expect(has("speech.transcribe")).toBe(true);
     // Honoured as a floating box inside this page, so the page stops treating its
     // window features as unsupported.
     expect(has("window")).toBe(true);
+    expect(has("window.update")).toBe(true);
+    expect(has("window.getState")).toBe(true);
+    expect(has("window.focus")).toBe(true);
+    expect(has("window.onDidChangeState")).toBe(true);
+    // Not implemented in this host: the page must keep degrading rather than
+    // discovering a capability it has no route for.
+    expect(has("files.subscribe")).toBe(false);
+
+    const page = (window as { miniapp?: Record<string, unknown> }).miniapp;
+    expect(page).toBe((window as unknown as { mcode: { miniapp: unknown } }).mcode.miniapp);
+    expect(typeof (page as { session: { list: unknown } }).session.list).toBe("function");
+    expect(typeof (page as { tool: { request: unknown } }).tool.request).toBe("function");
   });
 });
 

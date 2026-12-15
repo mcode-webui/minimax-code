@@ -231,12 +231,17 @@ export function MiniAppView({
    * changing it on a loaded document does nothing — so the grant travels in the
    * frame's key too, and toggling a switch replaces the document instead of
    * leaving the old policy in force. An unknown switch grants nothing: a missing
-   * answer is not a permission.
+   * answer is not a permission. Notifications are not a Permissions-Policy
+   * feature this browser path can grant; the switch remains declarable, but no
+   * `allow` entry is invented for it.
    */
-  const grantsMicrophone =
-    state.permissions[pluginId]?.items.some(
-      (item) => item.id === "device:microphone" && item.enabled,
-    ) ?? false;
+  const deviceGrants = (["microphone", "camera"] as const).filter(
+    (item) =>
+      state.permissions[pluginId]?.items.some(
+        (permission) => permission.id === `device:${item}` && permission.enabled,
+      ) ?? false,
+  );
+  const deviceGrantKey = deviceGrants.length > 0 ? deviceGrants.join(".") : "no-device";
   const frameRef = useRef<HTMLIFrameElement>(null);
   const inlineFrameHostRef = useRef<HTMLDivElement>(null);
   const [inlineFrameBounds, setInlineFrameBounds] = useState<{
@@ -739,16 +744,14 @@ export function MiniAppView({
       // remounts the frame: the page's in-page state is gone either way
       // (ADR 0020), and a stale document would otherwise keep rendering from
       // an origin the service has already re-pointed.
-      key={`${pluginId}:${row?.presentationRevision ?? 0}:${reloadRevision}:${
-        grantsMicrophone ? "device" : "no-device"
-      }`}
+      key={`${pluginId}:${row?.presentationRevision ?? 0}:${reloadRevision}:${deviceGrantKey}`}
       ref={frameRef}
       className={frameLayout.className}
       data-testid="miniapp-view-frame"
       // The same iframe stays in one portal for its lifetime. Moving to the page's
       // floating surface changes only its fixed geometry and does not reload the Mini App.
       style={frameStyle}
-      allow={grantsMicrophone ? "microphone" : undefined}
+      allow={deviceGrants.length > 0 ? deviceGrants.join("; ") : undefined}
       title={title ?? name}
       src={miniappFrameUrl(presentation.viewUrl)}
       onLoad={() => {

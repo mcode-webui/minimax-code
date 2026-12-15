@@ -2009,6 +2009,27 @@ describe('createMiniAppAgentGateway permission switches', () => {
     expect(ports.listUserSessions).not.toHaveBeenCalled();
   });
 
+  it('ends observes when session:read is turned off', async () => {
+    const { gateway } = setup();
+    const { listeners } = attach(gateway, () => true);
+    const reader = { ...ARENA, policy: { ...ARENA.policy, capabilities: ['session.read'] as const } };
+    gateway.registerArena(reader);
+    const events: unknown[] = [];
+    const done = gateway.observe(
+      CALLER,
+      { requestId: 'watch-revoked', all: true },
+      { onEvent: (event) => events.push(event) },
+    );
+
+    for (const listener of listeners) {
+      listener({ pluginId: CALLER.pluginId, permission: 'session:read', enabled: false });
+    }
+
+    await done;
+    expect(gateway.cancelObserve(CALLER, 'watch-revoked')).toBe(false);
+    expect(events).toEqual([]);
+  });
+
   it('aborts a run in flight when the switch is turned off', async () => {
     const { gateway, ports } = setup();
     gateway.registerArena(ARENA);

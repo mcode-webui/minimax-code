@@ -273,6 +273,47 @@ describe('the shared Mini App port', () => {
     expect(ambiguous.body).toContain('No Mini App owns this request');
   });
 
+  it('refuses a request whose path prefix and route hint name different Mini Apps', async () => {
+    const first = await registerFirst();
+    const second = await host.register({
+      target: {
+        pluginId: 'second.miniapp',
+        upstreamOrigin: `http://127.0.0.1:${secondUpstreamPort}`,
+        surfacePath: '/page',
+        credential: SECOND_CREDENTIAL,
+        credentialHeader: CREDENTIAL_HEADER,
+      },
+    });
+    try {
+      // A page of the first app asking for the second app's prefixed path
+      // carries its own route hint through the shim. The proxy must not let
+      // that request reach the second app.
+      const beforeConflict = seen.length;
+      const conflict = await get(first.port, '/second.miniapp/page', {
+        'x-mcode-miniapp-route': 'fixture.miniapp',
+      });
+      expect(conflict.status).toBe(403);
+      expect(conflict.body).toContain('Mini App route conflict');
+      expect(seen.length).toBe(beforeConflict);
+
+      // The header and the socket/beacon query hint must also agree.
+      const paramConflict = await get(first.port, '/echo?mcode_route=second.miniapp', {
+        'x-mcode-miniapp-route': 'fixture.miniapp',
+      });
+      expect(paramConflict.status).toBe(403);
+      expect(seen.length).toBe(beforeConflict);
+
+      // A matching prefix and hint still routes normally.
+      const matching = await get(first.port, '/fixture.miniapp/page', {
+        'x-mcode-miniapp-route': 'fixture.miniapp',
+      });
+      expect(matching.status).toBe(200);
+      expect(seen.at(-1)?.url).toBe('/page');
+    } finally {
+      await second.close();
+    }
+  });
+
   it('serves the one Mini App that is running when the request names none', async () => {
     // A listener of its own: the case is "one Mini App is running", so nothing
     // else may be registered on it.
@@ -688,6 +729,46 @@ describe('the Mini App proxy websocket', () => {
     expect(seen.at(-1)?.url).toBe('/socket');
     expect(seen.at(-1)?.headers[CREDENTIAL_HEADER]).toBe(CREDENTIAL);
     expect(seen.at(-1)?.headers.host).toBe(`127.0.0.1:${upstreamPort}`);
+  });
+
+  it('refuses an upgrade whose path prefix and route hint disagree', async () => {
+    const proxy = await registerFirst();
+    const second = await host.register({
+      target: {
+        pluginId: 'second.miniapp',
+        upstreamOrigin: `http://127.0.0.1:${secondUpstreamPort}`,
+        surfacePath: '/page',
+        credential: SECOND_CREDENTIAL,
+        credentialHeader: CREDENTIAL_HEADER,
+      },
+    });
+    try {
+      const before = seen.length;
+      const response = await new Promise<string>((resolve, reject) => {
+        const socket = net.connect({ host: '127.0.0.1', port: proxy.port });
+        let received = '';
+        socket.once('connect', () => {
+          socket.write(
+            `GET /second.miniapp/socket HTTP/1.1\r\nHost: 127.0.0.1:${proxy.port}\r\nx-mcode-miniapp-route: fixture.miniapp\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`,
+          );
+        });
+        socket.on('data', (chunk) => {
+          received += chunk.toString('utf8');
+          socket.destroy();
+          resolve(received);
+        });
+        socket.once('error', reject);
+        socket.setTimeout(2_000, () => {
+          socket.destroy();
+          reject(new Error('upgrade timed out'));
+        });
+      });
+
+      expect(response).toContain('403');
+      expect(seen.length).toBe(before);
+    } finally {
+      await second.close();
+    }
   });
 });
 

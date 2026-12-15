@@ -133,8 +133,17 @@ export function miniAppRouteShim(pluginId: string): string {
                 ? input.url
                 : "";
           if (url && sameHost(url)) {
-            var headers = new Headers((init && init.headers) || undefined);
-            if (!headers.has(ROUTE_HEADER)) headers.set(ROUTE_HEADER, PLUGIN);
+            // Preserve the request's own headers when init does not carry any,
+            // and always overwrite the route header: a page must not be able to
+            // name another Mini App on the shared listener.
+            var inherited =
+              init && init.headers !== undefined
+                ? init.headers
+                : input && typeof input === "object" && input.headers
+                  ? input.headers
+                  : undefined;
+            var headers = new Headers(inherited || undefined);
+            headers.set(ROUTE_HEADER, PLUGIN);
             if (init) {
               var next = {};
               for (var key in init) {

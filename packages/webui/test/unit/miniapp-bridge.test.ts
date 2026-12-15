@@ -286,6 +286,37 @@ describe("the Mini App route shim", () => {
     expect(stamped[1]).toBe(null);
   });
 
+  it("overwrites a page-supplied route hint and keeps the request's own headers", async () => {
+    const seen: Headers[] = [];
+    const window = {
+      location: LOCATION,
+      fetch: (_input: unknown, init?: { readonly headers?: unknown }) => {
+        seen.push(init?.headers as Headers);
+        return Promise.resolve({});
+      },
+    };
+    runInNewContext(miniAppRouteShim("fixture.miniapp"), { window, Headers, URL, Promise });
+
+    await window.fetch("/api/bootstrap", {
+      headers: {
+        "x-mcode-miniapp-route": "other.miniapp",
+        "x-custom": "kept",
+      },
+    });
+    expect(seen[0].get("x-mcode-miniapp-route")).toBe("fixture.miniapp");
+    expect(seen[0].get("x-custom")).toBe("kept");
+
+    await window.fetch({
+      url: "http://127.0.0.1:49152/api/bootstrap",
+      headers: new Headers({
+        "x-from-request": "kept",
+        "x-mcode-miniapp-route": "other.miniapp",
+      }),
+    });
+    expect(seen[1].get("x-mcode-miniapp-route")).toBe("fixture.miniapp");
+    expect(seen[1].get("x-from-request")).toBe("kept");
+  });
+
   it("names the Mini App in a socket URL, where a header cannot travel", () => {
     const opened: string[] = [];
     class FakeWebSocket {

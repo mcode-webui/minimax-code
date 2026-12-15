@@ -244,6 +244,12 @@ export async function writeMiniAppPackage(
     readonly entry?: string;
     readonly broken?: boolean;
     readonly permissions?: Readonly<Record<string, readonly string[]>>;
+    /** Extra fields merged into the Mini App manifest, e.g. surface or legacy permissions. */
+    readonly manifestExtra?: Readonly<Record<string, unknown>>;
+    /** The HTML the default Mini App node server serves for every request. */
+    readonly page?: string;
+    /** A complete node entry source instead of the default static server. */
+    readonly node?: string;
   },
 ): Promise<void> {
   const entry = options.entry ?? "server.js";
@@ -285,32 +291,36 @@ export async function writeMiniAppPackage(
       runtime: { kind: "process", entry: `./miniapp/node/${entry}` },
       surface: { path: "/dashboard" },
       ...(options.permissions ? { permissions: options.permissions } : {}),
+      ...(options.manifestExtra ?? {}),
     }),
   );
+  const page = options.page ??
+    `<!doctype html><title>${PAGE_MARKER}</title><p id="marker">${PAGE_MARKER}</p>\n`;
   await writeFile(
     join(root, "miniapp", "client", "index.html"),
-    `<!doctype html><title>${PAGE_MARKER}</title><p id="marker">${PAGE_MARKER}</p>\n`,
+    page,
   );
   await writeFile(
     join(root, "miniapp", "node", entry),
-    [
-      "import { createServer } from 'node:http';",
-      "",
-      options.broken ? "throw new Error('the Mini App entry refused to start');" : "",
-      "// The page is embedded rather than read from the package: the runner runs the",
-      "// node artifact, and the artifact layout around it is the runtime's business.",
-      `const page = '<!doctype html><title>${PAGE_MARKER}</title><p id="marker">${PAGE_MARKER}</p>';`,
-      "",
-      "export const start = async (context) => {",
-      "  const server = createServer((request, response) => {",
-      "    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });",
-      "    response.end(page);",
-      "  });",
-      "  await new Promise((resolve) => server.listen(context.listen.port, context.listen.host, resolve));",
-      "  return { async dispose() { await new Promise((resolve) => server.close(resolve)); } };",
-      "};",
-      "",
-    ].join("\n"),
+    options.node ??
+      [
+        "import { createServer } from 'node:http';",
+        "",
+        options.broken ? "throw new Error('the Mini App entry refused to start');" : "",
+        "// The page is embedded rather than read from the package: the runner runs the",
+        "// node artifact, and the artifact layout around it is the runtime's business.",
+        `const page = ${JSON.stringify(page)};`,
+        "",
+        "export const start = async (context) => {",
+        "  const server = createServer((request, response) => {",
+        "    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });",
+        "    response.end(page);",
+        "  });",
+        "  await new Promise((resolve) => server.listen(context.listen.port, context.listen.host, resolve));",
+        "  return { async dispose() { await new Promise((resolve) => server.close(resolve)); } };",
+        "};",
+        "",
+      ].join("\n"),
   );
 }
 
@@ -325,6 +335,9 @@ export async function publishLocalPackage(
     readonly entry?: string;
     readonly broken?: boolean;
     readonly permissions?: Readonly<Record<string, readonly string[]>>;
+    readonly manifestExtra?: Readonly<Record<string, unknown>>;
+    readonly page?: string;
+    readonly node?: string;
   } = {},
 ): Promise<void> {
   const stagingParent = join(dataDir, "v2", "plugin-import");

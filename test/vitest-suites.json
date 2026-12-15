@@ -723,6 +723,8 @@
       "packages/webui/test/integration/miniapp-agent-loopback.test.ts",
       "packages/webui/test/integration/miniapp-real-flow.test.ts",
       "packages/webui/test/integration/miniapp-ui-flow.test.ts",
+      "packages/webui/test/integration/desktop-miniapps.test.ts",
+      "packages/webui/test/integration/miniapp-p6-browser.test.ts",
       "packages/webui/test/unit/channel-harness-adapter.test.ts",
       "packages/webui/test/unit/channel-panel.test.ts",
       "packages/webui/test/unit/remote-control-command-router.test.ts",

@@ -268,6 +268,11 @@ export async function startMiniAppProxyHost(
     }
     const resolved = resolveRoute(request, url, segments, bySegment, byPlugin);
     if (!resolved.route) {
+      if (resolved.conflict) {
+        response.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+        response.end('Mini App route conflict');
+        return;
+      }
       // A request that names no Mini App and reaches no route is a page asking
       // for something the shared port cannot answer. Saying so is better than
       // forwarding it to a Mini App that did not ask for it.
@@ -370,7 +375,11 @@ export async function startMiniAppProxyHost(
     const segments = url.pathname.split('/').filter((segment) => segment.length > 0);
     const resolved = resolveRoute(request, url, segments, bySegment, byPlugin);
     if (!resolved.route) {
-      clientSocket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      clientSocket.end(
+        resolved.conflict
+          ? 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'
+          : 'HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n',
+      );
       return;
     }
     const route = resolved.route;
@@ -631,22 +640,32 @@ function resolveRoute(
   segments: readonly string[],
   bySegment: ReadonlyMap<string, MiniAppRoute>,
   byPlugin: ReadonlyMap<string, MiniAppRoute>,
-): { readonly route?: MiniAppRoute; readonly prefixed: boolean } {
+): { readonly route?: MiniAppRoute; readonly prefixed: boolean; readonly conflict?: true } {
   const first = segments[0];
-  if (first !== undefined) {
-    const route = bySegment.get(first);
-    if (route) return { route, prefixed: true };
-  }
+  const firstRoute = first === undefined ? undefined : bySegment.get(first);
   const stamped = request.headers[ROUTE_HEADER];
-  if (typeof stamped === 'string' && stamped.length > 0) {
-    const route = byPlugin.get(stamped) ?? bySegment.get(stamped);
-    if (route) return { route, prefixed: false };
-  }
+  const headerHint =
+    typeof stamped === 'string' && stamped.length > 0
+      ? (byPlugin.get(stamped) ?? bySegment.get(stamped))
+      : undefined;
   const parameter = url.searchParams.get(ROUTE_PARAM);
-  if (parameter !== null && parameter.length > 0) {
-    const route = byPlugin.get(parameter) ?? bySegment.get(parameter);
-    if (route) return { route, prefixed: false };
+  const paramHint =
+    parameter !== null && parameter.length > 0
+      ? (byPlugin.get(parameter) ?? bySegment.get(parameter))
+      : undefined;
+  // The shim names one Mini App; the path prefix names one too. If they
+  // disagree the request is asking to cross an app boundary on the shared
+  // origin, which no page is allowed to do through the routed APIs. This is
+  // defence in depth for the shim, not an origin boundary.
+  if (headerHint && paramHint && headerHint !== paramHint) {
+    return { prefixed: false, conflict: true };
   }
+  const hint = headerHint ?? paramHint;
+  if (firstRoute) {
+    if (hint && hint !== firstRoute) return { prefixed: true, conflict: true };
+    return { route: firstRoute, prefixed: true };
+  }
+  if (hint) return { route: hint, prefixed: false };
   const referer = request.headers.referer;
   if (typeof referer === 'string' && referer.length > 0) {
     const refererPath = (() => {

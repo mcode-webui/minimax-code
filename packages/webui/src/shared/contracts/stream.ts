@@ -92,3 +92,32 @@ export type WebuiStreamResult =
 
 /** `sendMessage` returns the same shape as a resume — kept as an alias. */
 export type WebuiSendMessageResult = WebuiStreamResult;
+
+/**
+ * One answer from the mounted browser shell to a `ui.request` event.
+ *
+ * The browser is the only place that knows which conversation is on screen, so
+ * the runtime desktop tools wait for this reply instead of assuming the request
+ * was performed. A failure keeps its code (`SESSION_NOT_ACTIVE` is the one the
+ * panel tools rely on) so the tool result is as specific as Desktop's.
+ */
+export type WebuiUiRequestReply =
+  | {
+      readonly ok: true;
+      readonly data?: Readonly<Record<string, unknown>>;
+    }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly message?: string;
+    };
+
+export interface WebuiUiRequestReplyRequest {
+  readonly requestId: string;
+  readonly reply: WebuiUiRequestReply;
+}
+
+export type WebuiUiRequestReplyResult = {
+  readonly accepted: boolean;
+  readonly reason: "accepted" | "already-settled" | "unknown";
+};

@@ -12,6 +12,8 @@ export interface WebuiComposerSubmitIntent {
   readonly planMode?: boolean;
   readonly goalEnabled: boolean;
   readonly agentName: string;
+  /** Agent selected on the home surface for the session a first message creates. */
+  readonly homeAgentName?: string;
   readonly createSessionWorkspaceDir?: string;
   readonly teamModeOff?: boolean;
   readonly forceTurn?: boolean;

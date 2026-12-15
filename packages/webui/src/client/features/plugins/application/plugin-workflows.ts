@@ -183,6 +183,38 @@ export interface WebuiPluginWorkflows {
   readonly uninstallPlugin: (input: WebuiPluginActionInputs["uninstallPlugin"]) => Promise<unknown>;
   readonly enablePlugin: (input: WebuiPluginActionInputs["enablePlugin"]) => Promise<unknown>;
   readonly disablePlugin: (input: WebuiPluginActionInputs["disablePlugin"]) => Promise<unknown>;
+  readonly updatePlugin: (input: WebuiPluginActionInputs["updatePlugin"]) => Promise<unknown>;
+  readonly submitPluginWish: (
+    input: WebuiPluginActionInputs["submitPluginWish"],
+  ) => Promise<unknown>;
+  readonly dismissPluginRecommendation: (
+    input: WebuiPluginActionInputs["dismissPluginRecommendation"],
+  ) => Promise<unknown>;
+  readonly getPluginRecommendationSettings: () => Promise<unknown>;
+  readonly setPluginRecommendationSettings: (
+    input: WebuiPluginActionInputs["setPluginRecommendationSettings"],
+  ) => Promise<unknown>;
+  readonly refreshPlugins: () => Promise<unknown>;
+  readonly listEnabledPlugins: () => Promise<unknown>;
+  readonly listPluginMarketplaces: () => Promise<unknown>;
+  readonly getMarketplacePlugin: (
+    input: WebuiPluginActionInputs["getMarketplacePlugin"],
+  ) => Promise<unknown>;
+  readonly listMarketplacePlugins: (
+    input: WebuiPluginActionInputs["listMarketplacePlugins"],
+  ) => Promise<unknown>;
+  readonly addPluginMarketplace: (
+    input: WebuiPluginActionInputs["addPluginMarketplace"],
+  ) => Promise<unknown>;
+  readonly refreshPluginMarketplaces: (
+    input: WebuiPluginActionInputs["refreshPluginMarketplaces"],
+  ) => Promise<unknown>;
+  readonly setPluginMarketplaceAutoUpdate: (
+    input: WebuiPluginActionInputs["setPluginMarketplaceAutoUpdate"],
+  ) => Promise<unknown>;
+  readonly removePluginMarketplace: (
+    input: WebuiPluginActionInputs["removePluginMarketplace"],
+  ) => Promise<unknown>;
   readonly importGithubPlugin: (
     input: WebuiPluginActionInputs["importGithubPlugin"],
   ) => Promise<unknown>;
@@ -197,6 +229,22 @@ export interface WebuiPluginWorkflows {
   readonly deleteMcpServer: (input: WebuiPluginActionInputs["deleteMcpServer"]) => Promise<unknown>;
   readonly setMcpServerEnabled: (input: WebuiPluginActionInputs["setMcpServerEnabled"]) => Promise<unknown>;
   readonly testMcpServer: (input: WebuiPluginActionInputs["testMcpServer"]) => Promise<unknown>;
+  /** Authorization state of the user, project and plugin MCP servers. */
+  readonly listMcpAuthStates: (
+    input?: WebuiPluginActionInputs["listMcpAuthStates"],
+  ) => Promise<unknown>;
+  readonly startMcpAuth: (
+    input: WebuiPluginActionInputs["startMcpAuth"],
+  ) => Promise<unknown>;
+  readonly completeMcpAuth: (
+    input: WebuiPluginActionInputs["completeMcpAuth"],
+  ) => Promise<unknown>;
+  readonly cancelMcpAuth: (
+    input: WebuiPluginActionInputs["cancelMcpAuth"],
+  ) => Promise<unknown>;
+  readonly clearMcpAuth: (
+    input: WebuiPluginActionInputs["clearMcpAuth"],
+  ) => Promise<unknown>;
 
   readonly createAgent: (input: WebuiPluginActionInputs["createAgent"]) => Promise<unknown>;
   readonly updateAgent: (input: WebuiPluginActionInputs["updateAgent"]) => Promise<unknown>;
@@ -212,21 +260,31 @@ function runWebuiPluginIntent(
       return workflows.installPlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "uninstallPlugin":
       return workflows.uninstallPlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "enablePlugin":
       return workflows.enablePlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "disablePlugin":
       return workflows.disablePlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
+      });
+    case "updatePlugin":
+      return workflows.updatePlugin({
+        pluginName: intent.pluginName,
+        ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "importGithubPlugin":
       return workflows.importGithubPlugin({ source: intent.source });
@@ -287,6 +345,10 @@ function runWebuiPluginIntent(
       });
     case "testMcpServer":
       return workflows.testMcpServer({ name: intent.name });
+    case "clearMcpAuth":
+      return workflows.clearMcpAuth({
+        target: { kind: "user", serverName: intent.pluginName },
+      });
     case "createAgent":
       return workflows.createAgent({
         name: intent.name,
@@ -586,7 +648,37 @@ export function createWebuiPluginWorkflows(deps: {
       return { rows: [] };
     }
     if (area === "mcp") {
-      return { rows: webuiPluginRows(await call("listMcpServers", { keyword: query || undefined }), "servers") };
+      const [servers, auth] = await Promise.all([
+        call("listMcpServers", { keyword: query || undefined }),
+        call("listMcpAuthStates").catch(() => undefined),
+      ]);
+      const authByName = new Map<string, Record<string, unknown>>();
+      for (const state of webuiPluginRows(auth, "states")) {
+        const target = state.target;
+        if (!target || typeof target !== "object") continue;
+        const { kind, serverName } = target as { kind?: unknown; serverName?: unknown };
+        if (kind !== "user" || typeof serverName !== "string") continue;
+        authByName.set(serverName.toLocaleLowerCase(), state);
+      }
+      return {
+        rows: webuiPluginRows(servers, "servers").map((row) => {
+          const state = authByName.get(rowValue(row, "name").toLocaleLowerCase());
+          return state
+            ? {
+                ...row,
+                authState: state.authState,
+                ...(state.reason !== undefined ? { authReason: state.reason } : {}),
+                ...(state.attemptId !== undefined ? { authAttemptId: state.attemptId } : {}),
+                ...(state.missingScopes !== undefined
+                  ? { authMissingScopes: state.missingScopes }
+                  : {}),
+                ...(state.serverOrigin !== undefined
+                  ? { authServerOrigin: state.serverOrigin }
+                  : {}),
+              }
+            : row;
+        }),
+      };
     }
     const result = await call("listAgents", {
       limit: 100,
@@ -712,6 +804,24 @@ export function createWebuiPluginWorkflows(deps: {
     uninstallPlugin: (input) => mutate("uninstallPlugin", input),
     enablePlugin: (input) => mutate("enablePlugin", input),
     disablePlugin: (input) => mutate("disablePlugin", input),
+    updatePlugin: (input) => mutate("updatePlugin", input),
+    submitPluginWish: (input) => call("submitPluginWish", input),
+    dismissPluginRecommendation: (input) =>
+      call("dismissPluginRecommendation", input),
+    getPluginRecommendationSettings: () =>
+      call("getPluginRecommendationSettings", {}),
+    setPluginRecommendationSettings: (input) =>
+      call("setPluginRecommendationSettings", input),
+    refreshPlugins: () => mutate("refreshPlugins", undefined),
+    listEnabledPlugins: () => call("listEnabledPlugins"),
+    listPluginMarketplaces: () => call("listPluginMarketplaces"),
+    getMarketplacePlugin: (input) => call("getMarketplacePlugin", input),
+    listMarketplacePlugins: (input) => call("listMarketplacePlugins", input),
+    addPluginMarketplace: (input) => mutate("addPluginMarketplace", input),
+    refreshPluginMarketplaces: (input) => mutate("refreshPluginMarketplaces", input),
+    setPluginMarketplaceAutoUpdate: (input) =>
+      mutate("setPluginMarketplaceAutoUpdate", input),
+    removePluginMarketplace: (input) => mutate("removePluginMarketplace", input),
     importGithubPlugin: (input) => mutate("importGithubPlugin", input),
     installSkill: (input) => mutate("installSkill", input),
     createSkill: (input) => mutate("createSkill", input),
@@ -722,6 +832,20 @@ export function createWebuiPluginWorkflows(deps: {
     deleteMcpServer: (input) => mutate("deleteMcpServer", input),
     setMcpServerEnabled: (input) => mutate("setMcpServerEnabled", input),
     testMcpServer: (input) => mutate("testMcpServer", input),
+    listMcpAuthStates: (input) => call("listMcpAuthStates", input),
+    startMcpAuth: (input) => call("startMcpAuth", input),
+    completeMcpAuth: async (input) => {
+      const result = await call("completeMcpAuth", input);
+      await reload();
+      set((current) => ({ ...current, revision: current.revision + 1 }));
+      return result;
+    },
+    cancelMcpAuth: (input) => call("cancelMcpAuth", input),
+    clearMcpAuth: async (input) => {
+      const result = await call("clearMcpAuth", input);
+      await reload();
+      return result;
+    },
     createAgent: (input) => mutate("createAgent", input),
     updateAgent: (input) => mutate("updateAgent", input),
     deleteAgent: (input) => mutate("deleteAgent", input),

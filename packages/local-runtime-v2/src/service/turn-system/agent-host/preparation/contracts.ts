@@ -38,6 +38,7 @@ export interface NamespacedSkillGateInput {
 /** The `RuntimeSkillGates` fields the namespace Skills are decided by. */
 export interface NamespacedSkillGates {
   readonly desktopManageAvailable: boolean;
+  readonly extensionToolsAvailable?: boolean;
   readonly cronToolsAvailable: boolean;
   readonly memoryToolsAvailable: boolean;
 }

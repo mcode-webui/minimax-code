@@ -103,6 +103,17 @@ describe("the registry answers for the whole closed set", () => {
         }),
       ),
     ).toBe("Example");
+    expect(
+      webuiWorkspaceTabLabel(
+        tab({
+          kind: "extension-pane",
+          sessionId: "s",
+          pluginId: "sprint-board",
+          paneId: "board",
+          title: "Board",
+        }),
+      ),
+    ).toBe("Board");
   });
 
   it("offers the launcher's tiles in one order, and only where a tile exists", () => {
@@ -139,7 +150,9 @@ describe("the registry answers for the whole closed set", () => {
     // either: it is opened by typing a URL, or by the Agent.
     expect(WEBUI_WORKSPACE_TAB_KINDS["file-preview"].tile).toBeNull();
     expect(WEBUI_WORKSPACE_TAB_KINDS.web.tile).toBeNull();
+    expect(WEBUI_WORKSPACE_TAB_KINDS["extension-pane"].tile).toBeNull();
     expect(tiles.some((tile) => tile.kind === "file-preview")).toBe(false);
     expect(tiles.some((tile) => tile.kind === "web")).toBe(false);
+    expect(tiles.some((tile) => tile.kind === "extension-pane")).toBe(false);
   });
 });

@@ -297,6 +297,7 @@ export interface WebuiSendTurnArgs {
   readonly deps: Omit<WebuiDeliveryDeps, "projection" | "streamState">;
   readonly enqueueMessage?: WebuiClientMessageEnqueuer;
   readonly createSessionWorkspaceDir?: string;
+  readonly homeAgentName?: string;
   readonly teamModeOff?: boolean;
   readonly prepareCreatedSession?: (sessionId: string) => Promise<void>;
   /**
@@ -398,6 +399,7 @@ export function sendWebuiTurn(
     ...(args.enqueueMessage ? { enqueueMessage: args.enqueueMessage } : {}),
     ...(args.taskSessions ? { submitTask: args.taskSessions } : {}),
     createSessionWorkspaceDir: args.createSessionWorkspaceDir,
+    homeAgentName: args.homeAgentName,
     teamModeOff: args.teamModeOff,
     ...(args.prepareCreatedSession
       ? { prepareCreatedSession: args.prepareCreatedSession }
@@ -647,6 +649,7 @@ export function createWebuiConversationTurnCommands(
         ...(intent.createSessionWorkspaceDir
           ? { createSessionWorkspaceDir: intent.createSessionWorkspaceDir }
           : {}),
+        ...(intent.homeAgentName ? { homeAgentName: intent.homeAgentName } : {}),
         ...(intent.teamModeOff ? { teamModeOff: intent.teamModeOff } : {}),
         ...(intent.prepareCreatedSession
           ? { prepareCreatedSession: intent.prepareCreatedSession }

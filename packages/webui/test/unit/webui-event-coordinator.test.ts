@@ -149,3 +149,45 @@ describe("V36 · session lifecycle facts from other clients reach this page", ()
     expect(harness.store.readSession("session-a").sending).toBe(false);
   });
 });
+
+describe("MCP authorization facts reach the session banner route", () => {
+  it("routes auth_required and auth_updated even when no session is named", () => {
+    const store = createWebuiSessionStore();
+    const leases = createWebuiStreamLeaseController(store);
+    const activity = createWebuiSessionActivityController(store);
+    const goals = createWebuiGoalSessionOwners({ store });
+    const routed: string[] = [];
+    const events = createWebuiEventCoordinator({
+      store,
+      leases,
+      activity,
+      routes: {
+        setGoal: (sessionId, goal) => goals.owner(sessionId).applyGoal(goal),
+        refreshGoal: (sessionId) => goals.owner(sessionId).refreshGoal(),
+        invalidatePending: () => undefined,
+        refreshPending: () => undefined,
+        attachStream: () => undefined,
+        channelReady: () => undefined,
+        workspaceGitChanged: () => undefined,
+        sessionFact: () => undefined,
+        transcriptRewound: () => undefined,
+        mcpAuthEvent: (raw) => routed.push(raw.type),
+      },
+    });
+
+    events.handleEvent(
+      event("mcp.auth_required", {
+        target: { kind: "user", serverName: "remote" },
+        reason: "auth_required",
+      }),
+    );
+    events.handleEvent(
+      event("mcp.auth_updated", {
+        target: { kind: "user", serverName: "remote" },
+        authState: "authorized",
+      }),
+    );
+
+    expect(routed).toEqual(["mcp.auth_required", "mcp.auth_updated"]);
+  });
+});

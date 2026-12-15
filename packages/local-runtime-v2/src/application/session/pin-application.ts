@@ -61,6 +61,8 @@ function toPinnedItem(item: PinItem) {
       ...(item.agent.displayName ? { displayName: item.agent.displayName } : {}),
       ...(item.agent.rootSessionId ? { rootSessionId: item.agent.rootSessionId } : {}),
       ...(item.agent.defaultWorkspaceDir ? { defaultWorkspaceDir: item.agent.defaultWorkspaceDir } : {}),
+      ...(item.agent.agentRole ? { agentRole: item.agent.agentRole } : {}),
+      ...(item.agent.avatar ? { avatar: item.agent.avatar } : {}),
     } } : {}),
   };
 }

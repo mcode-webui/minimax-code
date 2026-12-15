@@ -12,6 +12,7 @@ import type {
 export interface HostedAgentSkillPolicy {
   readonly canonicalRole: string;
   readonly builtinAgent: boolean;
+  readonly coordinator?: boolean;
   readonly capabilities: ResolvedAgentCapabilities;
 }
 
@@ -25,6 +26,11 @@ export interface HostedAgentSkillScope {
   readonly workspaceDir: string;
   readonly agentPolicy?: HostedAgentSkillPolicy;
   readonly miniappAvailable?: boolean;
+  readonly pluginRecommendationAvailable?: boolean;
+  readonly desktopManageAvailable?: boolean;
+  readonly extensionToolsAvailable?: boolean;
+  readonly cronToolsAvailable?: boolean;
+  readonly memoryToolsAvailable?: boolean;
 }
 
 export interface HostedAgentSkillCatalogScope extends HostedAgentSkillScope {
@@ -86,8 +92,20 @@ function resolveHostedSkillScope(
     builtinSkillNames: resolveFeatureAwareBuiltinSkillNames(capabilities, {
       cuModeActive,
       ...(scope.miniappAvailable === true ? { miniappAvailable: true } : {}),
+      ...(scope.pluginRecommendationAvailable === true
+        ? { pluginRecommendationAvailable: true }
+        : {}),
+      ...(scope.desktopManageAvailable === true
+        ? { desktopManageAvailable: true }
+        : {}),
+      ...(scope.extensionToolsAvailable === true
+        ? { extensionToolsAvailable: true }
+        : {}),
+      ...(scope.cronToolsAvailable === true ? { cronToolsAvailable: true } : {}),
+      ...(scope.memoryToolsAvailable === true ? { memoryToolsAvailable: true } : {}),
       canonicalRole: scope.agentPolicy.canonicalRole,
       builtinAgent: scope.agentPolicy.builtinAgent,
+      ...(scope.agentPolicy.coordinator === true ? { coordinator: true } : {}),
       disabledSkillNames: restrictions.disabledBuiltinSkillNames,
       resumeCodexAvailable: restrictions.resumeCodexAvailable === true,
     }),

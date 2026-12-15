@@ -10,10 +10,18 @@ export function parsePluginsConfig(raw: unknown): PluginsConfig {
   ) {
     throw new Error('Invalid plugins config: expected an object.');
   }
-  const { forbidden } = raw as Record<string, unknown>;
-  if (forbidden === undefined) return { forbidden: [] };
+  const { forbidden, onlyOfficial } = raw as Record<string, unknown>;
+  if (forbidden === undefined) {
+    if (onlyOfficial !== undefined && typeof onlyOfficial !== 'boolean') {
+      throw new Error('Invalid plugins.onlyOfficial config: expected a boolean.');
+    }
+    return { forbidden: [], ...(onlyOfficial === true ? { onlyOfficial: true } : {}) };
+  }
   if (!Array.isArray(forbidden)) {
     throw new Error('Invalid plugins.forbidden config: expected an array of plugin names.');
+  }
+  if (onlyOfficial !== undefined && typeof onlyOfficial !== 'boolean') {
+    throw new Error('Invalid plugins.onlyOfficial config: expected a boolean.');
   }
 
   const names = new Set<string>();
@@ -25,7 +33,7 @@ export function parsePluginsConfig(raw: unknown): PluginsConfig {
     }
     names.add(normalizePluginName(name));
   }
-  return { forbidden: [...names] };
+  return { forbidden: [...names], ...(onlyOfficial === true ? { onlyOfficial: true } : {}) };
 }
 
 /** What counts as one plugins.forbidden entry; the parser and the fail-closed path share it. */

@@ -7,7 +7,20 @@ import type {
   SessionPage as ListSessionsResp,
   SearchSessionsInput,
 } from "../application/session/query-contract.js";
+import { basename } from "node:path";
+import type { GlobalEventInput } from "@mavis/shared/global-events";
 import type { ProjectListInput } from "../service/session-system/projects/contracts.js";
+import type { ProjectService } from "../service/session-system/projects/service.js";
+import type {
+  SpaceServiceRequest,
+  SpaceServiceResponse,
+} from "../service/space/contracts.js";
+import type { SpaceService } from "../service/space/space.service.js";
+import type {
+  ExtensionService,
+  ExtensionUiRequest,
+  ExtensionView,
+} from "../service/plugin-extension/extension.service.js";
 import type { MiniAppToolApprovalPending } from "../service/miniapp/tool-approvals.js";
 import type { MiniAppToolAnswer } from "../service/miniapp/tool-sessions.js";
 import type { SessionQueryApplication } from "../application/session/query-application.js";
@@ -144,6 +157,13 @@ import type {
 import type { CliManagementApplication } from "../application/cli-management-application.js";
 import type { SessionActivityApplication } from "../application/session/activity-application.js";
 import type { SessionCreateOptions } from "../application/session/lifecycle-application.js";
+import type { PinService } from "../service/pin/index.js";
+import type { SidebarSectionsService } from "../service/sidebar-sections/index.js";
+import { projectKey } from "../service/sidebar-sections/index.js";
+import {
+  reviewProjectName,
+  type ContentSafetyChecker,
+} from "../service/content-safety/index.js";
 import type {
   McpAuthStartResult,
   McpAuthStateView,
@@ -185,6 +205,19 @@ export interface CliServiceOptions {
   readonly assignments?: CliBunnyAssignmentPort;
   readonly sessionSystem?: CliSessionSystemPort;
   readonly sessionActivity?: SessionActivityApplication;
+  /** Shared sidebar sections owner; present on hosts that compose owner state. */
+  readonly sidebarSections?: SidebarSectionsService;
+  /** Pin owner used by the WebUI sidebar; absent on hosts without it. */
+  readonly pinService?: Pick<PinService, "pinProject" | "pinAgent">;
+  /** Project naming owner used by the WebUI rail rename entry. */
+  readonly projectService?: Pick<ProjectService, "resolve" | "updateDisplayName">;
+  readonly safety?: { readonly review: ContentSafetyChecker };
+  /** Publishes `sidebar.changed` so other connected clients refresh. */
+  readonly publishGlobalEvent?: (event: GlobalEventInput) => void;
+  /** Space drive service, present on hosts that own the managed Matrix identity. */
+  readonly space?: SpaceService;
+  /** Plugin extension host/preview service, present on hosts with extension authoring. */
+  readonly extension?: ExtensionService;
 }
 
 export type CliSendMessageReq = ConversationSendMessageRequest;
@@ -212,6 +245,18 @@ export class CliService {
     return this.options.applications.session.query.searchSessions(ctx, req);
   }
 
+  space(request: SpaceServiceRequest): Promise<SpaceServiceResponse> {
+    const space = this.options.space;
+    if (!space) throw new Error("runtime host does not expose Space");
+    return space.request(request);
+  }
+
+  extension(request: ExtensionUiRequest): Promise<ExtensionView> {
+    const extension = this.options.extension;
+    if (!extension) throw new Error("runtime host does not expose plugin extensions");
+    return extension.ui(request);
+  }
+
   getPinnedItemsOrder() {
     return this.options.applications.session.pin.getOrder();
   }
@@ -222,6 +267,408 @@ export class CliService {
 
   pinSession(input: { readonly sessionId: string; readonly pinned: boolean; readonly insertIndex?: number }) {
     return this.options.applications.session.pin.pinSession(input);
+  }
+
+  private publishSidebar(
+    scopes: readonly ("projects" | "pins" | "sections" | "sessions")[],
+  ): void {
+    for (const scope of scopes) {
+      try {
+        this.options.publishGlobalEvent?.({
+          type: "sidebar.changed",
+          payload: { scope },
+        });
+      } catch {
+        // A publish failure must not undo a committed sidebar write.
+      }
+    }
+  }
+
+  /**
+   * The WebUI sidebar's complete runtime state: pinned items plus the sidebar
+   * sections state (records, assignments, collapse, ordering, import marker).
+   */
+  async getSidebarState() {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const pins = await this.options.applications.session.pin.getOrder();
+    return {
+      pins: pins.items.map((item) => {
+        if (item.itemType === 3) {
+          const workspaceDir = item.desktopProject?.workspaceDir;
+          return {
+            item_type: "project" as const,
+            id: workspaceDir ?? item.id,
+            ...(workspaceDir ? { workspace_dir: workspaceDir } : {}),
+            project_key: item.id,
+          };
+        }
+        if (item.itemType === 2) {
+          return {
+            item_type: "agent" as const,
+            id: item.id,
+            ...(item.agent
+              ? {
+                  agent: {
+                    name: item.agent.name,
+                    ...(item.agent.displayName
+                      ? { displayName: item.agent.displayName }
+                      : {}),
+                    ...(item.agent.rootSessionId
+                      ? { rootSessionId: item.agent.rootSessionId }
+                      : {}),
+                    ...(item.agent.defaultWorkspaceDir
+                      ? { defaultWorkspaceDir: item.agent.defaultWorkspaceDir }
+                      : {}),
+                    ...(item.agent.agentRole
+                      ? { agentRole: item.agent.agentRole }
+                      : {}),
+                    ...(item.agent.avatar ? { avatar: item.agent.avatar } : {}),
+                  },
+                }
+              : {}),
+          };
+        }
+        return { item_type: "session" as const, id: item.id };
+      }),
+      sections: { ...sections.read(), imported: sections.isImported() },
+    };
+  }
+
+  /**
+   * Pin or unpin one session or project from the WebUI sidebar. The pin state
+   * and the section membership rule stay together, exactly as the desktop
+   * `sidebar_pin` tool applies them.
+   */
+  async pinSidebarItem(input: {
+    readonly item_type: "session" | "project" | "agent";
+    readonly id: string;
+    readonly pinned: boolean;
+  }) {
+    const sections = this.options.sidebarSections;
+    if (input.item_type === "agent") {
+      const pin = this.options.pinService;
+      if (!pin) throw new Error("agent pinning is unavailable on this host");
+      await pin.pinAgent(input.id, input.pinned);
+      await sections?.commitPin({
+        item_type: "agent",
+        id: input.id,
+        pinned: input.pinned,
+      });
+      this.publishSidebar(["pins"]);
+      return {
+        success: true as const,
+        item_type: "agent" as const,
+        id: input.id,
+        pinned: input.pinned,
+      };
+    }
+    if (input.item_type === "session") {
+      const before = sections?.sectionOfTarget({ sessionId: input.id });
+      await this.options.applications.session.pin.pinSession({
+        sessionId: input.id,
+        pinned: input.pinned,
+      });
+      await sections?.commitPin({
+        item_type: "session",
+        id: input.id,
+        pinned: input.pinned,
+        section_before: before ?? null,
+      });
+      this.publishSidebar(["pins", "sections"]);
+      return {
+        success: true as const,
+        item_type: "session" as const,
+        id: input.id,
+        pinned: input.pinned,
+      };
+    }
+    const pin = this.options.pinService;
+    if (!pin) throw new Error("project pinning is unavailable on this host");
+    if (input.id === "default") {
+      const before = sections?.sectionOfTarget({ projectKey: "default" });
+      await pin.pinProject({ projectKey: "default" }, input.pinned);
+      await sections?.commitPin({
+        item_type: "project",
+        id: "default",
+        pinned: input.pinned,
+        section_before: before ?? null,
+      });
+      this.publishSidebar(["pins", "projects", "sections"]);
+      return {
+        success: true as const,
+        item_type: "project" as const,
+        id: input.id,
+        pinned: input.pinned,
+      };
+    }
+    const workspaceDir = input.id.startsWith("workspace:")
+      ? input.id.slice("workspace:".length)
+      : input.id;
+    const key = projectKey(workspaceDir);
+    const before = sections?.sectionOfTarget({ projectKey: key });
+    await pin.pinProject({ workspaceDir }, input.pinned);
+    await sections?.commitPin({
+      item_type: "project",
+      id: key,
+      pinned: input.pinned,
+      section_before: before ?? null,
+    });
+    this.publishSidebar(["pins", "projects", "sections"]);
+    return {
+      success: true as const,
+      item_type: "project" as const,
+      id: input.id,
+      pinned: input.pinned,
+    };
+  }
+
+  async updateSidebarSection(input: {
+    readonly section: string;
+    readonly name?: string;
+    readonly collapsed?: boolean;
+  }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const result = await sections.update({
+      section: input.section,
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.collapsed !== undefined ? { collapsed: input.collapsed } : {}),
+    });
+    this.publishSidebar(["sections"]);
+    return result;
+  }
+
+  /** Create one sidebar section, optionally assigning an item to it at once. */
+  async createSidebarSection(input: {
+    readonly name: string;
+    readonly target?:
+      | { readonly sessionId: string }
+      | { readonly projectKey: string };
+  }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const result = await sections.create({
+      name: input.name,
+      ...(input.target ? { target: input.target } : {}),
+    });
+    this.publishSidebar(input.target ? ["sections", "pins"] : ["sections"]);
+    return result;
+  }
+
+  /** Remove one sidebar section, returning its chats and projects to their original places. */
+  async deleteSidebarSection(input: { readonly section: string }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const result = await sections.remove({ section: input.section });
+    this.publishSidebar(["sections"]);
+    return {
+      section_id: result.section.section_id,
+      name: result.section.name,
+      released_sessions: result.released_sessions,
+      released_projects: result.released_projects,
+    };
+  }
+
+  /** Move one chat or project into a section, or out of every section with `null`. */
+  async moveSidebarItem(input: {
+    readonly item_type: "session" | "project";
+    readonly id: string;
+    readonly section: string | null;
+    readonly position?: number;
+  }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const result = await sections.move({
+      item_type: input.item_type,
+      id: input.id,
+      section: input.section,
+      ...(input.position !== undefined ? { position: input.position } : {}),
+    });
+    this.publishSidebar(result.unpinned ? ["sections", "pins"] : ["sections"]);
+    return {
+      item_type: result.item_type,
+      id: result.id,
+      section_id: result.section?.section_id ?? null,
+      section_name: result.section?.name ?? null,
+      unpinned: result.unpinned,
+    };
+  }
+
+  /** Persist the top-to-bottom order of the rail's blocks (pinned + sections). */
+  async setSidebarBlockOrder(input: { readonly order: readonly string[] }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const result = await sections.setBlockOrder({ order: input.order });
+    this.publishSidebar(["sections"]);
+    return { order: result.order };
+  }
+
+  /** Persist one section's manual chat order. */
+  async setSidebarSessionOrder(input: {
+    readonly section: string;
+    readonly session_ids: readonly string[];
+  }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const result = await sections.setSessionOrder({
+      section: input.section,
+      session_ids: input.session_ids,
+    });
+    this.publishSidebar(["sections"]);
+    return {
+      section_id: result.section.section_id,
+      session_ids: result.session_ids,
+    };
+  }
+
+  /**
+   * Persist the manual top-to-bottom order of pinned chats and projects.
+   * Existing agent pins keep their slots; other pinned items are replaced by
+   * the requested order, matching the Desktop `pinned-items-order` roster.
+   */
+  async setSidebarPinnedOrder(input: {
+    readonly items: readonly {
+      readonly item_type: "session" | "project" | "agent";
+      readonly id: string;
+      readonly project_key?: string;
+    }[];
+  }) {
+    const pin = this.options.applications.session.pin;
+    const current = (await pin.getOrder()).items;
+    const requested: PinnedItemRef[] = [];
+    for (const item of input.items) {
+      if (item.item_type === "agent") {
+        if (!item.id.trim()) {
+          throw Object.assign(new Error("An agent id is required."), {
+            code: "INVALID_ARGUMENT",
+          });
+        }
+        requested.push({ itemType: 2, id: item.id });
+        continue;
+      }
+      if (item.item_type === "session") {
+        if (!item.id.trim()) {
+          throw Object.assign(new Error("A session id is required."), {
+            code: "INVALID_ARGUMENT",
+          });
+        }
+        requested.push({ itemType: 1, id: item.id });
+        continue;
+      }
+      let key: string | undefined;
+      if (
+        item.project_key &&
+        (item.project_key === "default" || item.project_key.startsWith("workspace:"))
+      ) {
+        key = item.project_key;
+      } else if (item.id === "default") {
+        key = "default";
+      } else if (item.id.startsWith("workspace:")) {
+        key = item.id;
+      } else {
+        const existing = current.find(
+          (entry) =>
+            entry.itemType === 3 &&
+            (entry.id === item.id ||
+              entry.desktopProject?.workspaceDir === item.id),
+        );
+        if (existing) key = existing.id;
+        else {
+          const canonical = projectKey(item.id);
+          if (canonical) key = `workspace:${canonical}`;
+        }
+      }
+      if (!key) {
+        throw Object.assign(new Error(`Unknown project reference: ${item.id}`), {
+          code: "INVALID_ARGUMENT",
+        });
+      }
+      requested.push({ itemType: 3, id: key });
+    }
+    const fullRoster = input.items.some((item) => item.item_type === "agent");
+    const merged: PinnedItemRef[] = fullRoster
+      ? requested
+      : mergePinnedOrderPreservingAgentSlots(current, requested);
+    const result = await pin.putOrder(merged);
+    this.publishSidebar(["pins", "projects"]);
+    const items: Array<{
+      readonly item_type: "session" | "project" | "agent";
+      readonly id: string;
+      readonly project_key?: string;
+    }> = [];
+    for (const entry of result.items) {
+      if (entry.itemType === 2) {
+        if (fullRoster) items.push({ item_type: "agent", id: entry.id });
+        continue;
+      }
+      if (entry.itemType === 3) {
+        const workspaceDir = entry.desktopProject?.workspaceDir;
+        items.push({
+          item_type: "project",
+          id: workspaceDir ?? entry.id,
+          project_key: entry.id,
+        });
+        continue;
+      }
+      items.push({ item_type: "session", id: entry.id });
+    }
+    return { items };
+  }
+
+  /** Rename one project in the runtime store, honoring the rail's content review. */
+  async renameProject(input: {
+    readonly name: string;
+    readonly workspace_dir?: string;
+    readonly project_id?: number;
+  }) {
+    const projects = this.options.projectService;
+    if (!projects) throw new Error("project renaming is unavailable on this host");
+    const reference = input.workspace_dir?.trim()
+      ? { workspaceDir: input.workspace_dir.trim() }
+      : input.project_id !== undefined
+        ? { projectId: input.project_id }
+        : undefined;
+    if (!reference) throw new Error("A project workspace_dir or project_id is required.");
+    const record = await projects.resolve(reference, false);
+    if (record.projectKind === "default") {
+      throw Object.assign(
+        new Error(
+          "That row is the bucket of chats which are in no project, not a project the user created, so it cannot be renamed.",
+        ),
+        { code: "INVALID_ARGUMENT" },
+      );
+    }
+    const verdict = await reviewProjectName(
+      this.options.safety?.review,
+      input.name,
+    );
+    if (verdict !== "allow") {
+      throw Object.assign(
+        new Error(
+          verdict === "blocked"
+            ? `The name "${input.name}" did not pass the content review, so nothing was written.`
+            : "The content review service is unavailable right now, so nothing was written.",
+        ),
+        {
+          code:
+            verdict === "blocked"
+              ? "CONTENT_BLOCKED"
+              : "CONTENT_REVIEW_UNAVAILABLE",
+        },
+      );
+    }
+    const updated = await projects.updateDisplayName(reference, input.name);
+    this.publishSidebar(["projects"]);
+    const workspaceDir = updated.workspaceDir ?? undefined;
+    const name =
+      updated.displayName?.trim() ||
+      (workspaceDir ? basename(workspaceDir) || workspaceDir : "No project selected");
+    return {
+      project_id: String(updated.projectId),
+      name,
+      ...(workspaceDir ? { workspace_dir: workspaceDir } : {}),
+    };
   }
 
   listVisibleProjects(limit = 100) {
@@ -529,7 +976,13 @@ export class CliService {
     req: DeleteSessionReq,
     ctx: ProcessLocalContext = {},
   ): Promise<DeleteSessionResp> {
-    return this.options.applications.session.lifecycle.deleteSession(ctx, req);
+    const result = await this.options.applications.session.lifecycle.deleteSession(ctx, req);
+    try {
+      await this.options.extension?.deleteSession(req.id);
+    } catch {
+      // Extension cleanup must not fail a session deletion that already succeeded.
+    }
+    return result;
   }
 
   getMessages(
@@ -1866,4 +2319,37 @@ function toQuestionnaireStatus(
     case "dismissed":
       return QuestionnaireStatus.Dismissed;
   }
+}
+
+/**
+ * Keep the existing agent slots while filling every other slot with the
+ * caller's session/project order. Older clients submit only those two types,
+ * so the full-roster contract cannot replace the agent order they never saw.
+ */
+function mergePinnedOrderPreservingAgentSlots(
+  current: readonly { readonly itemType: number; readonly id: string }[],
+  requested: readonly PinnedItemRef[],
+): PinnedItemRef[] {
+  const merged: PinnedItemRef[] = [];
+  let requestedIndex = 0;
+  let filled = false;
+  for (const entry of current) {
+    if (entry.itemType === 2) {
+      merged.push({ itemType: 2, id: entry.id });
+    } else if (!filled) {
+      const replacement = requested[requestedIndex];
+      if (replacement) {
+        merged.push(replacement);
+        requestedIndex += 1;
+      } else {
+        filled = true;
+      }
+    }
+  }
+  while (requestedIndex < requested.length) {
+    const replacement = requested[requestedIndex];
+    if (replacement) merged.push(replacement);
+    requestedIndex += 1;
+  }
+  return merged;
 }

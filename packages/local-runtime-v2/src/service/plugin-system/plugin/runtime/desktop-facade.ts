@@ -1,3 +1,4 @@
+import { formatPluginId, isValidPluginMarketplaceName, pluginIdKey } from '@mavis/shared';
 import {
   InstalledPluginSource,
   MarketplaceCategory,
@@ -12,8 +13,20 @@ import {
   type ImportGithubPluginInput,
   type ImportGithubPluginResult,
   type InstalledPluginSummary,
+  type AddPluginMarketplaceInput,
+  type AddPluginMarketplaceResult,
   type ListEnabledPluginsInput,
   type ListEnabledPluginsResult,
+  type ListPluginMarketplacesInput,
+  type ListPluginMarketplacesResult,
+  type PluginMarketplaceInfo,
+  type PluginMarketplaceSourceKind,
+  type RefreshPluginMarketplacesInput,
+  type RefreshPluginMarketplacesResult,
+  type RemovePluginMarketplaceInput,
+  type RemovePluginMarketplaceResult,
+  type SetPluginMarketplaceAutoUpdateInput,
+  type SetPluginMarketplaceAutoUpdateResult,
   type ListInstalledPluginsInput,
   type ListInstalledPluginsResult,
   type ListMarketplacePluginsInput,
@@ -28,6 +41,8 @@ import {
   type SkillHubItem,
 } from '@mavis/protocol/local';
 
+import type { PluginWishResult } from './plugin-wish.js';
+import type { PluginRecommendationSettingsView } from './plugin-recommendation-settings.js';
 import type {
   LocalPluginMutationResult,
   OfficialPluginLocalState,
@@ -48,6 +63,13 @@ import type { OfficialPluginInstallationRecord } from './repository.js';
 import type { PluginSnapshot } from './snapshot-builder.js';
 import type { MarketplaceCategoryName, ReadPluginPackage } from '../package/types.js';
 import type { GithubPluginImporter } from '../import/github-plugin-importer.js';
+import type { PluginMarketplaceService } from '../marketplace/marketplace-service.js';
+import type {
+  MarketplaceEntryView,
+  MarketplaceView,
+  StoredMarketplaceSource,
+} from '../marketplace/contracts.js';
+import { pluginMatchesKeyword } from '../marketplace/keyword-match.js';
 import type { OfficialPluginAuthBarrierOutcome } from './official-operations.js';
 import { PluginRegistryClient, type PluginMutationAction } from './registry-client.js';
 import { effectiveInstallationPolicy } from './repository.js';
@@ -99,6 +121,16 @@ export interface PluginDesktopFacadeOptions {
    * application list, so "not wired" never reads as "no connections".
    */
   readonly connectorApps?: ConnectorAppsClient;
+  readonly marketplaces?: PluginMarketplaceService;
+  /** Submits the Desktop `plugin_wish` feedback ticket through the cloud gateway. */
+  readonly submitWish?: (description: string) => Promise<PluginWishResult>;
+  /** Records "don't recommend this plugin again" durably. */
+  readonly dismissPluginRecommendation?: (pluginName: string) => Promise<readonly string[]>;
+  readonly getPluginRecommendationSettings?: () => PluginRecommendationSettingsView;
+  readonly setPluginRecommendationSettings?: (input: {
+    readonly enabled?: boolean;
+    readonly resetDismissed?: boolean;
+  }) => Promise<PluginRecommendationSettingsView>;
 }
 
 export class PluginDesktopFacadeError extends Error {
@@ -114,6 +146,32 @@ export class PluginDesktopFacade {
 
   refresh(): Promise<void> {
     return this.options.system.refresh();
+  }
+
+  extensionPackages() {
+    return this.options.system.extensionPackages();
+  }
+
+  subscribeExtensionPackages(listener: () => void): () => void {
+    return this.options.system.subscribeExtensionPackages(listener);
+  }
+
+  extensionMcpServers(input: {
+    readonly pluginId?: string;
+    readonly source?: string;
+  }) {
+    return this.options.system.extensionMcpServers(input);
+  }
+
+  callExtensionMcpTool(input: {
+    readonly pluginName: string;
+    readonly source?: string;
+    readonly server: string;
+    readonly tool: string;
+    readonly args: Record<string, unknown>;
+    readonly signal?: AbortSignal;
+  }): Promise<unknown> {
+    return this.options.system.callExtensionMcpTool(input);
   }
 
   setLocalPluginEnabled(name: string, enabled: boolean): Promise<LocalPluginMutationResult> {
@@ -181,6 +239,20 @@ export class PluginDesktopFacade {
   async listMarketplacePlugins(
     req: ListMarketplacePluginsInput,
   ): Promise<ListMarketplacePluginsResult> {
+    if (req.marketplace?.trim()) {
+      const marketplace = readUserMarketplaceName(req.marketplace);
+      const page = await this.requireMarketplaces().listEntries(marketplace, {
+        ...(req.cursor !== undefined ? { cursor: req.cursor } : {}),
+        ...(req.limit !== undefined ? { limit: req.limit } : {}),
+        ...(req.keyword !== undefined ? { keyword: req.keyword } : {}),
+      });
+      return {
+        plugins: page.entries.map(userMarketplaceEntrySummary),
+        hasMore: page.hasMore,
+        pluginTotal: page.total,
+        ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+      };
+    }
     const source = readSource(req.source);
     if (source === InstalledPluginSource.OFFICIAL) {
       return this.projectStandaloneSkillAdded(
@@ -300,12 +372,73 @@ export class PluginDesktopFacade {
       this.options.system.forbiddenPluginNames,
     );
     const local = localInstalledItems(localSnapshot, filter, official);
+    const enriched =
+      this.options.marketplaces && localSnapshot.localPlugins.length > 0
+        ? await withInstalledMarketplaceState(
+            this.options.marketplaces,
+            local,
+            localSnapshot,
+          )
+        : local;
     return installedSnapshotPage(
-      [...official, ...local],
+      [...official, ...enriched],
       filter,
       limit,
       cursor?.stage === 'snapshot' ? cursor.offset : 0,
     );
+  }
+
+  getPluginRecommendationSettings(): PluginRecommendationSettingsView {
+    if (!this.options.getPluginRecommendationSettings) {
+      throw new PluginDesktopFacadeError('PLUGIN_RECOMMENDATION_UNAVAILABLE');
+    }
+    return this.options.getPluginRecommendationSettings();
+  }
+
+  setPluginRecommendationSettings(input: {
+    readonly enabled?: boolean;
+    readonly resetDismissed?: boolean;
+  }): Promise<PluginRecommendationSettingsView> {
+    if (!this.options.setPluginRecommendationSettings) {
+      throw new PluginDesktopFacadeError('PLUGIN_RECOMMENDATION_UNAVAILABLE');
+    }
+    return this.options.setPluginRecommendationSettings(input).catch(() => {
+      throw new PluginDesktopFacadeError('PLUGIN_RECOMMENDATION_FAILED');
+    });
+  }
+
+  /** Records the card's "don't recommend again" choice in config.yaml. */
+  async dismissPluginRecommendation(pluginName: string): Promise<{ readonly dismissed: readonly string[] }> {
+    if (!this.options.dismissPluginRecommendation) {
+      throw new PluginDesktopFacadeError('PLUGIN_RECOMMENDATION_UNAVAILABLE');
+    }
+    try {
+      return { dismissed: await this.options.dismissPluginRecommendation(pluginName) };
+    } catch {
+      throw new PluginDesktopFacadeError('PLUGIN_RECOMMENDATION_FAILED');
+    }
+  }
+
+  /** Submits a "wish for a new plugin" feedback ticket (Desktop plugin_wish). */
+  async submitPluginWish(input: { readonly description: string }): Promise<PluginWishResult> {
+    if (!this.options.submitWish) throw new PluginDesktopFacadeError('PLUGIN_WISH_UNAVAILABLE');
+    try {
+      return await this.options.submitWish(input.description);
+    } catch (error) {
+      const code =
+        error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
+          ? (error as { code: string }).code
+          : '';
+      if (code === 'PLUGIN_AUTH_REQUIRED' || code === 'PLUGIN_WISH_INVALID') {
+        throw new PluginDesktopFacadeError(code);
+      }
+      throw new PluginDesktopFacadeError('PLUGIN_WISH_FAILED');
+    }
+  }
+
+  /** Not supported for official Packages; their updates arrive through reconciliation. */
+  updatePlugin(req: MutatePluginInput): Promise<MutatePluginResult> {
+    return this.mutate(req, 'update');
   }
 
   async listEnabledPlugins(_req: ListEnabledPluginsInput): Promise<ListEnabledPluginsResult> {
@@ -371,6 +504,70 @@ export class PluginDesktopFacade {
     return this.mutate(req, 'disable');
   }
 
+  async listPluginMarketplaces(
+    _req: ListPluginMarketplacesInput,
+  ): Promise<ListPluginMarketplacesResult> {
+    const views = this.options.marketplaces ? await this.options.marketplaces.list() : [];
+    return { marketplaces: [...builtInMarketplaces(), ...views.map(marketplaceInfo)] };
+  }
+
+  async addPluginMarketplace(
+    req: AddPluginMarketplaceInput,
+  ): Promise<AddPluginMarketplaceResult> {
+    const result = await this.requireMarketplaces().add({
+      source: req.source,
+      ...(req.ref?.trim() ? { ref: req.ref.trim() } : {}),
+      ...(req.sparsePaths?.length ? { sparsePaths: [...req.sparsePaths] } : {}),
+    });
+    return {
+      marketplace: marketplaceInfo(result.marketplace),
+      alreadyAdded: result.alreadyAdded,
+    };
+  }
+
+  async refreshPluginMarketplaces(
+    req: RefreshPluginMarketplacesInput,
+  ): Promise<RefreshPluginMarketplacesResult> {
+    const name = req.marketplaceName?.trim()
+      ? readUserMarketplaceName(req.marketplaceName)
+      : undefined;
+    const views = await this.requireMarketplaces().refresh(name);
+    return { marketplaces: views.map(marketplaceInfo) };
+  }
+
+  async setPluginMarketplaceAutoUpdate(
+    req: SetPluginMarketplaceAutoUpdateInput,
+  ): Promise<SetPluginMarketplaceAutoUpdateResult> {
+    const view = await this.requireMarketplaces().setAutoUpdate(
+      readUserMarketplaceName(req.marketplaceName),
+      req.autoUpdate,
+    );
+    return { marketplace: marketplaceInfo(view) };
+  }
+
+  async removePluginMarketplace(
+    req: RemovePluginMarketplaceInput,
+  ): Promise<RemovePluginMarketplaceResult> {
+    const result = await this.requireMarketplaces().remove(
+      readUserMarketplaceName(req.marketplaceName),
+    );
+    return {
+      removed: result.removed,
+      uninstalledPlugins: result.uninstalled.map(formatPluginId),
+      failedPlugins: result.failed.map((failure) => ({
+        pluginId: formatPluginId(failure.id),
+        errorCode: failure.code,
+      })),
+    };
+  }
+
+  private requireMarketplaces(): PluginMarketplaceService {
+    if (!this.options.marketplaces) {
+      throw new PluginDesktopFacadeError('PLUGIN_MARKETPLACE_UNAVAILABLE');
+    }
+    return this.options.marketplaces;
+  }
+
   async previewGithubPlugin(
     req: PreviewGithubPluginInput,
     signal?: AbortSignal,
@@ -430,10 +627,60 @@ export class PluginDesktopFacade {
     }
   }
 
+  /**
+   * Installs, enables, disables or uninstalls one entry of a user marketplace.
+   *
+   * The PluginId addresses the package, so a same-named LOCAL Plugin is never a
+   * substitute; install and uninstall both go through the id-based runtime path.
+   */
+  private async mutateUserMarketplace(
+    req: MutatePluginInput,
+    action: PluginMutationAction,
+  ): Promise<MutatePluginResult> {
+    const marketplace = readUserMarketplaceName(req.marketplace ?? '');
+    const id = { name: req.pluginName.trim(), marketplace };
+    if (!id.name) throw new PluginDesktopFacadeError('PLUGIN_NAME_REQUIRED');
+    if (action === 'install') {
+      const installed = await this.requireMarketplaces().install(id);
+      return {
+        source: InstalledPluginSource.LOCAL,
+        installExists: true,
+        enabled: installed.enabled,
+      };
+    }
+    if (action === 'uninstall') {
+      if (!(await this.options.system.hasLocalPlugin(id))) {
+        throw new PluginDesktopFacadeError('PLUGIN_NOT_FOUND');
+      }
+      await this.options.system.uninstallLocalPluginById(id);
+      return { source: InstalledPluginSource.LOCAL, installExists: false, enabled: false };
+    }
+    if (action === 'update') {
+      const updated = await this.requireMarketplaces().update(id);
+      return {
+        source: InstalledPluginSource.LOCAL,
+        installExists: true,
+        enabled: updated.enabled,
+      };
+    }
+    const result = await this.options.system.setLocalPluginEnabledById(
+      id,
+      action === 'enable',
+    );
+    if (!result.installExists) throw new PluginDesktopFacadeError('PLUGIN_NOT_FOUND');
+    return { source: InstalledPluginSource.LOCAL, installExists: true, enabled: result.enabled };
+  }
+
   private async mutate(
     req: MutatePluginInput,
     action: PluginMutationAction,
   ): Promise<MutatePluginResult> {
+    if (req.marketplace?.trim()) {
+      return this.mutateUserMarketplace(req, action);
+    }
+    if (action === 'update' && !req.marketplace?.trim()) {
+      throw new PluginDesktopFacadeError('PLUGIN_UPDATE_UNSUPPORTED');
+    }
     const source = readSource(req.source);
     const sourceLabel = source === InstalledPluginSource.OFFICIAL ? 'official' : 'local';
     const startedAt = Date.now();
@@ -736,6 +983,40 @@ function overlayOfficialSummary(
   };
 }
 
+/** Adds update/local-change flags from the marketplace's install records. */
+async function withInstalledMarketplaceState(
+  marketplaces: PluginMarketplaceService,
+  local: readonly InstalledPluginSummary[],
+  snapshot: PluginSnapshot,
+): Promise<InstalledPluginSummary[]> {
+  {
+    const states = await marketplaces.describeInstalled(
+      snapshot.localPlugins.map((plugin) => ({
+        id: plugin.id,
+        rootPath: plugin.rootPath,
+        ownership: 'owned' as const,
+        enabled: plugin.enabled,
+        ...(plugin.version ? { version: plugin.version } : {}),
+        contentDigest: plugin.contentDigest,
+      })),
+    );
+    if (states.size === 0) return [...local];
+    return local.map((item) => {
+      if (!item.marketplace) return item;
+      const state = states.get(
+        pluginIdKey({ name: item.name, marketplace: item.marketplace }),
+      );
+      return state
+        ? {
+            ...item,
+            updateAvailable: state.updateAvailable,
+            hasLocalChanges: state.hasLocalChanges,
+          }
+        : item;
+    });
+  }
+}
+
 function localInstalledItems(
   snapshot: PluginSnapshot,
   filter: string,
@@ -765,6 +1046,7 @@ function localInstalledItems(
         source: InstalledPluginSource.LOCAL,
         enabled: summary.enabled,
         installationPolicy: PluginInstallationPolicy.USER_MANAGED,
+        marketplace: plugin.id.marketplace,
         category: summary.category,
         ...(plugin.unavailableReason ? { unavailableReason: plugin.unavailableReason } : {}),
       },
@@ -776,7 +1058,8 @@ function localMarketplaceSummary(
   plugin: PluginSnapshot['localPlugins'][number],
 ): PluginMarketplaceSummary {
   return {
-    name: plugin.name,
+    name: plugin.id.name,
+    marketplace: plugin.id.marketplace,
     ...(plugin.version ? { version: plugin.version } : {}),
     ...(plugin.displayName ? { displayName: plugin.displayName } : {}),
     ...(plugin.description ? { description: plugin.description } : {}),
@@ -1032,10 +1315,92 @@ function normalizedKeyword(value: string | undefined): string {
   return normalizedName(value ?? '');
 }
 
-function pluginMatchesKeyword(texts: readonly (string | undefined)[], keyword: string): boolean {
-  return texts.some((text) => text !== undefined && normalizedName(text).includes(keyword));
-}
-
 function normalizedName(value: string): string {
   return value.trim().normalize('NFKC').toLocaleLowerCase('en-US');
+}
+
+function userMarketplaceEntrySummary(entry: MarketplaceEntryView): PluginMarketplaceSummary {
+  return {
+    name: entry.name,
+    ...(entry.version ? { version: entry.version } : {}),
+    ...(entry.displayName ? { displayName: entry.displayName } : {}),
+    ...(entry.description ? { description: entry.description } : {}),
+    capabilities: {
+      appCount: entry.capabilities.appCount,
+      mcpServerCount: entry.capabilities.mcpServerCount,
+      skillCount: entry.capabilities.skillCount,
+      hookCount: entry.capabilities.hookCount,
+      agentCount: entry.capabilities.agentCount,
+    },
+    installExists: entry.installExists,
+    enabled: entry.enabled,
+    category: categoryId(entry.category),
+    marketplace: entry.id.marketplace,
+    ...(entry.updateAvailable ? { updateAvailable: true } : {}),
+    ...(entry.unavailableReason ? { unavailableReason: entry.unavailableReason } : {}),
+  };
+}
+
+const OFFICIAL_MARKETPLACE_SOURCE: PluginMarketplaceSourceKind = 1;
+const LOCAL_MARKETPLACE_SOURCE: PluginMarketplaceSourceKind = 2;
+const GIT_MARKETPLACE_SOURCE: PluginMarketplaceSourceKind = 3;
+const DIRECTORY_MARKETPLACE_SOURCE: PluginMarketplaceSourceKind = 4;
+
+/** official and local come first: not removable, not user-upgradable, no catalog count. */
+function builtInMarketplaces(): PluginMarketplaceInfo[] {
+  return [
+    {
+      name: 'official',
+      source: { kind: OFFICIAL_MARKETPLACE_SOURCE },
+      builtIn: true,
+      autoUpdate: false,
+      installedPlugins: [],
+    },
+    {
+      name: 'local',
+      source: { kind: LOCAL_MARKETPLACE_SOURCE },
+      builtIn: true,
+      autoUpdate: false,
+      installedPlugins: [],
+    },
+  ];
+}
+
+function marketplaceInfo(view: MarketplaceView): PluginMarketplaceInfo {
+  return {
+    name: view.name,
+    ...(view.displayName ? { displayName: view.displayName } : {}),
+    ...(view.description ? { description: view.description } : {}),
+    source: marketplaceSourceInfo(view.source),
+    builtIn: false,
+    autoUpdate: view.autoUpdate,
+    pluginCount: view.pluginCount,
+    installedPlugins: view.installedPlugins.map(formatPluginId),
+    ...(view.lastSyncedAtMs !== undefined ? { lastSyncedAtMs: view.lastSyncedAtMs } : {}),
+    ...(view.lastErrorCode ? { lastErrorCode: view.lastErrorCode } : {}),
+  };
+}
+
+function marketplaceSourceInfo(source: StoredMarketplaceSource) {
+  return source.kind === 'git'
+    ? {
+        kind: GIT_MARKETPLACE_SOURCE,
+        url: source.url,
+        ...(source.ref ? { ref: source.ref } : {}),
+        ...(source.sparsePaths?.length ? { sparsePaths: [...source.sparsePaths] } : {}),
+      }
+    : { kind: DIRECTORY_MARKETPLACE_SOURCE, path: source.path };
+}
+
+/** Management routes accept user-added marketplaces only. */
+function readUserMarketplaceName(value: string): string {
+  const name = value.trim();
+  if (!name) throw new PluginDesktopFacadeError('PLUGIN_MARKETPLACE_INVALID');
+  if (name === 'official' || name === 'local') {
+    throw new PluginDesktopFacadeError('PLUGIN_MARKETPLACE_BUILT_IN');
+  }
+  if (!isValidPluginMarketplaceName(name)) {
+    throw new PluginDesktopFacadeError('PLUGIN_MARKETPLACE_INVALID');
+  }
+  return name;
 }

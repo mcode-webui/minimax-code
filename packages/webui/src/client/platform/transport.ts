@@ -21,6 +21,7 @@ import type { WebuiTransport } from "../contracts/transport.js";
 import { httpBaseFromWebsocketUrl } from "./transport-origin.js";
 import type { WebuiVersionInfo } from "../../shared/contracts/version.js";
 import type { DesignState } from "../../shared/contracts/design.js";
+import type { WebuiSpaceUploadUrlRequest } from "../features/space/contracts/space-port.js";
 import { DESIGN_MAX_KEEPALIVE_BYTES } from "../../shared/design-input.js";
 import {
   GET_DESIGN_STATE_OPERATION_NAME,
@@ -133,6 +134,16 @@ import {
   LIST_TERMINALS_OPERATION_NAME,
   LIST_USER_MODEL_PROVIDERS_OPERATION_NAME,
   LIST_VISIBLE_PROJECTS_OPERATION_NAME,
+  GET_SIDEBAR_STATE_OPERATION_NAME,
+  PIN_SIDEBAR_ITEM_OPERATION_NAME,
+  UPDATE_SIDEBAR_SECTION_OPERATION_NAME,
+  CREATE_SIDEBAR_SECTION_OPERATION_NAME,
+  DELETE_SIDEBAR_SECTION_OPERATION_NAME,
+  MOVE_SIDEBAR_ITEM_OPERATION_NAME,
+  SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME,
+  SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME,
+  SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME,
+  RENAME_PROJECT_OPERATION_NAME,
   LIST_WORKSPACE_FILE_TREE_OPERATION_NAME,
   LIST_WORKSPACE_REVIEW_FILE_DIFFS_OPERATION_NAME,
   MUTATE_WORKSPACE_GIT_OPERATION_NAME,
@@ -143,12 +154,16 @@ import {
   READ_CANVAS_OPERATION_NAME,
   READ_WORKSPACE_ARCHIVE_OPERATION_NAME,
   READ_WORKSPACE_FILE_OPERATION_NAME,
+  OPEN_EXTERNAL_OPERATION_NAME,
   REAPPLY_TURN_DIFF_OPERATION_NAME,
   REFRESH_MODELS_OPERATION_NAME,
+  SPACE_OPERATION_NAME,
+  EXTENSION_OPERATION_NAME,
   REPLY_PERMISSION_OPERATION_NAME,
   REPLY_QUESTIONNAIRE_OPERATION_NAME,
   RESIZE_TERMINAL_OPERATION_NAME,
   RESUME_SESSION_OPERATION_NAME,
+  REPLY_UI_REQUEST_OPERATION_NAME,
   REVEAL_MODEL_PROVIDER_API_KEY_OPERATION_NAME,
   REVERT_TURN_DIFF_OPERATION_NAME,
   REWIND_SESSION_OPERATION_NAME,
@@ -271,10 +286,49 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
       if (!value.startsWith("/design-assets/")) return value;
       return `${httpBaseFromWebsocketUrl(options.websocketUrl)}${value}${value.includes("?") ? "&" : "?"}token=${encodeURIComponent(options.token)}`;
     },
+    spaceContentUrl: (nodeId, urlOptions) => {
+      const url = new URL("/space-content", httpBaseFromWebsocketUrl(options.websocketUrl));
+      url.searchParams.set("token", options.token);
+      url.searchParams.set("nodeId", nodeId);
+      if (urlOptions?.download !== undefined) {
+        url.searchParams.set("download", urlOptions.download);
+      }
+      return url.toString();
+    },
+    spaceUploadUrl: (input: WebuiSpaceUploadUrlRequest) => {
+      const url = new URL("/space-upload", httpBaseFromWebsocketUrl(options.websocketUrl));
+      url.searchParams.set("token", options.token);
+      url.searchParams.set("name", input.name);
+      if (input.parentPath !== undefined) url.searchParams.set("parentPath", input.parentPath);
+      if (input.parentId !== undefined) url.searchParams.set("parentId", input.parentId);
+      if (input.onConflict !== undefined) url.searchParams.set("onConflict", input.onConflict);
+      if (input.nodeId !== undefined) url.searchParams.set("nodeId", input.nodeId);
+      if (input.expectUpdatedAt !== undefined) {
+        url.searchParams.set("expectUpdatedAt", String(input.expectUpdatedAt));
+      }
+      return url.toString();
+    },
     designSessionUrl: (sessionId) => `${httpBaseFromWebsocketUrl(options.websocketUrl)}/?${new URLSearchParams({ token: options.token })}#${new URLSearchParams({ session: sessionId })}`,
     version: () => request(VERSION_OPERATION_NAME, undefined),
     loadProjects: () =>
       request(LIST_VISIBLE_PROJECTS_OPERATION_NAME, { limit: 100 }),
+    getSidebarState: () => request(GET_SIDEBAR_STATE_OPERATION_NAME, undefined),
+    pinSidebarItem: (body) => request(PIN_SIDEBAR_ITEM_OPERATION_NAME, body),
+    updateSidebarSection: (body) =>
+      request(UPDATE_SIDEBAR_SECTION_OPERATION_NAME, body),
+    createSidebarSection: (body) =>
+      request(CREATE_SIDEBAR_SECTION_OPERATION_NAME, body),
+    deleteSidebarSection: (body) =>
+      request(DELETE_SIDEBAR_SECTION_OPERATION_NAME, body),
+    moveSidebarItem: (body) =>
+      request(MOVE_SIDEBAR_ITEM_OPERATION_NAME, body),
+    setSidebarBlockOrder: (body) =>
+      request(SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME, body),
+    setSidebarSessionOrder: (body) =>
+      request(SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME, body),
+    setSidebarPinnedOrder: (body) =>
+      request(SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME, body),
+    renameProject: (body) => request(RENAME_PROJECT_OPERATION_NAME, body),
     loadSessions: (cursor) =>
       request(LIST_SESSIONS_OPERATION_NAME, {
         name: "main",
@@ -320,6 +374,8 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     listWorkspaceFileTree: (body) => request(LIST_WORKSPACE_FILE_TREE_OPERATION_NAME, body),
     browseWorkspaceDirs: (body) => request(BROWSE_WORKSPACE_DIRS_OPERATION_NAME, body),
     readWorkspaceFile: (body) => request(READ_WORKSPACE_FILE_OPERATION_NAME, body),
+    openExternal: (body) => request(OPEN_EXTERNAL_OPERATION_NAME, body),
+    replyUiRequest: (body) => request(REPLY_UI_REQUEST_OPERATION_NAME, body),
     getWorkspaceEnvironment: (body) => request(GET_WORKSPACE_ENVIRONMENT_OPERATION_NAME, body),
     mutateWorkspaceGit: (body) => request(MUTATE_WORKSPACE_GIT_OPERATION_NAME, body),
     getWorkspaceReviewSummary: (body) => request(GET_WORKSPACE_REVIEW_SUMMARY_OPERATION_NAME, body),
@@ -428,6 +484,8 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     connectorApps: (body) => request(CONNECTOR_APPS_OPERATION_NAME, body),
     readSkillPackageContent: (body) =>
       request(READ_SKILL_PACKAGE_CONTENT_OPERATION_NAME, body),
+    space: (body) => request(SPACE_OPERATION_NAME, body),
+    extension: (body) => request(EXTENSION_OPERATION_NAME, body),
     listCronTasks: (body) => request(LIST_CRON_TASKS_OPERATION_NAME, body ?? {}),
     createCronTask: (body) => request(CREATE_CRON_TASK_OPERATION_NAME, body),
     updateCronTask: (body) => request(UPDATE_CRON_TASK_OPERATION_NAME, body),

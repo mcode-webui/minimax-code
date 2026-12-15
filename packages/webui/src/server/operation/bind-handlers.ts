@@ -25,6 +25,16 @@ import {
   versionOperation,
   listSessionsOperation,
   listVisibleProjectsOperation,
+  getSidebarStateOperation,
+  pinSidebarItemOperation,
+  updateSidebarSectionOperation,
+  createSidebarSectionOperation,
+  deleteSidebarSectionOperation,
+  moveSidebarItemOperation,
+  setSidebarBlockOrderOperation,
+  setSidebarSessionOrderOperation,
+  setSidebarPinnedOrderOperation,
+  renameProjectOperation,
   getSessionTreeOperation,
   createSessionOperation,
   getSessionOperation,
@@ -126,6 +136,8 @@ import {
 } from "./channel.js";
 import { pluginManagementOperation } from "./plugin-management.js";
 import { connectorAppsOperation } from "./connector-apps.js";
+import { spaceOperation } from "./space.js";
+import { extensionOperation } from "./extension.js";
 import {
   getPermissionModeOperation,
   setPermissionModeOperation,
@@ -220,6 +232,96 @@ export const WEBUI_OPERATION_BINDINGS = {
     missing: optionalPolicy(
       "listVisibleProjects",
       "runtime host does not expose project listing",
+    ),
+  }),
+  getSidebarState: bind("sessions")("getSidebarState")("getSidebarState")({
+    operation: getSidebarStateOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "getSidebarState",
+      "runtime host does not expose sidebar state",
+    ),
+  }),
+  pinSidebarItem: bind("sessions")("pinSidebarItem")("pinSidebarItem")({
+    operation: pinSidebarItemOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "pinSidebarItem",
+      "runtime host does not expose sidebar pinning",
+    ),
+  }),
+  updateSidebarSection: bind("sessions")("updateSidebarSection")("updateSidebarSection")({
+    operation: updateSidebarSectionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "updateSidebarSection",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  createSidebarSection: bind("sessions")("createSidebarSection")("createSidebarSection")({
+    operation: createSidebarSectionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "createSidebarSection",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  deleteSidebarSection: bind("sessions")("deleteSidebarSection")("deleteSidebarSection")({
+    operation: deleteSidebarSectionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "deleteSidebarSection",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  moveSidebarItem: bind("sessions")("moveSidebarItem")("moveSidebarItem")({
+    operation: moveSidebarItemOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "moveSidebarItem",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  setSidebarBlockOrder: bind("sessions")("setSidebarBlockOrder")("setSidebarBlockOrder")({
+    operation: setSidebarBlockOrderOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setSidebarBlockOrder",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  setSidebarSessionOrder: bind("sessions")("setSidebarSessionOrder")("setSidebarSessionOrder")({
+    operation: setSidebarSessionOrderOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setSidebarSessionOrder",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  setSidebarPinnedOrder: bind("sessions")("setSidebarPinnedOrder")("setSidebarPinnedOrder")({
+    operation: setSidebarPinnedOrderOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setSidebarPinnedOrder",
+      "runtime host does not expose pinned item ordering",
+    ),
+  }),
+  renameProject: bind("sessions")("renameProject")("renameProject")({
+    operation: renameProjectOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "renameProject",
+      "runtime host does not expose project renaming",
     ),
   }),
   getSessionTree: bind("sessions")("getSessionTree")("getSessionTree")({
@@ -722,6 +824,22 @@ export const WEBUI_OPERATION_BINDINGS = {
     ),
   }),
 
+  // space (资料空间)
+  space: bind("space")("space")("space")({
+    operation: spaceOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy("space", "runtime host does not expose Space"),
+  }),
+
+  // plugin extensions
+  extension: bind("extension")("extension")("extension")({
+    operation: extensionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy("extension", "runtime host does not expose plugin extensions"),
+  }),
+
   // settings
   getPermissionMode: bind("settings")("getPermissionMode")("getPermissionMode")({
     operation: getPermissionModeOperation,
@@ -1067,6 +1185,8 @@ export const DEDICATED_OPERATION_NAMES = [
   // terminal's output. Both return a `{ stream }` envelope rather than a body.
   "watchRemoteControlStatus",
   "watchSshTerminal",
+  "replyUiRequest",
+  "openExternal",
 ] as const;
 
 type AnyBinding = WebuiOperationBinding<

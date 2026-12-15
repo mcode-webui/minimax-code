@@ -60,7 +60,7 @@ export interface PluginDownloadAuthorization {
   readonly expiresAtMs: number;
 }
 
-export type PluginMutationAction = 'install' | 'uninstall' | 'enable' | 'disable';
+export type PluginMutationAction = 'install' | 'uninstall' | 'enable' | 'disable' | 'update';
 
 /** Typed CloudPluginService client. It never calls the Desktop HTTP front door. */
 export class PluginRegistryClient {

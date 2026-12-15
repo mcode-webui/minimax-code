@@ -1,5 +1,6 @@
 import type { McpAuthRequiredError } from '@mavis/mcp';
-import { LOCAL_PLUGIN_MARKETPLACE } from '@mavis/shared';
+import type { PluginId } from '@mavis/shared';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import type {
@@ -16,6 +17,15 @@ import type {
   PluginSystemOptions,
 } from './contracts.js';
 import { PluginSystemError } from './errors.js';
+import {
+  assertInstallablePluginId,
+  installDirectoryName,
+} from './plugin/local/install-directory.js';
+import {
+  copyMarketplacePackage,
+  validateMarketplacePackage,
+} from './plugin/marketplace/package-copy.js';
+import { readImportedPluginPackage } from './plugin/package/package-readers.js';
 import { PluginSystemMetrics } from './metrics.js';
 import { PluginCapabilityGenerationRegistry } from './mcp/generation-registry.js';
 import { PluginMcpRuntime, type PluginMcpRuntimePort } from './mcp/runtime.js';
@@ -26,6 +36,7 @@ import {
   assertPluginSystemPublicationAttached,
   capturePluginSystemTurnCapabilities,
   findLocalPlugin,
+  findLocalPluginById,
   ignoreFailure,
   normalizedPluginName,
   preparePluginSystemTurnCapabilities,
@@ -83,6 +94,7 @@ import {
   withPluginMcpRuntime,
   withPluginSnapshotRevision,
   type PluginCapabilityReservations,
+  type PluginExtensionSnapshot,
   type PluginSnapshot,
 } from './plugin/runtime/snapshot-builder.js';
 import {
@@ -154,6 +166,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     reservations: { skillNames: [], mcpServerNames: [], toolNames: [] },
   });
   private desiredSnapshot = this.snapshot;
+  private readonly extensionPackageListeners = new Set<() => void>();
   private mcpRuntime: PluginMcpRuntimePort;
   private readonly capabilityGenerations: PluginCapabilityGenerationRegistry;
   private readonly metrics: PluginSystemMetrics;
@@ -258,6 +271,29 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     return this.snapshot;
   }
 
+  /** Installed packages whose hooks document declares an extension module. */
+  extensionPackages(): readonly PluginExtensionSnapshot[] {
+    return this.snapshot.extensions;
+  }
+
+  /** Follows installed extension package revisions without polling. */
+  subscribeExtensionPackages(listener: () => void): () => void {
+    this.extensionPackageListeners.add(listener);
+    return () => {
+      this.extensionPackageListeners.delete(listener);
+    };
+  }
+
+  private notifyExtensionPackages(): void {
+    for (const listener of this.extensionPackageListeners) {
+      try {
+        listener();
+      } catch {
+        // A listener failure must not break snapshot publication.
+      }
+    }
+  }
+
   /**
    * The page channel's MCP half, read from whichever runtime currently serves the
    * Agent path.
@@ -284,6 +320,26 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
   }): Promise<unknown> {
     const call = this.mcpRuntime.callPageTool;
     if (!call) throw new Error('Plugin MCP runtime does not serve Mini App pages');
+    return call.call(this.mcpRuntime, input);
+  }
+
+  extensionMcpServers(input: {
+    readonly pluginId?: string;
+    readonly source?: string;
+  }) {
+    return this.mcpRuntime.extensionServers?.(input) ?? [];
+  }
+
+  callExtensionMcpTool(input: {
+    readonly pluginName: string;
+    readonly source?: string;
+    readonly server: string;
+    readonly tool: string;
+    readonly args: Record<string, unknown>;
+    readonly signal?: AbortSignal;
+  }): Promise<unknown> {
+    const call = this.mcpRuntime.callExtensionTool;
+    if (!call) throw new Error('Plugin MCP runtime does not serve plugin extensions');
     return call.call(this.mcpRuntime, input);
   }
 
@@ -530,8 +586,240 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     });
   }
 
+  /**
+   * Replaces an installed marketplace entry with the package its source now
+   * holds. The id, not the name, selects the package; the previous root is
+   * staged aside so a failed replacement restores the working copy.
+   */
+  async updateMarketplaceEntry(input: {
+    readonly id: PluginId;
+    readonly sourceRoot: string;
+  }): Promise<{ readonly id: PluginId; readonly rootPath: string; readonly enabled: boolean }> {
+    await this.initialization.promise;
+    this.assertUsable();
+    return this.runExclusive(async () => {
+      const id = input.id;
+      const currentInputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
+      const current = this.marketplacePreview.buildFromInputs(currentInputs);
+      const target = findLocalPluginById(current, id);
+      if (!target) throw new PluginSystemError('PLUGIN_NOT_FOUND', 'Plugin is not installed');
+      const key = normalizedPluginName(id.name);
+      let plugin: ReadPluginPackage;
+      try {
+        plugin = await readImportedPluginPackage(input.sourceRoot, {
+          dataDir: this.options.dataDir,
+          createPluginData: false,
+        });
+      } catch (error) {
+        throw normalizeLocalInstallError(error);
+      }
+      if (!hasInstallableCapability(plugin)) {
+        throw new PluginSystemError(
+          'PLUGIN_NO_SUPPORTED_CAPABILITY',
+          'Plugin contains no valid Skill, MCP, or Hook capability',
+        );
+      }
+      if (normalizedPluginName(plugin.name) !== key) {
+        throw new PluginSystemError(
+          'PLUGIN_ID_MISMATCH',
+          'marketplace entry name and package manifest name disagree',
+        );
+      }
+      const stagingParent = path.join(this.options.dataDir, 'v2', 'plugin-import');
+      await mkdir(stagingParent, { recursive: true });
+      const staging = await mkdtemp(path.join(stagingParent, 'market-update-'));
+      const packageRoot = path.join(staging, 'package');
+      let accepted: Awaited<ReturnType<typeof this.packageStorage.acceptImportedLocalRoot>> | undefined;
+      let stagedOld: Awaited<ReturnType<typeof this.packageStorage.stageAcceptedLocalRoot>> | undefined;
+      try {
+        const policy = plugin.manifestKind === 'MINIMAX' ? 'minimax-portable' : 'agent-plugin';
+        await validateMarketplacePackage(input.sourceRoot, policy);
+        await copyMarketplacePackage(input.sourceRoot, packageRoot);
+        const priorEnabled = this.options.repository.isLocalPluginEnabled(target.rootPath);
+        stagedOld = await this.packageStorage.stageAcceptedLocalRoot(target.rootPath);
+        accepted = await this.packageStorage.acceptImportedLocalRoot(
+          packageRoot,
+          installDirectoryName(id),
+        );
+        const nextInputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
+        const updatedEntry = nextInputs.localPackages.find(
+          (item) =>
+            normalizedPluginName(item.plugin.name) === key &&
+            path.basename(item.plugin.rootPath) === installDirectoryName(id),
+        );
+        const completion = deferred<void>();
+        const next = this.miniAppPublication.buildPublicationSnapshot(nextInputs, {});
+        await this.miniAppPublication.prepareSnapshotPublication(next, {
+          completion,
+          commit: async () =>
+            this.options.repository.setLocalPluginEnabled(accepted!.rootPath, priorEnabled),
+          rollback: async () => {
+            await accepted?.restore();
+            await stagedOld?.restore();
+          },
+        });
+        await stagedOld.discard();
+        stagedOld = undefined;
+        this.localStateRevision += 1;
+        this.marketplacePreview.invalidate();
+        return {
+          id,
+          rootPath: accepted.rootPath,
+          enabled: priorEnabled,
+          ...(updatedEntry ? { contentDigest: updatedEntry.contentDigest } : {}),
+        };
+      } catch (error) {
+        let restoreFailed = false;
+        try {
+          await accepted?.restore();
+        } catch {
+          restoreFailed = true;
+        }
+        try {
+          await stagedOld?.restore();
+        } catch {
+          restoreFailed = true;
+        }
+        if (restoreFailed && accepted) {
+          await rm(accepted.rootPath, { recursive: true, force: true }).catch(() => undefined);
+        }
+        throw error;
+      } finally {
+        await rm(staging, { recursive: true, force: true });
+      }
+    });
+  }
+
+  /**
+   * Installs one marketplace entry as an owned local Plugin.
+   *
+   * The entry's source directory is read and validated first, then copied into
+   * the import staging area and moved into `<dataDir>/plugins/<name>@<marketplace>`.
+   * A package whose manifest name is already installed is refused: two effective
+   * Plugins cannot share a name, and silently shadowing one would make a later
+   * uninstall ambiguous.
+   */
+  async installMarketplaceEntry(input: {
+    readonly id: PluginId;
+    readonly sourceRoot: string;
+  }): Promise<{ readonly id: PluginId; readonly rootPath: string; readonly enabled: boolean }> {
+    await this.initialization.promise;
+    this.assertUsable();
+    return this.runExclusive(async () => {
+      const id = input.id;
+      assertInstallablePluginId(id);
+      const currentInputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
+      const current = this.marketplacePreview.buildFromInputs(currentInputs);
+      const key = normalizedPluginName(id.name);
+      const official = await this.listOfficialPluginInstallations();
+      if (
+        official.some((item) => item.installed && normalizedPluginName(item.name) === key) ||
+        current.localPlugins.some((item) => normalizedPluginName(item.id.name) === key)
+      ) {
+        throw new PluginSystemError(
+          'PLUGIN_ALREADY_EXISTS',
+          'a Plugin with this name is already installed',
+        );
+      }
+      let plugin: ReadPluginPackage;
+      try {
+        plugin = await readImportedPluginPackage(input.sourceRoot, {
+          dataDir: this.options.dataDir,
+          createPluginData: false,
+        });
+      } catch (error) {
+        throw normalizeLocalInstallError(error);
+      }
+      if (!hasInstallableCapability(plugin)) {
+        throw new PluginSystemError(
+          'PLUGIN_NO_SUPPORTED_CAPABILITY',
+          'Plugin contains no valid Skill, MCP, or Hook capability',
+        );
+      }
+      if (normalizedPluginName(plugin.name) !== key) {
+        throw new PluginSystemError(
+          'PLUGIN_ID_MISMATCH',
+          'marketplace entry name and package manifest name disagree',
+        );
+      }
+      const stagingParent = path.join(this.options.dataDir, 'v2', 'plugin-import');
+      await mkdir(stagingParent, { recursive: true });
+      const staging = await mkdtemp(path.join(stagingParent, 'market-install-'));
+      const packageRoot = path.join(staging, 'package');
+      try {
+        const policy = plugin.manifestKind === 'MINIMAX' ? 'minimax-portable' : 'agent-plugin';
+        await validateMarketplacePackage(input.sourceRoot, policy);
+        await copyMarketplacePackage(input.sourceRoot, packageRoot);
+        const accepted = await this.packageStorage.acceptImportedLocalRoot(
+          packageRoot,
+          installDirectoryName(id),
+        );
+        try {
+          const nextInputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
+          const installedEntry = nextInputs.localPackages.find(
+            (item) =>
+              normalizedPluginName(item.plugin.name) === key &&
+              path.basename(item.plugin.rootPath) === installDirectoryName(id),
+          );
+          const installed = installedEntry?.plugin;
+          if (!installed) {
+            throw new PluginSystemError('PLUGIN_INSTALL_INVALID', 'installed Plugin is not readable');
+          }
+          const completion = deferred<void>();
+          const next = this.miniAppPublication.buildPublicationSnapshot(nextInputs, {});
+          await this.miniAppPublication.prepareSnapshotPublication(next, {
+            completion,
+            commit: async () =>
+              this.options.repository.setLocalPluginEnabled(accepted.rootPath, true),
+            rollback: accepted.restore,
+          });
+          this.localStateRevision += 1;
+          this.marketplacePreview.invalidate();
+          return {
+            id,
+            rootPath: accepted.rootPath,
+            enabled: true,
+            ...(installedEntry ? { contentDigest: installedEntry.contentDigest } : {}),
+          };
+        } catch (error) {
+          try {
+            await accepted.restore();
+          } catch {
+            // The restore itself failed: remove the unpublished target rather
+            // than leaving a half-accepted Plugin for the next scan.
+            await rm(accepted.rootPath, { recursive: true, force: true }).catch(() => undefined);
+          }
+          throw error;
+        }
+      } finally {
+        await rm(staging, { recursive: true, force: true });
+      }
+    });
+  }
+
   async setLocalPluginEnabled(
     pluginName: string,
+    enabled: boolean,
+  ): Promise<LocalPluginMutationResult> {
+    return this.setLocalPluginEnabledMatching(
+      (discovered) => findLocalPlugin(discovered, pluginName),
+      enabled,
+    );
+  }
+
+  /** Enables/disables the local Plugin a PluginId addresses, never a same-named copy. */
+  async setLocalPluginEnabledById(
+    id: PluginId,
+    enabled: boolean,
+  ): Promise<LocalPluginMutationResult> {
+    return this.setLocalPluginEnabledMatching(
+      (discovered) => findLocalPluginById(discovered, id),
+      enabled,
+    );
+  }
+
+  private async setLocalPluginEnabledMatching(
+    match: (discovered: PluginSnapshot) => ReturnType<typeof findLocalPlugin>,
     enabled: boolean,
   ): Promise<LocalPluginMutationResult> {
     await this.initialization.promise;
@@ -539,7 +827,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     return this.runExclusive(async () => {
       const inputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
       const discovered = this.marketplacePreview.buildFromInputs(inputs);
-      const target = findLocalPlugin(discovered, pluginName);
+      const target = match(discovered);
       if (!target) {
         throw new PluginSystemError('PLUGIN_NOT_FOUND', 'local Plugin is not installed');
       }
@@ -562,12 +850,40 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
   }
 
   async uninstallLocalPlugin(pluginName: string): Promise<LocalPluginMutationResult> {
+    return this.uninstallLocalPluginMatching((discovered) =>
+      findLocalPlugin(discovered, pluginName),
+    );
+  }
+
+  /**
+   * Uninstalls the local Plugin a PluginId addresses.
+   *
+   * A user-added marketplace can hold a Plugin of the same name as a LOCAL
+   * one, so the id — not the name — selects the package. Missing means missing;
+   * it never falls back to another marketplace's copy.
+   */
+  async uninstallLocalPluginById(id: PluginId): Promise<LocalPluginMutationResult> {
+    return this.uninstallLocalPluginMatching((discovered) =>
+      findLocalPluginById(discovered, id),
+    );
+  }
+
+  /** Whether the local Plugin a PluginId addresses is installed. */
+  async hasLocalPlugin(id: PluginId): Promise<boolean> {
+    await this.initialization.promise;
+    const inputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
+    return findLocalPluginById(this.marketplacePreview.buildFromInputs(inputs), id) !== undefined;
+  }
+
+  private async uninstallLocalPluginMatching(
+    match: (discovered: PluginSnapshot) => ReturnType<typeof findLocalPlugin>,
+  ): Promise<LocalPluginMutationResult> {
     await this.initialization.promise;
     this.assertUsable();
     return this.runExclusive(async () => {
       const inputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
       const discovered = this.marketplacePreview.buildFromInputs(inputs);
-      const target = findLocalPlugin(discovered, pluginName);
+      const target = match(discovered);
       if (!target) return { installExists: false, enabled: false };
       const rootPath = target.rootPath;
       const priorEnabled = this.options.repository.isLocalPluginEnabled(rootPath);
@@ -592,8 +908,8 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
         finalize: async () => {
           await staged?.discard();
           await this.options.mcpCredentials?.deleteLocalPlugin({
-            name: target.name,
-            marketplace: LOCAL_PLUGIN_MARKETPLACE,
+            name: target.id.name,
+            marketplace: target.id.marketplace,
           });
         },
       });
@@ -1074,6 +1390,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     if (inventory) nextRuntime.importInventory?.(inventory);
     this.mcpRuntime = nextRuntime;
     this.snapshot = next;
+    this.notifyExtensionPackages();
     this.desiredSnapshot = next;
     this.capabilityGenerations.replace(next.revision, nextRuntime);
     this.metrics.snapshot(next);
@@ -1179,6 +1496,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
         adoptOwnerFailure: (snapshot) => {
           const adopted = this.adoptPublishedSnapshot(snapshot, this.snapshot);
           this.snapshot = adopted;
+          this.notifyExtensionPackages();
           this.desiredSnapshot = adopted;
           this.capabilityGenerations.replaceRevision(adopted.revision);
         },
@@ -1203,6 +1521,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     this.mcpRuntime = preparedRuntime;
     const published = this.adoptPublishedSnapshot(prepared.snapshot);
     this.snapshot = published;
+    this.notifyExtensionPackages();
     this.desiredSnapshot = published;
     this.capabilityGenerations.replace(
       published.revision,
@@ -1237,6 +1556,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     if (reservations) this.snapshotReservations.set(published, reservations);
     const adopted = this.adoptPublishedSnapshot(published, prepared.snapshot);
     this.snapshot = adopted;
+    this.notifyExtensionPackages();
     this.desiredSnapshot = adopted;
     this.capabilityGenerations.replaceRevision(adopted.revision);
     pending.completion?.resolve();
@@ -1292,4 +1612,24 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
   assertUsable(): void {
     if (this.disposed) throw new PluginSystemError('DISPOSED', 'PluginSystem is disposed');
   }
+}
+
+function hasInstallableCapability(plugin: ReadPluginPackage): boolean {
+  return (
+    plugin.apps.length > 0 ||
+    plugin.skills.length > 0 ||
+    plugin.mcpServers.length > 0 ||
+    (plugin.hooks?.length ?? 0) > 0 ||
+    (plugin.agents?.length ?? 0) > 0 ||
+    Boolean(plugin.miniapp)
+  );
+}
+
+function normalizeLocalInstallError(error: unknown): unknown {
+  if (error instanceof PluginSystemError) return error;
+  const code =
+    error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
+      ? (error as { code: string }).code
+      : undefined;
+  return code ? new PluginSystemError(code, 'Plugin package could not be read') : error;
 }

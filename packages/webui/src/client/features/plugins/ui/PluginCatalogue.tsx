@@ -4,13 +4,20 @@ import { InstalledPluginSource } from "@mavis/protocol/local";
 import {
   useWebuiPluginWorkflows,
   useWebuiPluginWorkflowsState,
+  useWebuiSettingsWorkflowsState,
 } from "../../../bindings/use-query-state.js";
 import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
 import { WebuiDropdown } from "../../../ui/Dropdown.js";
 import { WebuiMenuItem } from "../../../ui/menu-item.js";
 import {
+  WebuiIconContextPin,
+  WebuiIconSession,
+} from "../../../shell/icons.js";
+import {
   readWebuiPluginRow as read,
   readWebuiAgentModel,
+  readWebuiAgentPinEntry,
+  type WebuiAgentPinEntry,
   type WebuiPluginRow as Row,
 } from "../contracts/plugin-rows.js";
 import { PluginImportDialog } from "./PluginImportDialog.js";
@@ -27,6 +34,14 @@ import {
 } from "../../miniapp/bindings/use-miniapp-permissions.public.js";
 import type { WebuiSkillDetailHeader } from "./SkillDetailDialog.js";
 import { PluginItemDialog } from "./PluginItemDialog.js";
+import { PluginWishDialog } from "./PluginWishDialog.js";
+import { PluginRecommendationSettingsDialog } from "./PluginRecommendationSettingsDialog.js";
+import {
+  PluginMarketplaceSourcesDialog,
+  readWebuiPluginMarketplaceSources,
+  type WebuiPluginMarketplaceAddInput,
+  type WebuiPluginMarketplaceSource,
+} from "./PluginMarketplaceSourcesDialog.js";
 import {
   projectWebuiPluginCatalogue,
   type WebuiPluginCatalogueRow,
@@ -49,11 +64,21 @@ import { MiniAppAppsList } from "../../miniapp/ui/MiniAppAppsList.public.js";
 import { WebuiConnectorAppsPage } from "../../connectors/ui/ConnectorAppsPage.public.js";
 import { WebuiConnectorAppDetailDialog } from "../../connectors/ui/ConnectorAppDetailDialog.public.js";
 import { WebuiConnectorWriteHost } from "../../connectors/ui/ConnectorWriteHost.public.js";
+import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
+import { webuiPluginFailureTextFrom } from "../../../projection/common/plugin-failure-text.js";
+import { webuiPluginPublishUrl } from "../projection/marketplace-links.js";
+import {
+  describeMarketplaceRemoveFailure,
+  readWebuiMarketplaceEntries,
+  type WebuiMarketplaceEntry,
+} from "../projection/marketplace-sources.js";
+import { useWebuiMcpAuthController } from "../bindings/use-mcp-auth.js";
+import { McpAuthDialog } from "./McpAuthDialog.public.js";
 import { useWebuiMiniAppCatalogueSummary } from "../../miniapp/bindings/use-miniapp-catalogue.public.js";
 import {
   FeedbackBusy,
 } from "../../../ui/feedback.js";
-import { useWebuiToastError } from "../../../ui/toast.js";
+import { useWebuiToast, useWebuiToastError } from "../../../ui/toast.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
 import { WebuiPage } from "../../../ui/page.js";
 import { WebuiSegmentedControl } from "../../../ui/segmented-control.js";
@@ -134,6 +159,9 @@ export function PluginCatalogue({
   selectedSessionId,
   onStartConversation,
   onOpenSettingsPage,
+  pinnedAgentNames,
+  canPinAgents = false,
+  onToggleAgentPin,
 }: {
   readonly initialArea?: Area;
   readonly onChatWithAgent?: (name: string) => Promise<void>;
@@ -149,11 +177,29 @@ export function PluginCatalogue({
   readonly onStartConversation?: (prompt: string) => Promise<void>;
   /** Open one Host settings page, as a package's post-install action names it. */
   readonly onOpenSettingsPage?: (page: string) => void;
+  /** Names (id or runtime name) of Agents currently pinned in the sidebar. */
+  readonly pinnedAgentNames?: ReadonlySet<string>;
+  /** Whether the runtime sidebar exposes Agent pinning. */
+  readonly canPinAgents?: boolean;
+  readonly onToggleAgentPin?: (agent: WebuiAgentPinEntry) => void;
 }): ReactElement {
   const [area, setArea] = useState<Area>(initialArea);
   const [view, setView] = useState<"market" | "personal">("market");
   const [managementOpen, setManagementOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [sources, setSources] = useState<readonly WebuiPluginMarketplaceSource[]>([]);
+  const [sourcesBusy, setSourcesBusy] = useState(false);
+  const [sourcesError, setSourcesError] = useState("");
+  const [browsing, setBrowsing] = useState<
+    | {
+        readonly name: string;
+        readonly rows: readonly WebuiMarketplaceEntry[];
+        readonly loading: boolean;
+        readonly error?: string;
+      }
+    | undefined
+  >();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const pluginPageRef = useRef<HTMLElement>(null);
@@ -196,6 +242,8 @@ export function PluginCatalogue({
   const [skillLoading, setSkillLoading] = useState(false);
   const [skillDownloading, setSkillDownloading] = useState(false);
   const [skillDownloadError, setSkillDownloadError] = useState("");
+  const [pluginWishDialog, setPluginWishDialog] = useState(false);
+  const [recommendationDialog, setRecommendationDialog] = useState(false);
 
   const attachItemDialog = (): number => {
     dialogAttachmentRef.current += 1;
@@ -221,7 +269,16 @@ export function PluginCatalogue({
   // the snapshot; only detail/preview attachment identities stay local so a
   // late answer cannot populate a replacement dialog.
   const workflows = useWebuiPluginWorkflows();
+  const toast = useWebuiToast();
+  const mcpAuth = useWebuiMcpAuthController({
+    onAuthorized: (target) => {
+      toast.success("MCP 授权已完成");
+      void workflows?.reload();
+    },
+  });
   const snapshot = useWebuiPluginWorkflowsState();
+  const settingsState = useWebuiSettingsWorkflowsState();
+  const publishPluginUrl = webuiPluginPublishUrl(settingsState.runtimeVersion.value?.region);
   const miniAppCatalogue = useWebuiMiniAppCatalogueSummary();
   const miniAppWorkflows = useWebuiMiniAppPermissionCommands();
   const permissionSlice = useWebuiMiniAppPermissionSlice(detail?.miniapp?.pluginId);
@@ -613,6 +670,147 @@ export function PluginCatalogue({
       return mutate(intent);
     return undefined;
   };
+  const sourcesFailure = (cause: unknown): string => webuiPluginFailureTextFrom(cause);
+  const loadSources = async (): Promise<void> => {
+    if (!workflows) {
+      setSourcesError("Plugin management is not connected to the runtime");
+      return;
+    }
+    setSourcesBusy(true);
+    setSourcesError("");
+    try {
+      setSources(readWebuiPluginMarketplaceSources(await workflows.listPluginMarketplaces()));
+    } catch (cause) {
+      setSourcesError(sourcesFailure(cause));
+    } finally {
+      setSourcesBusy(false);
+    }
+  };
+  const openSources = (): void => {
+    setCreateMenuOpen(false);
+    setSourcesOpen(true);
+    void loadSources();
+  };
+  const changeSources = async (operation: () => Promise<unknown>): Promise<boolean> => {
+    setSourcesBusy(true);
+    setSourcesError("");
+    try {
+      await operation();
+      await loadSources();
+      return true;
+    } catch (cause) {
+      setSourcesError(sourcesFailure(cause));
+      return false;
+    } finally {
+      setSourcesBusy(false);
+    }
+  };
+  const addSource = (input: WebuiPluginMarketplaceAddInput): Promise<boolean> =>
+    changeSources(() => workflows?.addPluginMarketplace(input) ?? Promise.resolve());
+  const refreshSources = (name?: string): Promise<void> =>
+    changeSources(() =>
+      workflows?.refreshPluginMarketplaces(name ? { marketplaceName: name } : {}) ??
+      Promise.resolve(),
+    ).then(() => undefined);
+  const removeSource = async (name: string): Promise<void> => {
+    setSourcesBusy(true);
+    setSourcesError("");
+    try {
+      const result = await workflows?.removePluginMarketplace({
+        marketplaceName: name,
+      });
+      await loadSources();
+      const failure = describeMarketplaceRemoveFailure(
+        (result as Parameters<typeof describeMarketplaceRemoveFailure>[0]) ?? undefined,
+      );
+      if (failure) setSourcesError(failure);
+    } catch (cause) {
+      setSourcesError(sourcesFailure(cause));
+    } finally {
+      setSourcesBusy(false);
+    }
+  };
+  const browseSource = async (name: string): Promise<void> => {
+    setBrowsing({ name, rows: [], loading: true });
+    setSourcesError("");
+    try {
+      const rows: WebuiMarketplaceEntry[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 20; page += 1) {
+        const result = await workflows?.listMarketplacePlugins({
+          marketplace: name,
+          limit: 100,
+          ...(cursor ? { cursor } : {}),
+        });
+        rows.push(...readWebuiMarketplaceEntries(result));
+        const answer = (result ?? {}) as {
+          readonly hasMore?: unknown;
+          readonly nextCursor?: unknown;
+        };
+        const next = typeof answer.nextCursor === "string" ? answer.nextCursor : undefined;
+        if (answer.hasMore !== true || !next || next === cursor) break;
+        cursor = next;
+      }
+      setBrowsing({ name, rows, loading: false });
+    } catch (cause) {
+      setBrowsing({
+        name,
+        rows: [],
+        loading: false,
+        error: sourcesFailure(cause),
+      });
+    }
+  };
+  const updateEntry = async (name: string): Promise<void> => {
+    if (!browsing) return;
+    const marketplace = browsing.name;
+    setBrowsing({ ...browsing, loading: true });
+    try {
+      await workflows?.updatePlugin({ pluginName: name, marketplace });
+      await loadSources();
+      await browseSource(marketplace);
+    } catch (cause) {
+      setBrowsing({
+        ...browsing,
+        loading: false,
+        error: sourcesFailure(cause),
+      });
+    }
+  };
+  const installEntry = async (name: string): Promise<void> => {
+    if (!browsing) return;
+    const marketplace = browsing.name;
+    setBrowsing({ ...browsing, loading: true });
+    try {
+      await workflows?.installPlugin({ pluginName: name, marketplace });
+      await loadSources();
+      await browseSource(marketplace);
+    } catch (cause) {
+      setBrowsing({
+        ...browsing,
+        loading: false,
+        error: sourcesFailure(cause),
+      });
+    }
+  };
+  const setSourceAutoUpdate = (name: string, autoUpdate: boolean): Promise<void> =>
+    changeSources(() =>
+      workflows?.setPluginMarketplaceAutoUpdate({ marketplaceName: name, autoUpdate }) ??
+      Promise.resolve(),
+    ).then(() => undefined);
+  const refreshPlugins = (): void => {
+    setCreateMenuOpen(false);
+    void workflows?.refreshPlugins().catch((cause: unknown) => {
+      setLocalError(sourcesFailure(cause));
+    });
+  };
+  const authRows =
+    managementOpen && area === "mcp"
+      ? listing.rows.filter((row) => {
+          const auth = describeWebuiMcpAuth(row);
+          return auth?.needsAttention === true || auth?.state === "failed";
+        })
+      : [];
   const nameOf = (item: Row) =>
     read(
       item,
@@ -798,6 +996,32 @@ export function PluginCatalogue({
                 >
                   从 Git 仓库导入插件
                 </WebuiMenuItem>
+                <WebuiMenuItem
+                  onClick={() => {
+                    setCreateMenuOpen(false);
+                    setPluginWishDialog(true);
+                  }}
+                >
+                  许愿新插件
+                </WebuiMenuItem>
+                <WebuiMenuItem
+                  onClick={() => {
+                    setCreateMenuOpen(false);
+                    window.open(publishPluginUrl, "_blank", "noopener,noreferrer");
+                  }}
+                >
+                  发布插件（浏览器打开）
+                </WebuiMenuItem>
+                <WebuiMenuItem
+                  onClick={() => {
+                    setCreateMenuOpen(false);
+                    setRecommendationDialog(true);
+                  }}
+                >
+                  插件推荐设置
+                </WebuiMenuItem>
+                <WebuiMenuItem onClick={openSources}>管理插件市场源</WebuiMenuItem>
+                <WebuiMenuItem onClick={refreshPlugins}>刷新插件列表</WebuiMenuItem>
                 <WebuiMenuItem onClick={() => openCreate("skills")}>
                   录入技能
                 </WebuiMenuItem>
@@ -896,26 +1120,80 @@ export function PluginCatalogue({
         <div className="webui-agent-editor">
           <div className="webui-agent-list">
             <div className="webui-agent-list-heading">全部 Agent</div>
-            {filtered.map((item) => (
-              <WebuiButton
-                variant="selectable-row"
-                size="row"
-                className="webui-agent-list-item w-full gap-2.5 overflow-hidden"
-                key={nameOf(item)}
-                aria-pressed={activeAgent !== undefined && nameOf(activeAgent) === nameOf(item)}
-                onClick={() => {
-                  attachItemDialog();
-                  setEditing(item);
-                  setSelectedAgent(item);
-                  setDialog("agent");
-                }}
-              >
-                <WebuiAgentAvatar agent={item} size="small" />
-                <span>
-                  {read(item, "displayName", "display_name") || nameOf(item)}
-                </span>
-              </WebuiButton>
-            ))}
+            {filtered.map((item) => {
+              const name = nameOf(item);
+              const displayName =
+                read(item, "displayName", "display_name") || name;
+              const pinEntry = readWebuiAgentPinEntry(item);
+              const pinned = Boolean(
+                pinnedAgentNames?.has(name) ||
+                  (pinEntry && pinnedAgentNames?.has(pinEntry.id)),
+              );
+              return (
+                <div
+                  className="webui-agent-list-row group relative"
+                  key={name}
+                  data-webui-agent-row={name}
+                >
+                  <WebuiButton
+                    variant="selectable-row"
+                    size="row"
+                    className="webui-agent-list-item w-full gap-2.5 overflow-hidden"
+                    aria-pressed={
+                      activeAgent !== undefined &&
+                      nameOf(activeAgent) === name
+                    }
+                    onClick={() => {
+                      attachItemDialog();
+                      setEditing(item);
+                      setSelectedAgent(item);
+                      setDialog("agent");
+                    }}
+                  >
+                    <WebuiAgentAvatar agent={item} size="small" />
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {displayName}
+                    </span>
+                  </WebuiButton>
+                  {onChatWithAgent ||
+                  (canPinAgents && onToggleAgentPin && pinEntry) ? (
+                    <div className="webui-agent-row-actions">
+                      {onChatWithAgent ? (
+                        <WebuiIconButton
+                          tone="bare"
+                          size="micro"
+                          label="对话"
+                          title="对话"
+                          data-webui-agent-chat={name}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void chatWithAgent(item);
+                          }}
+                        >
+                          <WebuiIconSession />
+                        </WebuiIconButton>
+                      ) : null}
+                      {canPinAgents && onToggleAgentPin && pinEntry ? (
+                        <WebuiIconButton
+                          tone="bare"
+                          size="micro"
+                          label={pinned ? "取消置顶" : "置顶"}
+                          title={pinned ? "取消置顶" : "置顶"}
+                          aria-pressed={pinned}
+                          data-webui-agent-pin={name}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onToggleAgentPin(pinEntry);
+                          }}
+                        >
+                          <WebuiIconContextPin pinned={pinned} />
+                        </WebuiIconButton>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
             <WebuiButton
               variant="quiet-secondary"
               size="row"
@@ -1042,15 +1320,48 @@ export function PluginCatalogue({
           query={query}
         />
       ) : (
-        <PluginManagementList
-          area={area}
-          rows={catalogueView.rows}
-          loading={listing.loading}
-          onMutate={(intent) => mutate(intent)}
-          onConfirmMutation={confirmMutation}
-          onPrepareMcp={prepareMcp}
-          onOpenDetail={openRowDetail}
-        />
+        <>
+          {authRows.length > 0 ? (
+            <section className="webui-plugin-mcp-auth" aria-label="需要授权的 MCP 服务">
+              <h2>需要授权</h2>
+              <p>以下 MCP 服务要求先完成授权，授权后工具才能使用。</p>
+              <ul>
+                {authRows.map((row) => {
+                  const auth = describeWebuiMcpAuth(row);
+                  const name = nameOf(row);
+                  return (
+                    <li key={name}>
+                      <span>{name}</span>
+                      <span className="webui-plugin-mcp-auth-state">{auth?.label}</span>
+                      <WebuiButton
+                        variant="secondary"
+                        size="compact"
+                        loading={mcpAuth.state.phase !== "idle"}
+                        onClick={() => {
+                          mcpAuth.controller?.authorize(
+                            { kind: "user", serverName: name },
+                            selectedSessionId,
+                          );
+                        }}
+                      >
+                        {auth?.state === "failed" ? "重试授权" : "授权"}
+                      </WebuiButton>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+          <PluginManagementList
+            area={area}
+            rows={catalogueView.rows}
+            loading={listing.loading}
+            onMutate={(intent) => mutate(intent)}
+            onConfirmMutation={confirmMutation}
+            onPrepareMcp={prepareMcp}
+            onOpenDetail={openRowDetail}
+          />
+        </>
       )}
       <PluginItemDialog
           open={dialog !== null}
@@ -1236,6 +1547,21 @@ export function PluginCatalogue({
             }
           : {})}
       />
+      <PluginRecommendationSettingsDialog
+        open={recommendationDialog}
+        onClose={() => setRecommendationDialog(false)}
+        onLoad={() => workflows?.getPluginRecommendationSettings() ?? Promise.resolve({})}
+        onSave={(input) =>
+          workflows?.setPluginRecommendationSettings(input) ?? Promise.resolve({})
+        }
+      />
+      <PluginWishDialog
+        open={pluginWishDialog}
+        onClose={() => setPluginWishDialog(false)}
+        onSubmit={async (description) => {
+          await workflows?.submitPluginWish({ description });
+        }}
+      />
       <PluginImportDialog
           open={pluginImportDialog}
           url={pluginUrl}
@@ -1251,6 +1577,38 @@ export function PluginCatalogue({
           onImport={importPlugin}
           onClose={detachPluginImportDialog}
         />
+      <McpAuthDialog
+        state={mcpAuth.state}
+        onConfirm={() => mcpAuth.controller?.confirm()}
+        onCancel={() => {
+          void mcpAuth.controller?.cancel();
+        }}
+        onComplete={(callbackUrl) => {
+          void mcpAuth.controller?.complete(callbackUrl);
+        }}
+        onRetry={() => mcpAuth.controller?.retry()}
+      />
+      <PluginMarketplaceSourcesDialog
+        open={sourcesOpen}
+        sources={sources}
+        busy={sourcesBusy}
+        error={sourcesError}
+        onAdd={addSource}
+        onRefresh={refreshSources}
+        onRemove={removeSource}
+        onSetAutoUpdate={setSourceAutoUpdate}
+        onBrowse={(name) => {
+          void browseSource(name);
+        }}
+        browsing={browsing}
+        onCloseBrowse={() => setBrowsing(undefined)}
+        onInstallEntry={installEntry}
+        onUpdateEntry={updateEntry}
+        onClose={() => {
+          setBrowsing(undefined);
+          setSourcesOpen(false);
+        }}
+      />
       </PluginPageLayout>
     </WebuiPage>
   );

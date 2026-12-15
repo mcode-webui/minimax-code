@@ -35,13 +35,15 @@ export type WebuiShellSurface =
    * IM binding are not session-scoped, so the rail stays live beside them and a rail click is the
    * way back.
    */
-  | { readonly kind: "remote" };
+  | { readonly kind: "remote" }
+  | { readonly kind: "space" };
 
 export type WebuiShellSurfaceCommand =
   | { readonly type: "open-plugin-management"; readonly area: WebuiPluginManagementArea }
   | { readonly type: "close-plugin-management" }
   | { readonly type: "open-scheduling" }
   | { readonly type: "open-remote" }
+  | { readonly type: "open-space" }
   | { readonly type: "show-conversation" };
 
 export const initialWebuiShellSurface: WebuiShellSurface = { kind: "conversation" };
@@ -62,6 +64,8 @@ export function reduceWebuiShellSurface(
       return state.kind === "scheduling" ? state : { kind: "scheduling" };
     case "open-remote":
       return state.kind === "remote" ? state : { kind: "remote" };
+    case "open-space":
+      return state.kind === "space" ? state : { kind: "space" };
     case "close-plugin-management":
     case "show-conversation":
       // Both collapse to the conversation: closing from the page's × and
@@ -79,6 +83,11 @@ export function isSchedulingSurface(surface: WebuiShellSurface): boolean {
 /** Whether the 远程 page is the surface the main column shows. */
 export function isRemoteSurface(surface: WebuiShellSurface): boolean {
   return surface.kind === "remote";
+}
+
+/** Whether the 资料空间 page is the surface the main column shows. */
+export function isSpaceSurface(surface: WebuiShellSurface): boolean {
+  return surface.kind === "space";
 }
 
 export function isPluginManagementSurface(surface: WebuiShellSurface): boolean {

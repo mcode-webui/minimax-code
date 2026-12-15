@@ -149,6 +149,88 @@ export const PluginCapabilityType = {
 export type PluginCapabilityType =
   (typeof PluginCapabilityType)[keyof typeof PluginCapabilityType];
 
+export const PluginMarketplaceSourceKind = {
+  OFFICIAL: 1,
+  LOCAL: 2,
+  GIT: 3,
+  DIRECTORY: 4,
+} as const;
+
+export type PluginMarketplaceSourceKind =
+  (typeof PluginMarketplaceSourceKind)[keyof typeof PluginMarketplaceSourceKind];
+
+export interface PluginMarketplaceSource {
+  kind: PluginMarketplaceSourceKind;
+  /** Git sources only. */
+  url?: string;
+  ref?: string;
+  sparsePaths?: string[];
+  /** Directory sources only. */
+  path?: string;
+}
+
+export interface PluginMarketplaceInfo {
+  name: string;
+  displayName?: string;
+  description?: string;
+  source: PluginMarketplaceSource;
+  builtIn: boolean;
+  autoUpdate: boolean;
+  pluginCount?: number;
+  installedPlugins: string[];
+  lastSyncedAtMs?: number;
+  lastErrorCode?: string;
+}
+
+export interface ListPluginMarketplacesInput {}
+
+export interface ListPluginMarketplacesResult {
+  marketplaces: PluginMarketplaceInfo[];
+}
+
+export interface AddPluginMarketplaceInput {
+  source: string;
+  ref?: string;
+  sparsePaths?: string[];
+}
+
+export interface AddPluginMarketplaceResult {
+  marketplace: PluginMarketplaceInfo;
+  alreadyAdded: boolean;
+}
+
+export interface RefreshPluginMarketplacesInput {
+  marketplaceName?: string;
+}
+
+export interface RefreshPluginMarketplacesResult {
+  marketplaces: PluginMarketplaceInfo[];
+}
+
+export interface SetPluginMarketplaceAutoUpdateInput {
+  marketplaceName: string;
+  autoUpdate: boolean;
+}
+
+export interface SetPluginMarketplaceAutoUpdateResult {
+  marketplace: PluginMarketplaceInfo;
+}
+
+export interface RemovePluginMarketplaceInput {
+  marketplaceName: string;
+}
+
+export interface RemovedMarketplacePluginFailure {
+  pluginId: string;
+  errorCode: string;
+}
+
+export interface RemovePluginMarketplaceResult {
+  removed: boolean;
+  uninstalledPlugins: string[];
+  failedPlugins: RemovedMarketplacePluginFailure[];
+}
+
 export const SkillScope = {
   AGENT: 1,
   GLOBAL: 2,
@@ -1477,6 +1559,8 @@ export interface InstalledPluginSummary {
   marketplace?: string;
   nameOwner?: string;
   unavailableReason?: string;
+  updateAvailable?: boolean;
+  hasLocalChanges?: boolean;
 }
 
 export interface ListMarketplacePluginsInput {
@@ -1487,6 +1571,7 @@ export interface ListMarketplacePluginsInput {
   skillCursor?: string;
   skillLimit?: number;
   source?: InstalledPluginSource;
+  marketplace?: string;
   skillSourceType?: SkillSourceType;
   skillSortType?: SkillSortType;
 }
@@ -1548,6 +1633,7 @@ export interface ListEnabledPluginsResult {
 export interface MutatePluginInput {
   pluginName: string;
   source?: InstalledPluginSource;
+  marketplace?: string;
 }
 
 export interface MutatePluginResult {
@@ -2080,6 +2166,94 @@ export interface ListLocalMcpServersInput {
 
 export interface ListLocalMcpServersResult {
   servers: LocalMcpServerSummary[];
+}
+
+export type McpAuthTarget =
+  | { kind: "user"; serverName: string }
+  | {
+      kind: "project";
+      serverName: string;
+      sessionId: string;
+      workspaceRoot: string;
+    }
+  | {
+      kind: "plugin";
+      serverName: string;
+      pluginName: string;
+      pluginMarketplace: string;
+      pluginSource: string;
+    };
+
+export interface McpAuthStateView {
+  target: McpAuthTarget;
+  authState:
+    | "unknown"
+    | "not_required"
+    | "static"
+    | "needs_auth"
+    | "authorizing"
+    | "authorized"
+    | "needs_reauth"
+    | "failed";
+  reason?: string;
+  missingScopes?: string[];
+  expiresAt?: number;
+  serverOrigin?: string;
+  issuer?: string;
+  attemptId?: string;
+  lastAttemptId?: string;
+  lastAttemptOutcome?: "authorized" | "failed" | "cancelled" | "expired";
+  lastAttemptErrorCode?: string;
+}
+
+export interface ListMcpAuthStatesInput {
+  sessionId?: string;
+  workspaceRoot?: string;
+}
+
+export interface ListMcpAuthStatesResult {
+  states: McpAuthStateView[];
+}
+
+export interface StartMcpAuthInput {
+  target: McpAuthTarget;
+  force?: boolean;
+}
+
+export type StartMcpAuthResult =
+  | {
+      status: "pending";
+      attemptId: string;
+      authUrl: string;
+      requiresConfirmation: boolean;
+      confirmation?: {
+        sourceLabel: string;
+        serverOrigin: string;
+        issuer: string;
+        clientId: string;
+        authorizationHost?: string;
+      };
+    }
+  | { status: "already_authorized" }
+  | { status: "unsupported"; errorCode: string }
+  | { status: "failed"; errorCode: string };
+
+export interface CompleteMcpAuthInput {
+  attemptId: string;
+  callbackUrl: string;
+}
+
+export interface CompleteMcpAuthResult {
+  state: McpAuthStateView;
+  errorCode?: string;
+}
+
+export interface CancelMcpAuthInput {
+  attemptId: string;
+}
+
+export interface CancelMcpAuthResult {
+  cancelled: boolean;
 }
 
 export interface SessionActivityItem {

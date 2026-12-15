@@ -1,7 +1,7 @@
-# Plugin action inventory — the 33 actions behind the plugin port
+# Plugin action inventory — the 50 actions behind the plugin port
 
-The `plugins` business is sized by its **actions**, not by its port member count: the port declares three
-members, of which `pluginManagement` stands in front of 33 union values. This file is the authority
+The `plugins` business is sized by its **actions**, not by its port member count: the port declares four
+members, of which `pluginManagement` stands in front of 50 union values. This file is the authority
 for that population — `test/unit/plugin-action-inventory.test.ts` reads it and compares the action
 names as a set against the code carriers, so a name added or changed in one carrier without this file
 fails the suite.
@@ -14,22 +14,24 @@ fails the suite.
 | unit | one union value = one action |
 | method | read the union's members; cross-check the other carriers of the same set |
 
-Four carriers hold the same 33 names, and the suite compares all of them against this list: the
+Four carriers hold the same 50 names, and the suite compares all of them against this list: the
 shared union, the server's accepted-action set (`server/operation/plugin-management.ts`), the server's
 input-shape map (`INPUT_SHAPES` in the same file), and the typed adapter
 (`client/features/plugins/contracts/plugin-actions.ts`).
 
 **The port's member count is a different unit and is not the size of this business.** `plugin-port.ts`
-declares `pluginManagement?`, `listSkills?` and `readSkillPackageContent?`: three members, 33 actions.
+declares `pluginManagement?`, `connectorApps?`, `listSkills?` and `readSkillPackageContent?`: four
+members, 50 actions. The Connector applications and skill package reads are separate capabilities of
+the same business, not additional plugin management actions.
 
 ## The inventory
 
-`surface` is the area of the plugin-management page that reaches the action — the five tabs
-`plugins` | `skills` | `apps` | `mcp` | `agents`. Every action is dispatched from the business's owner
+`surface` is the area of the plugin-management page that reaches the action — the six tabs
+`plugins` | `skills` | `miniapps` | `connectors` | `mcp` | `agents`. Every action is dispatched from the business's owner
 module, `client/features/plugins/application/plugin-workflows.ts` (`call` for reads, `mutate` for
 writes); the component column names the presentation that invokes it.
 
-### Surface `plugins` — the catalogue and its lifecycle (8)
+### Surface `plugins` — the catalogue and its lifecycle (29)
 
 The official marketplace reads all plugin pages and groups the returned plugin tags using
 the server's tag definitions. A tag such as Mini App is both a section and a filter;
@@ -54,10 +56,31 @@ product's version, and it does not raise the Mini App engines gate, which keeps 
 | 2 | `listInstalledPlugins` | owner; also `application/composer-catalogue.ts` for the composer's `@` menu | `plugins` |
 | 3 | `previewGithubPlugin` | owner | `plugins` |
 | 4 | `importGithubPlugin` | owner; `ui/PluginImportDialog.tsx` | `plugins` |
-| 5 | `installPlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx` | `plugins` |
+| 5 | `installPlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx`, interaction plugin-preparation card | `plugins` |
 | 6 | `uninstallPlugin` | owner; `ui/PluginManagementList.tsx` | `plugins` |
-| 7 | `enablePlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx` | `plugins` |
+| 7 | `enablePlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx`, interaction plugin-preparation card | `plugins` |
 | 8 | `disablePlugin` | owner; `ui/PluginMarketplace.tsx`, `ui/PluginManagementList.tsx` | `plugins` |
+| 30 | `refreshPlugins` | owner (management refresh) | `plugins` |
+| 31 | `listEnabledPlugins` | owner (enabled roster read) | `plugins` |
+| 32 | `listPluginMarketplaces` | owner (marketplace sources panel) | `plugins` |
+| 33 | `addPluginMarketplace` | owner (marketplace sources panel) | `plugins` |
+| 34 | `refreshPluginMarketplaces` | owner (marketplace sources panel) | `plugins` |
+| 35 | `setPluginMarketplaceAutoUpdate` | owner (marketplace sources panel) | `plugins` |
+| 36 | `removePluginMarketplace` | owner (marketplace sources panel) | `plugins` |
+| 37 | `listMcpAuthStates` | owner; `ui/PluginCatalogue.tsx` (MCP authorization notice) | `plugins` |
+| 38 | `startMcpAuth` | owner; `ui/PluginCatalogue.tsx` | `plugins` |
+| 39 | `completeMcpAuth` | owner; `ui/PluginCatalogue.tsx` | `plugins` |
+| 40 | `cancelMcpAuth` | owner; `ui/PluginCatalogue.tsx` | `plugins` |
+| 41 | `updatePlugin` | owner (marketplace entry update) | `plugins` |
+| 42 | `clearMcpAuth` | owner; `ui/PluginManagementList.tsx` (disconnect) | `plugins` |
+| 43 | `submitPluginWish` | owner; `ui/PluginWishDialog.tsx` | `plugins` |
+| 44 | `dismissPluginRecommendation` | owner; interaction plugin-preparation card | `plugins` |
+| 45 | `getMarketplacePlugin` | owner; `ui/PluginCatalogue.tsx` opens `ui/PluginDetailDialog.tsx`; interaction plugin-preparation readiness check | `plugins` |
+| 46 | `getPluginRecommendationSettings` | owner; recommendation settings dialog | `plugins` |
+| 47 | `setPluginRecommendationSettings` | owner; recommendation settings dialog | `plugins` |
+| 48 | `getSkill` | owner; `ui/PluginCatalogue.tsx` opens `ui/SkillDetailDialog.tsx` | `plugins` |
+| 49 | `listSkillFiles` | owner (a skill detail's file list) | `plugins` |
+| 50 | `readSkillFile` | owner (one file inside a skill's root) | `plugins` |
 
 ### Surface `skills` — the skill catalogue (7)
 
@@ -109,32 +132,16 @@ empty roster.
 | 28 | `updateAgent` | owner; `ui/AgentForm.tsx` | `plugins` |
 | 29 | `deleteAgent` | owner; `ui/PluginCatalogue.tsx` | `plugins` — capability |
 
-**All 33 actions belong to `plugins`.** Every one is dispatched by the owner; two of
-them, `listSkillFiles` and `readSkillFile`, are the reads a skill's file view will
-use and have no surface caller yet — the detail shows one body, not a file tree.
-
-### Surface `plugins` — the detail reads and skill inspection (4)
-
-Four read-only additions: one catalogue entry's detail, one skill's own record, the
-skill's file list, and one file inside it. All four reach the same owner module as
-the rest of the business. The `SKILL.md` a skill detail can additionally download
-when its source carries no body is served by a dedicated handler rather than an
-action, so it is not counted here.
-
-| # | action | caller | owner |
-| ---: | --- | --- | --- |
-| 30 | `getMarketplacePlugin` | owner; `ui/PluginCatalogue.tsx` opens `ui/PluginDetailDialog.tsx` | `plugins` |
-| 31 | `getSkill` | owner; `ui/PluginCatalogue.tsx` opens `ui/SkillDetailDialog.tsx` | `plugins` |
-| 32 | `listSkillFiles` | owner (a skill detail's file list) | `plugins` |
-| 33 | `readSkillFile` | owner (one file inside a skill's root) | `plugins` |
-
+**All 50 actions belong to `plugins`.** Every one is dispatched by the owner or the composer-facing
+read model; `listSkillFiles` and `readSkillFile` are the reads a skill's file view will use and have
+no surface caller yet — the detail shows one body, not a file tree.
 
 ## The one entry that is not an action
 
 `readSkillPackageContent` is a `plugins` capability that is deliberately **not** a
-`pluginManagement` action, so it is not counted in the 33 above. It is a
-server-local read — the browser cannot fetch a package and decode its zip — and it
-has its own wire operation and its own handler:
+`pluginManagement` action, so it is not counted in the 50 above. It is a server-local read — the
+browser cannot fetch a package and decode its zip — and it has its own wire operation and its own
+handler:
 
 | layer | carrier |
 | --- | --- |
@@ -147,9 +154,9 @@ has its own wire operation and its own handler:
 | port slice | `packages/webui/src/client/application/port-slices.ts` (`PLUGINS_KEYS`) |
 | caller | `plugin-workflows.ts` → `PluginCatalogue.tsx` (`downloadSkillContent`) → `SkillDetailDialog.tsx` |
 
-It never reaches the runtime host: unlike every other member of this port, its
-answer is produced by the process serving the page, and a host without it answers
-"skill package reading is not available" rather than an empty body.
+It never reaches the runtime host: unlike every other member of this port, its answer is produced by
+the process serving the page, and a host without it answers "skill package reading is not available"
+rather than an empty body.
 
 ## Two facts worth keeping
 

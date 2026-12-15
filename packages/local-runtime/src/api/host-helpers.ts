@@ -14,7 +14,19 @@ import {
   type RespData,
 } from "@mavis/agent-core/protocol/agent-message";
 import type { ToolDiagnosticLogger as MatrixToolLogger } from "../observability/tool-logger.js";
-import type { LocalMavisCronAdapter } from "@mavis/agent-tools/desktop";
+import type {
+  LocalAppManageAdapter,
+  LocalMavisCronAdapter,
+  LocalSessionManageAdapter,
+  LocalSidebarManageAdapter,
+  LocalSidebarToolsAdapter,
+  LocalUiRequestAdapter,
+  LocalUiRequestInput,
+  LocalUiRequestResult,
+  LocalExtensionToolAdapter,
+} from "@mavis/agent-tools/desktop";
+
+export type { LocalUiRequestInput, LocalUiRequestResult };
 import type { RuntimeConversation } from "@mavis/conversation-contract";
 import type { CronStorePort } from "@mavis/cron";
 import type { PermissionRuleMatcher, ShellFamily } from "@mavis/permission";
@@ -38,6 +50,20 @@ import type { DesktopErrorReporter } from "../error-reporting/index.js";
 import type { LocalEvalReporterFactoryLike } from "../eval/types.js";
 import type { GlobalEventPublisher } from "../events/global-events.js";
 import type { LocalHookService } from "../hooks/api.js";
+
+/**
+ * The Runtime-owned desktop namespace adapters a host can bind after the V2
+ * services that own the underlying data are built. Every field is optional so
+ * a host only exposes the namespace tools it really has behind it.
+ */
+export interface LocalDesktopToolAdapters {
+  readonly sidebarToolsAdapter?: LocalSidebarToolsAdapter;
+  readonly sidebarManageAdapter?: LocalSidebarManageAdapter;
+  readonly sessionManageAdapter?: LocalSessionManageAdapter;
+  readonly appManageAdapter?: LocalAppManageAdapter;
+  readonly uiRequestAdapter?: LocalUiRequestAdapter;
+  readonly extensionToolAdapter?: LocalExtensionToolAdapter;
+}
 import type { LegacyHistoryReader } from "../legacy-opencode/legacy-history-reader.js";
 import type { CliSunsetNoticeEvaluator } from "../memory/cli-sunset-notice.js";
 import {

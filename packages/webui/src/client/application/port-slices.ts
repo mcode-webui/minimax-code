@@ -29,6 +29,7 @@
 // | `channel` | `WebuiChannelSlice` | `ChannelPort` | the 接入 IM bot list and its commands |
 // | `remoteControl` | `WebuiRemoteControlSlice` | `RemoteControlPort` | the nine 远程控制 members |
 // | `ssh` | `WebuiSshSlice` | `SshPort` | the fifteen SSH members |
+// | `space` | `WebuiSpaceSlice` | `SpacePort` | the Space page's metadata, content and upload URLs |
 // | `turn` | `WebuiTurnCapabilitySlice` | `TurnExecutionPort` (+ the queue write, the message loader and the session creator its send path needs) | the published capability slice |
 //
 // **`turn` is not a `Pick` of one port.** It reads the execution slice *and* the
@@ -57,6 +58,8 @@ import type { SchedulingPort } from "../features/scheduling/contracts/scheduling
 import type { ChannelPort } from "../features/channel/contracts/channel-port.js";
 import type { RemoteControlPort } from "../features/remote-control/contracts/remote-control-port.js";
 import type { SshPort } from "../features/ssh/contracts/ssh-port.js";
+import type { SpacePort } from "../features/space/contracts/space-port.js";
+import type { ExtensionPort } from "../features/extension/contracts/extension-port.js";
 import type { TranscriptPort } from "../features/transcript/contracts/session-read-port.js";
 import type { TurnExecutionPort } from "../features/turn/contracts/execution-port.js";
 import type { TerminalPort } from "../features/terminal/contracts/terminal-port.js";
@@ -94,13 +97,25 @@ export interface WebuiPortSliceSource
     ChannelPort,
     RemoteControlPort,
     SshPort,
-    DesignPort {}
+    DesignPort,
+    SpacePort,
+    ExtensionPort {}
 
 // The key lists below are the old-to-new mapping as data. Each is checked
 // against its port by `satisfies`, so a renamed or removed member stops the
 // build instead of silently dropping out of a slice.
 const SESSIONS_KEYS = [
   "loadProjects",
+  "getSidebarState",
+  "pinSidebarItem",
+  "updateSidebarSection",
+  "createSidebarSection",
+  "deleteSidebarSection",
+  "moveSidebarItem",
+  "setSidebarBlockOrder",
+  "setSidebarSessionOrder",
+  "setSidebarPinnedOrder",
+  "renameProject",
   "listArchivedSessions",
   "loadSessions",
   "loadSessionTree",
@@ -129,6 +144,7 @@ const WORKSPACE_KEYS = [
   "listWorkspaceFileTree",
   "browseWorkspaceDirs",
   "readWorkspaceFile",
+  "openExternal",
   "getWorkspaceEnvironment",
   "mutateWorkspaceGit",
   "getWorkspaceReviewSummary",
@@ -215,6 +231,16 @@ const PLUGINS_KEYS = [
   "listSkills",
   "readSkillPackageContent",
 ] as const satisfies readonly (keyof PluginPort)[];
+
+const SPACE_KEYS = [
+  "space",
+  "spaceContentUrl",
+  "spaceUploadUrl",
+] as const satisfies readonly (keyof SpacePort)[];
+
+const EXTENSION_KEYS = [
+  "extension",
+] as const satisfies readonly (keyof ExtensionPort)[];
 
 const SETTINGS_KEYS = [
   "version",
@@ -359,6 +385,8 @@ export type WebuiInteractionsSlice = Pick<
 export type WebuiGoalSlice = Pick<GoalPort, (typeof GOAL_KEYS)[number]>;
 export type WebuiModelsSlice = Pick<ModelsPort, (typeof MODELS_KEYS)[number]>;
 export type WebuiPluginsSlice = Pick<PluginPort, (typeof PLUGINS_KEYS)[number]>;
+export type WebuiSpaceSlice = Pick<SpacePort, (typeof SPACE_KEYS)[number]>;
+export type WebuiExtensionSlice = Pick<ExtensionPort, (typeof EXTENSION_KEYS)[number]>;
 export type WebuiSettingsSlice = Pick<SettingsPort, (typeof SETTINGS_KEYS)[number]>;
 export type WebuiAccountSlice = Pick<AccountPort, (typeof ACCOUNT_KEYS)[number]>;
 export type WebuiShellSlice = Pick<ShellEventPort, (typeof SHELL_KEYS)[number]>;
@@ -384,6 +412,8 @@ export interface WebuiPortSlices {
   readonly goal: WebuiGoalSlice;
   readonly models: WebuiModelsSlice;
   readonly plugins: WebuiPluginsSlice;
+  readonly space: WebuiSpaceSlice;
+  readonly extension: WebuiExtensionSlice;
   readonly settings: WebuiSettingsSlice;
   readonly account: WebuiAccountSlice;
   readonly shell: WebuiShellSlice;
@@ -432,6 +462,8 @@ export function createWebuiPortSlices(
     goal: cut(source, GOAL_KEYS),
     models: cut(source, MODELS_KEYS),
     plugins: cut(source, PLUGINS_KEYS),
+    space: cut(source, SPACE_KEYS),
+    extension: cut(source, EXTENSION_KEYS),
     settings: cut(source, SETTINGS_KEYS),
     account: cut(source, ACCOUNT_KEYS),
     shell: cut(source, SHELL_KEYS),

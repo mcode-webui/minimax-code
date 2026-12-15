@@ -19,6 +19,62 @@ export interface WebuiAgentOption {
   readonly description?: string;
 }
 
+/**
+ * One Agent as the sidebar pin API takes it: `id`/`name` are the Agent's
+ * runtime name, and the optional display fields let the pinned row render
+ * before the refreshed sidebar state arrives.
+ */
+export interface WebuiAgentPinEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly displayName?: string;
+  readonly rootSessionId?: string;
+  readonly defaultWorkspaceDir?: string;
+  readonly agentRole?: string;
+  readonly avatar?: string;
+}
+
+/** Project an Agent catalogue row into the pin request row. */
+export function readWebuiAgentPinEntry(
+  row: WebuiPluginRow,
+): WebuiAgentPinEntry | undefined {
+  const name = readWebuiPluginRow(
+    row,
+    "name",
+    "pluginName",
+    "plugin_name",
+    "pluginId",
+  ).trim();
+  if (!name) return undefined;
+  const displayName = readWebuiPluginRow(row, "displayName", "display_name").trim();
+  const rootSessionId = readWebuiPluginRow(
+    row,
+    "rootSessionId",
+    "root_session_id",
+  ).trim();
+  const defaultWorkspaceDir = readWebuiPluginRow(
+    row,
+    "defaultWorkspaceDir",
+    "default_workspace_dir",
+  ).trim();
+  const agentRole = readWebuiPluginRow(row, "agentRole", "agent_role", "role").trim();
+  const avatar = readWebuiPluginRow(
+    row,
+    "avatarDataUrl",
+    "avatar_data_url",
+    "avatar",
+  ).trim();
+  return {
+    id: name,
+    name,
+    ...(displayName ? { displayName } : {}),
+    ...(rootSessionId ? { rootSessionId } : {}),
+    ...(defaultWorkspaceDir ? { defaultWorkspaceDir } : {}),
+    ...(agentRole ? { agentRole } : {}),
+    ...(avatar ? { avatar } : {}),
+  };
+}
+
 /** The first of `keys` whose value is a string, else `""`. */
 export function readWebuiPluginRow(row: WebuiPluginRow, ...keys: readonly string[]): string {
   for (const key of keys) if (typeof row[key] === "string") return row[key] as string;

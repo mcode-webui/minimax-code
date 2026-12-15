@@ -38,6 +38,16 @@ export type WebuiOperationPort = Pick<
   | "version"
   | "listSessions"
   | "listVisibleProjects"
+  | "getSidebarState"
+  | "pinSidebarItem"
+  | "updateSidebarSection"
+  | "createSidebarSection"
+  | "deleteSidebarSection"
+  | "moveSidebarItem"
+  | "setSidebarBlockOrder"
+  | "setSidebarSessionOrder"
+  | "setSidebarPinnedOrder"
+  | "renameProject"
   | "getSessionTree"
   | "archiveSession"
   | "deleteSession"
@@ -98,6 +108,8 @@ export type WebuiOperationPort = Pick<
   | "listCronTaskRuns"
   | "pluginManagement"
   | "connectorApps"
+  | "space"
+  | "extension"
   | "getPermissionMode"
   | "setPermissionMode"
   | "getSessionUsage"
@@ -201,6 +213,7 @@ export type WebuiOperationPort = Pick<
   | "resizeSshTerminal"
   | "closeSshTerminal"
   | "watchSshTerminal"
+  | "replyUiRequest"
 >;
 
 export type MethodKeys<T> = {
@@ -220,6 +233,16 @@ export interface RuntimeGroups {
   readonly sessions: Pick<
     WebuiHarnessPort,
     | "listVisibleProjects"
+    | "getSidebarState"
+    | "pinSidebarItem"
+    | "updateSidebarSection"
+    | "createSidebarSection"
+    | "deleteSidebarSection"
+    | "moveSidebarItem"
+    | "setSidebarBlockOrder"
+    | "setSidebarSessionOrder"
+    | "setSidebarPinnedOrder"
+    | "renameProject"
     | "listSessions"
     | "getSessionTree"
     | "archiveSession"
@@ -257,6 +280,8 @@ export interface RuntimeGroups {
     | "extractWorkspaceArchive"
   >;
   readonly design: Pick<WebuiHarnessPort, "getDesignState" | "applyDesignAction">;
+  readonly space: Pick<WebuiHarnessPort, "space">;
+  readonly extension: Pick<WebuiHarnessPort, "extension">;
   readonly execution: Pick<
     WebuiHarnessPort,
     | "getActiveTurn"

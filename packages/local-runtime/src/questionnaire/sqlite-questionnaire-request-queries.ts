@@ -169,6 +169,27 @@ export class SqliteQuestionnaireRequestQueries {
     });
   }
 
+  async findPluginPreparationsBySession(
+    sessionId: string,
+  ): Promise<QuestionnaireRequestRecord[]> {
+    return this.withDb((db) =>
+      (
+        db
+          .prepare(
+            `
+            SELECT ${QUESTIONNAIRE_ROW_SELECT}
+            FROM questionnaire_requests
+            WHERE session_id = ?
+              AND json_valid(request_json) = 1
+              AND json_extract(request_json, '$.mode') = 'plugin-preparation'
+            ORDER BY created_at ASC, rowid ASC
+          `,
+          )
+          .all(sessionId) as QuestionnaireRequestRow[]
+      ).map(toCompatibleQuestionnaireRequestRecord),
+    );
+  }
+
   async hasUnresolvedBySession(sessionId: string): Promise<boolean> {
     return this.withDb((db) =>
       Boolean(

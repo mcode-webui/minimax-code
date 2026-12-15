@@ -424,3 +424,429 @@ test("projects show six rows initially and reveal the next batch with 更多", a
   await expect(more).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
 });
+
+test("runtime pinned sessions, projects and agents render in one mixed order", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setProjects([
+      {
+        projectId: 1,
+        projectKind: "workspace",
+        workspaceDir: "/synthetic/workspace",
+        pinned: false,
+        hidden: false,
+        orderIndex: 0,
+        recentAtMs: 1_700_000_000_001,
+        latestActivityAtMs: 1_700_000_000_001,
+        sessionCount: 2,
+      },
+      {
+        projectId: 2,
+        projectKind: "workspace",
+        workspaceDir: "/synthetic/other",
+        pinned: false,
+        hidden: false,
+        orderIndex: 1,
+        recentAtMs: 1_700_000_000_000,
+        latestActivityAtMs: 1_700_000_000_000,
+        sessionCount: 0,
+      },
+    ]);
+    window.__fixture.setSidebarState({
+      pins: [
+        { item_type: "project", id: "/synthetic/other", project_key: "workspace:/synthetic/other" },
+        {
+          item_type: "agent",
+          id: "agent:worker",
+          agent: { name: "agent:worker", displayName: "Worker Agent" },
+        },
+        { item_type: "session", id: "B" },
+        { item_type: "session", id: "A" },
+      ],
+      sections: {
+        sections: [],
+        assignments: {},
+        projectAssignments: {},
+        collapsed: {},
+        sessionOrder: {},
+        pinnedFrom: { sessions: {}, projects: {} },
+        blockOrder: ["pinned"],
+        imported: true,
+      },
+    });
+  });
+  await openApp(page, "#session=B");
+
+  const rows = await page.locator("[data-webui-pinned-order-item]").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const kind = node.getAttribute("data-webui-pinned-order-item");
+      const id =
+        node.querySelector("[data-webui-project-link]")?.getAttribute("data-webui-project-link") ??
+        node.querySelector("[data-webui-agent-link]")?.getAttribute("data-webui-agent-link") ??
+        node.querySelector("[data-webui-session-link]")?.getAttribute("data-webui-session-link");
+      return { kind, id };
+    }),
+  );
+  expect(rows).toEqual([
+    { kind: "project", id: "/synthetic/other" },
+    { kind: "agent", id: "agent:worker" },
+    { kind: "session", id: "B" },
+    { kind: "session", id: "A" },
+  ]);
+  const agentRow = page.locator('[data-webui-agent-link="agent:worker"]');
+  await expect(agentRow).toContainText("Worker Agent");
+  await expect(agentRow.locator(".webui-agent-avatar")).toBeVisible();
+});
+
+test("clicking a pinned agent opens the home composer and creates its session on send", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setSidebarState({
+      pins: [
+        {
+          item_type: "agent",
+          id: "agent:worker",
+          agent: { name: "agent:worker", displayName: "Worker Agent" },
+        },
+      ],
+      sections: {
+        sections: [],
+        assignments: {},
+        projectAssignments: {},
+        collapsed: {},
+        sessionOrder: {},
+        pinnedFrom: { sessions: {}, projects: {} },
+        blockOrder: ["pinned"],
+        imported: true,
+      },
+    });
+  });
+  await openApp(page, "#session=A");
+
+  await page.locator('[data-webui-agent-link="agent:worker"]').click();
+  await expect(page.locator('[data-webui-agent-link="agent:worker"]')).toHaveAttribute(
+    "data-webui-agent-active",
+    "true",
+  );
+  expect(page.url()).not.toContain("#session=");
+  const composer = page.getByPlaceholder("输入消息…（输入 / 唤起命令）");
+  await expect(composer).toBeVisible();
+  await composer.fill("run as worker");
+  await page.getByRole("button", { name: "发送" }).click();
+  await expect.poll(() =>
+    page.evaluate(() =>
+      window.__fixture.requests.some(
+        (request) =>
+          request.operation === "createSession" &&
+          request.body?.name === "agent:worker",
+      ),
+    ),
+  ).toBe(true);
+});
+
+test("the agent row menu moves a mixed pinned item across types and persists the order", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setProjects([
+      {
+        projectId: 1,
+        projectKind: "workspace",
+        workspaceDir: "/synthetic/workspace",
+        pinned: false,
+        hidden: false,
+        orderIndex: 0,
+        recentAtMs: 1_700_000_000_001,
+        latestActivityAtMs: 1_700_000_000_001,
+        sessionCount: 2,
+      },
+      {
+        projectId: 2,
+        projectKind: "workspace",
+        workspaceDir: "/synthetic/other",
+        pinned: false,
+        hidden: false,
+        orderIndex: 1,
+        recentAtMs: 1_700_000_000_000,
+        latestActivityAtMs: 1_700_000_000_000,
+        sessionCount: 0,
+      },
+    ]);
+    window.__fixture.setSidebarState({
+      pins: [
+        { item_type: "project", id: "/synthetic/other", project_key: "workspace:/synthetic/other" },
+        {
+          item_type: "agent",
+          id: "agent:worker",
+          agent: { name: "agent:worker", displayName: "Worker Agent" },
+        },
+        { item_type: "session", id: "B" },
+      ],
+      sections: {
+        sections: [],
+        assignments: {},
+        projectAssignments: {},
+        collapsed: {},
+        sessionOrder: {},
+        pinnedFrom: { sessions: {}, projects: {} },
+        blockOrder: ["pinned"],
+        imported: true,
+      },
+    });
+  });
+  await openApp(page, "#session=B");
+
+  await page.locator(".webui-pinned-agent-row").hover();
+  await page.getByRole("button", { name: "Worker Agent 更多操作" }).click();
+  await page.getByRole("menuitem", { name: "上移" }).click();
+  await expect.poll(() =>
+    page.evaluate(() => {
+      const request = window.__fixture.requests.find(
+        (entry) => entry.operation === "setSidebarPinnedOrder",
+      );
+      return request?.body?.items?.map((item) => `${item.item_type}:${item.id}`);
+    }),
+  ).toEqual([
+    "agent:agent:worker",
+    "project:/synthetic/other",
+    "session:B",
+  ]);
+  const rows = await page.locator("[data-webui-pinned-order-item]").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const kind = node.getAttribute("data-webui-pinned-order-item");
+      const id =
+        node.querySelector("[data-webui-project-link]")?.getAttribute("data-webui-project-link") ??
+        node.querySelector("[data-webui-agent-link]")?.getAttribute("data-webui-agent-link") ??
+        node.querySelector("[data-webui-session-link]")?.getAttribute("data-webui-session-link");
+      return `${kind}:${id}`;
+    }),
+  );
+  expect(rows).toEqual([
+    "agent:agent:worker",
+    "project:/synthetic/other",
+    "session:B",
+  ]);
+});
+
+test("an unpinned agent pins from the Agents management list and appears in the rail", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setPluginManagementResult("listAgents", {
+      agents: [
+        {
+          name: "worker",
+          displayName: "Worker Agent",
+          description: "Synthetic worker",
+          agentRole: "worker",
+        },
+      ],
+    });
+    window.__fixture.setSidebarState({
+      pins: [],
+      sections: {
+        sections: [],
+        assignments: {},
+        projectAssignments: {},
+        collapsed: {},
+        sessionOrder: {},
+        pinnedFrom: { sessions: {}, projects: {} },
+        blockOrder: ["pinned"],
+        imported: true,
+      },
+    });
+  });
+  await openApp(page, "#session=A");
+  await page.getByRole("button", { name: "插件" }).first().click();
+  await page.getByTestId("plugin-manage-trigger").click();
+  await page.locator(".webui-plugin-category-filter button", { hasText: "Agents" }).click();
+
+  const row = page.locator('[data-webui-agent-row="worker"]');
+  const pin = row.locator('[data-webui-agent-pin="worker"]');
+  await expect(row).toBeVisible();
+  await row.hover();
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+  await expect(pin).toHaveAttribute("aria-label", "置顶");
+  await pin.click();
+
+  await expect.poll(() =>
+    page.evaluate(() =>
+      window.__fixture.requests.find(
+        (request) => request.operation === "pinSidebarItem",
+      )?.body,
+    ),
+  ).toEqual({ item_type: "agent", id: "worker", pinned: true });
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await expect(pin).toHaveAttribute("aria-label", "取消置顶");
+  await expect(page.locator('[data-webui-agent-link="worker"]')).toBeVisible();
+
+  await pin.click();
+  await expect.poll(() =>
+    page.evaluate(() => {
+      const requests = window.__fixture.requests.filter(
+        (request) => request.operation === "pinSidebarItem",
+      );
+      return requests.at(-1)?.body;
+    }),
+  ).toEqual({ item_type: "agent", id: "worker", pinned: false });
+  await expect(page.locator('[data-webui-agent-link="worker"]')).toHaveCount(0);
+});
+
+test("the default project keeps its runtime key and can be pinned and unpinned from the rail", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setProjects([
+      {
+        projectId: 1,
+        projectKind: "workspace",
+        workspaceDir: "/synthetic/workspace",
+        pinned: false,
+        hidden: false,
+        orderIndex: 0,
+        recentAtMs: 1_700_000_000_001,
+        latestActivityAtMs: 1_700_000_000_001,
+        sessionCount: 2,
+      },
+      {
+        projectId: 2,
+        projectKind: "default",
+        workspaceDir: null,
+        pinned: false,
+        hidden: false,
+        orderIndex: 1,
+        recentAtMs: 1_700_000_000_000,
+        latestActivityAtMs: 1_700_000_000_000,
+        sessionCount: 0,
+      },
+    ]);
+    window.__fixture.setSidebarState({
+      pins: [{ item_type: "project", id: "default", project_key: "default" }],
+      sections: {
+        sections: [],
+        assignments: {},
+        projectAssignments: {},
+        collapsed: {},
+        sessionOrder: {},
+        pinnedFrom: { sessions: {}, projects: {} },
+        blockOrder: ["pinned"],
+        imported: true,
+      },
+    });
+  });
+  await openApp(page, "#session=A");
+
+  const row = page.locator('[data-webui-project-link="default"]');
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("未选项目");
+  const pinned = page.locator('[data-webui-pinned-section="true"]');
+  await expect(pinned.locator('[data-webui-project-link="default"]')).toHaveCount(1);
+
+  const projectRow = page.locator('div:has(> [data-webui-project-link="default"])');
+  await projectRow.hover();
+  await projectRow.getByRole("button", { name: "未选项目 项目操作" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "取消置顶项目" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "重命名项目" })).toBeDisabled();
+  await menu.getByRole("menuitem", { name: "取消置顶项目" }).click();
+
+  await expect.poll(() =>
+    page.evaluate(() =>
+      window.__fixture.requests.find(
+        (request) => request.operation === "pinSidebarItem",
+      )?.body,
+    ),
+  ).toEqual({ item_type: "project", id: "default", pinned: false });
+  await expect(
+    page.locator('[data-webui-pinned-section="true"] [data-webui-project-link="default"]'),
+  ).toHaveCount(0);
+  await expect(page.locator('[data-webui-project-link="default"]')).toBeVisible();
+});
+
+test("dragging a pinned agent across mixed rows drops it at the global index", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setProjects([
+      {
+        projectId: 1,
+        projectKind: "workspace",
+        workspaceDir: "/synthetic/workspace",
+        pinned: false,
+        hidden: false,
+        orderIndex: 0,
+        recentAtMs: 1_700_000_000_001,
+        latestActivityAtMs: 1_700_000_000_001,
+        sessionCount: 2,
+      },
+      {
+        projectId: 2,
+        projectKind: "workspace",
+        workspaceDir: "/synthetic/other",
+        pinned: false,
+        hidden: false,
+        orderIndex: 1,
+        recentAtMs: 1_700_000_000_000,
+        latestActivityAtMs: 1_700_000_000_000,
+        sessionCount: 0,
+      },
+    ]);
+    window.__fixture.setSidebarState({
+      pins: [
+        { item_type: "project", id: "/synthetic/other", project_key: "workspace:/synthetic/other" },
+        {
+          item_type: "agent",
+          id: "agent:worker",
+          agent: { name: "agent:worker", displayName: "Worker Agent" },
+        },
+        { item_type: "session", id: "B" },
+      ],
+      sections: {
+        sections: [],
+        assignments: {},
+        projectAssignments: {},
+        collapsed: {},
+        sessionOrder: {},
+        pinnedFrom: { sessions: {}, projects: {} },
+        blockOrder: ["pinned"],
+        imported: true,
+      },
+    });
+  });
+  await openApp(page, "#session=B");
+
+  await page.locator('[data-webui-agent-link="agent:worker"]').evaluate((link) => {
+    const source = link.closest('[draggable="true"]');
+    const dataTransfer = new DataTransfer();
+    window.__pinnedDragTransfer = dataTransfer;
+    source.dispatchEvent(
+      new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer }),
+    );
+  });
+  await page.waitForTimeout(80);
+  await page.locator('[data-webui-pinned-section="true"]').evaluate((target) => {
+    const dataTransfer = window.__pinnedDragTransfer;
+    const first = target.querySelector("[data-webui-pinned-order-item]");
+    const rect = first.getBoundingClientRect();
+    const clientY = rect.top + 1;
+    target.dispatchEvent(
+      new DragEvent("dragover", {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer,
+        clientY,
+      }),
+    );
+    target.dispatchEvent(
+      new DragEvent("drop", {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer,
+        clientY,
+      }),
+    );
+  });
+  await expect.poll(() =>
+    page.evaluate(() => {
+      const request = window.__fixture.requests.find(
+        (entry) => entry.operation === "setSidebarPinnedOrder",
+      );
+      return request?.body?.items?.map((item) => `${item.item_type}:${item.id}`);
+    }),
+  ).toEqual([
+    "agent:agent:worker",
+    "project:/synthetic/other",
+    "session:B",
+  ]);
+});

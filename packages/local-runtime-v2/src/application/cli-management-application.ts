@@ -17,6 +17,18 @@ export type CliPluginManagementAction =
   | "uninstallPlugin"
   | "enablePlugin"
   | "disablePlugin"
+  | "updatePlugin"
+  | "submitPluginWish"
+  | "dismissPluginRecommendation"
+  | "getPluginRecommendationSettings"
+  | "setPluginRecommendationSettings"
+  | "refreshPlugins"
+  | "listEnabledPlugins"
+  | "listPluginMarketplaces"
+  | "addPluginMarketplace"
+  | "refreshPluginMarketplaces"
+  | "setPluginMarketplaceAutoUpdate"
+  | "removePluginMarketplace"
   | "listRuntimeSkills"
   | "listManageableSkills"
   | "setSkillEnabled"
@@ -34,6 +46,11 @@ export type CliPluginManagementAction =
   | "deleteMcpServer"
   | "setMcpServerEnabled"
   | "testMcpServer"
+  | "listMcpAuthStates"
+  | "startMcpAuth"
+  | "completeMcpAuth"
+  | "cancelMcpAuth"
+  | "clearMcpAuth"
   | "listAgents"
   | "readAgentAvatar"
   | "getAgent"
@@ -109,11 +126,16 @@ const queryFields = {
 } as const;
 const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   listApps: {},
+  getMarketplacePlugin: {
+    required: { pluginName: "string" },
+    optional: { source: "number", marketplace: "string" },
+  },
   listMarketplacePlugins: {
     optional: {
       ...queryFields,
       cursor: "string",
       source: "number",
+      marketplace: "string",
       category: "number",
       skillCursor: "string",
       skillLimit: "number",
@@ -122,10 +144,18 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
     },
   },
   listInstalledPlugins: { optional: queryFields },
-  getMarketplacePlugin: {
-    required: { pluginName: "string" },
-    optional: { source: "number", marketplace: "string" },
+  refreshPlugins: {},
+  listEnabledPlugins: {},
+  listPluginMarketplaces: {},
+  addPluginMarketplace: {
+    required: { source: "string" },
+    optional: { ref: "string", sparsePaths: "array" },
   },
+  refreshPluginMarketplaces: { optional: { marketplaceName: "string" } },
+  setPluginMarketplaceAutoUpdate: {
+    required: { marketplaceName: "string", autoUpdate: "boolean" },
+  },
+  removePluginMarketplace: { required: { marketplaceName: "string" } },
   previewGithubPlugin: { required: { url: "string" } },
   importGithubPlugin: {
     optional: {
@@ -137,19 +167,29 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   },
   installPlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
   },
   uninstallPlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
   },
   enablePlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
   },
   disablePlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
+  },
+  updatePlugin: {
+    required: { pluginName: "string" },
+    optional: { source: "number", marketplace: "string" },
+  },
+  submitPluginWish: { required: { description: "string" } },
+  dismissPluginRecommendation: { required: { pluginName: "string" } },
+  getPluginRecommendationSettings: {},
+  setPluginRecommendationSettings: {
+    optional: { enabled: "boolean", resetDismissed: "boolean" },
   },
   listRuntimeSkills: {
     optional: {
@@ -219,6 +259,18 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   deleteMcpServer: { required: { name: "string" } },
   setMcpServerEnabled: { required: { name: "string", enabled: "boolean" } },
   testMcpServer: { required: { name: "string" } },
+  listMcpAuthStates: {
+    optional: { sessionId: "string", workspaceRoot: "string" },
+  },
+  startMcpAuth: {
+    required: { target: "object" },
+    optional: { force: "boolean" },
+  },
+  completeMcpAuth: {
+    required: { attemptId: "string", callbackUrl: "string" },
+  },
+  cancelMcpAuth: { required: { attemptId: "string" } },
+  clearMcpAuth: { required: { target: "object" } },
   listAgents: {
     optional: {
       limit: "number",
@@ -274,16 +326,6 @@ async function pluginManagement(
           LocalRuntimeApplication["plugins"]["listInstalledPlugins"]
         >[0],
       );
-    case "getMarketplacePlugin":
-      return options.application.plugins.getMarketplacePlugin({
-        pluginName: required("pluginName"),
-        ...(pluginSource(input) !== undefined
-          ? { source: pluginSource(input) }
-          : {}),
-        ...(typeof input.marketplace === "string"
-          ? { marketplace: input.marketplace }
-          : {}),
-      });
     case "previewGithubPlugin":
       return options.application.plugins.previewGithubPlugin({
         url: required("url"),
@@ -319,11 +361,24 @@ async function pluginManagement(
         },
       });
     }
+    case "getMarketplacePlugin":
+      return options.application.plugins.getMarketplacePlugin({
+        pluginName: required("pluginName"),
+        ...(pluginSource(input) !== undefined
+          ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
+      });
     case "installPlugin":
       return options.application.plugins.installPlugin({
         pluginName: required("pluginName"),
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
           : {}),
       });
     case "uninstallPlugin":
@@ -332,12 +387,18 @@ async function pluginManagement(
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
           : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
       });
     case "enablePlugin":
       return options.application.plugins.enablePlugin({
         pluginName: required("pluginName"),
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
           : {}),
       });
     case "disablePlugin":
@@ -346,6 +407,71 @@ async function pluginManagement(
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
           : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
+      });
+    case "updatePlugin":
+      return options.application.plugins.updatePlugin({
+        pluginName: required("pluginName"),
+        ...(pluginSource(input) !== undefined
+          ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
+      });
+    case "getPluginRecommendationSettings":
+      return options.application.plugins.getPluginRecommendationSettings();
+    case "setPluginRecommendationSettings":
+      return options.application.plugins.setPluginRecommendationSettings({
+        ...(typeof input.enabled === "boolean" ? { enabled: input.enabled } : {}),
+        ...(input.resetDismissed === true ? { resetDismissed: true } : {}),
+      });
+    case "dismissPluginRecommendation":
+      return options.application.plugins.dismissPluginRecommendation(
+        required("pluginName"),
+      );
+    case "submitPluginWish":
+      return options.application.plugins.submitPluginWish({
+        description: required("description"),
+      });
+    case "refreshPlugins":
+      return options.application.plugins.refresh();
+    case "listEnabledPlugins":
+      return options.application.plugins.listEnabledPlugins({
+        ...(input as Record<string, unknown>),
+      } as Parameters<LocalRuntimeApplication["plugins"]["listEnabledPlugins"]>[0]);
+    case "listPluginMarketplaces":
+      return options.application.plugins.listPluginMarketplaces(
+        input as Parameters<LocalRuntimeApplication["plugins"]["listPluginMarketplaces"]>[0],
+      );
+    case "addPluginMarketplace":
+      return options.application.plugins.addPluginMarketplace({
+        source: required("source"),
+        ...(typeof input.ref === "string" ? { ref: input.ref } : {}),
+        ...(Array.isArray(input.sparsePaths)
+          ? {
+              sparsePaths: input.sparsePaths.filter(
+                (item): item is string => typeof item === "string",
+              ),
+            }
+          : {}),
+      });
+    case "refreshPluginMarketplaces":
+      return options.application.plugins.refreshPluginMarketplaces({
+        ...(typeof input.marketplaceName === "string"
+          ? { marketplaceName: input.marketplaceName }
+          : {}),
+      });
+    case "setPluginMarketplaceAutoUpdate":
+      return options.application.plugins.setPluginMarketplaceAutoUpdate({
+        marketplaceName: required("marketplaceName"),
+        autoUpdate: input.autoUpdate === true,
+      });
+    case "removePluginMarketplace":
+      return options.application.plugins.removePluginMarketplace({
+        marketplaceName: required("marketplaceName"),
       });
     case "listRuntimeSkills":
       return options.application.skills.listRuntimeSkills(
@@ -455,6 +581,42 @@ async function pluginManagement(
       return options.mcp.setEnabled(required("name"), input.enabled as boolean);
     case "testMcpServer":
       return options.mcp.test(required("name"));
+    case "listMcpAuthStates": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return {
+        states: await mcpAuth.listStates({
+          ...(typeof input.sessionId === "string"
+            ? { sessionId: input.sessionId }
+            : {}),
+          ...(typeof input.workspaceRoot === "string"
+            ? { workspaceRoot: input.workspaceRoot }
+            : {}),
+        }),
+      };
+    }
+    case "startMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.start(input.target as Parameters<typeof mcpAuth.start>[0], {
+        ...(input.force === true ? { force: true } : {}),
+      });
+    }
+    case "completeMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.complete(required("attemptId"), required("callbackUrl"));
+    }
+    case "cancelMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.cancel(required("attemptId"));
+    }
+    case "clearMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.clear(input.target as Parameters<typeof mcpAuth.clear>[0]);
+    }
     case "listAgents":
       return requireAgentManagement(options).listAgents(
         input as Parameters<LocalAgentRuntimeManagementPort["listAgents"]>[0],
@@ -689,14 +851,7 @@ function validateRequest(
   >;
   for (const [key, value] of Object.entries(input)) {
     const kind = allowed[key];
-    if (
-      !kind ||
-      (kind === "array"
-        ? !Array.isArray(value)
-        : kind === "object"
-          ? !isRecord(value)
-          : typeof value !== kind)
-    ) {
+    if (!kind || !matchesFieldKind(kind, value)) {
       throw new Error(
         `Plugin management input is invalid for ${request.action}.`,
       );
@@ -706,20 +861,30 @@ function validateRequest(
     const value = input[key];
     if (
       !(key in input) ||
-      (kind === "array"
-        ? !Array.isArray(value)
-        : kind === "object"
-          ? !isRecord(value)
-          : typeof value !== kind) ||
+      !matchesFieldKind(kind, value) ||
       (kind === "string" && !(value as string).trim())
     ) {
       throw new Error(`Plugin management input is missing ${key}.`);
     }
   }
+  if (
+    request.action === "addPluginMarketplace" &&
+    input.sparsePaths !== undefined &&
+    (!Array.isArray(input.sparsePaths) ||
+      input.sparsePaths.some((item) => typeof item !== "string"))
+  ) {
+    throw new Error("Plugin management input is invalid for addPluginMarketplace.");
+  }
   if (request.action === "importGithubPlugin" && !validGithubSource(input)) {
     throw new Error(
       "Plugin management input is invalid for importGithubPlugin.",
     );
+  }
+  if (
+    (request.action === "startMcpAuth" || request.action === "clearMcpAuth") &&
+    !isMcpAuthTarget(input.target)
+  ) {
+    throw new Error(`Plugin management input is invalid for ${request.action}.`);
   }
   if (
     (request.action === "createMcpServer" ||
@@ -873,6 +1038,42 @@ function isAgentDefinition(value: unknown): boolean {
       return false;
   }
   return true;
+}
+
+/** The same target identity the delivery boundary accepts. */
+function isMcpAuthTarget(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const keys = Object.keys(value);
+  const only = (allowed: readonly string[]): boolean => keys.every((key) => allowed.includes(key));
+  if (value.kind === "user") {
+    return typeof value.serverName === "string" && value.serverName.trim().length > 0 &&
+      only(["kind", "serverName"]);
+  }
+  if (value.kind === "project") {
+    return (
+      typeof value.serverName === "string" && value.serverName.trim().length > 0 &&
+      typeof value.sessionId === "string" && value.sessionId.trim().length > 0 &&
+      typeof value.workspaceRoot === "string" && value.workspaceRoot.trim().length > 0 &&
+      only(["kind", "serverName", "sessionId", "workspaceRoot"])
+    );
+  }
+  if (value.kind === "plugin") {
+    return (
+      typeof value.serverName === "string" && value.serverName.trim().length > 0 &&
+      typeof value.pluginName === "string" && value.pluginName.trim().length > 0 &&
+      typeof value.pluginMarketplace === "string" && value.pluginMarketplace.trim().length > 0 &&
+      typeof value.pluginSource === "string" && value.pluginSource.trim().length > 0 &&
+      only(["kind", "serverName", "pluginName", "pluginMarketplace", "pluginSource"])
+    );
+  }
+  return false;
+}
+
+/** One runtime field-shape check for both required and optional fields. */
+function matchesFieldKind(kind: FieldKind, value: unknown): boolean {
+  if (kind === "array") return Array.isArray(value);
+  if (kind === "object") return isRecord(value);
+  return typeof value === kind;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

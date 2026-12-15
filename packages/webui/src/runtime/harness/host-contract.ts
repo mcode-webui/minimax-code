@@ -148,6 +148,35 @@ type HostResult<K extends keyof CliService> = CliService[K] extends (...args: ne
 
 export interface WebuiRuntimeCliService {
   listVisibleProjects?(limit?: number): Promise<readonly WebuiProjectRecord[]>;
+  /** Runtime pins plus the sidebar-sections state the rail renders from. */
+  getSidebarState(): Promise<HostResult<"getSidebarState">>;
+  pinSidebarItem(
+    request: WebuiHostRequest<"pinSidebarItem">,
+  ): Promise<HostResult<"pinSidebarItem">>;
+  updateSidebarSection(
+    request: WebuiHostRequest<"updateSidebarSection">,
+  ): Promise<HostResult<"updateSidebarSection">>;
+  createSidebarSection(
+    request: WebuiHostRequest<"createSidebarSection">,
+  ): Promise<HostResult<"createSidebarSection">>;
+  deleteSidebarSection(
+    request: WebuiHostRequest<"deleteSidebarSection">,
+  ): Promise<HostResult<"deleteSidebarSection">>;
+  moveSidebarItem(
+    request: WebuiHostRequest<"moveSidebarItem">,
+  ): Promise<HostResult<"moveSidebarItem">>;
+  setSidebarBlockOrder(
+    request: WebuiHostRequest<"setSidebarBlockOrder">,
+  ): Promise<HostResult<"setSidebarBlockOrder">>;
+  setSidebarSessionOrder(
+    request: WebuiHostRequest<"setSidebarSessionOrder">,
+  ): Promise<HostResult<"setSidebarSessionOrder">>;
+  setSidebarPinnedOrder(
+    request: WebuiHostRequest<"setSidebarPinnedOrder">,
+  ): Promise<HostResult<"setSidebarPinnedOrder">>;
+  renameProject(
+    request: WebuiHostRequest<"renameProject">,
+  ): Promise<HostResult<"renameProject">>;
   /**
    * The projects together with the sessions under them.
    *
@@ -174,6 +203,8 @@ export interface WebuiRuntimeCliService {
   pluginManagement(
     request: import("../../shared/plugin-management.js").WebuiPluginManagementRequest,
   ): Promise<HostResult<"pluginManagement">>;
+  space?(request: WebuiHostRequest<"space">): Promise<HostResult<"space">>;
+  extension?(request: WebuiHostRequest<"extension">): Promise<HostResult<"extension">>;
   /** Converted: see `listSessions`. */
   getSessionTree(
     request: WebuiSessionTreeRequest,
@@ -734,12 +765,87 @@ export interface WebuiRuntimeCliService {
   listCronTaskRuns?: CliService["listCronTaskRuns"];
 }
 
+export type WebuiUiRequestInput = {
+  readonly sessionId: string;
+} & import("@mavis/shared/global-events").GlobalUiRequestTarget;
+
+/**
+ * The pending-request broker behind the runtime desktop tools.
+ *
+ * `request` publishes one `ui.request` event and settles when the mounted
+ * browser answers; `reply` is the browser's answer coming back through the
+ * `replyUiRequest` operation.
+ */
+export interface WebuiUiRequestBroker {
+  request(
+    input: WebuiUiRequestInput,
+    signal?: AbortSignal,
+  ): Promise<WebuiUiRequestResult>;
+  reply(
+    requestId: string,
+    reply: import("../../shared/contracts/stream.js").WebuiUiRequestReply,
+  ): "accepted" | "already-settled" | "unknown";
+  pendingCount(): number;
+}
+
+export type WebuiUiRequestResult =
+  | { readonly ok: true; readonly data: Readonly<Record<string, unknown>> }
+  | {
+      readonly ok: false;
+      readonly code:
+        | "SKILL_REQUIRED"
+        | "UI_UNAVAILABLE"
+        | "UI_REQUEST_FAILED"
+        | "SESSION_NOT_ACTIVE"
+        | "CONTENT_BLOCKED"
+        | "CONTENT_REVIEW_UNAVAILABLE"
+        | "NOT_FOUND"
+        | "INVALID_ARGUMENT"
+        | "CONFLICT"
+        | "INTERNAL"
+        | "SESSION_CREATE_NO_CALLER"
+        | "SESSION_CREATE_INVALID_CONTENT"
+        | "SESSION_CREATE_INVALID_LOCATION"
+        | "SESSION_CREATE_INVALID_ARGUMENT"
+        | "SESSION_CREATE_INVALID_WORKSPACE"
+        | "SESSION_CREATE_UNKNOWN_PROJECT"
+        | "SESSION_CREATE_UNKNOWN_AGENT"
+        | "SESSION_CREATE_MODEL_UNRESOLVED"
+        | "SESSION_CREATE_ADMISSION_FAILED"
+        | "SESSION_CREATE_UNEXPECTED_ERROR";
+      readonly message: string;
+    };
+
+/** The WebUI's answer to the Runtime desktop tools' UI-dependent operations. */
+export interface WebuiUiRequestAdapter {
+  request(
+    input: WebuiUiRequestInput,
+    signal?: AbortSignal,
+  ): Promise<WebuiUiRequestResult>;
+}
+
 export interface WebuiRuntimeHostHandle {
+  /**
+   * The pending `ui.request` broker. The mounted shell answers through the
+   * `replyUiRequest` operation, and the waiting desktop tool receives that
+   * exact reply instead of an unconditional "requested" acknowledgement.
+   */
+  readonly uiRequestBroker?: WebuiUiRequestBroker;
   readonly designExecution?: NativeDesignExecution;
   readonly design?: WebuiDesignService;
   /** Register a process resource with the assembly's close owner. */
   readonly registerShutdownResource?: (dispose: () => Promise<void>) => void;
-  readonly apiHost: { close(): Promise<void> };
+  readonly apiHost: {
+    close(): Promise<void>;
+    /** Publish a global runtime event to every connected WebUI. */
+    publishGlobalEvent?: (
+      event: import("@mavis/shared/global-events").GlobalEventInput,
+    ) => void;
+    /** Bind the WebUI-owned desktop namespace adapters onto the runtime host. */
+    bindDesktopToolAdapters?: (adapters: {
+      readonly uiRequestAdapter?: WebuiUiRequestAdapter;
+    }) => void;
+  };
   readonly appVersion?: string;
   readonly dataDir?: string;
   /**

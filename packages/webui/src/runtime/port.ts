@@ -212,6 +212,17 @@ import type {
 import type {
   WebuiPtcSwitchView,
 } from "../shared/contracts/ptc.js";
+import type {
+  WebuiSpaceContent,
+  WebuiSpaceRequest,
+  WebuiSpaceResponse,
+  WebuiSpaceUploadRequest,
+  WebuiSpaceUploadResult,
+} from "../shared/contracts/space.js";
+import type {
+  WebuiExtensionRequest,
+  WebuiExtensionResponse,
+} from "../shared/contracts/extension.js";
 
 // Harness seam for the WebUI service.
 //
@@ -226,6 +237,19 @@ import type {
 // contracts private to the harness adapter.
 
 export interface WebuiHarnessPort {
+  /**
+   * Settle one pending runtime `ui.request` with the mounted browser's answer.
+   *
+   * Optional: a host assembled without a UI-request broker answers `unknown`
+   * from the dedicated handler instead of pretending the request succeeded.
+   */
+  replyUiRequest?(request: {
+    readonly requestId: string;
+    readonly reply: import("../shared/contracts/stream.js").WebuiUiRequestReply;
+  }): Promise<{
+    readonly accepted: boolean;
+    readonly reason: "accepted" | "already-settled" | "unknown";
+  }>;
   getDesignState(request: GetDesignStateRequest): Promise<DesignState>;
   applyDesignAction(request: ApplyDesignActionRequest): Promise<DesignState>;
   readDesignAsset(request: DesignAssetRequest): Promise<DesignAsset | null>;
@@ -233,6 +257,36 @@ export interface WebuiHarnessPort {
   listVisibleProjects?(request: {
     readonly limit?: number;
   }): Promise<readonly WebuiProjectRecord[]>;
+  getSidebarState?(): Promise<
+    import("../shared/contracts/session.js").WebuiSidebarState
+  >;
+  pinSidebarItem?(
+    request: import("../shared/contracts/session.js").WebuiSidebarPinRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarPinResult>;
+  updateSidebarSection?(
+    request: import("../shared/contracts/session.js").WebuiSidebarSectionUpdateRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarSectionUpdateResult>;
+  createSidebarSection?(
+    request: import("../shared/contracts/session.js").WebuiSidebarSectionCreateRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarSectionCreateResult>;
+  deleteSidebarSection?(
+    request: import("../shared/contracts/session.js").WebuiSidebarSectionDeleteRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarSectionDeleteResult>;
+  moveSidebarItem?(
+    request: import("../shared/contracts/session.js").WebuiSidebarItemMoveRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarItemMoveResult>;
+  setSidebarBlockOrder?(
+    request: import("../shared/contracts/session.js").WebuiSidebarBlockOrderRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarBlockOrderResult>;
+  setSidebarSessionOrder?(
+    request: import("../shared/contracts/session.js").WebuiSidebarSessionOrderRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarSessionOrderResult>;
+  setSidebarPinnedOrder?(
+    request: import("../shared/contracts/session.js").WebuiSidebarPinnedOrderRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarPinnedOrderResult>;
+  renameProject?(
+    request: import("../shared/contracts/session.js").WebuiProjectRenameRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiProjectRenameResult>;
   listSessions(request: WebuiSessionListRequest): Promise<WebuiSessionPage>;
   getSessionTree(
     request: WebuiSessionTreeRequest,
@@ -460,6 +514,18 @@ export interface WebuiHarnessPort {
    * and the page then says so instead of rendering an empty list.
    */
   connectorApps?(request: WebuiConnectorAppsRequest): Promise<unknown>;
+  /** Space metadata and mutations the page sends over the wire. */
+  space?(request: WebuiSpaceRequest): Promise<WebuiSpaceResponse>;
+  /** Plugin extension band and side-panel view state. */
+  extension?(request: WebuiExtensionRequest): Promise<WebuiExtensionResponse>;
+  /** File bytes for preview or download, fetched by the HTTP content route. */
+  spaceContent?(request: {
+    readonly nodeId: string;
+  }): Promise<WebuiSpaceContent>;
+  /** One uploaded file's bytes from the HTTP upload route. */
+  uploadSpaceFile?(
+    request: WebuiSpaceUploadRequest,
+  ): Promise<WebuiSpaceUploadResult>;
   getPermissionMode?(): Promise<unknown>;
   setPermissionMode?(request: {
     readonly mode: "default" | "auto" | "bypassPermissions";

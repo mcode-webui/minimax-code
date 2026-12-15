@@ -4,7 +4,6 @@ import type { RuntimeOwnerPolicy } from '@mavis/local-runtime';
 import { createCoordinatorConfigRepair } from './coordinator-config-repair.js';
 import { createV2AgentExecutionSource } from './execution-source.js';
 import { createV2AgentProfileSource } from './profile-source.js';
-import { ownsDesktopConversationCapabilities } from './runtime-browser-use-composition.js';
 import type { SessionAgentDefinition } from '../../service/session-system/index.js';
 import type { LocalAgentService } from '../../service/agent/index.js';
 import type { ComposedInspector } from '../../service/llm-context-inspector/index.js';
@@ -89,9 +88,9 @@ export function createRuntimeAgentProduct(
   } = options;
   const baseSkills = baseProduct.preparation.configBuilder.skills;
   const authoring = createModelAccessAuthoring(options.modelAccessExtensionTool, runtimeOwnerKind);
-  // Same condition as the search_plugins / request_plugin extension (Desktop conversations,
-  // local or served by the SSH app-server).
-  const pluginRecommendationHost = ownsDesktopConversationCapabilities(runtimeOwnerKind);
+  // Same condition as the search_plugins / request_plugin extension: the WebUI
+  // owner is the local conversation surface that mounts it.
+  const pluginRecommendationHost = options.ownerPolicy.kind === 'webui';
   return {
     ...baseProduct,
     coordinatorConfigRepair: createCoordinatorConfigRepair(agentService),
@@ -185,6 +184,25 @@ export function createRuntimeAgentProduct(
         miniappAvailable,
         pptPreviewAvailable,
         pluginRecommendationAvailable: pluginRecommendationHost,
+        namespacedSkillGates: (input) => {
+          const config = baseProduct.preparation.configBuilder.config();
+          const memoryGloballyEnabled = config.memory?.enabled !== false;
+          const memoryPolicy = input.session.memoryPolicy;
+          const memoryToolsAvailable =
+            memoryGloballyEnabled &&
+            input.excludeAgentResources !== true &&
+            input.session.sessionKind !== 'task' &&
+            input.agentMemoryEnabled === true &&
+            (memoryPolicy?.recallEnabled !== false || memoryPolicy?.writeEnabled !== false);
+          return {
+            // Only the WebUI host binds the Runtime-owned desktop namespace
+            // adapters (sidebar/app/session) and its UI request channel.
+            desktopManageAvailable: options.ownerPolicy.kind === 'webui',
+            extensionToolsAvailable: options.ownerPolicy.kind === 'webui',
+            cronToolsAvailable: options.ownerPolicy.wiring.cronService === true,
+            memoryToolsAvailable,
+          };
+        },
         modelRepairLogger: logger,
         staticPrompts: createLocalStaticPromptReader({ logger, globalInstructions }),
         tuiProductPolicy: ownerPolicy.execution.reviewPolicy === 'tui',

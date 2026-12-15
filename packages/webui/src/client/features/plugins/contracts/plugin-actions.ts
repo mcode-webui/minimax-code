@@ -1,6 +1,6 @@
 // The typed plugin action adapter.
 //
-// `pluginManagement` is one wire operation standing in front of 29 actions, so
+// `pluginManagement` is one wire operation standing in front of 47 actions, so
 // the client's only handle on it used to be a string:
 //
 //   const call = (action: string, input?: Record<string, unknown>) =>
@@ -53,6 +53,23 @@ export interface WebuiPluginGithubSource {
   readonly subPath?: string;
 }
 
+/** The MCP server an authorization attempt addresses. */
+export type WebuiMcpAuthTarget =
+  | { readonly kind: "user"; readonly serverName: string }
+  | {
+      readonly kind: "project";
+      readonly serverName: string;
+      readonly sessionId: string;
+      readonly workspaceRoot: string;
+    }
+  | {
+      readonly kind: "plugin";
+      readonly serverName: string;
+      readonly pluginName: string;
+      readonly pluginMarketplace: string;
+      readonly pluginSource: string;
+    };
+
 /** One named row, as the listings hand it back. */
 export type WebuiPluginRow = Record<string, unknown>;
 
@@ -70,12 +87,18 @@ export interface WebuiPluginListResult {
  */
 export interface WebuiPluginActionInputs {
   listApps: undefined;
+  getMarketplacePlugin: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  };
   listMarketplacePlugins: {
     readonly limit?: number;
     readonly cursor?: string;
     readonly offset?: number;
     readonly keyword?: string;
     readonly source?: number;
+    readonly marketplace?: string;
     readonly category?: number;
     readonly skillLimit?: number;
   };
@@ -91,10 +114,52 @@ export interface WebuiPluginActionInputs {
   };
   previewGithubPlugin: { readonly url: string };
   importGithubPlugin: { readonly source: WebuiPluginGithubSource };
-  installPlugin: { readonly pluginName: string; readonly source?: number };
-  uninstallPlugin: { readonly pluginName: string; readonly source?: number };
-  enablePlugin: { readonly pluginName: string; readonly source?: number };
-  disablePlugin: { readonly pluginName: string; readonly source?: number };
+  installPlugin: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  };
+  uninstallPlugin: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  };
+  enablePlugin: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  };
+  disablePlugin: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  };
+  updatePlugin: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  };
+  submitPluginWish: { readonly description: string };
+  dismissPluginRecommendation: { readonly pluginName: string };
+  getPluginRecommendationSettings: {};
+  setPluginRecommendationSettings: {
+    readonly enabled?: boolean;
+    readonly resetDismissed?: boolean;
+  };
+  refreshPlugins: undefined;
+  listEnabledPlugins: undefined;
+  listPluginMarketplaces: undefined;
+  addPluginMarketplace: {
+    readonly source: string;
+    readonly ref?: string;
+    readonly sparsePaths?: readonly string[];
+  };
+  refreshPluginMarketplaces: { readonly marketplaceName?: string };
+  setPluginMarketplaceAutoUpdate: {
+    readonly marketplaceName: string;
+    readonly autoUpdate: boolean;
+  };
+  removePluginMarketplace: { readonly marketplaceName: string };
 
   listRuntimeSkills: {
     readonly agentName?: string;
@@ -166,6 +231,17 @@ export interface WebuiPluginActionInputs {
   deleteMcpServer: { readonly name: string };
   setMcpServerEnabled: { readonly name: string; readonly enabled: boolean };
   testMcpServer: { readonly name: string };
+  listMcpAuthStates: {
+    readonly sessionId?: string;
+    readonly workspaceRoot?: string;
+  };
+  startMcpAuth: {
+    readonly target: WebuiMcpAuthTarget;
+    readonly force?: boolean;
+  };
+  completeMcpAuth: { readonly attemptId: string; readonly callbackUrl: string };
+  cancelMcpAuth: { readonly attemptId: string };
+  clearMcpAuth: { readonly target: WebuiMcpAuthTarget };
 
   listAgents: {
     readonly limit?: number;
@@ -217,10 +293,37 @@ export const WEBUI_PLUGIN_NOT_CONNECTED =
  * whatever the runtime happens to send back.
  */
 export type WebuiPluginIntent =
-  | { readonly kind: "installPlugin"; readonly pluginName: string; readonly source?: number }
-  | { readonly kind: "uninstallPlugin"; readonly pluginName: string; readonly source?: number }
-  | { readonly kind: "enablePlugin"; readonly pluginName: string; readonly source?: number }
-  | { readonly kind: "disablePlugin"; readonly pluginName: string; readonly source?: number }
+  | {
+      readonly kind: "installPlugin";
+      readonly pluginName: string;
+      readonly source?: number;
+      readonly marketplace?: string;
+    }
+  | {
+      readonly kind: "uninstallPlugin";
+      readonly pluginName: string;
+      readonly source?: number;
+      readonly marketplace?: string;
+    }
+  | {
+      readonly kind: "enablePlugin";
+      readonly pluginName: string;
+      readonly source?: number;
+      readonly marketplace?: string;
+    }
+  | {
+      readonly kind: "disablePlugin";
+      readonly pluginName: string;
+      readonly source?: number;
+      readonly marketplace?: string;
+    }
+  | {
+      readonly kind: "updatePlugin";
+      readonly pluginName: string;
+      readonly source?: number;
+      readonly marketplace?: string;
+    }
+  | { readonly kind: "clearMcpAuth"; readonly pluginName: string }
   | { readonly kind: "importGithubPlugin"; readonly source: WebuiPluginGithubSource }
   | {
       readonly kind: "installSkill";

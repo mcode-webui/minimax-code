@@ -53,6 +53,7 @@ import {
   type PermissionMode,
   type PermissionBehavior,
   type PermissionRule,
+  type McpToolRuleSubject,
   matchHardBlockedBash,
   isRmCommand,
   splitCommand,
@@ -371,6 +372,10 @@ export interface LocalPermissionCheckParams {
   sessionOwnedReadablePaths?: readonly string[];
   /** Validated same-call plan snapshot for Hook rechecks; never public tool/HTTP input. */
   nativeDeleteSnapshot?: boolean;
+  /** Host-resolved MCP source metadata; rules also match `(plugin, server, tool)`. */
+  trustedMcpRuleSubject?: McpToolRuleSubject;
+  /** Non-turn calls (extension `ctx.mcp.call`): auto-mode asks skip the classifier. */
+  trustedWithoutTurn?: boolean;
 }
 
 interface WindowsHardSafetyResult {
@@ -741,6 +746,9 @@ export class LocalPermissionFacade {
     //   - skipAutoClassifier (defensive net — keep ask out of LLM)
     const decision = this.engine.checkPermission(params.toolName, params.input, ctx, {
       policyOwner,
+      ...(params.trustedMcpRuleSubject
+        ? { mcpRuleSubject: params.trustedMcpRuleSubject }
+        : {}),
       onCheckerDecision: (trace) => {
         logger.info(
           {
@@ -866,7 +874,7 @@ export class LocalPermissionFacade {
     }
 
     // 'on-request' (Ask / default): emit ask immediately.
-    if (askPolicy === 'on-request') {
+    if (askPolicy === 'on-request' || params.trustedWithoutTurn) {
       return baseAsk;
     }
 

@@ -123,6 +123,7 @@ export {
   allowsManagedMinimaxProviderOverride,
   isBetaFeatureProdReady,
   resolveBetaFeature,
+  readExplicitBetaFeature,
   betaResolutionContextFor,
   currentBetaResolutionContext,
   productionBetaResolutionContext,

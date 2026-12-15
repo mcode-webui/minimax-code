@@ -12,6 +12,16 @@
 export const VERSION_OPERATION_NAME = "version" as const;
 export const LIST_SESSIONS_OPERATION_NAME = "listSessions" as const;
 export const LIST_VISIBLE_PROJECTS_OPERATION_NAME = "listVisibleProjects" as const;
+export const GET_SIDEBAR_STATE_OPERATION_NAME = "getSidebarState" as const;
+export const PIN_SIDEBAR_ITEM_OPERATION_NAME = "pinSidebarItem" as const;
+export const UPDATE_SIDEBAR_SECTION_OPERATION_NAME = "updateSidebarSection" as const;
+export const CREATE_SIDEBAR_SECTION_OPERATION_NAME = "createSidebarSection" as const;
+export const DELETE_SIDEBAR_SECTION_OPERATION_NAME = "deleteSidebarSection" as const;
+export const MOVE_SIDEBAR_ITEM_OPERATION_NAME = "moveSidebarItem" as const;
+export const SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME = "setSidebarBlockOrder" as const;
+export const SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME = "setSidebarSessionOrder" as const;
+export const SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME = "setSidebarPinnedOrder" as const;
+export const RENAME_PROJECT_OPERATION_NAME = "renameProject" as const;
 export const GET_SESSION_TREE_OPERATION_NAME = "getSessionTree" as const;
 export const CREATE_SESSION_OPERATION_NAME = "createSession" as const;
 export const GET_SESSION_OPERATION_NAME = "getSession" as const;
@@ -32,6 +42,8 @@ export const CLEAR_GOAL_OPERATION_NAME = "clearGoal" as const;
 export const LIST_WORKSPACE_FILE_TREE_OPERATION_NAME = "listWorkspaceFileTree" as const;
 export const BROWSE_WORKSPACE_DIRS_OPERATION_NAME = "browseWorkspaceDirs" as const;
 export const READ_WORKSPACE_FILE_OPERATION_NAME = "readWorkspaceFile" as const;
+/** Hand one workspace file to the OS default application, with an audit trail. */
+export const OPEN_EXTERNAL_OPERATION_NAME = "openExternal" as const;
 export const GET_WORKSPACE_ENVIRONMENT_OPERATION_NAME = "getWorkspaceEnvironment" as const;
 export const MUTATE_WORKSPACE_GIT_OPERATION_NAME = "mutateWorkspaceGit" as const;
 export const GET_WORKSPACE_REVIEW_SUMMARY_OPERATION_NAME = "getWorkspaceReviewSummary" as const;
@@ -106,6 +118,8 @@ export const SEND_MESSAGE_OPERATION_NAME = "sendMessage" as const;
 export const ENQUEUE_MESSAGE_OPERATION_NAME = "enqueueMessage" as const;
 export const RESUME_SESSION_OPERATION_NAME = "resumeSession" as const;
 export const WATCH_EVENTS_OPERATION_NAME = "watchEvents" as const;
+/** The mounted browser's answer to one `ui.request` event. */
+export const REPLY_UI_REQUEST_OPERATION_NAME = "replyUiRequest" as const;
 export const LIST_PENDING_PERMISSIONS_OPERATION_NAME =
   "listPendingPermissions" as const;
 export const GET_PENDING_QUESTIONNAIRE_OPERATION_NAME =
@@ -122,6 +136,8 @@ export const SELECT_MODEL_OPERATION_NAME = "selectModel" as const;
 export const LIST_SKILLS_OPERATION_NAME = "listSkills" as const;
 export const PLUGIN_MANAGEMENT_OPERATION_NAME = "pluginManagement" as const;
 export const CONNECTOR_APPS_OPERATION_NAME = "connectorApps" as const;
+export const SPACE_OPERATION_NAME = "space" as const;
+export const EXTENSION_OPERATION_NAME = "extension" as const;
 export const GET_PERMISSION_MODE_OPERATION_NAME = "getPermissionMode" as const;
 export const SET_PERMISSION_MODE_OPERATION_NAME = "setPermissionMode" as const;
 export const GET_SESSION_USAGE_OPERATION_NAME = "getSessionUsage" as const;
@@ -328,6 +344,25 @@ import type {
   WebuiSessionTreeRequest,
   WebuiUpdateSessionRequest,
   WebuiUpdateSessionResult,
+  WebuiSidebarState,
+  WebuiSidebarPinRequest,
+  WebuiSidebarPinResult,
+  WebuiSidebarSectionUpdateRequest,
+  WebuiSidebarSectionUpdateResult,
+  WebuiSidebarSectionCreateRequest,
+  WebuiSidebarSectionCreateResult,
+  WebuiSidebarSectionDeleteRequest,
+  WebuiSidebarSectionDeleteResult,
+  WebuiSidebarItemMoveRequest,
+  WebuiSidebarItemMoveResult,
+  WebuiSidebarBlockOrderRequest,
+  WebuiSidebarBlockOrderResult,
+  WebuiSidebarSessionOrderRequest,
+  WebuiSidebarSessionOrderResult,
+  WebuiSidebarPinnedOrderRequest,
+  WebuiSidebarPinnedOrderResult,
+  WebuiProjectRenameRequest,
+  WebuiProjectRenameResult,
 } from "./contracts/session.js";
 import type {
   WebuiMessagesRequest,
@@ -338,6 +373,8 @@ import type {
   WebuiSendMessageRequest,
   WebuiSendMessageResult,
   WebuiStreamResult,
+  WebuiUiRequestReplyRequest,
+  WebuiUiRequestReplyResult,
   WebuiWatchEventsResult,
 } from "./contracts/stream.js";
 import type {
@@ -366,6 +403,7 @@ import type {
   WebuiWorkspaceFile,
   WebuiWorkspaceFileContent,
   WebuiWorkspaceGitMutationRequest,
+  WebuiOpenExternalResult,
 } from "./contracts/workspace.js";
 import type {
   WebuiWorkspaceReviewDiffs,
@@ -490,6 +528,14 @@ import type {
 import type { WebuiPluginManagementRequest } from "./plugin-management.js";
 import type { WebuiConnectorAppsRequest } from "./connector-apps.js";
 import type {
+  WebuiExtensionRequest,
+  WebuiExtensionResponse,
+} from "./contracts/extension.js";
+import type {
+  WebuiSpaceRequest,
+  WebuiSpaceResponse,
+} from "./contracts/space.js";
+import type {
   WebuiMiniAppCatalogue,
   WebuiMiniAppPermissionList,
   WebuiMiniAppPresentationIntent,
@@ -530,6 +576,43 @@ export interface OperationSpec {
   listVisibleProjects: {
     request: { readonly limit?: number };
     response: readonly WebuiProjectRecord[];
+  };
+  getSidebarState: { request: undefined; response: WebuiSidebarState };
+  pinSidebarItem: {
+    request: WebuiSidebarPinRequest;
+    response: WebuiSidebarPinResult;
+  };
+  updateSidebarSection: {
+    request: WebuiSidebarSectionUpdateRequest;
+    response: WebuiSidebarSectionUpdateResult;
+  };
+  createSidebarSection: {
+    request: WebuiSidebarSectionCreateRequest;
+    response: WebuiSidebarSectionCreateResult;
+  };
+  deleteSidebarSection: {
+    request: WebuiSidebarSectionDeleteRequest;
+    response: WebuiSidebarSectionDeleteResult;
+  };
+  moveSidebarItem: {
+    request: WebuiSidebarItemMoveRequest;
+    response: WebuiSidebarItemMoveResult;
+  };
+  setSidebarBlockOrder: {
+    request: WebuiSidebarBlockOrderRequest;
+    response: WebuiSidebarBlockOrderResult;
+  };
+  setSidebarSessionOrder: {
+    request: WebuiSidebarSessionOrderRequest;
+    response: WebuiSidebarSessionOrderResult;
+  };
+  setSidebarPinnedOrder: {
+    request: WebuiSidebarPinnedOrderRequest;
+    response: WebuiSidebarPinnedOrderResult;
+  };
+  renameProject: {
+    request: WebuiProjectRenameRequest;
+    response: WebuiProjectRenameResult;
   };
   getSessionTree: {
     request: WebuiSessionTreeRequest;
@@ -595,6 +678,10 @@ export interface OperationSpec {
   readWorkspaceFile: {
     request: { readonly workspaceDir: string; readonly path: string };
     response: WebuiWorkspaceFileContent;
+  };
+  openExternal: {
+    request: { readonly workspaceDir: string; readonly path: string };
+    response: WebuiOpenExternalResult;
   };
   getWorkspaceEnvironment: {
     request: { readonly workspaceDir: string };
@@ -769,6 +856,10 @@ export interface OperationSpec {
     response: WebuiResumeStreamEnvelope;
   };
   watchEvents: { request: Record<string, unknown>; response: WebuiWatchEventsResult };
+  replyUiRequest: {
+    request: WebuiUiRequestReplyRequest;
+    response: WebuiUiRequestReplyResult;
+  };
   listPendingPermissions: {
     request: Record<string, unknown>;
     response: { readonly requests: readonly WebuiPendingPermission[] };
@@ -844,6 +935,14 @@ export interface OperationSpec {
   connectorApps: {
     request: WebuiConnectorAppsRequest;
     response: unknown;
+  };
+  space: {
+    request: WebuiSpaceRequest;
+    response: WebuiSpaceResponse;
+  };
+  extension: {
+    request: WebuiExtensionRequest;
+    response: WebuiExtensionResponse;
   };
   getPermissionMode: { request: Record<string, never>; response: unknown };
   setPermissionMode: {

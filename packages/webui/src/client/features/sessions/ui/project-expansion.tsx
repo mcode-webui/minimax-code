@@ -2,7 +2,7 @@
 // The declaration body is verbatim; the `export` keyword, this header and the
 // import specifiers are the only differences.
 
-import { memo, type MouseEvent } from "react";
+import { memo, type DragEvent, type MouseEvent } from "react";
 import {
   WebuiIconContextArchive,
   WebuiIconContextPin,
@@ -47,6 +47,11 @@ interface ProjectExpansionProps {
     session: WebuiClientSession,
     isChild?: boolean,
   ) => void;
+  readonly onSessionDragStart?: (
+    event: DragEvent<HTMLElement>,
+    session: WebuiClientSession,
+  ) => void;
+  readonly onSessionDragEnd?: () => void;
 }
 
 function ProjectExpansionView({
@@ -66,6 +71,8 @@ function ProjectExpansionView({
   onToggleSessionPin,
   onArchiveSession,
   onSessionContextMenu,
+  onSessionDragStart,
+  onSessionDragEnd,
 }: ProjectExpansionProps) {
   return (
                 <WebuiDisclosure
@@ -92,6 +99,14 @@ function ProjectExpansionView({
                           <div
                             className="webui-project-session-row group/session"
                             data-webui-session-active={sessionActive ? "true" : "false"}
+                            {...(onSessionDragStart
+                              ? {
+                                  draggable: true,
+                                  onDragStart: (event: DragEvent<HTMLElement>) =>
+                                    onSessionDragStart(event, session),
+                                  onDragEnd: onSessionDragEnd,
+                                }
+                              : {})}
                           >
                             <span className="webui-session-leading-marker">
                             {children.length > 0 ? (
@@ -198,7 +213,19 @@ function ProjectExpansionView({
                                 {children.map((child) => (
                                   <li key={child.sessionId}>
                                     <WebuiMotionSlot kind="feedback">
-                                    <div className="webui-project-child-session-row group/session">
+                                    <div
+                                      className="webui-project-child-session-row group/session"
+                                      {...(onSessionDragStart
+                                        ? {
+                                            draggable: true,
+                                            onDragStart: (
+                                              event: DragEvent<HTMLElement>,
+                                            ) =>
+                                              onSessionDragStart(event, child),
+                                            onDragEnd: onSessionDragEnd,
+                                          }
+                                        : {})}
+                                    >
                                     <WebuiMotionSlot kind="feedback">
                                       <a
                                         href={sessionHash(child.sessionId)}
@@ -289,5 +316,7 @@ export const ProjectExpansion = memo(
     previous.onShowMore === next.onShowMore &&
     previous.onToggleSessionPin === next.onToggleSessionPin &&
     previous.onArchiveSession === next.onArchiveSession &&
-    previous.onSessionContextMenu === next.onSessionContextMenu,
+    previous.onSessionContextMenu === next.onSessionContextMenu &&
+    previous.onSessionDragStart === next.onSessionDragStart &&
+    previous.onSessionDragEnd === next.onSessionDragEnd,
 );

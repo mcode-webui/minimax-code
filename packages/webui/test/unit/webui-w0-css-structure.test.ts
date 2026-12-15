@@ -501,6 +501,8 @@ describe("W0 · stylesheet composition", () => {
       "../features/workspace/ui/workspace.css",
       "../features/design/ui/design.css",
       "../features/scheduling/ui/scheduling.css",
+      "../features/space/ui/space.css",
+      "../features/extension/ui/extension.css",
       "../features/workspace/ui/workspace-progress.css",
       "../features/browser/ui/browser.css",
       "../features/goal/ui/goal.css",

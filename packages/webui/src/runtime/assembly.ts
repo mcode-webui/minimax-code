@@ -33,6 +33,7 @@
 // factory; tests inject a stub that records the options and reports
 // the policy's observable effect without driving the host.
 
+import { readExplicitBetaFeature } from "@mavis/config";
 import { getDefaultLocalRuntimeConfig } from "@mavis/local-runtime-v2";
 import { createWebuiPtcDefaultPort } from "./ptc-default-reader.js";
 import type { CreateLocalRuntimeHostOptions } from "@mavis/local-runtime-v2/process-local";
@@ -51,6 +52,10 @@ import type {
 import type { WebuiHarnessPort } from "./port.js";
 import { configureWebuiRuntimeEnvironment } from "./runtime-environment.js";
 import { createWebuiDesignService } from "./design/design-service.js";
+import {
+  createWebuiUiRequestAdapter,
+  createWebuiUiRequestBroker,
+} from "./ui-request-adapter.js";
 import { DailyCheckinClient } from "./check-in.js";
 import {
   createWebuiAuthLeaseSession,
@@ -396,6 +401,15 @@ export async function createWebuiRuntimeHost(
           // `browserUseTooling` is still readiness-gated: the browser tool is
           // only usable when this client actually adopted a browser provider.
           browserUseTooling: browser.browserUseTooling,
+          // Third-party Plugin marketplaces are a first-party surface of this
+          // client, not the Desktop's internal-release experiment: a public
+          // WebUI build would otherwise resolve the internal-only rollout to
+          // false and could not opt in, because its configurable visibility is
+          // also internal. An operator's explicit `beta.pluginMarketplaces:
+          // false` still wins, so a deployment can close the surface without a
+          // code change. Source parsing, name policy and confirmation rules
+          // still apply unchanged.
+          pluginMarketplaces: readExplicitBetaFeature("pluginMarketplaces") ?? true,
         },
       };
     },
@@ -498,9 +512,17 @@ export async function createWebuiRuntimeHost(
   // credential store, one watch — a login (here or in the terminal client)
   // refreshes both, and a sign-out clears both.
   const accountLogin = createWebuiAccountLoginSession(authSession.oauthCore);
+  // The broker owns the pending `ui.request` set so the runtime-side desktop
+  // tools wait for the mounted browser's answer. It is created before the host
+  // handle so the handle can carry it to every rebuilt harness port.
+  const uiRequestBroker = createWebuiUiRequestBroker({
+    publishGlobalEvent: (event) =>
+      host.apiHost.publishGlobalEvent?.(event),
+  });
   const hostHandle = {
     ...host,
     design,
+    uiRequestBroker,
     registerShutdownResource: lifecycle.registerShutdownResource,
     appVersion: options.appVersion ?? host.appVersion ?? "webui",
     // The scope the resolver settled on, so the handshake can name the
@@ -576,6 +598,13 @@ export async function createWebuiRuntimeHost(
       return result;
     },
   };
+  const uiRequestAdapter = createWebuiUiRequestAdapter({
+    appVersion: () => hostHandle.appVersion ?? "webui",
+    getUsageQuota: () => hostHandle.getUsageQuota(),
+    publishGlobalEvent: (event) => hostHandle.apiHost.publishGlobalEvent?.(event),
+    broker: uiRequestBroker,
+  });
+  hostHandle.apiHost.bindDesktopToolAdapters?.({ uiRequestAdapter });
   const harnessPort = createHarnessPortFromHost(hostHandle);
   return {
     harnessPort,

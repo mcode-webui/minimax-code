@@ -2,15 +2,21 @@ import type { PiEventWriter } from '@mavis/agent-core/pi-turn-runner';
 import type { RuntimeTool } from '@mavis/agent-core/tools';
 import type { McpToolEntry } from '@mavis/agent-tools';
 import type {
+  LocalAppManageAdapter,
   LocalBashAdapter,
   LocalSandboxBashOperationsFactory,
   LocalCodeReviewAdapter,
   LocalMavisAgentAdapter,
   LocalMavisCronAdapter,
   LocalMavisSessionAdapter,
+  LocalSessionManageAdapter,
+  LocalSidebarManageAdapter,
+  LocalSidebarToolsAdapter,
   LocalTaskAdapter,
   LocalTaskAppendAdapter,
   LocalTaskControlAdapter,
+  LocalUiRequestAdapter,
+  LocalExtensionToolAdapter,
 } from '@mavis/agent-tools/desktop';
 import type { AgentBuiltinSkillId, ResolvedAgentCapabilities } from '@mavis/config';
 
@@ -38,6 +44,11 @@ export interface LocalTurnToolSourcesInput {
   eventWriter?: PiEventWriter;
   sessionId: string;
   authContext?: LocalRuntimeAuthContext;
+  authContextGetter?: () => LocalRuntimeAuthContext | undefined;
+  authContextInvalidator?: (
+    rejectedAccessToken?: string,
+    loginEpoch?: string,
+  ) => void | Promise<void>;
   routingContextGetter?: () => LocalRuntimeRoutingContext | undefined;
   fetchImpl?: typeof fetch;
   matrixLogger?: LocalRuntimeApiHostOptions['matrixLogger'];
@@ -66,6 +77,12 @@ export interface LocalTurnToolSourcesInput {
   mavisAgentAdapter?: LocalMavisAgentAdapter;
   mavisCronAdapter?: LocalMavisCronAdapter;
   mavisSessionAdapter?: LocalMavisSessionAdapter;
+  sidebarToolsAdapter?: LocalSidebarToolsAdapter;
+  sidebarManageAdapter?: LocalSidebarManageAdapter;
+  sessionManageAdapter?: LocalSessionManageAdapter;
+  appManageAdapter?: LocalAppManageAdapter;
+  uiRequestAdapter?: LocalUiRequestAdapter;
+  extensionToolAdapter?: LocalExtensionToolAdapter;
   codeReviewAdapter?: LocalCodeReviewAdapter;
   /** Optional metrics reporter injected by the host. Absent -> noop. */
   metrics?: ModuleMetricsReporter;
@@ -73,6 +90,8 @@ export interface LocalTurnToolSourcesInput {
   cuModeActive?: boolean;
   /** Host-owned Mini App Tool is present for this exact execution surface. */
   miniappAvailable?: boolean;
+  /** Plugin discovery tools are exposed for this local conversation surface. */
+  pluginRecommendationAvailable?: boolean;
   desktopCapabilities?: DesktopTurnCapabilityView;
   /** Per-Agent Builtin admission resolved from agents.default + builtin agent.md. */
   builtinCapabilities?: ResolvedAgentCapabilities;

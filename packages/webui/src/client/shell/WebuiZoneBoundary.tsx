@@ -18,7 +18,8 @@ export type WebuiErrorZone =
   | "settings"
   | "review"
   | "scheduling"
-  | "remote";
+  | "remote"
+  | "space";
 
 const COPY: Readonly<Record<WebuiErrorZone, { readonly title: string; readonly detail: string }>> = {
   composer: {
@@ -52,6 +53,10 @@ const COPY: Readonly<Record<WebuiErrorZone, { readonly title: string; readonly d
   remote: {
     title: "远程出现错误",
     detail: "远程页面未能正常显示。其他状态已保留，可以重试恢复。",
+  },
+  space: {
+    title: "资料空间出现错误",
+    detail: "资料空间页面未能正常显示。其他状态已保留，可以重试恢复。",
   },
 };
 

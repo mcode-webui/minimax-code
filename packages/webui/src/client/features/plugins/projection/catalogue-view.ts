@@ -13,6 +13,8 @@ export interface WebuiPluginCatalogueRow {
   readonly description: string;
   readonly iconUrl: string;
   readonly pluginSource: number | undefined;
+  readonly marketplace: string | undefined;
+  readonly updateAvailable: boolean;
   readonly locationUri: string | undefined;
   readonly creatorInfo: Record<string, unknown> | undefined;
   readonly appStatus: string;
@@ -82,6 +84,9 @@ export function projectWebuiPluginCatalogue({
         iconUrl: readWebuiPluginRow(source, "iconUrl", "icon_url"),
         pluginSource:
           typeof source.source === "number" ? source.source : undefined,
+        marketplace:
+          typeof source.marketplace === "string" ? source.marketplace : undefined,
+        updateAvailable: source.updateAvailable === true,
         locationUri:
           typeof source.locationUri === "string"
             ? source.locationUri

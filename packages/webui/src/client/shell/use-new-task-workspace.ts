@@ -65,6 +65,8 @@ export interface UseNewTaskWorkspaceOptions {
 
 export interface NewTaskWorkspace {
   readonly newTaskWorkspaceDir: string | undefined;
+  /** Agent reserved for the next home session created from this surface. */
+  readonly newTaskAgentName: string | undefined;
   readonly workspaceMenuOpen: boolean;
   readonly setWorkspaceMenuOpen: (open: boolean) => void;
   readonly recentWorkspaceDirs: readonly string[];
@@ -75,6 +77,8 @@ export interface NewTaskWorkspace {
     teamModeOff: boolean,
   ) => void;
   readonly startNewTask: (workspaceDir?: string) => void;
+  /** Open a fresh home composer whose first message creates a session for `agentName`. */
+  readonly startAgentTask: (agentName: string) => void;
 }
 
 export function useNewTaskWorkspace(options: UseNewTaskWorkspaceOptions): NewTaskWorkspace {
@@ -94,6 +98,12 @@ export function useNewTaskWorkspace(options: UseNewTaskWorkspaceOptions): NewTas
       sessions: flatSessionsWithChildren,
     }),
   );
+  const [newTaskAgentName, setNewTaskAgentName] = useState<string | undefined>(
+    undefined,
+  );
+  useEffect(() => {
+    if (selectedSession) setNewTaskAgentName(undefined);
+  }, [selectedSession?.sessionId]);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   // The `最近` group in the workspace picker. Derived from the sessions the
   // client already holds rather than a new operation — see
@@ -162,6 +172,7 @@ export function useNewTaskWorkspace(options: UseNewTaskWorkspaceOptions): NewTas
     // home slot when the user explicitly starts another task.
     const task = taskSessions.beginNewTask(workspaceDir);
     setNewTaskWorkspaceDir(task.workspaceDir);
+    setNewTaskAgentName(undefined);
     setWorkspaceMenuOpen(false);
     setDraft("");
     // 「新建任务」 is the one navigation that does not change the selected
@@ -178,14 +189,35 @@ export function useNewTaskWorkspace(options: UseNewTaskWorkspaceOptions): NewTas
       );
     }
   };
+  const startAgentTask = (agentName: string) => {
+    // Desktop's pinned Agent row lands on Home with that Agent pending; the
+    // session is created lazily by the first message. Keep the current
+    // workspace choice instead of clearing the project.
+    const task = taskSessions.beginNewTask(newTaskWorkspaceDir);
+    setNewTaskWorkspaceDir(task.workspaceDir);
+    setNewTaskAgentName(agentName);
+    setWorkspaceMenuOpen(false);
+    setDraft("");
+    dispatchShellSurface({ type: "show-conversation" });
+    selectSession(undefined);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}`,
+      );
+    }
+  };
 
   return {
     newTaskWorkspaceDir,
+    newTaskAgentName,
     workspaceMenuOpen,
     setWorkspaceMenuOpen,
     recentWorkspaceDirs,
     handleWorkspaceChange,
     handleSessionCreatedViewEffect,
     startNewTask,
+    startAgentTask,
   };
 }

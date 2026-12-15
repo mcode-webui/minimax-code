@@ -10,6 +10,8 @@ import type {
   ConnectorConnectOutcome,
   ConnectorDisconnectOutcome,
   ConnectorToolInfo,
+  AddPluginMarketplaceInput,
+  AddPluginMarketplaceResult,
   GetMarketplacePluginInput,
   GetMarketplacePluginResult,
   ListEnabledPluginsInput,
@@ -25,6 +27,14 @@ import type {
   PluginAppInfo,
   PreviewGithubPluginInput,
   PreviewGithubPluginResult,
+  ListPluginMarketplacesInput,
+  ListPluginMarketplacesResult,
+  RefreshPluginMarketplacesInput,
+  RefreshPluginMarketplacesResult,
+  RemovePluginMarketplaceInput,
+  RemovePluginMarketplaceResult,
+  SetPluginMarketplaceAutoUpdateInput,
+  SetPluginMarketplaceAutoUpdateResult,
 } from "@mavis/protocol/local";
 import type { AppDb } from "../../infra/db/client.js";
 import type { HostProcessConnectorGateway } from "../host-connector-system/index.js";
@@ -33,7 +43,10 @@ import type {
   ConnectorConnectInput,
   ConnectorConnectWithCredentialsInput,
 } from "./app/cloud-client.js";
-import type { PluginMcpRuntimePort } from "./mcp/runtime.js";
+import type {
+  PluginExtensionMcpServerTarget,
+  PluginMcpRuntimePort,
+} from "./mcp/runtime.js";
 import type { PluginMcpAuthRequiredEvent, PluginMcpCredentialCleanup } from "./mcp/oauth.js";
 import type { GithubPluginImporter } from "./plugin/import/github-plugin-importer.js";
 import type {
@@ -53,6 +66,7 @@ import type {
 } from "./plugin/runtime/repository.js";
 import type { LocalPluginDirectoryWatcherPort } from "./plugin/runtime/local-directory-watcher.js";
 import type { AcceptedMiniApp } from "./plugin/runtime/miniapp/candidate.js";
+import type { PluginExtensionSnapshot } from "./plugin/runtime/snapshot-builder.js";
 
 interface PluginCapabilityReservations {
   readonly skillNames: readonly string[];
@@ -171,8 +185,26 @@ export interface PluginSnapshotBuildInputs {
   readonly reservations: PluginCapabilityReservations;
 }
 
-interface PluginServiceFacade {
+export interface PluginServiceFacade {
   refresh(): Promise<void>;
+  /** Installed plugin packages that declare an extension module. */
+  extensionPackages(): readonly PluginExtensionSnapshot[];
+  /** Follows installed extension package revisions. */
+  subscribeExtensionPackages(listener: () => void): () => void;
+  /** Installed plugin MCP servers reachable by a plugin extension, with identity. */
+  extensionMcpServers(input: {
+    readonly pluginId?: string;
+    readonly source?: string;
+  }): readonly PluginExtensionMcpServerTarget[];
+  /** Calls an installed plugin MCP server under its plugin identity. */
+  callExtensionMcpTool(input: {
+    readonly pluginName: string;
+    readonly source?: string;
+    readonly server: string;
+    readonly tool: string;
+    readonly args: Record<string, unknown>;
+    readonly signal?: AbortSignal;
+  }): Promise<unknown>;
   listMarketplacePlugins(
     req: ListMarketplacePluginsInput,
   ): Promise<ListMarketplacePluginsResult>;
@@ -192,6 +224,41 @@ interface PluginServiceFacade {
   uninstallPlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   enablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   disablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
+  updatePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
+  dismissPluginRecommendation(
+    pluginName: string,
+  ): Promise<{ readonly dismissed: readonly string[] }>;
+  getPluginRecommendationSettings(): {
+    readonly enabled: boolean;
+    readonly dismissedPlugins: readonly string[];
+  };
+  setPluginRecommendationSettings(input: {
+    readonly enabled?: boolean;
+    readonly resetDismissed?: boolean;
+  }): Promise<{
+    readonly enabled: boolean;
+    readonly dismissedPlugins: readonly string[];
+  }>;
+  submitPluginWish(input: { readonly description: string }): Promise<{
+    readonly ticketId: string;
+    readonly status?: string;
+    readonly createdAt?: string;
+  }>;
+  listPluginMarketplaces(
+    req: ListPluginMarketplacesInput,
+  ): Promise<ListPluginMarketplacesResult>;
+  addPluginMarketplace(
+    req: AddPluginMarketplaceInput,
+  ): Promise<AddPluginMarketplaceResult>;
+  refreshPluginMarketplaces(
+    req: RefreshPluginMarketplacesInput,
+  ): Promise<RefreshPluginMarketplacesResult>;
+  setPluginMarketplaceAutoUpdate(
+    req: SetPluginMarketplaceAutoUpdateInput,
+  ): Promise<SetPluginMarketplaceAutoUpdateResult>;
+  removePluginMarketplace(
+    req: RemovePluginMarketplaceInput,
+  ): Promise<RemovePluginMarketplaceResult>;
   previewGithubPlugin(
     req: PreviewGithubPluginInput,
     signal?: AbortSignal,
@@ -386,6 +453,7 @@ export interface PluginServiceCompatibility {
   readonly dataDir: string;
   readonly configGetter?: () => {
     readonly plugins?: { readonly forbidden: readonly string[]; readonly onlyOfficial?: boolean };
+    readonly beta?: { readonly pluginMarketplaces?: boolean };
   };
   readonly mcpOAuth?: McpOAuthService;
   readonly publishAuthRequired?: (event: PluginMcpAuthRequiredEvent) => void;

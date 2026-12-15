@@ -188,6 +188,7 @@ export function createHostedAgentCapabilities(
         readonly allowedSkillNames?: readonly string[];
         readonly allowedExtensionSkillNames?: readonly string[];
         readonly miniappAvailable?: boolean;
+        readonly pluginRecommendationAvailable?: boolean;
         readonly desktopCapabilities?: DesktopTurnCapabilityView;
       }) => {
         const builtinCapabilities = applyHostedCapabilityRestrictions(
@@ -232,6 +233,9 @@ export function createHostedAgentCapabilities(
           ...(restrictions.resumeCodexAvailable === true ? { resumeCodexAvailable: true } : {}),
           cuModeActive: !restrictions.disableComputerUse && input.cuModeActive,
           ...(input.miniappAvailable === true ? { miniappAvailable: true } : {}),
+          ...(input.pluginRecommendationAvailable === true
+            ? { pluginRecommendationAvailable: true }
+            : {}),
           ...(input.desktopCapabilities ? { desktopCapabilities: input.desktopCapabilities } : {}),
         });
       },

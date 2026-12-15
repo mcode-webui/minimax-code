@@ -108,6 +108,7 @@
     "better-sqlite3": "12.11.1",
     "croner": "^9",
     "drizzle-orm": "^0.45.2",
+    "esbuild": "0.28.2",
     "es-module-lexer": "1.7.0",
     "handlebars": "^4.7.9",
     "hono": "^4.7.11",

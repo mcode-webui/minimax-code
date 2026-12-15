@@ -17,6 +17,7 @@ import type {
   WebuiWorkspaceFile,
   WebuiWorkspaceFileContent,
   WebuiWorkspaceGitMutationRequest,
+  WebuiOpenExternalResult,
 } from "../../../../shared/contracts/workspace.js";
 import type {
   WebuiWorkspaceReviewDiffs,
@@ -39,6 +40,14 @@ export interface WorkspacePort {
     readonly workspaceDir: string;
     readonly path: string;
   }) => Promise<WebuiWorkspaceFileContent>;
+  /**
+   * Ask the host to hand one workspace file to the OS default application.
+   * The answer carries the browser fallback when no OS opener is available.
+   */
+  readonly openExternal?: (request: {
+    readonly workspaceDir: string;
+    readonly path: string;
+  }) => Promise<WebuiOpenExternalResult>;
   readonly getWorkspaceEnvironment?: (request: {
     readonly workspaceDir: string;
   }) => Promise<WebuiWorkspaceEnvironment>;

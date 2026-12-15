@@ -2012,6 +2012,34 @@ export function resetConfig(): void {
 }
 
 let cachedConfigSignature: string | undefined;
+/**
+ * One explicit `beta.<feature>` value from the config file, or undefined when
+ * the file does not set it. Deployment defaults are resolved elsewhere; this
+ * reads only what the operator wrote, for a client whose own rollout differs
+ * from the shared default.
+ */
+const explicitBetaCache = new Map<
+  string,
+  { readonly signature: string; readonly beta: Record<string, unknown> | undefined }
+>();
+
+export function readExplicitBetaFeature(
+  feature: keyof BetaConfig,
+  configPath: string = getConfigPath(),
+): boolean | undefined {
+  // The WebUI host reads this from its config getter; cache by the file's
+  // signature so a hot path does not parse the same file on every read.
+  const signature = configFileSignature(configPath);
+  let entry = explicitBetaCache.get(configPath);
+  if (entry?.signature !== signature) {
+    const { raw } = readConfigFileForResolve(configPath);
+    entry = { signature, beta: isRecord(raw.beta) ? raw.beta : undefined };
+    explicitBetaCache.set(configPath, entry);
+  }
+  const value = entry.beta?.[feature];
+  return typeof value === "boolean" ? value : undefined;
+}
+
 export function getConfig(): Config {
   const signature = configFileSignature(getConfigPath());
   if (_cached && signature === cachedConfigSignature) return _cached;
@@ -2308,6 +2336,10 @@ function parseTelemetryConfig(raw: unknown): TelemetryConfig {
 
 
 // ── Beta features config parsing ────────────────────────────────
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 function parseBetaConfig(
   raw: Record<string, unknown>,

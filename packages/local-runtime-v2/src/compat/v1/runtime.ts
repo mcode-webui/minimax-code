@@ -701,6 +701,18 @@ export function createV1RuntimeCompatibility(
         sessionV2: createV1SessionCompatibility(host),
         plugin: {
           dataDir: host.dataDir,
+          // The release gate for user-added marketplaces is a resolved host
+          // setting; without this hand-off the plugin compatibility sees no
+          // config and every marketplace operation is disabled.
+          configGetter: () => {
+            // The host resolves the plugin policy; this is the one hand-off that
+            // keeps forbidden/onlyOfficial from being silently ignored.
+            const config = host.apiHost.configGetter();
+            return {
+              ...(config.plugins ? { plugins: config.plugins } : {}),
+              ...(config.beta ? { beta: config.beta } : {}),
+            };
+          },
           authContextGetter: options.authContextGetter ?? (() => undefined),
           fetchImpl: options.fetchImpl ?? globalThis.fetch,
           ...(options.appVersion ? { appVersion: options.appVersion } : {}),

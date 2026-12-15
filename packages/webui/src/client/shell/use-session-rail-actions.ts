@@ -15,10 +15,17 @@
  */
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import type { WebuiProjectGroup } from "../features/sessions/projection/rail-groups.js";
+import type {
+  WebuiProjectGroup,
+  WebuiRailPinnedAgent,
+  WebuiRailSectionGroup,
+  WebuiRailOrderPlan,
+  WebuiRailPinnedOrder,
+} from "../features/sessions/projection/rail-groups.js";
 import {
   filterWebuiSessionsByQuery,
   sessionLabel,
+  WEBUI_DEFAULT_PROJECT_KEY,
 } from "../features/sessions/projection/rail-groups.js";
 import type {
   WebuiClientSession,
@@ -27,8 +34,10 @@ import type {
 import type { selectWebuiCatalogTreePage } from "../features/sessions/application/session-catalog.public.js";
 import {
   useSessionRailPins,
+  type WebuiRailSidebarRuntime,
   type WebuiRailPinStorage,
 } from "../features/sessions/bindings/use-session-rail-pins.js";
+import type { WebuiSidebarSectionsState } from "../../shared/contracts/session.js";
 
 /** The tree page's shape, taken from the selector that builds it. */
 export type WebuiRailTreePage = ReturnType<typeof selectWebuiCatalogTreePage>;
@@ -69,6 +78,12 @@ export interface UseSessionRailActionsOptions {
   readonly selectedSession: WebuiClientSession | undefined;
   readonly selectSession: (sessionId: string | undefined) => void;
   readonly setPageError: (message: string) => void;
+  /** Runtime sidebar state when the host exposes it; storage is the fallback. */
+  readonly sidebarRuntime?: WebuiRailSidebarRuntime;
+  /** Bumped when the runtime reports `sidebar.changed` so the rail reloads. */
+  readonly sidebarRefreshToken?: number;
+  /** Called after a rail pin/section write so the owner can reload its lists. */
+  readonly onSidebarChanged?: () => void;
 }
 
 export interface SessionRailActions {
@@ -88,6 +103,28 @@ export interface SessionRailActions {
   readonly pinnedSessions: Record<string, boolean>;
   readonly pinnedProjects: Record<string, boolean>;
   readonly projectNames: Record<string, string>;
+  readonly sidebarSections?: WebuiSidebarSectionsState;
+  /** Whether the runtime sidebar state is available (rather than storage fallback). */
+  readonly sidebarRuntimeAvailable: boolean;
+  readonly onToggleSectionCollapsed: (sectionId: string, collapsed: boolean) => void;
+  readonly onCreateSection: () => void;
+  readonly onRenameSection: (section: WebuiRailSectionGroup) => void;
+  readonly onDeleteSection: (section: WebuiRailSectionGroup) => void;
+  readonly onMoveSessionToSection: (
+    session: WebuiClientSession,
+    sectionId: string | null,
+  ) => void;
+  readonly onMoveSessionToNewSection: (session: WebuiClientSession) => void;
+  readonly onMoveProjectToSection: (
+    project: WebuiProjectGroup,
+    sectionId: string | null,
+  ) => void;
+  readonly onMoveProjectToNewSection: (project: WebuiProjectGroup) => void;
+  readonly onApplyRailDropPlan: (plan: WebuiRailOrderPlan) => void;
+  readonly onSetRailBlockOrder: (order: readonly string[]) => void;
+  readonly pinnedOrder: WebuiRailPinnedOrder;
+  readonly pinnedAgents: Readonly<Record<string, WebuiRailPinnedAgent>>;
+  readonly onToggleAgentPin: (agent: WebuiRailPinnedAgent) => void;
   readonly onRenameProject: (project: WebuiProjectGroup) => void;
   readonly onToggleProjectPin: (project: WebuiProjectGroup) => void;
   readonly onArchiveProject: (project: WebuiProjectGroup) => void;
@@ -110,11 +147,26 @@ export function useSessionRailActions({
   selectedSession,
   selectSession,
   setPageError,
+  sidebarRuntime,
+  sidebarRefreshToken,
+  onSidebarChanged,
 }: UseSessionRailActionsOptions): SessionRailActions {
   // The overlay state itself belongs to Sessions and is read through that
   // feature's own binding; this hook keeps the rail's UI state and actions.
-  const overlays = useSessionRailPins(storage);
-  const { pinnedSessions, pinnedProjects, projectNames } = overlays;
+  const overlays = useSessionRailPins(storage, sidebarRuntime, {
+    ...(sidebarRefreshToken !== undefined ? { refreshToken: sidebarRefreshToken } : {}),
+    ...(onSidebarChanged ? { onChanged: onSidebarChanged } : {}),
+  });
+  const {
+    pinnedSessions,
+    pinnedProjects,
+    projectNames,
+    sidebarSections,
+    sidebarRuntimeAvailable,
+    pinnedOrder,
+    pinnedAgents,
+    reorderPinnedItems,
+  } = overlays;
   const [railCollapsed, setRailCollapsed] = useState(false);
   // Rail session search. `railSearchOpen` mirrors whether the input is
   // showing; `railSearchQuery` is the live filter. The query filters only the
@@ -163,13 +215,161 @@ export function useSessionRailActions({
   };
   const fail = (reason: unknown) =>
     setPageError(reason instanceof Error ? reason.message : String(reason));
+  const refreshSidebarAfterWrite = () => {
+    if (onSidebarChanged) onSidebarChanged();
+    else void refreshRail().catch(fail);
+  };
   const handleRenameProject = (project: WebuiProjectGroup) => {
+    if (project.key === WEBUI_DEFAULT_PROJECT_KEY) return;
     if (typeof window === "undefined") return;
     const next = window.prompt("重命名项目", projectNames[project.key] ?? project.name)?.trim();
-    if (next) overlays.renameProject(project.key, next);
+    if (!next || next === (projectNames[project.key] ?? project.name)) return;
+    if (sidebarRuntimeAvailable && sidebarRuntime?.renameProject && project.workspaceDir) {
+      void sidebarRuntime
+        .renameProject({ workspace_dir: project.workspaceDir, name: next })
+        .then(() => refreshSidebarAfterWrite())
+        .catch(fail);
+      return;
+    }
+    overlays.renameProject(project.key, next);
+  };
+  const createSection = (
+    target?: { readonly sessionId: string } | { readonly projectKey: string },
+  ) => {
+    if (!sidebarRuntimeAvailable || !sidebarRuntime?.createSidebarSection || typeof window === "undefined") return;
+    const name = window.prompt("新建分区", "")?.trim();
+    if (!name) return;
+    void sidebarRuntime
+      .createSidebarSection({ name, ...(target ? { target } : {}) })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
+  };
+  const handleCreateSection = () => {
+    createSection();
+  };
+  const handleRenameSection = (section: WebuiRailSectionGroup) => {
+    if (!sidebarRuntimeAvailable || !sidebarRuntime?.updateSidebarSection || typeof window === "undefined") return;
+    const next = window.prompt("重命名分区", section.name)?.trim();
+    if (!next || next === section.name) return;
+    void sidebarRuntime
+      .updateSidebarSection({ section: section.sectionId, name: next })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
+  };
+  const handleDeleteSection = (section: WebuiRailSectionGroup) => {
+    if (!sidebarRuntimeAvailable || !sidebarRuntime?.deleteSidebarSection || typeof window === "undefined") return;
+    if (!window.confirm(`移除分区「${section.name}」？`)) return;
+    void sidebarRuntime
+      .deleteSidebarSection({ section: section.sectionId })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
+  };
+  const handleMoveSessionToSection = (
+    session: WebuiClientSession,
+    sectionId: string | null,
+  ) => {
+    if (!sidebarRuntimeAvailable || !sidebarRuntime?.moveSidebarItem) return;
+    void sidebarRuntime
+      .moveSidebarItem({ item_type: "session", id: session.sessionId, section: sectionId })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
+  };
+  const handleMoveSessionToNewSection = (session: WebuiClientSession) => {
+    createSection({ sessionId: session.sessionId });
+  };
+  const handleMoveProjectToSection = (
+    project: WebuiProjectGroup,
+    sectionId: string | null,
+  ) => {
+    if (
+      !sidebarRuntimeAvailable ||
+      !sidebarRuntime?.moveSidebarItem ||
+      !project.workspaceDir ||
+      project.key === WEBUI_DEFAULT_PROJECT_KEY
+    ) {
+      return;
+    }
+    void sidebarRuntime
+      .moveSidebarItem({
+        item_type: "project",
+        id: project.workspaceDir,
+        section: sectionId,
+      })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
+  };
+  const handleMoveProjectToNewSection = (project: WebuiProjectGroup) => {
+    if (!project.workspaceDir || project.key === WEBUI_DEFAULT_PROJECT_KEY) return;
+    createSection({ projectKey: project.workspaceDir });
+  };
+  const handleRailDropPlan = (plan: WebuiRailOrderPlan) => {
+    if (plan.action === "order-pinned") {
+      reorderPinnedItems(plan.items);
+      return;
+    }
+    if (!sidebarRuntimeAvailable || !sidebarRuntime) return;
+    const run = async () => {
+      if (plan.action === "pin") {
+        if (!sidebarRuntime.pinSidebarItem) {
+          throw new Error("runtime host does not expose sidebar pinning");
+        }
+        await sidebarRuntime.pinSidebarItem({
+          item_type: plan.itemType,
+          id: plan.id,
+          pinned: plan.pinned,
+        });
+      } else if (plan.action === "order-session") {
+        if (!sidebarRuntime.setSidebarSessionOrder) {
+          throw new Error("runtime host does not expose sidebar session order");
+        }
+        await sidebarRuntime.setSidebarSessionOrder({
+          section: plan.sectionId,
+          session_ids: [...plan.sessionIds],
+        });
+      } else {
+        if (plan.itemType === "agent") {
+          throw new Error("runtime host does not move agent pins into sections");
+        }
+        if (!sidebarRuntime.moveSidebarItem) {
+          throw new Error("runtime host does not expose sidebar moves");
+        }
+        await sidebarRuntime.moveSidebarItem({
+          item_type: plan.itemType,
+          id: plan.id,
+          section: plan.sectionId,
+          ...(plan.position !== undefined ? { position: plan.position } : {}),
+        });
+        if (plan.sessionOrder && plan.sectionId) {
+          if (!sidebarRuntime.setSidebarSessionOrder) {
+            throw new Error("runtime host does not expose sidebar session order");
+          }
+          await sidebarRuntime.setSidebarSessionOrder({
+            section: plan.sectionId,
+            session_ids: [...plan.sessionOrder],
+          });
+        }
+      }
+      refreshSidebarAfterWrite();
+    };
+    void run().catch(fail);
+  };
+  const handleRailBlockOrder = (order: readonly string[]) => {
+    if (
+      !sidebarRuntimeAvailable ||
+      !sidebarRuntime?.setSidebarBlockOrder
+    ) {
+      return;
+    }
+    void sidebarRuntime
+      .setSidebarBlockOrder({ order: [...order] })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
   };
   const handleToggleProjectPin = (project: WebuiProjectGroup) => {
     overlays.toggleProjectPin(project.key);
+  };
+  const handleToggleAgentPin = (agent: WebuiRailPinnedAgent) => {
+    overlays.toggleAgentPin(agent.id, agent);
   };
   const handleRenameSession = (session: WebuiClientSession) => {
     if (!workflows.canMutate || typeof window === "undefined") return;
@@ -275,6 +475,21 @@ export function useSessionRailActions({
     pinnedSessions,
     pinnedProjects,
     projectNames,
+    ...(sidebarSections ? { sidebarSections } : {}),
+    onToggleSectionCollapsed: overlays.toggleSectionCollapsed,
+    onCreateSection: handleCreateSection,
+    onRenameSection: handleRenameSection,
+    onDeleteSection: handleDeleteSection,
+    onMoveSessionToSection: handleMoveSessionToSection,
+    onMoveSessionToNewSection: handleMoveSessionToNewSection,
+    onMoveProjectToSection: handleMoveProjectToSection,
+    onMoveProjectToNewSection: handleMoveProjectToNewSection,
+    onApplyRailDropPlan: handleRailDropPlan,
+    onSetRailBlockOrder: handleRailBlockOrder,
+    pinnedOrder,
+    pinnedAgents,
+    sidebarRuntimeAvailable,
+    onToggleAgentPin: handleToggleAgentPin,
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,
     onArchiveProject: handleArchiveProject,

@@ -30,6 +30,11 @@ export {
   type WebuiOperationResult,
 } from "./operation/operations.js";
 export {
+  createFileOpenAuditSink,
+  type OpenExternalAuditEntry,
+  type OpenExternalAuditSink,
+} from "./file-open.js";
+export {
   createMiniAppProxyRegistry,
   type MiniAppProxyRegistry,
 } from "./miniapp/proxy-registry.js";

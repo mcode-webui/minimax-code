@@ -65,7 +65,13 @@ export async function closeAllBootedHosts(): Promise<void> {
  * the host, not part of the request path under test.
  */
 export async function bootRealHost(
-  options: { readonly dev?: boolean; readonly serveBuiltClient?: boolean; readonly fullAccess?: boolean } = {},
+  options: {
+    readonly dev?: boolean;
+    readonly serveBuiltClient?: boolean;
+    readonly fullAccess?: boolean;
+    /** Extra config.yaml text; the default keeps the operator's config out. */
+    readonly configYaml?: string;
+  } = {},
 ): Promise<Booted> {
   const dataDir = await mkdtemp(join(tmpdir(), "webui-miniapp-flow-"));
   const workspaceDir = join(dataDir, "workspace");
@@ -74,7 +80,8 @@ export async function bootRealHost(
   // operator's own config — and therefore their provider entries — into this run.
   await writeFile(
     join(dataDir, "config.yaml"),
-    "# webui miniapp-real-flow fixture — no provider entry, no credential.\n",
+    options.configYaml ??
+      "# webui miniapp-real-flow fixture — no provider entry, no credential.\n",
     { mode: 0o600 },
   );
   process.env.MINIMAX_DATA_DIR = dataDir;

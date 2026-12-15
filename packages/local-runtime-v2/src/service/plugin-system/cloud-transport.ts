@@ -63,6 +63,8 @@ export interface PluginSystemCloudRequest {
   readonly appVersion?: string;
   /** Immutable host-owned credential captured by an admission gate. */
   readonly authContext?: PluginSystemCloudAuthContext;
+  /** Defaults to true; public-gateway endpoints (feedback) do not carry it. */
+  readonly includeCommonParam?: boolean;
   readonly onDispatch?: () => void;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
@@ -128,7 +130,9 @@ export class PluginSystemCloudTransport {
         request.method === 'POST'
           ? {
               ...(request.body ?? {}),
-              ...(currentAuth ? { common_param: { user_id: currentAuth.realUserID } } : {}),
+              ...(currentAuth && request.includeCommonParam !== false
+                ? { common_param: { user_id: currentAuth.realUserID } }
+                : {}),
             }
           : undefined;
       const bodyText = body ? JSON.stringify(body) : '';

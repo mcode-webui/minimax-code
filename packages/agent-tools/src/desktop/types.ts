@@ -1054,6 +1054,22 @@ export type LocalSidebarArchiveResult = {
  * failure throws an Error carrying a stable `code` from
  * `DESKTOP_TOOL_ERROR_CODES`.
  */
+/** Plugin extension authoring adapter: the Runtime owns the package and preview service. */
+export interface LocalExtensionToolInput {
+  readonly action: 'init' | 'preview' | 'inspect' | 'test' | 'withdraw';
+  readonly pluginId: string;
+  readonly title?: string;
+  readonly sourcePath?: string;
+}
+
+export interface LocalExtensionToolAdapter {
+  run(
+    input: LocalExtensionToolInput,
+    target: { readonly sessionId: string; readonly turnId?: string; readonly pluginId: string },
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+}
+
 export interface LocalSidebarToolsAdapter {
   listProjects(
     req: { cursor?: string; limit: number },

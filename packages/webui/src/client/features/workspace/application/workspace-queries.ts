@@ -235,6 +235,8 @@ export function createWebuiWorkspaceQueries(deps: {
   const filesCommands: WebuiWorkspaceFilesCommands = {
     canListFileTree: files.canListFileTree,
     canReadFile: files.canReadFile,
+    canOpenExternal: files.canOpenExternal,
+    openExternal: files.openExternal,
     selectWorkspace: files.selectWorkspace,
     loadFileTree: files.loadFileTree,
     loadDirectory: files.loadDirectory,

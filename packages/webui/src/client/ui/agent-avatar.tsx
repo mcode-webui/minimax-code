@@ -28,6 +28,8 @@ function stringOf(record: AgentRecord, ...keys: string[]): string {
 function avatarSource(agent: AgentRecord): string | undefined {
   const custom = stringOf(agent, "avatarDataUrl", "avatar_data_url");
   if (custom.startsWith("data:image/")) return custom;
+  const avatar = stringOf(agent, "avatar");
+  if (avatar.startsWith("data:image/")) return avatar;
 
   const identity = [
     stringOf(agent, "builtinAvatar", "builtin_avatar"),

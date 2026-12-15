@@ -140,7 +140,10 @@ export function isOwnedQuestionnaireRequest(
   return (
     request.mode !== undefined &&
     request.mode !== 'questionnaire' &&
-    request.mode !== 'feature-enable'
+    request.mode !== 'feature-enable' &&
+    // An inline Plugin recommendation card is an optional, non-blocking ask:
+    // its answer/dismiss travels the ordinary pause/resume path.
+    request.mode !== 'plugin-preparation'
   );
 }
 

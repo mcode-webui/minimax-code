@@ -873,7 +873,7 @@ describe("WebUI shell", () => {
         updatedAt: 30,
       },
       {
-        key: "__webui_unassigned_project__",
+        key: "default",
         name: "未选项目",
         latestSessionId: "unassigned-session",
         sessionIds: ["unassigned-session"],
@@ -1358,8 +1358,10 @@ describe("WebUI shell layout", () => {
     // what left a user staring at a chip that would not open -- and a reload
     // was the only thing that brought it back.
     // The 应用 launcher joined the ledger when it replaced the inert 网站 row.
-    // Native Design opens its authenticated standalone browser page.
-    expect(operable).toHaveLength(15);
+    // Native Design opens its authenticated standalone browser page. The
+    // 资料空间 row opens the Space page over the runtime Space service.
+    expect(operable).toHaveLength(16);
+    expect(html).toMatch(/data-webui-nav-item="资料空间"/u);
     expect(html).toMatch(/data-webui-nav-item="Design"/u);
     expect(html).toMatch(/data-webui-nav-item="应用"/u);
     expect(html).toMatch(/data-webui-model-selector="true"/u);

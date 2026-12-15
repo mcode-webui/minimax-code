@@ -51,7 +51,6 @@ export async function readCompatiblePluginPackage(
     defaultPath: 'hooks/hooks.json',
     manifestPath: manifestRelativePath,
   });
-  const modulesDiagnostics: PluginReaderDiagnostic[] = [];
   const agentResult =
     kind !== 'CODEX'
       ? await readCompatiblePluginAgents(root, {
@@ -62,8 +61,12 @@ export async function readCompatiblePluginPackage(
       : { agents: [], diagnostics: [] };
   assertSupportedCapability(
     kind,
-    mcp.servers.length + skills.length + hookResult.hooks.length + agentResult.agents.length,
-    modulesDiagnostics.length > 0,
+    mcp.servers.length +
+      skills.length +
+      hookResult.hooks.length +
+      hookResult.extensionModules.length +
+      agentResult.agents.length,
+    hookResult.extensionModules.length > 0,
   );
 
   return {
@@ -79,11 +82,13 @@ export async function readCompatiblePluginPackage(
     mcpServers: mcp.servers,
     skills,
     hooks: hookResult.hooks,
+    ...(hookResult.extensionModules.length > 0
+      ? { extensionModules: hookResult.extensionModules }
+      : {}),
     ...(agentResult.agents.length > 0 ? { agents: agentResult.agents } : {}),
     diagnostics: [
       ...mcp.diagnostics,
       ...hookResult.diagnostics,
-      ...modulesDiagnostics,
       ...agentResult.diagnostics,
     ],
   };

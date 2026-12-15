@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { readMiniMaxPluginPackage } from './minimax-reader.js';
+import { readCompatiblePluginPackage } from './compatibility-reader.js';
 
 const roots: string[] = [];
 
@@ -80,6 +81,41 @@ describe('local minimax Plugin App declarations', () => {
     await expect(
       readMiniMaxPluginPackage(root, { source: 'OFFICIAL' }),
     ).rejects.toMatchObject({ code: 'APP_SCHEMA_INVALID' });
+  });
+
+  it('resolves hooks modules relative to the hooks document for MiniMax and compatible packages', async () => {
+    const minimaxRoot = await packageRoot();
+    await write(minimaxRoot, '.minimax-plugin/plugin.json', JSON.stringify({
+      schemaVersion: 1,
+      name: 'hooked',
+      version: '1.0.0',
+      description: 'Hooked.',
+      author: 'Test',
+      icon: 'icon.png',
+      category: 'Productivity',
+      exampleQueries: [],
+      apps: [],
+      mcpServers: [],
+      skills: [],
+      hooks: ['hooks/hooks.json'],
+    }));
+    await write(minimaxRoot, 'icon.png', 'icon');
+    await write(minimaxRoot, 'hooks/hooks.json', JSON.stringify({ modules: ['./register.tsx'] }));
+    await write(minimaxRoot, 'hooks/register.tsx', 'export const register = () => {};\n');
+    const minimax = await readMiniMaxPluginPackage(minimaxRoot, { source: 'LOCAL_MINIMAX' });
+    expect(minimax.extensionModules).toEqual(['hooks/register.tsx']);
+    expect(minimax.diagnostics).toEqual([]);
+
+    const compatibleRoot = await packageRoot();
+    await write(compatibleRoot, '.claude-plugin/plugin.json', JSON.stringify({
+      name: 'claude-hooked',
+      hooks: ['hooks/hooks.json'],
+    }));
+    await write(compatibleRoot, 'hooks/hooks.json', JSON.stringify({ modules: ['register.tsx'] }));
+    await write(compatibleRoot, 'hooks/register.tsx', 'export const register = () => {};\n');
+    const compatible = await readCompatiblePluginPackage(compatibleRoot);
+    expect(compatible.extensionModules).toEqual(['hooks/register.tsx']);
+    expect(compatible.diagnostics).toEqual([]);
   });
 });
 

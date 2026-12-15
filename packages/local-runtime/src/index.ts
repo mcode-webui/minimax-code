@@ -61,6 +61,7 @@ export { SqliteSessionAssetStore } from "./session-assets/session-asset-store.js
 
 export {
   LocalQuestionnaireService,
+  type PluginPreparationSnapshot,
   type QuestionnaireOwnedActionHandler,
   type QuestionnaireRequestAdmission,
 } from "./questionnaire/service.js";
@@ -86,6 +87,11 @@ export { buildCompressedModelImageFromBuffer } from "./utils/model-image-preproc
 export { ensureCurrentLocalRuntimeDataMigratedToV2OrThrow } from "./persistence/migration/v2-migration.js";
 
 export { LocalRuntimeApiHost } from "./api/host.js";
+export {
+  LocalMatrixClient,
+  type LocalMatrixClientOptions,
+} from "./matrix/local-matrix-client.js";
+export type { LocalRuntimeRoutingContext } from "./runtime/routing-headers.js";
 
 export {
   createLocalRuntimeHost,

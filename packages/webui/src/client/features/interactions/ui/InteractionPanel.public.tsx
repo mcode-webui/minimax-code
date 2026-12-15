@@ -9,6 +9,8 @@ import {
   toggleWebuiQuestionnaireOption,
 } from "../projection/questionnaire-state.js";
 import { WebuiPlanSurface } from "./PlanModeCards.js";
+import { WebuiPluginPreparationCard } from "./PluginPreparationCard.js";
+import type { WebuiPluginPreparationReadiness } from "../../../../shared/contracts/interactions.js";
 import { useWebuiToastError } from "../../../ui/toast.js";
 import type {
   WebuiPendingPermission,
@@ -28,6 +30,12 @@ export function WebuiInteractionPanel({
   onQuestionnaire,
   onDismiss,
   interactionError,
+  onOpenPluginManagement,
+  onDismissPluginRecommendation,
+  onCheckPluginReadiness,
+  onInstallPlugin,
+  onEnablePlugin,
+  onConnectPluginApp,
 }: {
   readonly sessionId: string;
   readonly permissions: readonly WebuiPendingPermission[];
@@ -42,6 +50,18 @@ export function WebuiInteractionPanel({
   ) => Promise<void>;
   readonly onDismiss: (request: WebuiQuestionnaireRequest) => Promise<void>;
   readonly interactionError?: string;
+  readonly onOpenPluginManagement?: (area: "plugins" | "skills") => void;
+  readonly onDismissPluginRecommendation?: (pluginName: string) => Promise<void>;
+  readonly onCheckPluginReadiness?: (
+    pluginName: string,
+    requiredApps?: readonly string[],
+  ) => Promise<WebuiPluginPreparationReadiness>;
+  readonly onInstallPlugin?: (pluginName: string) => Promise<void>;
+  readonly onEnablePlugin?: (pluginName: string) => Promise<void>;
+  readonly onConnectPluginApp?: (
+    pluginName: string,
+    requiredApps?: readonly string[],
+  ) => Promise<WebuiPluginPreparationReadiness>;
 }): ReactElement {
   const [selections, setSelections] = useState<
     Readonly<Record<string, readonly string[]>>
@@ -215,7 +235,41 @@ export function WebuiInteractionPanel({
           />
         </div>
       ) : null}
-      {questionnaire && questionnaire.mode !== "plan" ? (
+      {questionnaire?.mode === "plugin-preparation" &&
+      questionnaire.modePayload?.pluginPreparation ? (
+        <WebuiPluginPreparationCard
+          request={questionnaire}
+          onReady={async () => {
+            setSubmitting(true);
+            try {
+              await onQuestionnaire(questionnaire, [
+                {
+                  stepId: questionnaire.steps[0]?.id ?? "plugin-preparation",
+                  selectedOptionIds: ["ready"],
+                },
+              ]);
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+          onDismiss={() => onDismiss(questionnaire)}
+          {...(onOpenPluginManagement
+            ? { onOpenPlugins: () => onOpenPluginManagement("plugins") }
+            : {})}
+          {...(onDismissPluginRecommendation
+            ? { onDismissPlugin: onDismissPluginRecommendation }
+            : {})}
+          {...(onCheckPluginReadiness
+            ? { onCheckReadiness: onCheckPluginReadiness }
+            : {})}
+          {...(onInstallPlugin ? { onInstallPlugin } : {})}
+          {...(onEnablePlugin ? { onEnablePlugin } : {})}
+          {...(onConnectPluginApp ? { onConnectPluginApp } : {})}
+        />
+      ) : null}
+      {questionnaire &&
+      questionnaire.mode !== "plan" &&
+      questionnaire.mode !== "plugin-preparation" ? (
         <WebuiCard
           as="article"
           className="flex max-h-[60vh] flex-col gap-3 overflow-hidden rounded-[20px] border-[0.5px] border-border_default bg-bg_grouped_secondary_elevated p-spacing_16"

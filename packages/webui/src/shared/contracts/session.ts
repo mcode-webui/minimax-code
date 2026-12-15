@@ -95,6 +95,164 @@ export interface WebuiProjectRecord {
   readonly recentAtMs: number | null;
   readonly latestActivityAtMs: number;
   readonly sessionCount: number;
+  /** User-chosen project name; absent means the folder basename is shown. */
+  readonly displayName?: string | null;
+}
+
+/** The runtime fields a pinned Agent row needs to render and open. */
+export interface WebuiSidebarPinAgent {
+  readonly name: string;
+  readonly displayName?: string;
+  readonly rootSessionId?: string;
+  readonly defaultWorkspaceDir?: string;
+  /** Built-in role identity used by the shared Agent avatar mapping. */
+  readonly agentRole?: string;
+  /** Runtime avatar reference (URL or data URI), when the Agent has one. */
+  readonly avatar?: string;
+}
+
+/** One runtime-pinned sidebar item, as the WebUI rail needs it. */
+export interface WebuiSidebarPinItem {
+  readonly item_type: "session" | "project" | "agent";
+  readonly id: string;
+  readonly workspace_dir?: string;
+  /** Exact runtime pin ref id for project pins (`workspace:<canonicalDir>` or `default`). */
+  readonly project_key?: string;
+  /** Hydrated Agent data for an agent pin; absent when the entity is gone. */
+  readonly agent?: WebuiSidebarPinAgent;
+}
+
+export interface WebuiSidebarSectionRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly createdAt: number;
+}
+
+/** The runtime sidebar-sections state the rail renders from. */
+export interface WebuiSidebarSectionsState {
+  readonly sections: readonly WebuiSidebarSectionRecord[];
+  readonly assignments: Readonly<Record<string, string>>;
+  readonly projectAssignments: Readonly<Record<string, string>>;
+  readonly collapsed: Readonly<Record<string, boolean>>;
+  readonly sessionOrder: Readonly<Record<string, readonly string[]>>;
+  readonly pinnedFrom: {
+    readonly sessions: Readonly<Record<string, string>>;
+    readonly projects: Readonly<Record<string, string>>;
+  };
+  readonly blockOrder: readonly string[];
+  readonly imported: boolean;
+}
+
+export interface WebuiSidebarState {
+  readonly pins: readonly WebuiSidebarPinItem[];
+  readonly sections: WebuiSidebarSectionsState;
+}
+
+export interface WebuiSidebarPinRequest {
+  readonly item_type: "session" | "project" | "agent";
+  readonly id: string;
+  readonly pinned: boolean;
+}
+
+export interface WebuiSidebarPinResult {
+  readonly success: true;
+  readonly item_type: "session" | "project" | "agent";
+  readonly id: string;
+  readonly pinned: boolean;
+}
+
+export interface WebuiSidebarSectionUpdateRequest {
+  readonly section: string;
+  readonly name?: string;
+  readonly collapsed?: boolean;
+}
+
+export interface WebuiSidebarSectionUpdateResult {
+  readonly section_id: string;
+  readonly name: string;
+  readonly collapsed: boolean;
+}
+
+export interface WebuiSidebarSectionCreateRequest {
+  readonly name: string;
+  readonly target?:
+    | { readonly sessionId: string }
+    | { readonly projectKey: string };
+}
+
+export interface WebuiSidebarSectionCreateResult {
+  readonly section: { readonly section_id: string; readonly name: string };
+  readonly created: boolean;
+}
+
+export interface WebuiSidebarSectionDeleteRequest {
+  readonly section: string;
+}
+
+export interface WebuiSidebarSectionDeleteResult {
+  readonly section_id: string;
+  readonly name: string;
+  readonly released_sessions: number;
+  readonly released_projects: number;
+}
+
+export interface WebuiSidebarItemMoveRequest {
+  readonly item_type: "session" | "project";
+  readonly id: string;
+  readonly section: string | null;
+  readonly position?: number;
+}
+
+export interface WebuiSidebarItemMoveResult {
+  readonly item_type: "session" | "project";
+  readonly id: string;
+  readonly section_id: string | null;
+  readonly section_name: string | null;
+  readonly unpinned: boolean;
+}
+
+export interface WebuiSidebarBlockOrderRequest {
+  readonly order: readonly string[];
+}
+
+export interface WebuiSidebarBlockOrderResult {
+  readonly order: readonly string[];
+}
+
+export interface WebuiSidebarSessionOrderRequest {
+  readonly section: string;
+  readonly session_ids: readonly string[];
+}
+
+export interface WebuiSidebarSessionOrderResult {
+  readonly section_id: string;
+  readonly session_ids: readonly string[];
+}
+
+export interface WebuiSidebarPinnedOrderItem {
+  readonly item_type: "session" | "project" | "agent";
+  readonly id: string;
+  readonly project_key?: string;
+}
+
+export interface WebuiSidebarPinnedOrderRequest {
+  readonly items: readonly WebuiSidebarPinnedOrderItem[];
+}
+
+export interface WebuiSidebarPinnedOrderResult {
+  readonly items: readonly WebuiSidebarPinnedOrderItem[];
+}
+
+export interface WebuiProjectRenameRequest {
+  readonly name: string;
+  readonly workspace_dir?: string;
+  readonly project_id?: number;
+}
+
+export interface WebuiProjectRenameResult {
+  readonly project_id: string;
+  readonly name: string;
+  readonly workspace_dir?: string;
 }
 
 export interface WebuiSessionTreeRequest {

@@ -2,8 +2,10 @@ import type { PiEventWriter } from "@mavis/agent-core/pi-turn-runner";
 import type { RuntimeTool } from "@mavis/agent-core/tools";
 import {
   buildLocalToolRegistry,
+  DesktopSpaceDriveBackend,
   LocalTodoWriteToolDef,
   type LocalAskUserAdapter,
+  type LocalAppManageAdapter,
   type LocalBashAdapter,
   type LocalCodeReviewAdapter,
   type LocalRuntimeTool,
@@ -13,9 +15,14 @@ import {
   type LocalMavisCronAdapter,
   type LocalMavisMcpAdapter,
   type LocalMavisSessionAdapter,
+  type LocalSessionManageAdapter,
+  type LocalSidebarManageAdapter,
+  type LocalSidebarToolsAdapter,
   type LocalTaskAdapter,
   type LocalTaskAppendAdapter,
   type LocalTaskControlAdapter,
+  type LocalUiRequestAdapter,
+  type LocalExtensionToolAdapter,
   type LocalWebFetchAdapter,
   type LocalWebSearchAdapter,
   WebSearchToolDef,
@@ -40,6 +47,7 @@ import type { LocalRuntimeRoutingContext } from "../runtime/routing-headers.js";
 import { buildLocalHostTrashRuntime } from "../permissions/host-trash-runtime.js";
 import { resolveAgentBashEnvPolicy } from "../infra/ensure-rm-shim.js";
 import { getSkillService } from "../skills/skill-service.js";
+import { LocalMatrixClient } from "../matrix/local-matrix-client.js";
 import { emitLocalTodoUpdatedEvent } from "../turns/todo-event.js";
 import { LocalWebFetchClient } from "../web-fetch/index.js";
 import { createManagedLocalWebSearchClient } from "../web-search/index.js";
@@ -98,6 +106,12 @@ export function buildLocalNativeRuntimeTools(input: {
   mavisCronAdapter?: LocalMavisCronAdapter;
   mavisMcpAdapter?: LocalMavisMcpAdapter;
   mavisSessionAdapter?: LocalMavisSessionAdapter;
+  sidebarToolsAdapter?: LocalSidebarToolsAdapter;
+  sidebarManageAdapter?: LocalSidebarManageAdapter;
+  sessionManageAdapter?: LocalSessionManageAdapter;
+  appManageAdapter?: LocalAppManageAdapter;
+  uiRequestAdapter?: LocalUiRequestAdapter;
+  extensionToolAdapter?: LocalExtensionToolAdapter;
   emitBusEvent?: (type: string, payload: Record<string, unknown>) => void;
   /** Optional metrics reporter injected by the host. Absent → noop. */
   metrics?: ModuleMetricsReporter;
@@ -105,6 +119,8 @@ export function buildLocalNativeRuntimeTools(input: {
   cuModeActive?: boolean;
   /** Host-owned Mini App Tool is present for this exact execution surface. */
   miniappAvailable?: boolean;
+  /** Plugin discovery tools are exposed for this local conversation surface. */
+  pluginRecommendationAvailable?: boolean;
   codeReviewAdapter?: LocalCodeReviewAdapter;
   desktopCapabilities?: DesktopTurnCapabilityView;
   builtinCapabilities?: ResolvedAgentCapabilities;
@@ -130,9 +146,29 @@ export function buildLocalNativeRuntimeTools(input: {
     input.webSearchEnabled === true
       ? (input.webSearchAdapter ?? createManagedLocalWebSearchClient(input))
       : undefined;
+  const memoryToolsAvailable = Boolean(
+    input.memoryFacade &&
+      input.memoryEnabled !== false &&
+      !input.excludeAgentResources &&
+      input.memoryAgentScopeEnabled === true &&
+      (input.memoryReadEnabled !== false || input.memoryWriteEnabled !== false),
+  );
   const builtinSkillNames = resolveFeatureAwareBuiltinSkillNames(capabilities, {
     cuModeActive: input.cuModeActive === true,
     ...(input.miniappAvailable === true ? { miniappAvailable: true } : {}),
+    ...(input.pluginRecommendationAvailable === true
+      ? { pluginRecommendationAvailable: true }
+      : {}),
+    cronToolsAvailable: input.mavisCronAdapter !== undefined,
+    memoryToolsAvailable,
+    desktopManageAvailable:
+      input.sidebarToolsAdapter !== undefined ||
+      input.sidebarManageAdapter !== undefined ||
+      input.sessionManageAdapter !== undefined ||
+      input.appManageAdapter !== undefined ||
+      input.uiRequestAdapter !== undefined,
+    extensionToolsAvailable: input.extensionToolAdapter !== undefined,
+    coordinator: input.agentName === 'bunny',
     disabledSkillNames: input.disabledBuiltinSkillNames,
     resumeCodexAvailable: input.resumeCodexAvailable === true,
   });
@@ -218,12 +254,7 @@ export function buildLocalNativeRuntimeTools(input: {
       taskAppendAdapter: input.taskAppendAdapter,
       taskControlAdapter: input.taskControlAdapter,
       memoryAdapter:
-        input.memoryFacade &&
-        input.memoryEnabled !== false &&
-        !input.excludeAgentResources &&
-        input.memoryAgentScopeEnabled === true &&
-        (input.memoryReadEnabled !== false ||
-          input.memoryWriteEnabled !== false)
+        memoryToolsAvailable && input.memoryFacade
           ? {
               execute: (ctx, toolInput) =>
                 executeLocalMemoryTool(
@@ -245,6 +276,12 @@ export function buildLocalNativeRuntimeTools(input: {
       mavisCronAdapter: input.mavisCronAdapter,
       mavisMcpAdapter: input.mavisMcpAdapter,
       mavisSessionAdapter: input.mavisSessionAdapter,
+      sidebarToolsAdapter: input.sidebarToolsAdapter,
+      sidebarManageAdapter: input.sidebarManageAdapter,
+      sessionManageAdapter: input.sessionManageAdapter,
+      appManageAdapter: input.appManageAdapter,
+      uiRequestAdapter: input.uiRequestAdapter,
+      extensionToolAdapter: input.extensionToolAdapter,
       bunnyVerdictGate: input.mavisSessionAdapter
         ? isBunnyVerdictGateEnabledInConfig(
             (input.configGetter ?? getConfig)() as { bunny?: { verdictGate?: boolean } } | undefined,
@@ -256,6 +293,22 @@ export function buildLocalNativeRuntimeTools(input: {
         ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
         routingContextGetter: input.routingContextGetter,
       }),
+      space: {
+        backend: new DesktopSpaceDriveBackend(
+          new LocalMatrixClient({
+            ...(input.authContext ? { authContext: input.authContext } : {}),
+            ...(input.authContextGetter
+              ? { authContextGetter: input.authContextGetter }
+              : {}),
+            ...(input.authContextInvalidator
+              ? { authContextInvalidator: input.authContextInvalidator }
+              : {}),
+            ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+            routingContextGetter: input.routingContextGetter,
+          }),
+        ),
+        ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+      },
       codeReviewAdapter: input.codeReviewAdapter,
     }).values(),
   ];
@@ -318,6 +371,12 @@ export async function buildLocalTurnToolSources(
     bashAdapter: input.bashAdapter,
     sandboxOperationsFactory: input.sandboxOperationsFactory,
     authContext: input.authContext,
+    ...(input.authContextGetter
+      ? { authContextGetter: input.authContextGetter }
+      : {}),
+    ...(input.authContextInvalidator
+      ? { authContextInvalidator: input.authContextInvalidator }
+      : {}),
     routingContextGetter: input.routingContextGetter,
     fetchImpl: input.fetchImpl,
     webSearchEnabled: input.nativeWebSearchEnabled === true,
@@ -333,11 +392,20 @@ export async function buildLocalTurnToolSources(
     mavisCronAdapter: input.mavisCronAdapter,
     mavisMcpAdapter: input.mcpService.createMavisAdapter(input.emitBusEvent),
     mavisSessionAdapter: input.mavisSessionAdapter,
+    sidebarToolsAdapter: input.sidebarToolsAdapter,
+    sidebarManageAdapter: input.sidebarManageAdapter,
+    sessionManageAdapter: input.sessionManageAdapter,
+    appManageAdapter: input.appManageAdapter,
+    uiRequestAdapter: input.uiRequestAdapter,
+    extensionToolAdapter: input.extensionToolAdapter,
     codeReviewAdapter: input.codeReviewAdapter,
     emitBusEvent: input.emitBusEvent,
     metrics: input.metrics,
     cuModeActive: cuRuntimeAvailable,
     ...(input.miniappAvailable === true ? { miniappAvailable: true } : {}),
+    ...(input.pluginRecommendationAvailable === true
+      ? { pluginRecommendationAvailable: true }
+      : {}),
     desktopCapabilities: input.desktopCapabilities,
     builtinCapabilities,
     memoryEnabled: input.memoryEnabled,

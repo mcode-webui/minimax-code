@@ -18,10 +18,12 @@ import type {
   ConnectorConnectOutcome,
   ConnectorDisconnectOutcome,
   ConnectorToolInfo,
-  GetMarketplacePluginInput as GetMarketplacePluginReq,
-  GetMarketplacePluginResult as GetMarketplacePluginResp,
+  ListEnabledPluginsInput as ListEnabledPluginsReq,
+  ListEnabledPluginsResult as ListEnabledPluginsResp,
   ListInstalledPluginsInput as ListInstalledPluginsReq,
   ListInstalledPluginsResult as ListInstalledPluginsResp,
+  GetMarketplacePluginInput as GetMarketplacePluginReq,
+  GetMarketplacePluginResult as GetMarketplacePluginResp,
   ListMarketplacePluginsInput as ListMarketplacePluginsReq,
   ListMarketplacePluginsResult as ListMarketplacePluginsResp,
   PreviewGithubPluginInput as PreviewGithubPluginReq,
@@ -32,6 +34,16 @@ import type {
   ListRuntimeSkillsResult as ListRuntimeSkillsResp,
   MutatePluginInput as MutatePluginReq,
   MutatePluginResult as MutatePluginResp,
+  AddPluginMarketplaceInput as AddPluginMarketplaceReq,
+  AddPluginMarketplaceResult as AddPluginMarketplaceResp,
+  ListPluginMarketplacesInput as ListPluginMarketplacesReq,
+  ListPluginMarketplacesResult as ListPluginMarketplacesResp,
+  RefreshPluginMarketplacesInput as RefreshPluginMarketplacesReq,
+  RefreshPluginMarketplacesResult as RefreshPluginMarketplacesResp,
+  SetPluginMarketplaceAutoUpdateInput as SetPluginMarketplaceAutoUpdateReq,
+  SetPluginMarketplaceAutoUpdateResult as SetPluginMarketplaceAutoUpdateResp,
+  RemovePluginMarketplaceInput as RemovePluginMarketplaceReq,
+  RemovePluginMarketplaceResult as RemovePluginMarketplaceResp,
 } from "@mavis/protocol/local";
 import type { MiniAppSurfaceSummary } from "@mavis/shared/miniapp-surface";
 import type {
@@ -257,6 +269,42 @@ export interface LocalRuntimeApplication {
       readonly connector?: ConnectorAppInfo;
     }): Promise<ConnectorConnectOutcome>;
     disconnectConnectorApp(provider: string): Promise<ConnectorDisconnectOutcome>;
+    updatePlugin(req: MutatePluginReq): Promise<MutatePluginResp>;
+    dismissPluginRecommendation(
+      pluginName: string,
+    ): Promise<{ readonly dismissed: readonly string[] }>;
+    getPluginRecommendationSettings(): {
+      readonly enabled: boolean;
+      readonly dismissedPlugins: readonly string[];
+    };
+    setPluginRecommendationSettings(input: {
+      readonly enabled?: boolean;
+      readonly resetDismissed?: boolean;
+    }): Promise<{
+      readonly enabled: boolean;
+      readonly dismissedPlugins: readonly string[];
+    }>;
+    submitPluginWish(input: { readonly description: string }): Promise<{
+      readonly ticketId: string;
+      readonly status?: string;
+      readonly createdAt?: string;
+    }>;
+    listEnabledPlugins(req: ListEnabledPluginsReq): Promise<ListEnabledPluginsResp>;
+    listPluginMarketplaces(
+      req: ListPluginMarketplacesReq,
+    ): Promise<ListPluginMarketplacesResp>;
+    addPluginMarketplace(
+      req: AddPluginMarketplaceReq,
+    ): Promise<AddPluginMarketplaceResp>;
+    refreshPluginMarketplaces(
+      req: RefreshPluginMarketplacesReq,
+    ): Promise<RefreshPluginMarketplacesResp>;
+    setPluginMarketplaceAutoUpdate(
+      req: SetPluginMarketplaceAutoUpdateReq,
+    ): Promise<SetPluginMarketplaceAutoUpdateResp>;
+    removePluginMarketplace(
+      req: RemovePluginMarketplaceReq,
+    ): Promise<RemovePluginMarketplaceResp>;
   };
   readonly miniApps?: {
     list(): Promise<{ readonly miniApps: readonly MiniAppSurfaceSummary[] }>;

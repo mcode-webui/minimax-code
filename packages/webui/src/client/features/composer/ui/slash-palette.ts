@@ -72,6 +72,8 @@ export interface SlashCommandEntry extends WebuiSlashPaletteFields {
   readonly slashPrompt?: string;
   readonly paletteDescriptionClassName?: string;
   readonly source_kind?: string;
+  /** A `/` command registered by a plugin extension for this session. */
+  readonly extensionCommand?: boolean;
   /**
    * WebUI-specific capability flag — three states described above:
    *   - `true`  → host port wired; dispatch as runnable if the name is in

@@ -17,6 +17,7 @@ import {
   PluginRowList,
 } from "../../plugins/ui/PluginRow.public.js";
 import { webuiPluginIconSource } from "./PluginIconSource.public.js";
+import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
 
 export type PluginManagementArea =
   "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
@@ -142,6 +143,9 @@ export function PluginManagementList({
             ...(row.pluginSource === undefined
               ? {}
               : { source: row.pluginSource }),
+            ...(row.marketplace === undefined
+              ? {}
+              : { marketplace: row.marketplace }),
           });
           const menuKey = `${area}-${name}`;
           return (
@@ -193,8 +197,16 @@ export function PluginManagementList({
                   ) : (
                     read(item, "displayName", "display_name") || name
                   )}
+                  {row.updateAvailable ? (
+                    <span className="webui-plugin-update-badge">可更新</span>
+                  ) : null}
                 </h2>
                 <p>{row.description || read(item, "transport")}</p>
+                {area === "mcp" && describeWebuiMcpAuth(item) ? (
+                  <span className="webui-plugin-mcp-auth-row-state">
+                    {describeWebuiMcpAuth(item)?.label}
+                  </span>
+                ) : null}
               </PluginRowCopy>
               {area === "miniapps" ? (
                 <span className="text-text_default_tertiary">
@@ -235,6 +247,21 @@ export function PluginManagementList({
                     >
                       编辑
                     </WebuiMenuItem>
+                    {row.source.authState === "authorized" ||
+                    row.source.authState === "failed" ||
+                    row.source.authState === "needs_reauth" ? (
+                      <WebuiMenuItem
+                        onClick={() => {
+                          setOpenMenuKey(undefined);
+                          void onConfirmMutation("断开 MCP 授权", {
+                            kind: "clearMcpAuth",
+                            pluginName: name,
+                          });
+                        }}
+                      >
+                        断开授权
+                      </WebuiMenuItem>
+                    ) : null}
                     <WebuiMenuItem
                       danger
                       icon={<IconTrash size={18} stroke={1.7} />}
@@ -250,22 +277,46 @@ export function PluginManagementList({
                     </WebuiMenuItem>
                   </>
                 ) : area === "plugins" ? (
-                  <WebuiMenuItem
-                    danger
-                    icon={<IconTrash size={18} stroke={1.7} />}
-                    onClick={() => {
-                      setOpenMenuKey(undefined);
-                      void onConfirmMutation("卸载插件", {
-                        kind: "uninstallPlugin",
-                        pluginName: name,
-                        ...(row.pluginSource === undefined
-                          ? {}
-                          : { source: row.pluginSource }),
-                      });
-                    }}
-                  >
-                    卸载
-                  </WebuiMenuItem>
+                  <>
+                    {row.updateAvailable ? (
+                      <WebuiMenuItem
+                        onClick={() => {
+                          setOpenMenuKey(undefined);
+                          void onConfirmMutation("更新插件", {
+                            kind: "updatePlugin",
+                            pluginName: name,
+                            ...(row.pluginSource === undefined
+                              ? {}
+                              : { source: row.pluginSource }),
+                            ...(row.marketplace === undefined
+                              ? {}
+                              : { marketplace: row.marketplace }),
+                          });
+                        }}
+                      >
+                        更新
+                      </WebuiMenuItem>
+                    ) : null}
+                    <WebuiMenuItem
+                      danger
+                      icon={<IconTrash size={18} stroke={1.7} />}
+                      onClick={() => {
+                        setOpenMenuKey(undefined);
+                        void onConfirmMutation("卸载插件", {
+                          kind: "uninstallPlugin",
+                          pluginName: name,
+                          ...(row.pluginSource === undefined
+                            ? {}
+                            : { source: row.pluginSource }),
+                          ...(row.marketplace === undefined
+                            ? {}
+                            : { marketplace: row.marketplace }),
+                        });
+                      }}
+                    >
+                      卸载
+                    </WebuiMenuItem>
+                  </>
                 ) : (
                   <WebuiMenuItem
                     danger

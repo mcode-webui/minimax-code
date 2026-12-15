@@ -1,5 +1,6 @@
 import type { PermissionEngine } from '../engine.js';
 import { BashToolPermissionChecker } from './bash-checker.js';
+import { ExtensionToolPermissionChecker } from './extension-checker.js';
 import { FsToolPermissionChecker } from './fs-checker.js';
 
 /**
@@ -9,6 +10,7 @@ import { FsToolPermissionChecker } from './fs-checker.js';
  */
 export function registerDefaultCheckers(engine: PermissionEngine): void {
   const bashChecker = new BashToolPermissionChecker();
+  const extensionChecker = new ExtensionToolPermissionChecker();
   const fsChecker = new FsToolPermissionChecker();
 
   engine.registerToolPermissionChecker('bash', bashChecker);
@@ -19,10 +21,16 @@ export function registerDefaultCheckers(engine: PermissionEngine): void {
   engine.registerToolPermissionChecker('glob', fsChecker);
   engine.registerToolPermissionChecker('grep', fsChecker);
   engine.registerToolPermissionChecker('list', fsChecker);
+  engine.registerToolPermissionChecker('extension', extensionChecker);
 }
 
 export { BashToolPermissionChecker } from './bash-checker.js';
+export { ExtensionToolPermissionChecker } from './extension-checker.js';
 export { FsToolPermissionChecker } from './fs-checker.js';
+export {
+  EXTENSION_DEV_ROOT_SEGMENTS,
+  EXTENSION_DEV_SESSION_SEGMENT,
+} from './extension-dev-directory.js';
 
 export {
   splitCommand,

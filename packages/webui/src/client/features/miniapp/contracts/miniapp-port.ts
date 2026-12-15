@@ -28,9 +28,14 @@ import type {
 } from "../../../../shared/contracts/miniapp.js";
 import type {
   WebuiMiniAppCreation,
+  WebuiMiniAppCreationMaintenanceInput,
   WebuiMiniAppCreationLookup,
   WebuiMiniAppCreationMutation,
+  WebuiMiniAppIdeasResult,
   WebuiMiniAppLaunchpadState,
+  WebuiMiniAppSuggestionMutation,
+  WebuiMiniAppSuggestionReviewRequest,
+  WebuiMiniAppSuggestionReviewResult,
 } from "../../../../shared/contracts/miniapp-launchpad.js";
 import type {
   WebuiMiniAppAgentCallRequest,
@@ -89,6 +94,24 @@ export interface MiniAppPort {
   readonly removeMiniAppCreation?: (request: {
     readonly creationId: string;
   }) => Promise<WebuiMiniAppCreationMutation>;
+  /** Proposes up to two ideas from recent conversations. */
+  readonly suggestMiniAppCreationIdeas?: (request: {
+    readonly language: "zh" | "en";
+  }) => Promise<WebuiMiniAppIdeasResult>;
+  /** Opens or recovers the maintenance conversation of one local app. */
+  readonly maintainMiniAppCreation?: (
+    request: WebuiMiniAppCreationMaintenanceInput,
+  ) => Promise<WebuiMiniAppCreation>;
+  /** Reviews and admits one suggestion card. */
+  readonly reviewMiniAppSuggestion?: (
+    request: WebuiMiniAppSuggestionReviewRequest,
+  ) => Promise<WebuiMiniAppSuggestionReviewResult>;
+  readonly dismissMiniAppSuggestion?: (
+    request: { readonly requestId: string },
+  ) => Promise<WebuiMiniAppSuggestionMutation>;
+  readonly cancelMiniAppSuggestion?: (
+    request: { readonly requestId: string },
+  ) => Promise<WebuiMiniAppSuggestionMutation>;
   /**
    * One package's declared Mini App permissions with the stored switches.
    *

@@ -67,4 +67,40 @@ describe("the Launchpad section", () => {
 
     expect(html).toBe("");
   });
+
+  it("renders the ideas entry only when the host exposes suggestion ideas", () => {
+    const withIdeas = renderToStaticMarkup(
+      createElement(
+        WebuiPortSlicesProvider,
+        {
+          slices: slices({
+            listMiniAppLaunchpad: async () => ({ creations: [] }),
+            startMiniAppCreation: command,
+            stopMiniAppCreation: command,
+            removeMiniAppCreation: command,
+            suggestMiniAppCreationIdeas: async () => ({ ideas: [] }),
+          }),
+          children: createElement(MiniAppLaunchpadSection),
+        },
+      ),
+    );
+    expect(withIdeas).toContain('data-testid="miniapp-launchpad-suggest-ideas"');
+    expect(withIdeas).toContain("根据近期对话生成建议");
+
+    const withoutIdeas = renderToStaticMarkup(
+      createElement(
+        WebuiPortSlicesProvider,
+        {
+          slices: slices({
+            listMiniAppLaunchpad: async () => ({ creations: [] }),
+            startMiniAppCreation: command,
+            stopMiniAppCreation: command,
+            removeMiniAppCreation: command,
+          }),
+          children: createElement(MiniAppLaunchpadSection),
+        },
+      ),
+    );
+    expect(withoutIdeas).not.toContain('data-testid="miniapp-launchpad-suggest-ideas"');
+  });
 });

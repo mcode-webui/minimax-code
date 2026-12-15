@@ -22,7 +22,7 @@ import {
   type WebuiShellSurface,
 } from "../../src/client/features/shell/projection/shell-surface.js";
 
-const open = (surface: WebuiShellSurface, area: "plugins" | "skills"): WebuiShellSurface =>
+const open = (surface: WebuiShellSurface, area: "plugins" | "skills" | "apps"): WebuiShellSurface =>
   reduceWebuiShellSurface(surface, { type: "open-plugin-management", area });
 
 describe("shell surface", () => {
@@ -131,5 +131,10 @@ describe("shell surface wiring", () => {
     expect(shell).toContain('pluginManagementArea ? <WebuiZoneBoundary zone="plugins"><PluginCatalogue');
     expect(shell).not.toContain("setPluginManagementOpen");
     expect(shell).not.toContain("setPluginManagementArea");
+  });
+
+  it("opens the Apps area from the Mini App manage and create entry", () => {
+    expect(webuiPluginManagementArea(open(initialWebuiShellSurface, "apps"))).toBe("apps");
+    expect(shell).toContain('const manageMiniApps = useCallback(() => openPluginManagement("apps"), [openPluginManagement]);');
   });
 });

@@ -6,3 +6,10 @@ export type {
   MiniAppLaunchpadStorePort,
 } from './contracts.js';
 export { MiniAppLaunchpadStore } from './launchpad-store.service.js';
+export {
+  MiniAppIdeas,
+  miniAppIdeasSystemPrompt,
+  parseMiniAppIdeas,
+  type MiniAppIdeaSourceSession,
+  type MiniAppIdeasPorts,
+} from './ideas.js';

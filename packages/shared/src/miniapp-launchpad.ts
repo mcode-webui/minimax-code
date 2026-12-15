@@ -44,6 +44,118 @@ export interface MiniAppCreationSummary {
   readonly recommendationId?: string;
 }
 
+const MINIAPP_ID_PATTERN = /^[a-zA-Z0-9_.:-]+$/;
+
+function boundedText(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+}
+
+function boundedId(value: unknown): value is string {
+  return boundedText(value, 128) && MINIAPP_ID_PATTERN.test(value);
+}
+
+function isValidPluginId(value: unknown): value is string {
+  return (
+    boundedText(value, 80) &&
+    /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/.test(value)
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** One idea the Launchpad proposes from a recent conversation. */
+export interface MiniAppIdea {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly requirements: string;
+  readonly sourceSessionId: string;
+  readonly sourceTitle: string;
+}
+
+export function isMiniAppIdea(value: unknown): value is MiniAppIdea {
+  if (!isRecord(value)) return false;
+  const idea = value as Record<string, unknown>;
+  return (
+    boundedText(idea.title, 60) &&
+    boundedText(idea.subtitle, 100) &&
+    boundedText(idea.requirements, 1200) &&
+    boundedId(idea.sourceSessionId) &&
+    boundedText(idea.sourceTitle, 500)
+  );
+}
+
+const LAUNCHPAD_COMMAND_KEYS: Readonly<Record<string, readonly string[]>> = {
+  list: ['action'],
+  'suggestion-expose': ['action', 'requestId', 'sessionId', 'sourceMessageId', 'prepareOnly'],
+  'suggestion-dismiss': ['action', 'requestId'],
+  'suggestion-cancel': ['action', 'requestId'],
+  'creation-ideas': ['action', 'language'],
+  'creation-start': [
+    'action',
+    'requestId',
+    'requirements',
+    'sourceSessionId',
+    'workspaceDir',
+    'recommendationId',
+    'sourceSummary',
+  ],
+  'creation-stop': ['action', 'creationId'],
+  'creation-remove': ['action', 'creationId'],
+  'creation-maintenance': ['action', 'pluginId', 'recover'],
+  'creation-get': ['action', 'creationId', 'sessionId'],
+};
+
+export function isLaunchpadCommand(value: unknown): boolean {
+  if (!isRecord(value) || typeof value.action !== 'string') return false;
+  const keys = LAUNCHPAD_COMMAND_KEYS[value.action];
+  if (!keys || Object.keys(value).some((key) => !keys.includes(key))) return false;
+  if (value.action === 'suggestion-expose') {
+    return (
+      boundedId(value.requestId) &&
+      boundedId(value.sessionId) &&
+      boundedId(value.sourceMessageId) &&
+      (value.prepareOnly === undefined || typeof value.prepareOnly === 'boolean')
+    );
+  }
+  if (value.action === 'suggestion-dismiss' || value.action === 'suggestion-cancel') {
+    return boundedId(value.requestId);
+  }
+  if (value.action === 'creation-ideas') {
+    return value.language === 'zh' || value.language === 'en';
+  }
+  if (value.action === 'list') return Object.keys(value).length === 1;
+  if (value.action === 'creation-start') {
+    return (
+      boundedId(value.requestId) &&
+      (value.recommendationId === undefined || boundedId(value.recommendationId)) &&
+      typeof value.requirements === 'string' &&
+      value.requirements.length <= 12000 &&
+      (value.workspaceDir === undefined ||
+        (boundedText(value.workspaceDir, 4096) && !value.workspaceDir.includes('\0'))) &&
+      (value.sourceSummary === undefined ||
+        (boundedId(value.sourceSessionId) &&
+          boundedText(value.sourceSummary, 12000))) &&
+      (value.sourceSessionId === undefined || boundedId(value.sourceSessionId)) &&
+      (value.requirements.trim().length > 0 || boundedId(value.sourceSessionId))
+    );
+  }
+  if (value.action === 'creation-stop' || value.action === 'creation-remove') {
+    return boundedId(value.creationId);
+  }
+  if (value.action === 'creation-get') {
+    return (
+      (boundedId(value.creationId) && value.sessionId === undefined) ||
+      (boundedId(value.sessionId) && value.creationId === undefined)
+    );
+  }
+  if (value.action === 'creation-maintenance') {
+    return isValidPluginId(value.pluginId) && typeof value.recover === 'boolean';
+  }
+  return false;
+}
+
 /** One record in full, for the detail read and the creation that just ran. */
 export interface MiniAppCreation {
   readonly id: string;
@@ -91,6 +203,15 @@ export type MiniAppLaunchpadResponse =
   | { readonly ok: true; readonly state: MiniAppLaunchpadState }
   | { readonly ok: true; readonly creation: MiniAppCreation }
   | { readonly ok: true; readonly success: true }
+  | { readonly ok: true; readonly ideas: readonly MiniAppIdea[] }
+  | {
+      readonly ok: true;
+      readonly suggestion: { readonly requestId: string; readonly admitted: boolean };
+    }
+  | { readonly ok: false; readonly code: MiniAppLaunchpadErrorCode };
+
+export type MiniAppSuggestionReviewResponse =
+  | { readonly ok: true; readonly admitted: boolean }
   | { readonly ok: false; readonly code: MiniAppLaunchpadErrorCode };
 
 /**

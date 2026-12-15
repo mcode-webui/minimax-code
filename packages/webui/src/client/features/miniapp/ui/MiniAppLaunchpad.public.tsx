@@ -18,6 +18,7 @@ import { WebuiTextarea } from "../../../ui/field.js";
 import type {
   WebuiMiniAppCreation,
   WebuiMiniAppCreationSummary,
+  WebuiMiniAppIdea,
 } from "../../../../shared/contracts/miniapp-launchpad.js";
 
 const POLL_MS = 5_000;
@@ -37,7 +38,13 @@ const STATUS_TEXT: Record<WebuiMiniAppCreationSummary["status"], string> = {
  * poll while this section is mounted is cheaper than a subscription the host
  * does not have. A closed section keeps no timer.
  */
-export function MiniAppLaunchpadSection(): ReactElement | null {
+export interface MiniAppLaunchpadSectionProps {
+  readonly language?: "zh" | "en";
+}
+
+export function MiniAppLaunchpadSection({
+  language = "zh",
+}: MiniAppLaunchpadSectionProps = {}): ReactElement | null {
   const launchpad = useWebuiMiniAppLaunchpad();
   const publishUrl = useWebuiMiniAppPublishUrl();
   const available = launchpad !== undefined;
@@ -45,6 +52,10 @@ export function MiniAppLaunchpadSection(): ReactElement | null {
   const [open, setOpen] = useState(false);
   const [requirements, setRequirements] = useState("");
   const [creations, setCreations] = useState<readonly WebuiMiniAppCreationSummary[]>([]);
+  const [ideas, setIdeas] = useState<readonly WebuiMiniAppIdea[]>([]);
+  const [ideasBusy, setIdeasBusy] = useState(false);
+  const [ideasError, setIdeasError] = useState<string>();
+  const [recoverPluginId, setRecoverPluginId] = useState<string>();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const revision = useSyncExternalStore(
@@ -76,6 +87,24 @@ export function MiniAppLaunchpadSection(): ReactElement | null {
 
   if (!available) return null;
 
+  const toSummary = (creation: WebuiMiniAppCreation): WebuiMiniAppCreationSummary => ({
+    id: creation.id,
+    pluginId: creation.pluginId,
+    title: (creation.requirements || creation.sourceTitle || creation.pluginId).slice(0, 160),
+    status: creation.status,
+    createdAt: creation.createdAt,
+    ...(creation.sessionId ? { sessionId: creation.sessionId } : {}),
+    ...(creation.sourceSessionId ? { sourceSessionId: creation.sourceSessionId } : {}),
+    ...(creation.recommendationId ? { recommendationId: creation.recommendationId } : {}),
+  });
+
+  const rememberCreation = (creation: WebuiMiniAppCreation): void => {
+    setCreations((current) => [
+      toSummary(creation),
+      ...current.filter((item) => item.id !== creation.id),
+    ]);
+  };
+
   const submit = async (): Promise<void> => {
     if (!requirements.trim() || busy) return;
     setBusy("create");
@@ -85,20 +114,74 @@ export function MiniAppLaunchpadSection(): ReactElement | null {
         requestId: `miniapp-create-${Date.now().toString(36)}`,
         requirements: requirements.trim(),
       });
-      setCreations((current) => [
-        {
-          id: creation.id,
-          pluginId: creation.pluginId,
-          title: creation.requirements.slice(0, 160),
-          status: creation.status,
-          createdAt: creation.createdAt,
-        },
-        ...current,
-      ]);
+      rememberCreation(creation);
       setRequirements("");
       setOpen(false);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "创建失败");
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const loadIdeas = async (): Promise<void> => {
+    if (!launchpad?.suggestIdeas || ideasBusy) return;
+    setIdeasBusy(true);
+    setIdeasError(undefined);
+    try {
+      const result = await launchpad.suggestIdeas({ language });
+      setIdeas(result.ideas.slice(0, 2));
+    } catch (failure) {
+      setIdeas([]);
+      setIdeasError(
+        failure instanceof Error ? failure.message : "无法生成建议，请稍后再试",
+      );
+    } finally {
+      setIdeasBusy(false);
+    }
+  };
+
+  const createFromIdea = async (idea: WebuiMiniAppIdea): Promise<void> => {
+    if (busy) return;
+    setBusy(`idea-${idea.sourceSessionId}`);
+    setError(undefined);
+    try {
+      const creation = await launchpad!.create({
+        requestId: `miniapp-create-${Date.now().toString(36)}`,
+        requirements: idea.requirements,
+        sourceSessionId: idea.sourceSessionId,
+      });
+      rememberCreation(creation);
+      setIdeas([]);
+      setOpen(false);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "创建失败");
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const maintain = async (
+    creation: WebuiMiniAppCreationSummary,
+    recover: boolean,
+  ): Promise<void> => {
+    if (!launchpad?.maintain || busy) return;
+    setBusy(`maintain-${creation.id}`);
+    setError(undefined);
+    setRecoverPluginId(undefined);
+    try {
+      await launchpad.maintain({ pluginId: creation.pluginId, recover });
+      const state = await launchpad.list();
+      setCreations(state.creations);
+    } catch (failure) {
+      const code = launchpadErrorCode(failure);
+      if (
+        !recover &&
+        (code === "maintenance_archived" || code === "maintenance_missing")
+      ) {
+        setRecoverPluginId(creation.pluginId);
+      }
+      setError(failure instanceof Error ? failure.message : "维护失败");
     } finally {
       setBusy(undefined);
     }
@@ -122,6 +205,17 @@ export function MiniAppLaunchpadSection(): ReactElement | null {
     <section className="webui-miniapp-launchpad" data-testid="miniapp-launchpad">
       <header className="webui-miniapp-launchpad-head">
         <h3>创建 Mini App</h3>
+        {launchpad.suggestIdeas ? (
+          <WebuiButton
+            variant="secondary"
+            size="compact"
+            disabled={ideasBusy}
+            data-testid="miniapp-launchpad-suggest-ideas"
+            onClick={() => void loadIdeas()}
+          >
+            {ideasBusy ? "正在生成建议…" : "根据近期对话生成建议"}
+          </WebuiButton>
+        ) : null}
         <WebuiButton
           variant="secondary"
           size="compact"
@@ -141,6 +235,40 @@ export function MiniAppLaunchpadSection(): ReactElement | null {
           发布 Mini App
         </WebuiButton>
       </header>
+      {ideasError ? (
+        <p
+          className="text-text_default_tertiary"
+          data-testid="miniapp-launchpad-ideas-error"
+        >
+          {ideasError}
+        </p>
+      ) : null}
+      {ideas.length > 0 ? (
+        <ul
+          className="webui-miniapp-launchpad-ideas"
+          data-testid="miniapp-launchpad-ideas"
+        >
+          {ideas.map((idea, index) => (
+            <li
+              key={`${idea.sourceSessionId}-${idea.title}`}
+              data-testid={`miniapp-launchpad-idea-${index}`}
+            >
+              <strong>{idea.title}</strong>
+              <span>{idea.subtitle}</span>
+              <small>来源：{idea.sourceTitle}</small>
+              <WebuiButton
+                variant="primary"
+                size="compact"
+                disabled={Boolean(busy)}
+                data-testid={`miniapp-launchpad-idea-create-${index}`}
+                onClick={() => void createFromIdea(idea)}
+              >
+                用这个点子创建
+              </WebuiButton>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {open ? (
         <div className="webui-miniapp-launchpad-form">
           <WebuiTextarea
@@ -194,10 +322,46 @@ export function MiniAppLaunchpadSection(): ReactElement | null {
                   移除
                 </WebuiButton>
               ) : null}
+              {creation.status === "ready" && launchpad.maintain ? (
+                <WebuiButton
+                  variant="plain"
+                  size="compact"
+                  disabled={busy === `maintain-${creation.id}`}
+                  data-testid={`miniapp-launchpad-maintain-${creation.id}`}
+                  onClick={() => void maintain(creation, false)}
+                >
+                  维护
+                </WebuiButton>
+              ) : null}
+              {creation.status === "ready" &&
+              launchpad.maintain &&
+              recoverPluginId === creation.pluginId ? (
+                <WebuiButton
+                  variant="plain"
+                  size="compact"
+                  disabled={busy === `maintain-${creation.id}`}
+                  data-testid={`miniapp-launchpad-recover-${creation.id}`}
+                  onClick={() => void maintain(creation, true)}
+                >
+                  恢复维护
+                </WebuiButton>
+              ) : null}
             </li>
           ))}
         </ul>
       ) : null}
     </section>
   );
+}
+
+function launchpadErrorCode(failure: unknown): string | undefined {
+  if (failure && typeof failure === "object" && "code" in failure) {
+    const code = (failure as { readonly code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  const message = failure instanceof Error ? failure.message : "";
+  for (const code of ["maintenance_archived", "maintenance_missing"]) {
+    if (message.includes(code)) return code;
+  }
+  return undefined;
 }

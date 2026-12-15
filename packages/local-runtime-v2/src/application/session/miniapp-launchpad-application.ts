@@ -2,16 +2,30 @@ import {
   isLaunchpadErrorCode,
   type MiniAppCreation,
   type MiniAppCreationSummary,
+  type MiniAppIdea,
   type MiniAppLaunchpadResponse,
+  type MiniAppSuggestionReviewResponse,
 } from '@mavis/shared/miniapp-launchpad';
 
-import type { MiniAppLaunchpadStorePort } from '../../service/miniapp-launchpad/index.js';
+import type {
+  MiniAppIdeas,
+  MiniAppLaunchpadStorePort,
+} from '../../service/miniapp-launchpad/index.js';
+import type {
+  MiniAppSuggestionLanguage,
+  MiniAppSuggestionService,
+} from '../../service/miniapp-suggestion/index.js';
 import type {
   MiniAppCreationStartInput,
   MiniAppCreationWorkflow,
 } from './miniapp-creation-workflow.js';
 
 type Store = Pick<MiniAppLaunchpadStorePort, 'summaries' | 'transaction' | 'write'>;
+
+export interface MiniAppLaunchpadApplicationOptions {
+  readonly ideas?: MiniAppIdeas;
+  readonly suggestions?: MiniAppSuggestionService;
+}
 
 /**
  * The Launchpad's read and creation surface.
@@ -27,6 +41,7 @@ export class MiniAppLaunchpadApplication {
     private readonly store: Store,
     private readonly accountId: () => string | undefined,
     private readonly workflow?: MiniAppCreationWorkflow,
+    private readonly options: MiniAppLaunchpadApplicationOptions = {},
   ) {}
 
   async list(): Promise<MiniAppLaunchpadResponse> {
@@ -101,6 +116,133 @@ export class MiniAppLaunchpadApplication {
     return this.mutate(creationId, 'creation-remove');
   }
 
+  async suggestIdeas(
+    language: MiniAppSuggestionLanguage,
+  ): Promise<MiniAppLaunchpadResponse> {
+    if (language !== 'zh' && language !== 'en') {
+      return { ok: false, code: 'invalid_request' };
+    }
+    const accountId = this.currentAccountId();
+    if (!accountId) return { ok: false, code: 'unavailable' };
+    if (!this.options.ideas) return { ok: false, code: 'unavailable' };
+    try {
+      const ideas: readonly MiniAppIdea[] = await this.options.ideas.read(
+        accountId,
+        language,
+      );
+      return this.currentAccountId() === accountId
+        ? { ok: true, ideas }
+        : { ok: false, code: 'unavailable' };
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  async maintain(input: {
+    readonly pluginId: string;
+    readonly recover: boolean;
+  }): Promise<MiniAppLaunchpadResponse> {
+    if (!isValidPluginId(input.pluginId) || typeof input.recover !== 'boolean') {
+      return { ok: false, code: 'invalid_request' };
+    }
+    const accountId = this.currentAccountId();
+    if (!accountId) return { ok: false, code: 'unavailable' };
+    if (!this.workflow) return { ok: false, code: 'unavailable' };
+    try {
+      return await this.store.transaction(
+        accountId,
+        { kind: 'plugin', pluginId: input.pluginId },
+        async (state) => {
+          if (this.currentAccountId() !== accountId) {
+            return { ok: false as const, code: 'unavailable' as const };
+          }
+          const creation = await this.workflow!.maintain(
+            accountId,
+            state,
+            input.pluginId,
+            input.recover,
+          );
+          return this.currentAccountId() === accountId
+            ? { ok: true as const, creation }
+            : { ok: false as const, code: 'unavailable' as const };
+        },
+      );
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  async reviewSuggestion(input: {
+    readonly requestId: string;
+    readonly sessionId: string;
+    readonly sourceMessageId: string;
+    readonly prepareOnly?: boolean;
+  }): Promise<MiniAppSuggestionReviewResponse> {
+    if (
+      !isLaunchpadId(input.requestId) ||
+      !isLaunchpadId(input.sessionId) ||
+      !isLaunchpadId(input.sourceMessageId) ||
+      (input.prepareOnly !== undefined && typeof input.prepareOnly !== 'boolean')
+    ) {
+      return { ok: false, code: 'invalid_request' };
+    }
+    const accountId = this.currentAccountId();
+    if (!accountId) return { ok: false, code: 'unavailable' };
+    if (!this.options.suggestions) return { ok: false, code: 'unavailable' };
+    try {
+      const result = await this.options.suggestions.request(accountId, {
+        action: 'suggestion-expose',
+        requestId: input.requestId,
+        sessionId: input.sessionId,
+        sourceMessageId: input.sourceMessageId,
+        ...(input.prepareOnly ? { prepareOnly: true } : {}),
+      });
+      if (this.currentAccountId() !== accountId) {
+        return { ok: false, code: 'unavailable' };
+      }
+      if (!result.ok) return { ok: false, code: result.code };
+      return {
+        ok: true,
+        admitted:
+          'suggestion' in result && result.suggestion?.admitted === true,
+      };
+    } catch (error) {
+      const failureResult = failure(error);
+      return failureResult.ok
+        ? { ok: false, code: 'failed' }
+        : { ok: false, code: failureResult.code };
+    }
+  }
+
+  async dismissSuggestion(requestId: string): Promise<MiniAppLaunchpadResponse> {
+    return this.mutateSuggestion(requestId, 'suggestion-dismiss');
+  }
+
+  async cancelSuggestion(requestId: string): Promise<MiniAppLaunchpadResponse> {
+    return this.mutateSuggestion(requestId, 'suggestion-cancel');
+  }
+
+  private async mutateSuggestion(
+    requestId: string,
+    action: 'suggestion-dismiss' | 'suggestion-cancel',
+  ): Promise<MiniAppLaunchpadResponse> {
+    if (!isLaunchpadId(requestId)) return { ok: false, code: 'invalid_request' };
+    const accountId = this.currentAccountId();
+    if (!accountId) return { ok: false, code: 'unavailable' };
+    if (!this.options.suggestions) return { ok: false, code: 'unavailable' };
+    try {
+      const result = await this.options.suggestions.request(accountId, {
+        action,
+        requestId,
+      });
+      return this.currentAccountId() === accountId
+        ? result
+        : { ok: false, code: 'unavailable' };
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
   private async mutate(
     creationId: string,
     action: 'creation-stop' | 'creation-remove',
@@ -129,6 +271,8 @@ export class MiniAppLaunchpadApplication {
   /** Stops the workflow's in-flight observers; the host calls this at shutdown. */
   async close(): Promise<void> {
     await this.workflow?.close();
+    this.options.ideas?.close();
+    await this.options.suggestions?.close();
   }
 
   /** The rows a read returns, without the full requirements body. */
@@ -175,6 +319,7 @@ function failure(error: unknown): MiniAppLaunchpadResponse {
 }
 
 const ID_PATTERN = /^[a-zA-Z0-9_.:-]+$/;
+const PLUGIN_ID_PATTERN = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 const MAX_ID = 128;
 const MAX_REQUIREMENTS = 12_000;
 const MAX_SUMMARY = 12_000;
@@ -182,6 +327,15 @@ const MAX_PATH = 4_096;
 
 function isLaunchpadId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= MAX_ID && ID_PATTERN.test(value);
+}
+
+function isValidPluginId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 80 &&
+    PLUGIN_ID_PATTERN.test(value)
+  );
 }
 
 function validateLookup(input: {

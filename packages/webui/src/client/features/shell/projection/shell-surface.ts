@@ -15,9 +15,9 @@
 // `show-conversation`.
 
 /** Which entry point of plugin management opened it. The component carries
- * more areas (`apps`, `mcp`, `agents`) but only these two are reachable from
- * outside the page, so only these two are part of the shell's own state. */
-export type WebuiPluginManagementArea = "plugins" | "skills";
+ * more areas (`mcp`, `agents`) that are only reachable inside the page;
+ * `apps` is reachable from the Mini App picker and Launchpad entry. */
+export type WebuiPluginManagementArea = "plugins" | "skills" | "apps";
 
 export type WebuiShellSurface =
   | { readonly kind: "conversation" }

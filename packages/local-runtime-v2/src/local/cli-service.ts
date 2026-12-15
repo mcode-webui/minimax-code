@@ -323,6 +323,34 @@ export class CliService {
     return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").remove(creationId);
   }
 
+  /** Proposes up to two Mini App ideas from the account's recent conversations. */
+  suggestMiniAppCreationIdeas(language: 'zh' | 'en') {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").suggestIdeas(language);
+  }
+
+  /** Opens or recovers the maintenance conversation of one existing creation. */
+  maintainMiniAppCreation(input: { readonly pluginId: string; readonly recover: boolean }) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").maintain(input);
+  }
+
+  /** Runs source review and admission for one Mini App suggestion card. */
+  reviewMiniAppSuggestion(input: {
+    readonly requestId: string;
+    readonly sessionId: string;
+    readonly sourceMessageId: string;
+    readonly prepareOnly?: boolean;
+  }) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").reviewSuggestion(input);
+  }
+
+  dismissMiniAppSuggestion(requestId: string) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").dismissSuggestion(requestId);
+  }
+
+  cancelMiniAppSuggestion(requestId: string) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").cancelSuggestion(requestId);
+  }
+
   /** The Mini App listing the catalogue and the picker both read. */
   listMiniApps() {
     return this.requireCapability("miniApps", "Mini App").list();

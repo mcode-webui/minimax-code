@@ -60,11 +60,16 @@ export {
   writeSshTerminalOperation,
 } from "./ssh.js";
 export {
+  cancelMiniAppSuggestionOperation,
+  dismissMiniAppSuggestionOperation,
   getMiniAppCreationOperation,
   listMiniAppLaunchpadOperation,
+  maintainMiniAppCreationOperation,
   removeMiniAppCreationOperation,
+  reviewMiniAppSuggestionOperation,
   startMiniAppCreationOperation,
   stopMiniAppCreationOperation,
+  suggestMiniAppCreationIdeasOperation,
 } from "./miniapp-launchpad.js";
 export {
   listMiniAppsOperation,

@@ -57,7 +57,8 @@ row names what the system owns and the one rule that keeps it a system.
 | `service/llm-context-inspector/` | Capture and inspection of LLM context: the history store, prefix comparison, provider-response reassembly. | Read-only observation. It must never rewrite a request on its way out. |
 | `service/mcp/` | MCP servers: the runtime service and the public tool facade. | Connection lifecycle is owned here. Project `.mcp.json` loading is a runtime capability, not a client feature. |
 | `service/miniapp/` | Mini Apps: the supervisor, the process hosts (node runtime, host connector) and the agent bridge. | The process owns the page; this system owns the process. Do not render Mini App content here. |
-| `service/miniapp-launchpad/` | The Launchpad's creation records and its store: list, get, start, stop and remove. | Creation records belong to this owner; the authoring Session's turn system does not write them directly. |
+| `service/miniapp-launchpad/` | The Launchpad's creation records, its store and the recent-conversation idea generator: list, get, start, stop, remove, ideas. | Creation records belong to this owner; the authoring Session's turn system does not write them directly. |
+| `service/miniapp-suggestion/` | Mini App suggestion policy, account preference, quality gate, rate-limit store and admission service. | Admission is gated by source review and frequency policy; missing review or unusable history fails closed. |
 | `service/model-system/` | The model system: catalog, resolution, management and connectivity. | One resolution path. A caller that picks a provider by hand bypasses the catalog's rules. |
 | `service/native-design/` | The agent ports for native Design execution. | Adapter only; the Design service itself is the document owner. |
 | `service/pin/` | Pinned items and the imported-session callback. | Pinning is per data directory, not per client. |

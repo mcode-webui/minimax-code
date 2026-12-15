@@ -667,6 +667,24 @@ export interface WebuiRuntimeCliService {
   }): Promise<HostResult<"startMiniAppCreation">>;
   stopMiniAppCreation?(creationId: string): Promise<HostResult<"stopMiniAppCreation">>;
   removeMiniAppCreation?(creationId: string): Promise<HostResult<"removeMiniAppCreation">>;
+  /** Proposes up to two ideas from recent conversations. */
+  suggestMiniAppCreationIdeas?(
+    language: "zh" | "en",
+  ): Promise<HostResult<"suggestMiniAppCreationIdeas">>;
+  /** Opens or recovers the maintenance conversation of an existing local app. */
+  maintainMiniAppCreation?(input: {
+    readonly pluginId: string;
+    readonly recover: boolean;
+  }): Promise<HostResult<"maintainMiniAppCreation">>;
+  /** Reviews and admits one Mini App suggestion card. */
+  reviewMiniAppSuggestion?(input: {
+    readonly requestId: string;
+    readonly sessionId: string;
+    readonly sourceMessageId: string;
+    readonly prepareOnly?: boolean;
+  }): Promise<HostResult<"reviewMiniAppSuggestion">>;
+  dismissMiniAppSuggestion?(requestId: string): Promise<HostResult<"dismissMiniAppSuggestion">>;
+  cancelMiniAppSuggestion?(requestId: string): Promise<HostResult<"cancelMiniAppSuggestion">>;
   /**
    * The installed set, including a Mini App the person disabled.
    *

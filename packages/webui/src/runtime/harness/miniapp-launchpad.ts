@@ -8,6 +8,7 @@
 import type {
   MiniAppCreation,
   MiniAppLaunchpadResponse,
+  MiniAppSuggestionReviewResponse,
 } from "@mavis/shared/miniapp-launchpad";
 
 import { MINIAPP_CAPABILITY_ABSENT } from "../port.js";
@@ -15,9 +16,15 @@ import type { WebuiHarnessPort } from "../port.js";
 import { WebuiCapabilityUnavailableError } from "../../shared/envelope.js";
 import type {
   WebuiMiniAppCreation,
+  WebuiMiniAppCreationMaintenanceInput,
   WebuiMiniAppCreationLookup,
   WebuiMiniAppCreationMutation,
+  WebuiMiniAppIdea,
+  WebuiMiniAppIdeasResult,
   WebuiMiniAppLaunchpadState,
+  WebuiMiniAppSuggestionMutation,
+  WebuiMiniAppSuggestionReviewRequest,
+  WebuiMiniAppSuggestionReviewResult,
 } from "../../shared/contracts/miniapp-launchpad.js";
 import type { WebuiRuntimeHostHandle } from "./host-contract.js";
 import { requireCliService } from "./requirements.js";
@@ -84,6 +91,41 @@ function creationOf(result: MiniAppLaunchpadResponse): WebuiMiniAppCreation {
   return toWebuiCreation(result.creation);
 }
 
+function toWebuiIdea(idea: {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly requirements: string;
+  readonly sourceSessionId: string;
+  readonly sourceTitle: string;
+}): WebuiMiniAppIdea {
+  return {
+    title: idea.title,
+    subtitle: idea.subtitle,
+    requirements: idea.requirements,
+    sourceSessionId: idea.sourceSessionId,
+    sourceTitle: idea.sourceTitle,
+  };
+}
+
+function suggestionMutationOf(
+  result: MiniAppLaunchpadResponse,
+): WebuiMiniAppSuggestionMutation {
+  if (!result.ok) refusal(result);
+  return { success: true };
+}
+
+function reviewResultOf(
+  result: MiniAppSuggestionReviewResponse,
+): WebuiMiniAppSuggestionReviewResult {
+  if (!result.ok) refusal(result);
+  if (!("admitted" in result) || typeof result.admitted !== "boolean") {
+    throw Object.assign(new Error("Mini App Launchpad returned no review verdict"), {
+      code: "harness_error",
+    });
+  }
+  return { admitted: result.admitted };
+}
+
 export function createMiniAppLaunchpadAdapter(
   host: WebuiRuntimeHostHandle,
 ): Pick<
@@ -93,6 +135,11 @@ export function createMiniAppLaunchpadAdapter(
   | "startMiniAppCreation"
   | "stopMiniAppCreation"
   | "removeMiniAppCreation"
+  | "suggestMiniAppCreationIdeas"
+  | "maintainMiniAppCreation"
+  | "reviewMiniAppSuggestion"
+  | "dismissMiniAppSuggestion"
+  | "cancelMiniAppSuggestion"
 > {
   const requireLaunchpad = () => {
     const cliService = requireCliService(host);
@@ -139,6 +186,63 @@ export function createMiniAppLaunchpadAdapter(
       const result = await requireLaunchpad().removeMiniAppCreation!(creationId);
       if (!result.ok) refusal(result);
       return { success: true };
+    },
+
+    async suggestMiniAppCreationIdeas(input: {
+      readonly language: "zh" | "en";
+    }): Promise<WebuiMiniAppIdeasResult> {
+      const cliService = requireLaunchpad();
+      if (typeof cliService.suggestMiniAppCreationIdeas !== "function")
+        throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+      const result = await cliService.suggestMiniAppCreationIdeas(input.language);
+      if (!result.ok) refusal(result);
+      if (!("ideas" in result) || !Array.isArray(result.ideas)) {
+        throw Object.assign(
+          new Error("Mini App Launchpad returned no ideas list"),
+          { code: "harness_error" },
+        );
+      }
+      return { ideas: result.ideas.map(toWebuiIdea) };
+    },
+
+    async maintainMiniAppCreation(
+      input: WebuiMiniAppCreationMaintenanceInput,
+    ): Promise<WebuiMiniAppCreation> {
+      const cliService = requireLaunchpad();
+      if (typeof cliService.maintainMiniAppCreation !== "function")
+        throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+      return creationOf(await cliService.maintainMiniAppCreation(input));
+    },
+
+    async reviewMiniAppSuggestion(
+      input: WebuiMiniAppSuggestionReviewRequest,
+    ): Promise<WebuiMiniAppSuggestionReviewResult> {
+      const cliService = requireLaunchpad();
+      if (typeof cliService.reviewMiniAppSuggestion !== "function")
+        throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+      return reviewResultOf(await cliService.reviewMiniAppSuggestion(input));
+    },
+
+    async dismissMiniAppSuggestion(
+      requestId: string,
+    ): Promise<WebuiMiniAppSuggestionMutation> {
+      const cliService = requireLaunchpad();
+      if (typeof cliService.dismissMiniAppSuggestion !== "function")
+        throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+      return suggestionMutationOf(
+        await cliService.dismissMiniAppSuggestion(requestId),
+      );
+    },
+
+    async cancelMiniAppSuggestion(
+      requestId: string,
+    ): Promise<WebuiMiniAppSuggestionMutation> {
+      const cliService = requireLaunchpad();
+      if (typeof cliService.cancelMiniAppSuggestion !== "function")
+        throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+      return suggestionMutationOf(
+        await cliService.cancelMiniAppSuggestion(requestId),
+      );
     },
   };
 }

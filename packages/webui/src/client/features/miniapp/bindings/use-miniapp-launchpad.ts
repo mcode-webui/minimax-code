@@ -10,8 +10,13 @@ import { useWebuiPortSlice } from "../../../bindings/port-slices-context.js";
 import { webuiMiniAppPublishUrl } from "../../../../shared/miniapp-links.js";
 import type {
   WebuiMiniAppCreation,
+  WebuiMiniAppCreationMaintenanceInput,
   WebuiMiniAppCreationMutation,
+  WebuiMiniAppIdeasResult,
   WebuiMiniAppLaunchpadState,
+  WebuiMiniAppSuggestionMutation,
+  WebuiMiniAppSuggestionReviewRequest,
+  WebuiMiniAppSuggestionReviewResult,
 } from "../../../../shared/contracts/miniapp-launchpad.js";
 
 export interface WebuiMiniAppLaunchpadCommands {
@@ -19,17 +24,45 @@ export interface WebuiMiniAppLaunchpadCommands {
   readonly create: (input: {
     readonly requestId: string;
     readonly requirements: string;
+    readonly workspaceDir?: string;
+    readonly sourceSessionId?: string;
+    readonly sourceSummary?: string;
+    readonly recommendationId?: string;
   }) => Promise<WebuiMiniAppCreation>;
   readonly stop: (creationId: string) => Promise<WebuiMiniAppCreationMutation>;
   readonly remove: (creationId: string) => Promise<WebuiMiniAppCreationMutation>;
+  readonly suggestIdeas?: (input: {
+    readonly language: "zh" | "en";
+  }) => Promise<WebuiMiniAppIdeasResult>;
+  readonly maintain?: (
+    input: WebuiMiniAppCreationMaintenanceInput,
+  ) => Promise<WebuiMiniAppCreation>;
+  readonly reviewSuggestion?: (
+    input: WebuiMiniAppSuggestionReviewRequest,
+  ) => Promise<WebuiMiniAppSuggestionReviewResult>;
+  readonly dismissSuggestion?: (
+    requestId: string,
+  ) => Promise<WebuiMiniAppSuggestionMutation>;
+  readonly cancelSuggestion?: (
+    requestId: string,
+  ) => Promise<WebuiMiniAppSuggestionMutation>;
 }
 
 export function useWebuiMiniAppLaunchpad(): WebuiMiniAppLaunchpadCommands | undefined {
   const port = useWebuiPortSlice("miniapp");
   return useMemo(() => {
     if (!port) return undefined;
-    const { listMiniAppLaunchpad, startMiniAppCreation, stopMiniAppCreation, removeMiniAppCreation } =
-      port;
+    const {
+      listMiniAppLaunchpad,
+      startMiniAppCreation,
+      stopMiniAppCreation,
+      removeMiniAppCreation,
+      suggestMiniAppCreationIdeas,
+      maintainMiniAppCreation,
+      reviewMiniAppSuggestion,
+      dismissMiniAppSuggestion,
+      cancelMiniAppSuggestion,
+    } = port;
     if (
       typeof listMiniAppLaunchpad !== "function" ||
       typeof startMiniAppCreation !== "function" ||
@@ -42,6 +75,36 @@ export function useWebuiMiniAppLaunchpad(): WebuiMiniAppLaunchpadCommands | unde
       create: (input) => startMiniAppCreation.call(port, input),
       stop: (creationId) => stopMiniAppCreation.call(port, { creationId }),
       remove: (creationId) => removeMiniAppCreation.call(port, { creationId }),
+      ...(typeof suggestMiniAppCreationIdeas === "function"
+        ? {
+            suggestIdeas: (input: { readonly language: "zh" | "en" }) =>
+              suggestMiniAppCreationIdeas.call(port, input),
+          }
+        : {}),
+      ...(typeof maintainMiniAppCreation === "function"
+        ? {
+            maintain: (input: WebuiMiniAppCreationMaintenanceInput) =>
+              maintainMiniAppCreation.call(port, input),
+          }
+        : {}),
+      ...(typeof reviewMiniAppSuggestion === "function"
+        ? {
+            reviewSuggestion: (input: WebuiMiniAppSuggestionReviewRequest) =>
+              reviewMiniAppSuggestion.call(port, input),
+          }
+        : {}),
+      ...(typeof dismissMiniAppSuggestion === "function"
+        ? {
+            dismissSuggestion: (requestId: string) =>
+              dismissMiniAppSuggestion.call(port, { requestId }),
+          }
+        : {}),
+      ...(typeof cancelMiniAppSuggestion === "function"
+        ? {
+            cancelSuggestion: (requestId: string) =>
+              cancelMiniAppSuggestion.call(port, { requestId }),
+          }
+        : {}),
     };
   }, [port]);
 }

@@ -22,6 +22,7 @@ import {
   type MiniAppCreationStreamFrame,
   type MiniAppCreationWorkflowPorts,
 } from '../../src/application/session/miniapp-creation-workflow.js';
+import type { MiniAppCreation } from '@mavis/shared/miniapp-launchpad';
 
 const cleanup: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -37,6 +38,7 @@ async function setup(
   ports: MiniAppCreationWorkflowPorts;
   created: string[];
   aborted: string[];
+  store: ReturnType<typeof initializeMiniAppLaunchpad>;
 }> {
   const dataDir = await mkdtemp(join(tmpdir(), 'miniapp-creation-'));
   const client = new DatabaseClient({ dataDir });
@@ -83,7 +85,7 @@ async function setup(
     overrides.accountId ?? (() => 'alice'),
     new MiniAppCreationWorkflow(store, ports),
   );
-  return { app, ports, created, aborted };
+  return { app, ports, created, aborted, store };
 }
 
 describe('the Launchpad creation commands', () => {
@@ -402,5 +404,164 @@ describe('the Launchpad creation commands', () => {
         sourceSessionId: 'source-1',
       }),
     ).toEqual({ ok: false, code: 'source_too_large' });
+  });
+});
+
+describe('the Launchpad maintenance commands', () => {
+  async function seed(
+    store: Awaited<ReturnType<typeof setup>>['store'],
+    overrides: Partial<MiniAppCreation> = {},
+  ): Promise<MiniAppCreation> {
+    const creation: MiniAppCreation = {
+      id: 'creation-1',
+      pluginId: 'saved-filters',
+      requirements: '记住筛选条件并恢复',
+      status: 'ready',
+      createdAt: 1_000,
+      sessionId: 'session-1',
+      ...overrides,
+    };
+    await store.transaction(
+      'alice',
+      { kind: 'id', id: creation.id },
+      async (state) => {
+        (state.creations as MiniAppCreation[]).push(creation);
+        await store.write('alice', state);
+      },
+    );
+    return creation;
+  }
+
+  it('opens an existing authoring session and recovers only when asked', async () => {
+    const archivedSessions: string[] = [];
+    let archived = false;
+    const { app, store, ports } = await setup({
+      getSession: async (sessionId) => ({
+        sessionId,
+        title: 'Mini App · 记住筛选条件并恢复',
+        purpose: 'miniapp-authoring',
+        archived,
+      }),
+      archiveSession: async (sessionId) => {
+        archivedSessions.push(sessionId);
+        archived = false;
+      },
+    });
+    await seed(store);
+
+    expect(
+      await app.maintain({ pluginId: 'saved-filters', recover: false }),
+    ).toMatchObject({
+      ok: true,
+      creation: { id: 'creation-1', sessionId: 'session-1' },
+    });
+    expect(archivedSessions).toEqual([]);
+
+    archived = true;
+    expect(
+      await app.maintain({ pluginId: 'saved-filters', recover: false }),
+    ).toEqual({ ok: false, code: 'maintenance_archived' });
+    expect(
+      await app.maintain({ pluginId: 'saved-filters', recover: true }),
+    ).toMatchObject({ ok: true, creation: { id: 'creation-1' } });
+    expect(archivedSessions).toEqual(['session-1']);
+    expect(ports.listAvailableApps).toBeDefined();
+  });
+
+  it('replaces a deleted maintenance session only for an existing local app', async () => {
+    const sent: { sessionId: string; content: string }[] = [];
+    const missingShared = await setup({
+      getSession: async () => undefined,
+      listAvailableApps: async () => [{ pluginId: 'saved-filters', source: 'official' }],
+      sendMessage: async (sessionId, input) => {
+        sent.push({ sessionId, content: input.content });
+        return {
+          ok: true as const,
+          source: (async function* pending(): AsyncIterable<MiniAppCreationStreamFrame> {
+            await new Promise(() => undefined);
+          })(),
+        };
+      },
+    });
+    await seed(missingShared.store);
+    expect(
+      await missingShared.app.maintain({
+        pluginId: 'saved-filters',
+        recover: true,
+      }),
+    ).toEqual({ ok: false, code: 'maintenance_unavailable' });
+
+    const local = await setup({
+      getSession: async () => undefined,
+      listAvailableApps: async () => [{ pluginId: 'saved-filters', source: 'local' }],
+      sendMessage: async (sessionId, input) => {
+        sent.push({ sessionId, content: input.content });
+        return {
+          ok: true as const,
+          source: (async function* pending(): AsyncIterable<MiniAppCreationStreamFrame> {
+            await new Promise(() => undefined);
+          })(),
+        };
+      },
+    });
+    await seed(local.store, { sessionId: 'old-session' });
+    expect(
+      await local.app.maintain({ pluginId: 'saved-filters', recover: false }),
+    ).toEqual({ ok: false, code: 'maintenance_missing' });
+    const recovered = await local.app.maintain({
+      pluginId: 'saved-filters',
+      recover: true,
+    });
+    expect(recovered).toMatchObject({
+      ok: true,
+      creation: {
+        id: 'creation-1',
+        pluginId: 'saved-filters',
+        status: 'ready',
+        sessionId: 'session-1',
+      },
+    });
+    expect(local.created).toEqual(['session-1']);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.sessionId).toBe('session-1');
+    expect(sent[0]?.content).toContain('原维护对话已删除');
+    expect(sent[0]?.content).toContain('saved-filters');
+    expect(sent[0]?.content).toContain('记住筛选条件并恢复');
+  });
+
+  it('refuses a session with another purpose and a non-authoring app record', async () => {
+    const wrongPurpose = await setup({
+      getSession: async (sessionId) => ({
+        sessionId,
+        title: '普通会话',
+        purpose: 'ordinary-chat',
+      }),
+    });
+    await seed(wrongPurpose.store);
+    expect(
+      await wrongPurpose.app.maintain({
+        pluginId: 'saved-filters',
+        recover: true,
+      }),
+    ).toEqual({ ok: false, code: 'maintenance_unavailable' });
+
+    const noSession = await setup();
+    await seed(noSession.store, { sessionId: undefined });
+    expect(
+      await noSession.app.maintain({
+        pluginId: 'saved-filters',
+        recover: false,
+      }),
+    ).toEqual({ ok: false, code: 'maintenance_unavailable' });
+  });
+
+  it('validates maintenance arguments and preserves account checks', async () => {
+    const { app } = await setup();
+    expect(
+      await app.maintain({ pluginId: 'Bad Plugin', recover: false }),
+    ).toEqual({ ok: false, code: 'invalid_request' });
+    expect(
+      await app.maintain({ pluginId: 'saved-filters', recover: false }),
+    ).toEqual({ ok: false, code: 'maintenance_unavailable' });
   });
 });

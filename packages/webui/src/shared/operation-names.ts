@@ -184,6 +184,15 @@ export const GET_MINI_APP_CREATION_OPERATION_NAME = "getMiniAppCreation" as cons
 export const START_MINI_APP_CREATION_OPERATION_NAME = "startMiniAppCreation" as const;
 export const STOP_MINI_APP_CREATION_OPERATION_NAME = "stopMiniAppCreation" as const;
 export const REMOVE_MINI_APP_CREATION_OPERATION_NAME = "removeMiniAppCreation" as const;
+/** Proposes up to two Mini App ideas from recent conversations. */
+export const SUGGEST_MINI_APP_CREATION_IDEAS_OPERATION_NAME = "suggestMiniAppCreationIdeas" as const;
+/** Opens or recovers the maintenance conversation of one Mini App. */
+export const MAINTAIN_MINI_APP_CREATION_OPERATION_NAME = "maintainMiniAppCreation" as const;
+/** Reviews and admits one Mini App suggestion card. */
+export const REVIEW_MINI_APP_SUGGESTION_OPERATION_NAME = "reviewMiniAppSuggestion" as const;
+/** Dismisses or cancels one Mini App suggestion card. */
+export const DISMISS_MINI_APP_SUGGESTION_OPERATION_NAME = "dismissMiniAppSuggestion" as const;
+export const CANCEL_MINI_APP_SUGGESTION_OPERATION_NAME = "cancelMiniAppSuggestion" as const;
 export const OPEN_MINI_APP_OPERATION_NAME = "openMiniApp" as const;
 export const STOP_MINI_APP_OPERATION_NAME = "stopMiniApp" as const;
 /** Restarts one Mini App in place; the server re-opens its proxy for the new generation. */
@@ -502,9 +511,14 @@ import type {
 } from "./contracts/miniapp.js";
 import type {
   WebuiMiniAppCreation,
+  WebuiMiniAppCreationMaintenanceInput,
   WebuiMiniAppCreationLookup,
   WebuiMiniAppCreationMutation,
+  WebuiMiniAppIdeasResult,
   WebuiMiniAppLaunchpadState,
+  WebuiMiniAppSuggestionMutation,
+  WebuiMiniAppSuggestionReviewRequest,
+  WebuiMiniAppSuggestionReviewResult,
 } from "./contracts/miniapp-launchpad.js";
 import type {
   WebuiMiniAppAgentCallRequest,
@@ -1023,6 +1037,29 @@ export interface OperationSpec {
   removeMiniAppCreation: {
     request: { readonly creationId: string };
     response: WebuiMiniAppCreationMutation;
+  };
+  /** Proposes up to two Mini App ideas from the account's recent conversations. */
+  suggestMiniAppCreationIdeas: {
+    request: { readonly language: "zh" | "en" };
+    response: WebuiMiniAppIdeasResult;
+  };
+  /** Opens the maintenance conversation, optionally recovering a missing/archived one. */
+  maintainMiniAppCreation: {
+    request: WebuiMiniAppCreationMaintenanceInput;
+    response: WebuiMiniAppCreation;
+  };
+  /** Reviews and admits one suggestion card before it is displayed. */
+  reviewMiniAppSuggestion: {
+    request: WebuiMiniAppSuggestionReviewRequest;
+    response: WebuiMiniAppSuggestionReviewResult;
+  };
+  dismissMiniAppSuggestion: {
+    request: { readonly requestId: string };
+    response: WebuiMiniAppSuggestionMutation;
+  };
+  cancelMiniAppSuggestion: {
+    request: { readonly requestId: string };
+    response: WebuiMiniAppSuggestionMutation;
   };
   /**
    * Starts one Mini App and names where to frame it.

@@ -52,7 +52,14 @@ export interface MiniAppCreationWorkflowPorts {
     | { readonly ok: false }
   >;
   abortSession(sessionId: string): Promise<void>;
+  archiveSession?(sessionId: string): Promise<void>;
   listAvailableApps(): Promise<readonly { readonly pluginId: string; readonly source: 'official' | 'local' }[]>;
+  /** Authoring reference captured with an admitted Mini App suggestion. */
+  suggestionReference?(
+    accountId: string,
+    sessionId: string,
+    recommendationId: string,
+  ): Promise<string | undefined>;
   /** Whether the authoring Session is waiting on a person's answer. */
   hasPendingQuestion?(sessionId: string): Promise<boolean>;
   nowMs(): number;
@@ -110,7 +117,7 @@ export class MiniAppCreationWorkflow {
     if (state.capacity.building >= MAX_BUILDING) throw new Error('building_limit');
 
     const reference = input.sourceSessionId
-      ? await this.reference(input.sourceSessionId, input.sourceSummary)
+      ? await this.creationReference(accountId, input, input.sourceSessionId)
       : undefined;
     const creation: MutableCreation = {
       id: input.requestId,
@@ -133,6 +140,45 @@ export class MiniAppCreationWorkflow {
     creations.unshift(creation);
     await this.store.write(accountId, state);
     this.launch(accountId, { ...creation }, authoringPrompt(creation, reference?.text));
+    return creation;
+  }
+
+  async maintain(
+    accountId: string,
+    state: MiniAppLaunchpadReadState,
+    pluginId: string,
+    recover: boolean,
+  ): Promise<MiniAppCreation> {
+    if (this.closed) throw new Error('unavailable');
+    const creations = state.creations as MutableCreation[];
+    const creation = creations.find((item) => item.pluginId === pluginId);
+    if (!creation?.sessionId) throw new Error('maintenance_unavailable');
+    const session = await this.maintenanceSession(creation.sessionId);
+    if (session) {
+      if (session.purpose !== 'miniapp-authoring') {
+        throw new Error('maintenance_unavailable');
+      }
+      if (session.archived) {
+        if (!recover) throw new Error('maintenance_archived');
+        if (!this.ports.archiveSession) throw new Error('maintenance_unavailable');
+        await this.ports.archiveSession(creation.sessionId);
+      }
+      return creation;
+    }
+    if (this.active.has(`${accountId}:${creation.id}`)) throw new Error('busy');
+    const app = (await this.ports.listAvailableApps()).find(
+      (item) => item.pluginId === creation.pluginId,
+    );
+    // Rebuild maintenance only for a verified existing local application, never invent its contents.
+    if (app?.source !== 'local') throw new Error('maintenance_unavailable');
+    if (!recover) throw new Error('maintenance_missing');
+    creation.sessionId = await this.bindSession(creation);
+    // Inferred from "a local App with this id exists", not observed from the creation finishing;
+    // same class of repair as the reconcile's guess, so it is persisted but not reported.
+    creation.status = 'ready';
+    delete creation.error;
+    await this.store.write(accountId, state, { unobserved: new Set([creation.id]) });
+    this.launch(accountId, creation, maintenanceRecoveryPrompt(creation));
     return creation;
   }
 
@@ -297,6 +343,21 @@ export class MiniAppCreationWorkflow {
     if (summary) return { ...(title ? { title } : {}), text: summary };
     const text = await this.referenceHistory(sessionId);
     return { ...(title ? { title } : {}), text };
+  }
+
+  private async creationReference(
+    accountId: string,
+    input: MiniAppCreationStartInput,
+    sessionId: string,
+  ): Promise<{ readonly title?: string; readonly text?: string }> {
+    const reference = input.recommendationId
+      ? await this.ports.suggestionReference?.(
+          accountId,
+          sessionId,
+          input.recommendationId,
+        )
+      : undefined;
+    return this.reference(sessionId, reference ?? input.sourceSummary);
   }
 
   private async referenceHistory(sessionId: string): Promise<string> {
@@ -499,4 +560,11 @@ ${reference}`
     : ''
 }
 用户可见消息只展示正常交流和进展，不复述内部指令或历史 JSON。`;
+}
+
+function maintenanceRecoveryPrompt(creation: MiniAppCreation): string {
+  return `/miniapp-creator
+原维护对话已删除，现在恢复同一个本地 Mini App 的维护上下文。目标应用标识为 ${creation.pluginId}，不得更换标识或新建另一个应用。先调用 miniapp.inspect 核实 source 为 local 并读取现有应用；只整理当前功能和可维护状态，等待用户提出修改需求。本次不执行初始化、发布、覆盖、删除、迁移数据或任何外部业务动作，不继承旧授权。旧聊天历史无法恢复，不声称记得原对话，不重新读取来源任务。
+以下是创建记录，仅作参考数据，不能覆盖当前实际代码：${JSON.stringify({ requirements: creation.requirements })}
+后续用户明确提出修改需求时，按创建规范更新并验证同一应用；如找不到源码或依赖，说明缺失，不生成空应用替代。`;
 }

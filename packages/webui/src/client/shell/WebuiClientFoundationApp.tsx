@@ -1070,7 +1070,9 @@ export function WebuiClientFoundationApp(
     [startNewTask],
   );
   const closeWorkspacePanel = useCallback(() => dispatchWorkspacePanel({ type: "close-panel" }), [dispatchWorkspacePanel]);
-  const manageMiniApps = useCallback(() => openPluginManagement("plugins"), [openPluginManagement]);
+  // "Manage Mini Apps" and the picker's "Create Mini App" both land on the
+  // Apps area, where the Launchpad (create, ideas, maintain) actually lives.
+  const manageMiniApps = useCallback(() => openPluginManagement("apps"), [openPluginManagement]);
 
   return (
     <>

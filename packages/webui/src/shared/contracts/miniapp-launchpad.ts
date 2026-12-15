@@ -57,3 +57,38 @@ export interface WebuiMiniAppCreationLookup {
 export interface WebuiMiniAppCreationMutation {
   readonly success: true;
 }
+
+/** One reusable idea inferred from a recent conversation. */
+export interface WebuiMiniAppIdea {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly requirements: string;
+  readonly sourceSessionId: string;
+  readonly sourceTitle: string;
+}
+
+/** The body `suggestMiniAppCreationIdeas` answers with (at most two ideas). */
+export interface WebuiMiniAppIdeasResult {
+  readonly ideas: readonly WebuiMiniAppIdea[];
+}
+
+/** Ask the runtime to open or recover the maintenance conversation of an app. */
+export interface WebuiMiniAppCreationMaintenanceInput {
+  readonly pluginId: string;
+  readonly recover: boolean;
+}
+
+/** Request the runtime to review and admit one Mini App suggestion card. */
+export interface WebuiMiniAppSuggestionReviewRequest {
+  readonly requestId: string;
+  readonly sessionId: string;
+  readonly sourceMessageId: string;
+  readonly prepareOnly?: boolean;
+}
+
+export interface WebuiMiniAppSuggestionReviewResult {
+  readonly admitted: boolean;
+}
+
+/** What dismissing or cancelling one suggestion card answers. */
+export type WebuiMiniAppSuggestionMutation = WebuiMiniAppCreationMutation;

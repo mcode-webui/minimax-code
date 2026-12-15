@@ -1,4 +1,7 @@
-import type { MiniAppLaunchpadResponse } from '@mavis/shared/miniapp-launchpad';
+import type {
+  MiniAppLaunchpadResponse,
+  MiniAppSuggestionReviewResponse,
+} from '@mavis/shared/miniapp-launchpad';
 
 import type {
   GlobalEvent,
@@ -346,6 +349,19 @@ export interface LocalRuntimeApplication {
     }): Promise<MiniAppLaunchpadResponse>;
     stop(creationId: string): Promise<MiniAppLaunchpadResponse>;
     remove(creationId: string): Promise<MiniAppLaunchpadResponse>;
+    suggestIdeas(language: 'zh' | 'en'): Promise<MiniAppLaunchpadResponse>;
+    maintain(input: {
+      readonly pluginId: string;
+      readonly recover: boolean;
+    }): Promise<MiniAppLaunchpadResponse>;
+    reviewSuggestion(input: {
+      readonly requestId: string;
+      readonly sessionId: string;
+      readonly sourceMessageId: string;
+      readonly prepareOnly?: boolean;
+    }): Promise<MiniAppSuggestionReviewResponse>;
+    dismissSuggestion(requestId: string): Promise<MiniAppLaunchpadResponse>;
+    cancelSuggestion(requestId: string): Promise<MiniAppLaunchpadResponse>;
   };
   /**
    * Page-path entry for the Mini App Agent API. The Host resolves `caller` from the tab that sent

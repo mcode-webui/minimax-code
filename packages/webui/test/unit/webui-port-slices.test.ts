@@ -66,7 +66,11 @@ const EXPECTED: Record<
   miniapp: [
     "listMiniApps", "listMiniAppLaunchpad", "getMiniAppCreation",
     "startMiniAppCreation", "stopMiniAppCreation", "removeMiniAppCreation",
+    "suggestMiniAppCreationIdeas", "maintainMiniAppCreation",
+    "reviewMiniAppSuggestion", "dismissMiniAppSuggestion",
+    "cancelMiniAppSuggestion",
     "openMiniApp", "stopMiniApp",
+    "reportMiniAppSurfaces",
     // Restart and update are lifecycle mutations of the framed package: the same
     // business that opens a page owns replacing the process behind it.
     "restartMiniApp", "updateMiniApp",

@@ -183,9 +183,14 @@ import type {
 } from "../shared/contracts/miniapp.js";
 import type {
   WebuiMiniAppCreation,
+  WebuiMiniAppCreationMaintenanceInput,
   WebuiMiniAppCreationLookup,
   WebuiMiniAppCreationMutation,
+  WebuiMiniAppIdeasResult,
   WebuiMiniAppLaunchpadState,
+  WebuiMiniAppSuggestionMutation,
+  WebuiMiniAppSuggestionReviewRequest,
+  WebuiMiniAppSuggestionReviewResult,
 } from "../shared/contracts/miniapp-launchpad.js";
 import type {
   WebuiMiniAppToolApprovalAnswer,
@@ -705,6 +710,23 @@ export interface WebuiHarnessPort {
   stopMiniAppCreation?(creationId: string): Promise<WebuiMiniAppCreationMutation>;
   /** Drops the record; a finished creation is refused by the runtime. */
   removeMiniAppCreation?(creationId: string): Promise<WebuiMiniAppCreationMutation>;
+  /** Proposes up to two ideas from recent conversations; real model required. */
+  suggestMiniAppCreationIdeas?(input: {
+    readonly language: "zh" | "en";
+  }): Promise<WebuiMiniAppIdeasResult>;
+  /** Opens or recovers the maintenance conversation of one existing local app. */
+  maintainMiniAppCreation?(
+    input: WebuiMiniAppCreationMaintenanceInput,
+  ): Promise<WebuiMiniAppCreation>;
+  reviewMiniAppSuggestion?(
+    input: WebuiMiniAppSuggestionReviewRequest,
+  ): Promise<WebuiMiniAppSuggestionReviewResult>;
+  dismissMiniAppSuggestion?(
+    requestId: string,
+  ): Promise<WebuiMiniAppSuggestionMutation>;
+  cancelMiniAppSuggestion?(
+    requestId: string,
+  ): Promise<WebuiMiniAppSuggestionMutation>;
   /**
    * Starts one Mini App and hands back its launch coordinates.
    *

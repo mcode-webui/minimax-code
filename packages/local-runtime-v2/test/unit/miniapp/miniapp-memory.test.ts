@@ -7,16 +7,26 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
+import { createProcessLocalMiniAppApplication } from '../../../src/application/session/process-local-miniapp-application.js';
+import type { MiniAppStatus, MiniAppSupervisor } from '../../../src/service/miniapp/index.js';
+import type { MiniAppPluginControl } from '../../../src/service/plugin-system/index.js';
 import {
   admissionEvictionCandidates,
   classifyMiniAppMemoryPressure,
   classifyMiniAppTiers,
+  createMiniAppHostRequestActivityTracker,
   createMiniAppMemoryCoordinator,
+  createMiniAppMemoryHooks,
   debounceMiniAppMemoryPressure,
   deviceMiniAppCapacity,
   INITIAL_MINIAPP_PRESSURE_STATE,
   pressureReclaimCandidates,
 } from '../../../src/service/miniapp/memory/index.js';
+
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:os')>();
+  return { ...actual, totalmem: () => 8 * 1024 ** 3 };
+});
 
 const tiers = (input: Partial<Parameters<typeof classifyMiniAppTiers>[0]> = {}) =>
   classifyMiniAppTiers({
@@ -95,9 +105,7 @@ describe('the memory coordinator', () => {
     const coordinator = createMiniAppMemoryCoordinator({
       capacity: options.capacity ?? 3,
       readRunning: async () => options.running,
-      heldForTurn: () => false,
       activity: () => ({ inFlight: 0 }),
-      tabs: () => [],
       stop: async (pluginId) => {
         stopped.push(pluginId);
         return options.stop ? options.stop(pluginId) : true;
@@ -120,6 +128,8 @@ describe('the memory coordinator', () => {
     await memory.admit('incoming');
 
     expect(stopped).toEqual(['old']);
+    expect(memory.isSlept('old')).toBe(true);
+    expect(memory.isSlept('new')).toBe(false);
   });
 
   it('does not evict when a slot is free or only protected backends run', async () => {
@@ -163,5 +173,173 @@ describe('the memory coordinator', () => {
     await memory.admit('incoming-2');
 
     expect(stopped).toEqual(['one']);
+  });
+
+  it('keeps a visible tab protected from admission eviction and clears its sleep mark when seen', async () => {
+    const { coordinator: memory, stopped } = coordinator({
+      capacity: 1,
+      running: [{ pluginId: 'shown', phase: 'active' }],
+    });
+
+    await memory.sampleAndReclaim();
+    expect(stopped).toEqual(['shown']);
+    expect(memory.isSlept('shown')).toBe(true);
+
+    memory.reportSurfaces({ tabs: [{ pluginId: 'shown', state: 'visible' }] });
+    expect(memory.isSlept('shown')).toBe(false);
+
+    await memory.admit('incoming');
+    expect(stopped).toEqual(['shown']);
+  });
+
+  it('holds mentioned backends for the turn and releases them when it settles', async () => {
+    const { coordinator: memory, stopped } = coordinator({
+      capacity: 1,
+      running: [{ pluginId: 'held', phase: 'active' }],
+    });
+
+    memory.holdForTurn('turn-1', ['held']);
+    await memory.admit('incoming');
+    expect(stopped).toEqual([]);
+
+    memory.releaseTurn('turn-1');
+    await memory.admit('incoming-2');
+    expect(stopped).toEqual(['held']);
+  });
+});
+
+describe('Mini App request activity and memory hooks', () => {
+  it('counts in-flight requests and records when the last one ended', () => {
+    let now = 100;
+    const activity = createMiniAppHostRequestActivityTracker({ nowMs: () => now });
+    expect(activity.read('one')).toEqual({ inFlight: 0 });
+
+    activity.requestStarted('one', 'tool.call');
+    activity.requestStarted('one', 'tool.call');
+    expect(activity.read('one')).toEqual({ inFlight: 2 });
+
+    now = 250;
+    activity.requestEnded('one', 'tool.call');
+    activity.requestEnded('one', 'tool.call');
+    expect(activity.read('one')).toEqual({ inFlight: 0, lastEndedAtMs: 250 });
+    activity.requestEnded('missing', 'tool.call');
+    expect(activity.read('missing')).toEqual({ inFlight: 0 });
+  });
+
+  it('forwards turn holds and releases through the late-bound hooks', () => {
+    const hooks = createMiniAppMemoryHooks();
+    hooks.holdForTurn({ turnId: 't', pluginIds: ['a'] });
+    hooks.releaseTurn('t');
+    const held: unknown[] = [];
+    const released: string[] = [];
+    hooks.bind({
+      holdForTurn: (input) => held.push(input),
+      releaseTurn: (turnId) => released.push(turnId),
+    });
+    hooks.holdForTurn({ turnId: 't2', pluginIds: ['b'] });
+    hooks.holdForTurn({ turnId: 't3', pluginIds: ['app@official'] });
+    hooks.releaseTurn('t2');
+    expect(held).toEqual([
+      { turnId: 't2', pluginIds: ['b'] },
+      { turnId: 't3', pluginIds: ['app@official', 'app'] },
+    ]);
+    expect(released).toEqual(['t2']);
+  });
+});
+
+describe('the Mini App application sleep lifecycle', () => {
+  function applicationHarness() {
+    const running = new Set<string>(['a', 'b', 'c']);
+    const definitions = ['a', 'b', 'c', 'incoming'].map((pluginId) => ({
+      pluginId,
+      source: 'official' as const,
+      candidate: { pluginId },
+      accepted: { candidate: { pluginId } },
+    }));
+    const statusFor = (pluginId: string): MiniAppStatus => ({
+      pluginId,
+      phase: running.has(pluginId) ? 'active' : 'cold',
+      retiringGenerationIds: [],
+      leaseCount: 0,
+      logs: [],
+      ...(running.has(pluginId)
+        ? {
+            active: {
+              pluginId,
+              origin: 'http://127.0.0.1:43210',
+              surfacePath: '/',
+              processGeneration: `gen-${pluginId}`,
+            },
+          }
+        : {}),
+    });
+    const statuses = new Map(definitions.map((entry) => [entry.pluginId, statusFor(entry.pluginId)]));
+    const plugins = {
+      listAvailableMiniApps: async () =>
+        definitions.map(({ pluginId, source }) => ({ pluginId, source })),
+      listInstalledMiniApps: async () =>
+        definitions.map(({ pluginId, source }) => ({ pluginId, source })),
+      listAcceptedMiniApps: () => definitions.map(({ accepted }) => accepted),
+      isAcceptedMiniAppRunning: (pluginId: string) => running.has(pluginId),
+      stopMiniApp: async ({ pluginId }: { pluginId: string }) => {
+        running.delete(pluginId);
+        statuses.set(pluginId, statusFor(pluginId));
+      },
+      activateMiniApp: async ({ pluginId }: { pluginId: string }) => {
+        running.add(pluginId);
+        statuses.set(pluginId, statusFor(pluginId));
+      },
+      restartMiniApp: async () => undefined,
+      applyUpdateMiniApp: async () => undefined,
+      listMiniAppPermissions: async (pluginId: string) => ({
+        pluginId,
+        source: 'official' as const,
+        items: [],
+      }),
+    } as unknown as MiniAppPluginControl;
+    const supervisor = {
+      inspect: (pluginId?: string) =>
+        [...statuses.values()].filter((status) => pluginId === undefined || status.pluginId === pluginId),
+      launchCredential: (pluginId: string) => (running.has(pluginId) ? `credential-${pluginId}` : undefined),
+      ownerClient: async () => undefined,
+      stopElsewhere: async () => ({ stopped: true }),
+    } as unknown as Pick<
+      MiniAppSupervisor,
+      'inspect' | 'launchCredential' | 'ownerClient' | 'stopElsewhere'
+    >;
+    const application = createProcessLocalMiniAppApplication(plugins, supervisor);
+    if (!application) throw new Error('Mini App application was not composed');
+    return { application, running };
+  }
+
+  it('reports an evicted backend as sleeping and resumes it on open', async () => {
+    const { application } = applicationHarness();
+
+    await application.open({ pluginId: 'incoming' });
+    const afterAdmission = await application.list();
+    expect(
+      afterAdmission.miniApps.find((row) => row.pluginId === 'a')?.runtime.status,
+    ).toBe('sleeping');
+    expect(
+      afterAdmission.miniApps.find((row) => row.pluginId === 'incoming')?.runtime.status,
+    ).toBe('running');
+
+    await application.open({ pluginId: 'a' });
+    const afterResume = await application.list();
+    expect(afterResume.miniApps.find((row) => row.pluginId === 'a')?.runtime.status).toBe(
+      'running',
+    );
+    expect(afterResume.miniApps.find((row) => row.pluginId === 'b')?.runtime.status).toBe(
+      'sleeping',
+    );
+  });
+
+  it('stops calling a person-stopped backend sleeping', async () => {
+    const { application } = applicationHarness();
+
+    await application.open({ pluginId: 'incoming' });
+    await application.stop({ pluginId: 'a' });
+    const rows = await application.list();
+    expect(rows.miniApps.find((row) => row.pluginId === 'a')?.runtime.status).toBe('stopped');
   });
 });

@@ -28,6 +28,7 @@ import {
   watchMiniAppToolApprovalsOperation,
   listMiniAppPermissionsOperation,
   openMiniAppOperation,
+  reportMiniAppSurfacesOperation,
   restartMiniAppOperation,
   setMiniAppPermissionOperation,
   stopMiniAppOperation,
@@ -56,6 +57,7 @@ import type { MiniAppPresenterView } from "../../miniapp/presenter.js";
 import type {
   WebuiMiniAppCatalogue,
   WebuiMiniAppPresentationState,
+  WebuiMiniAppSurfaceReport,
   WebuiMiniAppView,
 } from "../../../shared/contracts/miniapp.js";
 import {
@@ -102,6 +104,9 @@ function requireMiniAppLifecycle(port: WebuiOperationPort): {
     update: (input) => updateMiniApp.call(port, input),
   };
 }
+
+/** A document that has not refreshed its tab report for this long is treated as gone. */
+const SURFACE_REPORT_TTL_MS = 60_000;
 
 /**
  * The capability, or `capability_unavailable`.
@@ -246,6 +251,20 @@ export function createMiniAppHandlerEntries(
    * the second call sees the first one's listener and replaces it.
    */
   const inFlight = new Map<string, Promise<void>>();
+  /**
+   * The latest surface snapshot each document reported.
+   *
+   * Keyed by the client's own id so one document's refresh never erases another
+   * document's visible tab. A crashed document stops refreshing and drops out
+   * after the TTL instead of protecting a backend forever.
+   */
+  const reportedSurfaces = new Map<
+    string,
+    {
+      readonly updatedAtMs: number;
+      readonly tabs: WebuiMiniAppSurfaceReport["tabs"];
+    }
+  >();
 
   function serialised<T>(pluginId: string, work: () => Promise<T>): Promise<T> {
     const tail = inFlight.get(pluginId) ?? Promise.resolve();
@@ -729,6 +748,26 @@ export function createMiniAppHandlerEntries(
     return { body: { success: true as const } };
   };
 
+  /**
+   * One document's visible/hidden Mini App tabs.
+   *
+   * The runtime gets the union of every fresh report. A host without the memory
+   * report member still answers success: reporting is protection telemetry, not
+   * a capability the client should treat as a failed action.
+   */
+  const reportMiniAppSurfaces: DedicatedHandler<
+    typeof reportMiniAppSurfacesOperation
+  > = async (_context, body) => {
+    const now = Date.now();
+    reportedSurfaces.set(body.clientId, { updatedAtMs: now, tabs: body.tabs });
+    for (const [clientId, report] of reportedSurfaces) {
+      if (now - report.updatedAtMs > SURFACE_REPORT_TTL_MS) reportedSurfaces.delete(clientId);
+    }
+    const tabs = [...reportedSurfaces.values()].flatMap((report) => report.tabs);
+    await port.reportMiniAppSurfaces?.({ tabs });
+    return { body: { success: true as const } };
+  };
+
   return new Map([
     [
       watchMiniAppToolApprovalsOperation.name,
@@ -742,6 +781,13 @@ export function createMiniAppHandlerEntries(
       {
         operation: replyMiniAppToolApprovalOperation,
         handle: replyMiniAppToolApproval as WebuiOperationHandler<unknown>,
+      },
+    ],
+    [
+      reportMiniAppSurfacesOperation.name,
+      {
+        operation: reportMiniAppSurfacesOperation,
+        handle: reportMiniAppSurfaces as WebuiOperationHandler<unknown>,
       },
     ],
     [

@@ -164,6 +164,50 @@ export function MiniAppView({
    * so reporting itself as "open elsewhere" would be the one wrong answer.
    */
   const detached = !standalone && row?.detached === true;
+  /**
+   * Tell the Host which Mini App this document is showing.
+   *
+   * Only the mounted view is on screen (inline tab, floating window or the
+   * standalone page), so the mounted view is the one fact that protects it from
+   * being slept. Visibility changes and a heartbeat keep a live document fresh;
+   * unmounting or hiding withdraws the claim.
+   */
+  useEffect(() => {
+    if (!workflows) return;
+    let hiddenAtMs: number | undefined;
+    const report = (): void => {
+      const hidden = dom.isPageHidden();
+      if (hidden) {
+        hiddenAtMs ??= Date.now();
+        workflows.reportSurfaces([
+          {
+            pluginId,
+            ...(sessionId !== undefined ? { sessionId } : {}),
+            state: "hidden",
+            hiddenAtMs,
+          },
+        ]);
+      } else {
+        hiddenAtMs = undefined;
+        workflows.reportSurfaces([
+          {
+            pluginId,
+            ...(sessionId !== undefined ? { sessionId } : {}),
+            state: "visible",
+          },
+        ]);
+      }
+    };
+    report();
+    const stopVisibility = dom.listenForVisibilityChange(report);
+    const heartbeat =
+      typeof setInterval === "function" ? setInterval(report, 20_000) : undefined;
+    return () => {
+      if (heartbeat !== undefined) clearInterval(heartbeat);
+      stopVisibility();
+      workflows.reportSurfaces([]);
+    };
+  }, [dom, pluginId, sessionId, workflows]);
   /* The toasts report individual operations. A failed start separately
    * keeps an explicit recovery action in the view. */
   useWebuiToastError(

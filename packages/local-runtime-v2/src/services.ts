@@ -203,6 +203,10 @@ import {
 } from "./service/mcp/index.js";
 import { createMiniAppToolRulePort } from "./service/miniapp/tool-rules.js";
 import { AmadeusAsrClient } from "./service/miniapp/speech/index.js";
+import {
+  createMiniAppMemoryHooks,
+  type MiniAppMemoryHooksBinding,
+} from "./service/miniapp/memory/index.js";
 import { initializeMiniAppLaunchpad } from "./service/miniapp-launchpad/index.js";
 import {
   composeMiniAppRuntimeCapability,
@@ -662,6 +666,7 @@ export async function createRuntimeServices(
     product.preparation.configBuilder.config,
   );
   const canvas = initializeRuntimeCanvas(options, sessionSystem);
+  const miniAppMemoryHooks = createMiniAppMemoryHooks();
   const promptBoundOwners = await initializePromptBoundRuntimeServiceOwners({
     ...lateBunny.ports,
     bunnyDb,
@@ -690,6 +695,7 @@ export async function createRuntimeServices(
     inspector,
     promptSupport,
     enableChannel: options.ownerPolicy.wiring.channelService,
+    miniAppMemoryHooks,
     readyOwners: ownerLifecycle.ready,
     closeOwners: ownerLifecycle.close,
   });
@@ -836,6 +842,7 @@ export async function createRuntimeServices(
     miniAppTools: owners.miniAppComposition.services.miniAppTools,
     miniAppApprovals: owners.miniAppComposition.services.miniAppToolApprovals,
     miniAppSpeech,
+    miniAppMemoryHooks,
     // The composed facade carries the client-facing agent operations, never the gateway itself.
     miniAppAgent: owners.miniAppAgent,
     ...(miniAppLaunchpad ? { miniAppLaunchpad } : {}),
@@ -1086,6 +1093,12 @@ async function initializeRuntimeServiceOwners(
       },
       input.turnCapabilities,
       (pluginName) => turnSystem?.pluginHooks?.deactivatePlugin(pluginName),
+      (call) => {
+        input.miniAppMemoryHooks?.holdForTurn({
+          turnId: call.turnId,
+          pluginIds: [call.pluginName],
+        });
+      },
     );
     const pluginHooks = createRuntimePluginHookConfig(input, plugin, () => turnSystem);
     if (plugin.mcpAuthPort) mcp.bindPluginAuthPort(plugin.mcpAuthPort);
@@ -1335,6 +1348,7 @@ type PromptBoundRuntimeServiceOwnerInput = Omit<
 > & {
   readonly promptSupport: RuntimePromptSupport;
   readonly enableChannel: boolean;
+  readonly miniAppMemoryHooks: MiniAppMemoryHooksBinding;
 };
 
 async function initializePromptBoundRuntimeServiceOwners(
@@ -1360,6 +1374,7 @@ async function initializePromptBoundRuntimeServiceOwners(
       input.sessionSystem,
       channelSystem,
       queryCollapseKeys,
+      input.miniAppMemoryHooks,
     );
     const turnLifecycleEvents = createSessionTurnLifecycleEvents({
       sessions: input.sessionSystem.sessions.repository,
@@ -1370,6 +1385,7 @@ async function initializePromptBoundRuntimeServiceOwners(
         goalIdForTurn: () => undefined,
         takeDetachedTurn: () => false,
       },
+      onTurnSettled: (turn) => input.miniAppMemoryHooks.releaseTurn(turn.turnId),
       terminals: [input.bunnyTurnSilence],
     });
     const owners = await initializeRuntimeServiceOwners({
@@ -1407,6 +1423,8 @@ interface RuntimeServiceOwnerInitializationInput
   readonly internalTurnPromptReads: InternalTurnPromptReadRegistry;
   readonly writeGlobalEvent: (event: GlobalEventInput) => void;
   readonly nowMs: () => number;
+  /** Turn-scoped Mini App memory protection, shared with turn delivery/lifecycle. */
+  readonly miniAppMemoryHooks?: MiniAppMemoryHooksBinding;
   readonly enableCron: boolean;
   readonly runtimeOwnerIdentity: RuntimeOwnerIdentity;
   readonly planEntryEnabled: () => boolean;

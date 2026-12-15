@@ -14,6 +14,7 @@
 import type {
   WebuiMiniAppCatalogue,
   WebuiMiniAppPermissionList,
+  WebuiMiniAppSurfaceReport,
   WebuiMiniAppView,
 } from "../../shared/contracts/miniapp.js";
 import { isWebuiMiniAppOpenPath } from "../../shared/contracts/miniapp.js";
@@ -30,6 +31,7 @@ import {
   LIST_MINI_APPS_OPERATION_NAME,
   LIST_MINI_APP_PERMISSIONS_OPERATION_NAME,
   OPEN_MINI_APP_OPERATION_NAME,
+  REPORT_MINI_APP_SURFACES_OPERATION_NAME,
   RESTART_MINI_APP_OPERATION_NAME,
   SET_MINI_APP_PERMISSION_OPERATION_NAME,
   STOP_MINI_APP_OPERATION_NAME,
@@ -430,4 +432,87 @@ export const watchMiniAppPresenterOperation: WebuiOperation<undefined> = {
           code: WebuiErrorCode.invalidBody,
           message: `${WATCH_MINI_APP_PRESENTER_OPERATION_NAME} does not accept a body`,
         },
+};
+
+const MAX_SURFACE_TABS = 256;
+
+/**
+ * One document's visible/hidden Mini App tabs.
+ *
+ * A structural report only: the runtime ignores plugin ids it does not run, so
+ * the validator bounds the payload without deciding which ids exist.
+ */
+export const reportMiniAppSurfacesOperation: WebuiOperation<
+  WebuiMiniAppSurfaceReport,
+  { readonly success: true }
+> = {
+  name: REPORT_MINI_APP_SURFACES_OPERATION_NAME,
+  validate: (body) => {
+    if (body === null || typeof body !== "object" || Array.isArray(body))
+      return {
+        ok: false,
+        code: WebuiErrorCode.invalidBody,
+        message: `${REPORT_MINI_APP_SURFACES_OPERATION_NAME} body must be an object`,
+      };
+    const record = body as Record<string, unknown>;
+    if (typeof record.clientId !== "string" || !record.clientId.trim())
+      return {
+        ok: false,
+        code: WebuiErrorCode.invalidBody,
+        message: `${REPORT_MINI_APP_SURFACES_OPERATION_NAME} body requires a non-empty clientId`,
+      };
+    if (record.clientId.length > MAX_ID_LENGTH)
+      return {
+        ok: false,
+        code: WebuiErrorCode.invalidBody,
+        message: `${REPORT_MINI_APP_SURFACES_OPERATION_NAME} clientId must be at most ${MAX_ID_LENGTH} characters`,
+      };
+    if (!Array.isArray(record.tabs) || record.tabs.length > MAX_SURFACE_TABS)
+      return {
+        ok: false,
+        code: WebuiErrorCode.invalidBody,
+        message: `${REPORT_MINI_APP_SURFACES_OPERATION_NAME} tabs must be an array of at most ${MAX_SURFACE_TABS} entries`,
+      };
+    const tabs: WebuiMiniAppSurfaceReport["tabs"][number][] = [];
+    for (const raw of record.tabs) {
+      if (raw === null || typeof raw !== "object" || Array.isArray(raw))
+        return {
+          ok: false,
+          code: WebuiErrorCode.invalidBody,
+          message: `${REPORT_MINI_APP_SURFACES_OPERATION_NAME} tab must be an object`,
+        };
+      const tab = raw as Record<string, unknown>;
+      if (typeof tab.pluginId !== "string" || !tab.pluginId.trim() || tab.pluginId.length > MAX_ID_LENGTH)
+        return {
+          ok: false,
+          code: WebuiErrorCode.invalidBody,
+          message: `${REPORT_MINI_APP_SURFACES_OPERATION_NAME} tab requires a bounded pluginId`,
+        };
+      if (tab.sessionId !== undefined && (typeof tab.sessionId !== "string" || !tab.sessionId.trim() || tab.sessionId.length > MAX_ID_LENGTH))
+        return {
+          ok: false,
+          code: WebuiErrorCode.invalidBody,
+          message: `${REPORT_MINI_APP_SURFACES_OPERATION_NAME} tab sessionId must be a bounded non-empty string`,
+        };
+      if (tab.state !== "visible" && tab.state !== "hidden")
+        return {
+          ok: false,
+          code: WebuiErrorCode.invalidBody,
+          message: `${REPORT_MINI_APP_SURFACES_OPERATION_NAME} tab state must be visible or hidden`,
+        };
+      if (tab.hiddenAtMs !== undefined && (typeof tab.hiddenAtMs !== "number" || !Number.isFinite(tab.hiddenAtMs) || tab.hiddenAtMs < 0))
+        return {
+          ok: false,
+          code: WebuiErrorCode.invalidBody,
+          message: `${REPORT_MINI_APP_SURFACES_OPERATION_NAME} tab hiddenAtMs must be a non-negative number`,
+        };
+      tabs.push({
+        pluginId: tab.pluginId.trim(),
+        ...(tab.sessionId !== undefined ? { sessionId: tab.sessionId.trim() } : {}),
+        state: tab.state,
+        ...(tab.hiddenAtMs !== undefined ? { hiddenAtMs: tab.hiddenAtMs } : {}),
+      });
+    }
+    return { ok: true, body: { clientId: record.clientId.trim(), tabs } };
+  },
 };

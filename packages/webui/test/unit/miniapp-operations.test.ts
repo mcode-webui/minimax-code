@@ -108,6 +108,14 @@ interface FacadeCalls {
   readonly stopped: string[];
   readonly restarted: string[];
   readonly updated: Array<{ readonly pluginId: string; readonly signal?: AbortSignal }>;
+  readonly surfaceReports: Array<{
+    readonly tabs: readonly {
+      readonly pluginId: string;
+      readonly sessionId?: string;
+      readonly state: "visible" | "hidden";
+      readonly hiddenAtMs?: number;
+    }[];
+  }>;
   /** Every session id the lease asked about. */
   readonly sessions: string[];
   /** Makes the next open of this plugin answer with a fresh credential. */
@@ -128,6 +136,14 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
   const stopped: string[] = [];
   const restarted: string[] = [];
   const updated: Array<{ pluginId: string; signal?: AbortSignal }> = [];
+  const surfaceReports: Array<{
+    tabs: readonly {
+      pluginId: string;
+      sessionId?: string;
+      state: "visible" | "hidden";
+      hiddenAtMs?: number;
+    }[];
+  }> = [];
   const sessions: string[] = [];
   const sessionAnswers = new Map<string, SessionAnswer>();
   const credentials = new Map<string, string>();
@@ -157,6 +173,10 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
     },
     async stopMiniApp(request: { pluginId: string }) {
       stopped.push(request.pluginId);
+    },
+    async reportMiniAppSurfaces(request: (typeof surfaceReports)[number]) {
+      surfaceReports.push(request);
+      return { success: true as const };
     },
     async listMiniAppLaunchpad() {
       return {
@@ -232,6 +252,7 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
       stopped,
       restarted,
       updated,
+      surfaceReports,
       sessions,
       rotateCredential: (pluginId, credential) => credentials.set(pluginId, credential),
       setSession: (sessionId, answer) => sessionAnswers.set(sessionId, answer),
@@ -550,6 +571,50 @@ describe("listMiniApps", () => {
         },
       ],
     });
+  });
+});
+
+describe("reportMiniAppSurfaces", () => {
+  it("sends the union of fresh client snapshots and replaces that client's previous one", async () => {
+    const { port, calls } = createFacade();
+    const handle = createHandlers(port);
+
+    await handle("reportMiniAppSurfaces", {
+      clientId: "one",
+      tabs: [{ pluginId: "a", state: "visible" }],
+    });
+    expect(calls.surfaceReports.at(-1)).toEqual({
+      tabs: [{ pluginId: "a", state: "visible" }],
+    });
+
+    await handle("reportMiniAppSurfaces", {
+      clientId: "two",
+      tabs: [{ pluginId: "b", state: "hidden", hiddenAtMs: 5 }],
+    });
+    expect(calls.surfaceReports.at(-1)).toEqual({
+      tabs: [
+        { pluginId: "a", state: "visible" },
+        { pluginId: "b", state: "hidden", hiddenAtMs: 5 },
+      ],
+    });
+
+    await handle("reportMiniAppSurfaces", { clientId: "one", tabs: [] });
+    expect(calls.surfaceReports.at(-1)).toEqual({
+      tabs: [{ pluginId: "b", state: "hidden", hiddenAtMs: 5 }],
+    });
+  });
+
+  it("refuses a malformed snapshot before reaching the runtime", async () => {
+    const { port, calls } = createFacade();
+    const handle = createHandlers(port);
+
+    await expect(
+      handle("reportMiniAppSurfaces", {
+        clientId: "one",
+        tabs: [{ pluginId: "a", state: "wrong" }],
+      }),
+    ).rejects.toThrow("rejected");
+    expect(calls.surfaceReports).toEqual([]);
   });
 });
 

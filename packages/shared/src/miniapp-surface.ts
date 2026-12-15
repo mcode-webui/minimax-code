@@ -5,7 +5,34 @@ import type {
 } from './questionnaire.js';
 
 /** Renderer-safe Mini App metadata. Runtime launch coordinates never cross this contract. */
-export type MiniAppRuntimeStatus = 'stopped' | 'starting' | 'running' | 'stopping' | 'failed';
+export type MiniAppRuntimeStatus =
+  | 'stopped'
+  | 'starting'
+  | 'running'
+  | 'stopping'
+  | 'failed'
+  /** Asleep after capacity or pressure reclaim; opening it starts it again. */
+  | 'sleeping';
+
+/**
+ * One Mini App tab a client reports as on screen or hidden.
+ *
+ * The Host uses this snapshot to protect what a person can see and to rank
+ * hidden tabs when it has to free memory. A client reports only its own tabs;
+ * never another document's.
+ */
+export interface MiniAppVisibleSurface {
+  readonly pluginId: string;
+  readonly sessionId?: string;
+  readonly state: 'visible' | 'hidden';
+  readonly hiddenAtMs?: number;
+}
+
+/** One client document's complete Mini App surface snapshot. */
+export interface MiniAppSurfaceReport {
+  readonly clientId: string;
+  readonly tabs: readonly MiniAppVisibleSurface[];
+}
 
 export interface MiniAppSurfaceSummary {
   readonly pluginId: string;

@@ -149,6 +149,7 @@ export type WebuiOperationPort = Pick<
   | "transcribeMiniAppSpeech"
   | "openMiniApp"
   | "stopMiniApp"
+  | "reportMiniAppSurfaces"
   | "restartMiniApp"
   | "updateMiniApp"
   | "listMiniAppLaunchpad"

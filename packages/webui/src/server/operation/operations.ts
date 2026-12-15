@@ -438,6 +438,7 @@ export function createOperationRegistry(
   registerOperation(registry, entry("steerQueueItem"));
   registerOperation(registry, entry("getDesignState"));
   registerOperation(registry, entry("applyDesignAction"));
+  registerOperation(registry, entry("reportMiniAppSurfaces"));
   return registry;
 }
 

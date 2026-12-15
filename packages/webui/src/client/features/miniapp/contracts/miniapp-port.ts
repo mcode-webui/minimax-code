@@ -23,6 +23,7 @@ import type {
   WebuiMiniAppPresentationState,
   WebuiMiniAppRestartResult,
   WebuiMiniAppPresentationIntent,
+  WebuiMiniAppSurfaceReport,
   WebuiMiniAppView,
 } from "../../../../shared/contracts/miniapp.js";
 import type {
@@ -128,6 +129,10 @@ export interface MiniAppPort {
   readonly stopMiniApp?: (request: {
     readonly pluginId: string;
   }) => Promise<{ readonly success: true }>;
+  /** Replace this document's visible/hidden Mini App tabs for Host memory protection. */
+  readonly reportMiniAppSurfaces?: (
+    request: WebuiMiniAppSurfaceReport,
+  ) => Promise<{ readonly success: true }>;
   /**
    * Restarts one Mini App in place.
    *

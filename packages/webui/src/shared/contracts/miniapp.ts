@@ -12,6 +12,9 @@
 // | `WebuiMiniAppCatalogue` | The body `listMiniApps` answers with, presentation facts included. | `server/operation/handlers/miniapp.ts`. | `shared/operation-names.ts`; `client/features/miniapp/contracts/miniapp-port.ts`. |
 // | `WebuiMiniAppPresentationState` | One frame of `watchMiniAppPresentation`: the lease a standalone document took, and whether the session its deep link names is still present. | `server/operation/handlers/miniapp.ts` (the stream's first and only frame). | `client/features/miniapp/application/miniapp-workflows.ts`; `client/features/miniapp/ui/MiniAppStandalone.public.tsx`. |
 // | `WebuiMiniAppView` | Where the client frames a started Mini App: the loopback proxy's URL, with the plugin it belongs to. It never carries the Mini App's own origin, surface path or launch credential. | `openMiniApp` (`server/operation/handlers/miniapp.ts`, from `server/miniapp/proxy.ts` `viewUrl`). | `shared/operation-names.ts`; unverified — no importer yet; the panel that frames `viewUrl` is a later slice of the same work. |
+// | `WebuiMiniAppSurfaceReport` | One document's visible/hidden Mini App tabs, reported for Host memory protection. | `client/features/miniapp/application/miniapp-workflows.ts` (`reportSurfaces`). | `server/operation/miniapp.ts`; `server/operation/handlers/miniapp.ts`. |
+
+import type { MiniAppSurfaceReport, MiniAppVisibleSurface } from "@mavis/shared/miniapp-surface";
 
 /**
  * A Mini App's runtime state, as the runtime names it.
@@ -25,7 +28,9 @@ export type WebuiMiniAppRuntimeStatus =
   | "starting"
   | "running"
   | "stopping"
-  | "failed";
+  | "failed"
+  /** Asleep after capacity or pressure reclaim; opening it starts it again. */
+  | "sleeping";
 
 /**
  * One catalogue row.
@@ -131,6 +136,17 @@ export interface WebuiMiniAppPresentationState {
   readonly presentationRevision: number;
   readonly session: "live" | "ended" | "unresolved" | "none";
 }
+
+/**
+ * One WebUI document's complete Mini App surface snapshot.
+ *
+ * The Host uses it to protect what a person can see from being slept. The
+ * client id is only the service's key for replacing that document's previous
+ * snapshot; the runtime never sees it.
+ */
+export type WebuiMiniAppSurfaceReport = MiniAppSurfaceReport;
+/** One visible/hidden Mini App tab in a surface report. */
+export type WebuiMiniAppSurfaceTab = MiniAppVisibleSurface;
 
 /** A server-owned request for the client to show or close an agent-started app. */
 export type WebuiMiniAppPresentationIntent =

@@ -33,9 +33,12 @@ import {
   webuiMiniAppCapacityText,
   webuiMiniAppRefusalText,
   webuiMiniAppRows,
+  webuiMiniAppStopReason,
+  webuiMiniAppStatusLabel,
 } from "../../src/client/features/miniapp/projection/miniapp-view.js";
 import type {
   WebuiMiniAppCatalogueRow,
+  WebuiMiniAppSurfaceReport,
   WebuiMiniAppSummary,
 } from "../../src/shared/contracts/miniapp.js";
 
@@ -67,10 +70,20 @@ function scriptedPort(input: {
     readonly reopenFailed?: true;
   }>;
 }): WebuiMiniAppPortSlice & {
-  readonly calls: { readonly open: string[]; readonly stop: string[]; readonly restart: string[] };
+  readonly calls: {
+    readonly open: string[];
+    readonly stop: string[];
+    readonly restart: string[];
+    readonly surfaces: WebuiMiniAppSurfaceReport[];
+  };
   readonly listed: () => number;
 } {
-  const calls = { open: [] as string[], stop: [] as string[], restart: [] as string[] };
+  const calls = {
+    open: [] as string[],
+    stop: [] as string[],
+    restart: [] as string[],
+    surfaces: [] as WebuiMiniAppSurfaceReport[],
+  };
   let listed = 0;
   return {
     calls,
@@ -86,6 +99,10 @@ function scriptedPort(input: {
     stopMiniApp: async ({ pluginId }) => {
       calls.stop.push(pluginId);
       await input.stop?.(pluginId);
+      return { success: true as const };
+    },
+    reportMiniAppSurfaces: async (request) => {
+      calls.surfaces.push(request);
       return { success: true as const };
     },
     ...(input.restart
@@ -492,6 +509,32 @@ describe("the Mini App business", () => {
     expect(byId.get("live")?.canStop).toBe(true);
     // A row with nothing running offers nothing to stop.
     expect(byId.get("idle")?.canStop).toBe(false);
+  });
+
+  it("labels a slept backend as sleeping, not stopped", () => {
+    expect(webuiMiniAppStatusLabel("sleeping")).toBe("休眠中");
+    const [row] = webuiMiniAppRows([miniApp("asleep", "sleeping")]);
+    expect(row?.status).toBe("sleeping");
+    expect(row?.statusLabel).toBe("休眠中");
+    expect(webuiMiniAppStopReason(row)).toBe("已休眠。");
+  });
+
+  it("reports this document's visible surfaces with one stable client id", async () => {
+    const port = scriptedPort({
+      miniApps: [miniApp("app", "running")],
+      open: async (pluginId) => ({ pluginId, viewUrl: "http://127.0.0.1:1" }),
+    });
+    const workflows = createWebuiMiniAppWorkflows({ port });
+    const tab = { pluginId: "app", sessionId: SESSION, state: "visible" as const };
+    workflows.reportSurfaces([tab]);
+    workflows.reportSurfaces([]);
+
+    await vi.waitFor(() => expect(port.calls.surfaces).toHaveLength(2));
+    expect(port.calls.surfaces).toHaveLength(2);
+    expect(port.calls.surfaces[0]?.tabs).toEqual([tab]);
+    expect(port.calls.surfaces[1]?.tabs).toEqual([]);
+    expect(port.calls.surfaces[0]?.clientId).toBeTruthy();
+    expect(port.calls.surfaces[1]?.clientId).toBe(port.calls.surfaces[0]?.clientId);
   });
 
   it("offers an update only on the row the runtime flagged", () => {

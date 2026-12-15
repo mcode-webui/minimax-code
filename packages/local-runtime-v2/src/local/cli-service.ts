@@ -10,6 +10,7 @@ import type {
 import type { ProjectListInput } from "../service/session-system/projects/contracts.js";
 import type { MiniAppToolApprovalPending } from "../service/miniapp/tool-approvals.js";
 import type { MiniAppToolAnswer } from "../service/miniapp/tool-sessions.js";
+import type { MiniAppVisibleSurface } from "@mavis/shared/miniapp-surface";
 import type { SessionQueryApplication } from "../application/session/query-application.js";
 import type { PinnedItemRef } from "../application/session/pin-application.js";
 import type {
@@ -435,6 +436,14 @@ export class CliService {
 
   stopMiniApp(input: { readonly pluginId: string; readonly signal?: AbortSignal }) {
     return this.requireCapability("miniApps", "Mini App").stop(input);
+  }
+
+  /** The full Mini App surface snapshot the WebUI clients report for memory protection. */
+  async reportMiniAppSurfaces(input: {
+    readonly tabs: readonly MiniAppVisibleSurface[];
+  }): Promise<{ readonly success: true }> {
+    this.requireCapability("miniApps", "Mini App").reportSurfaces(input);
+    return { success: true };
   }
 
   /**

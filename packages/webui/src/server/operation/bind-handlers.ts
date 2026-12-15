@@ -1051,6 +1051,7 @@ export const DEDICATED_OPERATION_NAMES = [
   "listMiniApps",
   "openMiniApp",
   "stopMiniApp",
+  "reportMiniAppSurfaces",
   "watchMiniAppAgentTurn",
   "miniAppAgentCall",
   // The two host-side streams: the phone link's live state and the remote

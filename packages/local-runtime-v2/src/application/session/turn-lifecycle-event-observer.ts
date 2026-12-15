@@ -99,6 +99,11 @@ export interface SessionTurnLifecycleEventObserverOptions {
    * Turns ends; failures are ignored and other Sessions never reach the Launchpad.
    */
   readonly reconcileMiniAppCreation?: (sessionId: string) => Promise<void>;
+  /** Called once when a Turn settles, so a Turn-scoped hold can be released. */
+  readonly onTurnSettled?: (input: {
+    readonly sessionId: string;
+    readonly turnId: string;
+  }) => void;
   /** A product's additions to Turn terminal events; failures are ignored. */
   readonly terminal?: TurnTerminalExtension;
   /** The Goal owner's answer to "which Goal is this Turn bound to" (see `goalTurnIdentity`). */
@@ -194,6 +199,14 @@ export class SessionTurnLifecycleEventObserver implements AgentEventBestEffortOb
       }
     } finally {
       if (status !== 'running') {
+        try {
+          this.options.onTurnSettled?.({
+            sessionId: input.context.sessionId,
+            turnId: input.context.turnId,
+          });
+        } catch {
+          // Releasing a memory hold never changes how the Turn settles.
+        }
         this.startedTurns.delete(turnKey(input.context));
         this.nextSteps.delete(turnKey(input.context));
       }

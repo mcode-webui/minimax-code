@@ -7,6 +7,7 @@ import type {
   MiniAppAgentRunResult,
   MiniAppAgentSessionContext,
   MiniAppAgentSessions,
+  MiniAppVisibleSurface,
 } from "@mavis/shared/miniapp-surface";
 import type { AskQuestionnaireReplyAnswer } from "@mavis/shared/questionnaire";
 import type { WebuiPluginManagementRequest } from "../shared/plugin-management.js";
@@ -736,6 +737,15 @@ export interface WebuiHarnessPort {
     readonly pluginId: string;
     readonly signal?: AbortSignal;
   }): Promise<void>;
+  /**
+   * The full Mini App surface snapshot the service observed across its clients.
+   *
+   * Optional because an older runtime has no memory protection to inform; the
+   * server treats a missing member as a host that never sleeps protected apps.
+   */
+  reportMiniAppSurfaces?(input: {
+    readonly tabs: readonly MiniAppVisibleSurface[];
+  }): Promise<{ readonly success: true }>;
   /**
    * Restarts one Mini App in place.
    *

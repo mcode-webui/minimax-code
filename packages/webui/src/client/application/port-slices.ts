@@ -330,6 +330,7 @@ const MINIAPP_KEYS = [
   "removeMiniAppCreation",
   "openMiniApp",
   "stopMiniApp",
+  "reportMiniAppSurfaces",
   "restartMiniApp",
   "updateMiniApp",
   "watchMiniAppPresentation",

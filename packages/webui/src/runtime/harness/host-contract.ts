@@ -14,6 +14,7 @@
 import type { CliService } from "@mavis/local-runtime-v2/cli-service";
 import type { WebuiDesignService } from "../design/design-service.js";
 import type { NativeDesignExecution } from "@mavis/local-runtime-v2/process-local";
+import type { MiniAppVisibleSurface } from "@mavis/shared/miniapp-surface";
 /**
  * The request one host member takes, as the host itself declares it.
  *
@@ -680,6 +681,10 @@ export interface WebuiRuntimeCliService {
   stopMiniApp?(
     request: WebuiHostRequest<"stopMiniApp">,
   ): Promise<HostResult<"stopMiniApp">>;
+  /** The latest Mini App surface snapshot a WebUI client reported. */
+  reportMiniAppSurfaces?(input: {
+    readonly tabs: readonly MiniAppVisibleSurface[];
+  }): Promise<{ readonly success: true }>;
   /**
    * One page speech utterance.
    *

@@ -45,9 +45,9 @@ describe("WebUI operation bindings", () => {
   it("covers every operation exactly once as a binding or a dedicated handler", () => {
     const bindingNames = Object.keys(WEBUI_OPERATION_BINDINGS);
     expect(bindingNames).toHaveLength(136);
-    expect(DEDICATED_OPERATION_NAMES).toHaveLength(20);
+    expect(DEDICATED_OPERATION_NAMES).toHaveLength(21);
     const all = new Set<string>([...bindingNames, ...DEDICATED_OPERATION_NAMES]);
-    expect(all.size).toBe(156);
+    expect(all.size).toBe(157);
     for (const dedicated of DEDICATED_OPERATION_NAMES)
       expect(bindingNames).not.toContain(dedicated);
   });

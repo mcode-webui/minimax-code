@@ -192,6 +192,7 @@ import {
   START_MINI_APP_CREATION_OPERATION_NAME,
   STOP_MINI_APP_CREATION_OPERATION_NAME,
   OPEN_MINI_APP_OPERATION_NAME,
+  REPORT_MINI_APP_SURFACES_OPERATION_NAME,
   RESTART_MINI_APP_OPERATION_NAME,
   STOP_MINI_APP_OPERATION_NAME,
   UPDATE_MINI_APP_OPERATION_NAME,
@@ -389,6 +390,7 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     removeMiniAppCreation: (body) => request(REMOVE_MINI_APP_CREATION_OPERATION_NAME, body),
     openMiniApp: (body) => request(OPEN_MINI_APP_OPERATION_NAME, body),
     stopMiniApp: (body) => request(STOP_MINI_APP_OPERATION_NAME, body),
+    reportMiniAppSurfaces: (body) => request(REPORT_MINI_APP_SURFACES_OPERATION_NAME, body),
     restartMiniApp: (body) => request(RESTART_MINI_APP_OPERATION_NAME, body),
     updateMiniApp: (body) => request(UPDATE_MINI_APP_OPERATION_NAME, body),
     listMiniAppPermissions: (pluginId) =>

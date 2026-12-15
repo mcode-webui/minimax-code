@@ -2,8 +2,10 @@ import { totalmem } from 'node:os';
 
 import type { MiniAppSurfaceSummary } from '@mavis/shared/miniapp-surface';
 import {
+  createMiniAppHostRequestActivityTracker,
   createMiniAppMemoryCoordinator,
   deviceMiniAppCapacity,
+  type MiniAppMemoryHooksBinding,
 } from '../../service/miniapp/memory/index.js';
 
 import {
@@ -44,8 +46,11 @@ export function createProcessLocalMiniAppApplication(
   tools?: MiniAppToolSessions,
   approvals?: MiniAppToolApprovals,
   speech?: MiniAppSpeechPort,
+  memoryHooks?: MiniAppMemoryHooksBinding,
 ): ProcessLocalMiniAppApplication | undefined {
   if (!supervisor) return undefined;
+
+  const activity = createMiniAppHostRequestActivityTracker();
 
   /**
    * Admission and pressure run beside the Supervisor, not inside it: the
@@ -72,13 +77,15 @@ export function createProcessLocalMiniAppApplication(
           };
         });
     },
-    heldForTurn: () => false,
-    activity: () => ({ inFlight: 0 }),
-    tabs: () => [],
+    activity: (pluginId) => activity.read(pluginId),
     stop: async (pluginId) => {
       await plugins.stopMiniApp({ pluginId });
       return !plugins.isAcceptedMiniAppRunning(pluginId);
     },
+  });
+  memoryHooks?.bind({
+    holdForTurn: (input) => memory.holdForTurn(input.turnId, input.pluginIds),
+    releaseTurn: (turnId) => memory.releaseTurn(turnId),
   });
 
   const requireDefinition = async (pluginId: string): Promise<AvailableMiniAppDefinition> => {
@@ -174,6 +181,14 @@ export function createProcessLocalMiniAppApplication(
           clearTimeout(timer);
         }
       }),
+    ).then((rows) =>
+      rows.map((row) =>
+        // A backend the coordinator slept is not a person's stop: the row says
+        // so, and opening it is the resume path.
+        memory.isSlept(row.pluginId) && row.runtime.status === 'stopped'
+          ? { ...row, runtime: { ...row.runtime, status: 'sleeping' as const } }
+          : row,
+      ),
     );
 
   return {
@@ -186,6 +201,9 @@ export function createProcessLocalMiniAppApplication(
       const definitions = await plugins.listInstalledMiniApps();
       const statuses = new Map(supervisor.inspect().map((status) => [status.pluginId, status]));
       return { miniApps: await listRows(definitions, statuses) };
+    },
+    reportSurfaces: (input) => {
+      memory.reportSurfaces(input);
     },
     // Neither call needs the Supervisor: a switch is a stored decision, and the gateways read it
     // when a call arrives, so turning one off does not restart or stop anything here.
@@ -232,10 +250,16 @@ export function createProcessLocalMiniAppApplication(
       await requireDefinition(input.pluginId);
       if (!tools) throw applicationError('UNAVAILABLE');
       const generation = input.processGeneration ?? runningGeneration(input.pluginId);
-      return tools.run({
-        ...input,
-        ...(generation !== undefined ? { processGeneration: generation } : {}),
-      });
+      const method = `tool.${input.method}`;
+      activity.requestStarted(input.pluginId, method);
+      try {
+        return await tools.run({
+          ...input,
+          ...(generation !== undefined ? { processGeneration: generation } : {}),
+        });
+      } finally {
+        activity.requestEnded(input.pluginId, method);
+      }
     },
     open: ({ pluginId, signal }) => open(pluginId, signal),
     /**
@@ -248,7 +272,9 @@ export function createProcessLocalMiniAppApplication(
      */
     restart: async ({ pluginId, signal }) => {
       await requireDefinition(pluginId);
+      memory.clearSleep(pluginId);
       await plugins.restartMiniApp({ pluginId, ...(signal ? { signal } : {}) });
+      memory.recordAttention(pluginId);
     },
     /**
      * Applies a pending package update.
@@ -259,7 +285,9 @@ export function createProcessLocalMiniAppApplication(
      */
     update: async ({ pluginId, signal }) => {
       await requireDefinition(pluginId);
+      memory.clearSleep(pluginId);
       await plugins.applyUpdateMiniApp({ pluginId, ...(signal ? { signal } : {}) });
+      memory.recordAttention(pluginId);
     },
     /**
      * Stops one Mini App, whichever client is running it.
@@ -283,14 +311,20 @@ export function createProcessLocalMiniAppApplication(
       const permissions = await plugins.listMiniAppPermissions(pluginId);
       if (permissions.items.some((item) => item.id === 'device:microphone' && !item.enabled))
         throw Object.assign(applicationError('NOT_PERMITTED'), { code: 'not_permitted' });
-      const result = await speech.transcribe({
-        pcm,
-        ...(signal ? { signal } : {}),
-        ...(onPartial ? { onPartial } : {}),
-      });
-      return result.text;
+      activity.requestStarted(pluginId, 'speech.transcribe');
+      try {
+        const result = await speech.transcribe({
+          pcm,
+          ...(signal ? { signal } : {}),
+          ...(onPartial ? { onPartial } : {}),
+        });
+        return result.text;
+      } finally {
+        activity.requestEnded(pluginId, 'speech.transcribe');
+      }
     },
     stop: async ({ pluginId, signal }) => {
+      memory.clearSleep(pluginId);
       await requireDefinition(pluginId);
       const status = supervisor.inspect(pluginId)[0];
       if (

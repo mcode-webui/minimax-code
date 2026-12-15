@@ -3,8 +3,8 @@ import {
   classifyMiniAppTiers,
   pressureReclaimCandidates,
   type MiniAppTierEntry,
-  type MiniAppTierInput,
 } from './tiers.js';
+import type { MiniAppVisibleSurface } from '@mavis/shared/miniapp-surface';
 import {
   classifyMiniAppMemoryPressure,
   createPlatformMiniAppPressureSampler,
@@ -18,6 +18,8 @@ import {
 const DEFAULT_SAMPLE_INTERVAL_MS = 5_000;
 /** A unit that refused or failed to sleep is left alone this long. */
 const FAILED_UNIT_SKIP_MS = 5 * 60_000;
+/** Released turns remembered so a late hold for a settled turn is ignored. */
+const RELEASED_TURN_MEMORY = 256;
 
 export interface MiniAppMemoryRunning {
   readonly pluginId: string;
@@ -33,12 +35,10 @@ export interface MiniAppMemoryCoordinatorOptions {
   readonly sampleIntervalMs?: number;
   readonly capacity: number;
   readonly readRunning: () => Promise<readonly MiniAppMemoryRunning[]>;
-  readonly heldForTurn: (pluginId: string) => boolean;
   readonly activity: (pluginId: string) => {
     readonly inFlight: number;
     readonly lastEndedAtMs?: number;
   };
-  readonly tabs: () => MiniAppTierInput['tabs'];
   /** Stop one backend; `true` when this call put it to sleep. */
   readonly stop: (pluginId: string) => Promise<boolean>;
   readonly logger?: { info(fields: Record<string, unknown>, message: string): void };
@@ -60,8 +60,10 @@ export class MiniAppMemoryCoordinator {
   private readonly sampleIntervalMs: number;
   private readonly attendedAtMs = new Map<string, number>();
   private readonly holds = new Map<string, Set<string>>();
+  private readonly releasedTurns = new Set<string>();
   private readonly sleptAtMs = new Map<string, number>();
   private readonly skipped = new Map<string, number>();
+  private tabs: readonly MiniAppVisibleSurface[] = [];
   private pressureState: MiniAppPressureState = INITIAL_MINIAPP_PRESSURE_STATE;
   private timer: { cancel(): void } | undefined;
   private serial: Promise<unknown> = Promise.resolve();
@@ -89,6 +91,11 @@ export class MiniAppMemoryCoordinator {
     });
   }
 
+  /** Whether this backend was slept by the coordinator rather than stopped by a person. */
+  isSlept(pluginId: string): boolean {
+    return this.sleptAtMs.has(pluginId);
+  }
+
   recordAttention(pluginId: string): void {
     if (this.closed) return;
     this.recordAttentionNow(pluginId);
@@ -96,8 +103,34 @@ export class MiniAppMemoryCoordinator {
     this.ensureLoop();
   }
 
+  /** Visible again after a sleep: the row stops saying it is asleep. */
+  noteRestored(pluginId: string): void {
+    const sleptAtMs = this.sleptAtMs.get(pluginId);
+    if (sleptAtMs === undefined) return;
+    this.sleptAtMs.delete(pluginId);
+    this.options.logger?.info(
+      { event: 'miniapp.memory_restored', pluginId, sleptForMs: this.nowMs() - sleptAtMs },
+      'Mini App restored after sleep',
+    );
+  }
+
+  /** A person's own stop is not a sleep; the row must not keep claiming it is asleep. */
+  clearSleep(pluginId: string): void {
+    this.sleptAtMs.delete(pluginId);
+  }
+
+  /** Full snapshot of the tabs clients report as visible or hidden. */
+  reportSurfaces(snapshot: { readonly tabs: readonly MiniAppVisibleSurface[] }): void {
+    if (this.closed) return;
+    this.tabs = snapshot.tabs;
+    for (const tab of snapshot.tabs) {
+      if (tab.state === 'visible') this.noteRestored(tab.pluginId);
+    }
+    this.ensureLoop();
+  }
+
   holdForTurn(turnId: string, pluginIds: readonly string[]): void {
-    if (pluginIds.length === 0) return;
+    if (pluginIds.length === 0 || this.closed || this.releasedTurns.has(turnId)) return;
     const holds = this.holds.get(turnId) ?? new Set<string>();
     for (const pluginId of pluginIds) holds.add(pluginId);
     this.holds.set(turnId, holds);
@@ -106,6 +139,12 @@ export class MiniAppMemoryCoordinator {
 
   releaseTurn(turnId: string): void {
     this.holds.delete(turnId);
+    this.releasedTurns.delete(turnId);
+    this.releasedTurns.add(turnId);
+    if (this.releasedTurns.size > RELEASED_TURN_MEMORY) {
+      const oldest = this.releasedTurns.values().next();
+      if (!oldest.done) this.releasedTurns.delete(oldest.value);
+    }
   }
 
   /** One pressure reading and the reclaim it justifies. */
@@ -153,7 +192,7 @@ export class MiniAppMemoryCoordinator {
       heldForTurn: (pluginId) => [...this.holds.values()].some((set) => set.has(pluginId)),
       activity: this.options.activity,
       recordedAttentionMs: (pluginId) => this.attendedAtMs.get(pluginId),
-      tabs: this.options.tabs(),
+      tabs: this.tabs,
     });
   }
 

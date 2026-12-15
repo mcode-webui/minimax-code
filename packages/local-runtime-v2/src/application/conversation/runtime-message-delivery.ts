@@ -8,12 +8,14 @@ import {
   UserMessageTurnDeliveryService,
   type UserMessageTurnDelivery,
 } from './index.js';
+import type { MiniAppMemoryHooks } from '../../service/miniapp/memory/index.js';
 
 /** Wires the V2 conversation delivery use case to owned Session and Channel capabilities. */
 export function createRuntimeMessageDelivery(
   sessionSystem: SessionSystemOwner,
   channelSystem: ChannelSystemOwner | undefined,
   queryCollapseKeys: QueryCollapseKeyResolver,
+  miniAppMemoryHooks?: Pick<MiniAppMemoryHooks, 'holdForTurn'>,
 ): UserMessageTurnDelivery {
   return new UserMessageTurnDeliveryService({
     messages: sessionSystem.messages.userMessages,
@@ -29,6 +31,14 @@ export function createRuntimeMessageDelivery(
       ? {
           beforeExecution: (input: ChannelTurnExecutionContext) =>
             channelSystem.turnLifecycle.beforeExecution(input),
+        }
+      : {}),
+    ...(miniAppMemoryHooks
+      ? {
+          onTurnHold: (input: {
+            readonly turnId: string;
+            readonly pluginIds: readonly string[];
+          }) => miniAppMemoryHooks.holdForTurn(input),
         }
       : {}),
   });

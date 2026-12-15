@@ -22,6 +22,7 @@
 //     tool, whose `open` reaches this client through the host presenter.
 
 import { webuiPluginFailureText } from "../../../projection/common/plugin-failure-text.js";
+import { randomId } from "../../../../shared/random-id.js";
 import type { PluginPort } from "../../plugins/contracts/plugin-port.js";
 import { createWebuiPluginActions } from "../../plugins/contracts/plugin-actions.js";
 import type {
@@ -29,6 +30,7 @@ import type {
   WebuiMiniAppCatalogueRow,
   WebuiMiniAppPermissionItem,
   WebuiMiniAppPresentationIntent,
+  WebuiMiniAppSurfaceTab,
 } from "../../../../shared/contracts/miniapp.js";
 import type {
   WebuiMiniAppAgentCallRequest,
@@ -67,6 +69,7 @@ export type WebuiMiniAppPortSlice = Pick<
   | "watchMiniAppPresenter"
   | "openMiniApp"
   | "stopMiniApp"
+  | "reportMiniAppSurfaces"
   | "restartMiniApp"
   | "updateMiniApp"
   | "watchMiniAppPresentation"
@@ -336,6 +339,13 @@ export interface WebuiMiniAppWorkflows {
   readonly presentInline: (
     pluginId: string,
   ) => Promise<"presented" | "waiting" | "blocked">;
+
+  /**
+   * Replace this document's visible/hidden Mini App tabs for Host memory
+   * protection. Best effort: a host that does not wire the report keeps its own
+   * protection rules, and a failed report never reaches the person as a toast.
+   */
+  readonly reportSurfaces: (tabs: readonly WebuiMiniAppSurfaceTab[]) => void;
 
   /**
    * The standalone page for one Mini App, or `undefined` when the host does not
@@ -930,6 +940,29 @@ export function createWebuiMiniAppWorkflows(deps: {
     readonly sessionId?: string;
   }): string | undefined => port.miniappStandaloneUrl?.(input);
 
+  const surfaceClientId = `webui-miniapp-${randomId()}`;
+  let pendingSurfaces: readonly WebuiMiniAppSurfaceTab[] | undefined;
+  let sendingSurfaces = false;
+  const flushSurfaces = (): void => {
+    if (disposed || sendingSurfaces || pendingSurfaces === undefined || !port.reportMiniAppSurfaces)
+      return;
+    const tabs = pendingSurfaces;
+    pendingSurfaces = undefined;
+    sendingSurfaces = true;
+    void port
+      .reportMiniAppSurfaces({ clientId: surfaceClientId, tabs })
+      .catch(() => undefined)
+      .finally(() => {
+        sendingSurfaces = false;
+        flushSurfaces();
+      });
+  };
+  const reportSurfaces = (tabs: readonly WebuiMiniAppSurfaceTab[]): void => {
+    if (disposed || !port.reportMiniAppSurfaces) return;
+    pendingSurfaces = tabs;
+    flushSurfaces();
+  };
+
   /**
    * Take the standalone lease, and keep it until the returned release is called.
    *
@@ -1019,14 +1052,17 @@ export function createWebuiMiniAppWorkflows(deps: {
     if (catalogue === undefined) return (await open(pluginId, undefined, isCurrent)) ? "presented" : "blocked";
     const row = catalogue.miniApps.find((candidate) => candidate.pluginId === pluginId);
     if (row?.detached === true) return "waiting";
-    if (row?.runtime.status === "stopped") {
+    if (row?.runtime.status === "stopped" || row?.runtime.status === "sleeping") {
       // Terminal, and not this client's doing: the runtime is down and nobody here
       // asked it to stop, which is the cross-document case — this view was waiting
       // on another document's lease when that document stopped the app. #256's rule
       // is that a stopped runtime is reported and never reconnected without a
       // person, so the state is recorded (which is what makes the surface say why
       // and offer its own retry) and the loop ends.
-      setPresentation(pluginId, { kind: "stopped", reason: "运行已停止。" });
+      setPresentation(pluginId, {
+        kind: "stopped",
+        reason: row.runtime.status === "sleeping" ? "已休眠。" : "运行已停止。",
+      });
       return "blocked";
     }
     // A local `open` may be stale after another browser document opened the
@@ -1490,6 +1526,7 @@ export function createWebuiMiniAppWorkflows(deps: {
     stop,
     syncPresentations,
     presentInline,
+    reportSurfaces,
     standaloneUrl,
     claimStandalone,
     watchAgentObservations,

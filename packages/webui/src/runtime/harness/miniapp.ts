@@ -20,6 +20,7 @@
 import {
   MINIAPP_LOOPBACK_TOKEN_HEADER,
   type MiniAppSurfaceSummary,
+  type MiniAppVisibleSurface,
 } from "@mavis/shared/miniapp-surface";
 
 import {
@@ -136,6 +137,7 @@ export function createMiniAppAdapter(
   | "listMiniApps"
   | "openMiniApp"
   | "stopMiniApp"
+  | "reportMiniAppSurfaces"
   | "transcribeMiniAppSpeech"
   | "restartMiniApp"
   | "updateMiniApp"
@@ -163,6 +165,15 @@ export function createMiniAppAdapter(
 
     async stopMiniApp(request) {
       await requireMiniApps(host).stopMiniApp(request);
+    },
+
+    async reportMiniAppSurfaces(request: {
+      readonly tabs: readonly MiniAppVisibleSurface[];
+    }) {
+      const cliService = requireCliService(host);
+      const report = cliService.reportMiniAppSurfaces;
+      if (typeof report !== "function") return { success: true as const };
+      return report.call(cliService, request);
     },
 
     async transcribeMiniAppSpeech(request) {

@@ -43,6 +43,8 @@ export function composeProcessLocalApplication(input: {
   readonly miniAppApprovals?: ProcessLocalMiniAppArgs[3];
   /** The cloud half of page speech, when the host composes ASR. */
   readonly miniAppSpeech?: ProcessLocalMiniAppArgs[4];
+  /** Late-bound turn memory protection, shared with turn delivery/lifecycle. */
+  readonly miniAppMemoryHooks?: ProcessLocalMiniAppArgs[5];
   readonly miniAppAgent?: ProcessLocalMiniAppAgentGateway;
   /** The Launchpad's read surface, when the host composes one. */
   readonly miniAppLaunchpad?: ProcessLocalApplicationOptions['miniAppLaunchpad'];
@@ -76,6 +78,7 @@ export function composeProcessLocalApplication(input: {
       input.miniAppTools,
       input.miniAppApprovals,
       input.miniAppSpeech,
+      input.miniAppMemoryHooks,
     ),
     ...(input.miniAppLaunchpad ? { miniAppLaunchpad: input.miniAppLaunchpad } : {}),
     workspace: {

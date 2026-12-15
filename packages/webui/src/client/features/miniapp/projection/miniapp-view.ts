@@ -97,6 +97,8 @@ export function webuiMiniAppStatusLabel(status: WebuiMiniAppRuntimeStatus): stri
       return "启动失败";
     case "stopped":
       return "已停止";
+    case "sleeping":
+      return "休眠中";
   }
 }
 
@@ -261,5 +263,6 @@ export function webuiMiniAppStopReason(row: WebuiMiniAppRow | undefined): string
     return row.errorCode ? `运行失败（${webuiMiniAppFailureCodeText(row.errorCode)}）。` : "运行失败。";
   }
   if (row.status === "stopped") return "运行已停止。";
+  if (row.status === "sleeping") return "已休眠。";
   return undefined;
 }

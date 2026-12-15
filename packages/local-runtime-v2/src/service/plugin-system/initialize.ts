@@ -18,7 +18,7 @@ import type {
   PluginServiceCompatibility,
 } from "./contracts.js";
 import { createPluginMcpAuthPort, PluginMcpCredentials } from "./mcp/oauth.js";
-import { PluginMcpRuntime } from "./mcp/runtime.js";
+import { PluginMcpRuntime, type ManagedMiniAppToolCall } from "./mcp/runtime.js";
 import { GithubPluginImporter } from "./plugin/import/github-plugin-importer.js";
 import { PluginDesktopFacade } from "./plugin/runtime/desktop-facade.js";
 import {
@@ -55,6 +55,7 @@ export function initializePluginService(
   compatibility: PluginServiceCompatibility,
   turnCapabilities: Pick<AgentHostTurnCapabilityLifecycle, "attach">,
   onPluginDeactivated?: (pluginName: string) => void,
+  onManagedMiniAppToolCall?: (call: ManagedMiniAppToolCall) => void,
 ): InitializedPluginService & MiniAppPluginPublicationCapability {
   const metricTags = {
     incr: (name: string, tags?: Record<string, string>) =>
@@ -93,6 +94,7 @@ export function initializePluginService(
       names: compatibility.mcp.getRuntimeNameRegistry(),
       resolveMiniAppTokenOverrides: (server) =>
         miniAppTokenOverrides(miniAppSupervisor, server.pluginName, server.managedIdentity),
+      ...(onManagedMiniAppToolCall ? { onManagedMiniAppToolCall } : {}),
       ...(mcpCredentials ? { auth: mcpCredentials } : {}),
       logger: {
         info: (message, fields) =>

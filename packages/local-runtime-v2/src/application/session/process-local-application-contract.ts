@@ -28,7 +28,10 @@ import type {
   MutatePluginInput as MutatePluginReq,
   MutatePluginResult as MutatePluginResp,
 } from "@mavis/protocol/local";
-import type { MiniAppSurfaceSummary } from "@mavis/shared/miniapp-surface";
+import type {
+  MiniAppSurfaceSummary,
+  MiniAppVisibleSurface,
+} from "@mavis/shared/miniapp-surface";
 import type {
   MiniAppAgentAgents,
   MiniAppAgentModels,
@@ -211,6 +214,13 @@ export interface LocalRuntimeApplication {
   };
   readonly miniApps?: {
     list(): Promise<{ readonly miniApps: readonly MiniAppSurfaceSummary[] }>;
+    /**
+     * Full snapshot of the Mini App tabs the WebUI's clients report as visible
+     * or hidden. The runtime protects visible backends from being slept.
+     */
+    reportSurfaces(input: {
+      readonly tabs: readonly MiniAppVisibleSurface[];
+    }): void;
     /**
      * The same rows, including a package that is installed but disabled.
      *

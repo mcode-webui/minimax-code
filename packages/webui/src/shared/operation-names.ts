@@ -208,6 +208,8 @@ export const WATCH_MINI_APP_TOOL_APPROVALS_OPERATION_NAME = "watchMiniAppToolApp
 export const REPLY_MINI_APP_TOOL_APPROVAL_OPERATION_NAME = "replyMiniAppToolApproval" as const;
 export const WATCH_MINI_APP_PRESENTATION_OPERATION_NAME = "watchMiniAppPresentation" as const;
 export const WATCH_MINI_APP_PRESENTER_OPERATION_NAME = "watchMiniAppPresenter" as const;
+/** One client document's visible/hidden Mini App tabs, for Host memory protection. */
+export const REPORT_MINI_APP_SURFACES_OPERATION_NAME = "reportMiniAppSurfaces" as const;
 /**
  * One followed Mini App turn (`run` / `answer`).
  *
@@ -495,6 +497,7 @@ import type {
   WebuiMiniAppPresentationIntent,
   WebuiMiniAppPresentationState,
   WebuiMiniAppRestartResult,
+  WebuiMiniAppSurfaceReport,
   WebuiMiniAppView,
 } from "./contracts/miniapp.js";
 import type {
@@ -1036,6 +1039,11 @@ export interface OperationSpec {
   /** Stops one Mini App and closes the proxy that was serving it. */
   stopMiniApp: {
     request: { readonly pluginId: string };
+    response: { readonly success: true };
+  };
+  /** One client document's complete visible/hidden Mini App tab snapshot. */
+  reportMiniAppSurfaces: {
+    request: WebuiMiniAppSurfaceReport;
     response: { readonly success: true };
   };
   /**

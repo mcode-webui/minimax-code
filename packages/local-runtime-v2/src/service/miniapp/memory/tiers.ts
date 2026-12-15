@@ -1,3 +1,5 @@
+import type { MiniAppVisibleSurface } from '@mavis/shared/miniapp-surface';
+
 /** Started or restored this recently: still foreground, so it cannot be put back to sleep at once. */
 export const MINIAPP_START_GRACE_MS = 60_000;
 /** A Mini App stays `active` this long after the last Host request it sent ended. */
@@ -17,12 +19,7 @@ export interface MiniAppTierInput {
     readonly lastEndedAtMs?: number;
   };
   readonly recordedAttentionMs: (pluginId: string) => number | undefined;
-  readonly tabs: readonly {
-    readonly pluginId: string;
-    readonly state: 'visible' | 'hidden';
-    readonly hiddenAtMs?: number;
-    readonly sessionId?: string;
-  }[];
+  readonly tabs: readonly MiniAppVisibleSurface[];
 }
 
 export interface MiniAppTierEntry {

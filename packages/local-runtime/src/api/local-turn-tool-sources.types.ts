@@ -16,6 +16,7 @@ import type {
   LocalTaskAppendAdapter,
   LocalTaskControlAdapter,
   LocalUiRequestAdapter,
+  LocalExtensionToolAdapter,
 } from '@mavis/agent-tools/desktop';
 import type { AgentBuiltinSkillId, ResolvedAgentCapabilities } from '@mavis/config';
 
@@ -81,6 +82,7 @@ export interface LocalTurnToolSourcesInput {
   sessionManageAdapter?: LocalSessionManageAdapter;
   appManageAdapter?: LocalAppManageAdapter;
   uiRequestAdapter?: LocalUiRequestAdapter;
+  extensionToolAdapter?: LocalExtensionToolAdapter;
   codeReviewAdapter?: LocalCodeReviewAdapter;
   /** Optional metrics reporter injected by the host. Absent -> noop. */
   metrics?: ModuleMetricsReporter;

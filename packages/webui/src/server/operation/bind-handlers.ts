@@ -136,6 +136,7 @@ import {
 } from "./channel.js";
 import { pluginManagementOperation } from "./plugin-management.js";
 import { spaceOperation } from "./space.js";
+import { extensionOperation } from "./extension.js";
 import {
   getPermissionModeOperation,
   setPermissionModeOperation,
@@ -819,6 +820,14 @@ export const WEBUI_OPERATION_BINDINGS = {
     args: (body) => [body],
     result: identity,
     missing: optionalPolicy("space", "runtime host does not expose Space"),
+  }),
+
+  // plugin extensions
+  extension: bind("extension")("extension")("extension")({
+    operation: extensionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy("extension", "runtime host does not expose plugin extensions"),
   }),
 
   // settings

@@ -771,7 +771,10 @@
       "packages/local-runtime-v2/src/service/space/space.service.test.ts",
       "packages/webui/test/unit/space-owner.test.ts",
       "packages/webui/test/unit/space-http-route.test.ts",
-      "packages/webui/test/unit/space-harness-adapter.test.ts"
+      "packages/webui/test/unit/space-harness-adapter.test.ts",
+      "packages/local-runtime-v2/src/service/plugin-extension/extension.service.test.ts",
+      "packages/local-runtime-v2/src/service/plugin-extension/extension-tool-adapter.test.ts",
+      "packages/webui/test/unit/extension-owner.test.ts"
     ],
     "code-sdk": [
       "packages/code-sdk/test/args.test.ts",

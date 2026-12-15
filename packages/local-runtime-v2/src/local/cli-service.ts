@@ -16,6 +16,11 @@ import type {
   SpaceServiceResponse,
 } from "../service/space/contracts.js";
 import type { SpaceService } from "../service/space/space.service.js";
+import type {
+  ExtensionService,
+  ExtensionUiRequest,
+  ExtensionView,
+} from "../service/plugin-extension/extension.service.js";
 import type { MiniAppToolApprovalPending } from "../service/miniapp/tool-approvals.js";
 import type { MiniAppToolAnswer } from "../service/miniapp/tool-sessions.js";
 import type { SessionQueryApplication } from "../application/session/query-application.js";
@@ -211,6 +216,8 @@ export interface CliServiceOptions {
   readonly publishGlobalEvent?: (event: GlobalEventInput) => void;
   /** Space drive service, present on hosts that own the managed Matrix identity. */
   readonly space?: SpaceService;
+  /** Plugin extension host/preview service, present on hosts with extension authoring. */
+  readonly extension?: ExtensionService;
 }
 
 export type CliSendMessageReq = ConversationSendMessageRequest;
@@ -242,6 +249,12 @@ export class CliService {
     const space = this.options.space;
     if (!space) throw new Error("runtime host does not expose Space");
     return space.request(request);
+  }
+
+  extension(request: ExtensionUiRequest): Promise<ExtensionView> {
+    const extension = this.options.extension;
+    if (!extension) throw new Error("runtime host does not expose plugin extensions");
+    return extension.ui(request);
   }
 
   getPinnedItemsOrder() {

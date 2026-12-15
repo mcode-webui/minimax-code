@@ -101,6 +101,7 @@ const EXPECTED: Record<
   ],
   plugins: ["pluginManagement", "listSkills"],
   space: ["space", "spaceContentUrl", "spaceUploadUrl"],
+  extension: ["extension"],
   settings: [
     "version", "getPermissionMode", "setPermissionMode", "getGlobalInstructions",
     "setGlobalInstructions", "getAgentMemory", "setAgentMemory", "getUserProfile",

@@ -12,6 +12,7 @@ import type {
   LocalSidebarManageAdapter,
   LocalSidebarToolsAdapter,
   LocalUiRequestAdapter,
+  LocalExtensionToolAdapter,
 } from '@mavis/agent-tools/desktop';
 import { buildLocalTurnToolSources, type LocalTurnToolSources } from './local-native-tools.js';
 import { buildLocalTaskAdapter } from './local-task-runner.js';
@@ -45,6 +46,7 @@ export type BuildOwnerTurnToolSourcesInput = {
   sessionManageAdapter?: LocalSessionManageAdapter;
   appManageAdapter?: LocalAppManageAdapter;
   uiRequestAdapter?: LocalUiRequestAdapter;
+  extensionToolAdapter?: LocalExtensionToolAdapter;
   cuModeActive: boolean;
   /** Host-owned Mini App Tool is present for this exact execution surface. */
   miniappAvailable?: boolean;
@@ -158,6 +160,7 @@ export async function buildLocalTurnToolSourcesForHost(
     sessionManageAdapter: input.sessionManageAdapter,
     appManageAdapter: input.appManageAdapter,
     uiRequestAdapter: input.uiRequestAdapter,
+    extensionToolAdapter: input.extensionToolAdapter,
     cuModeActive: input.cuModeActive,
     ...(input.miniappAvailable === true ? { miniappAvailable: true } : {}),
     ...(input.pluginRecommendationAvailable === true

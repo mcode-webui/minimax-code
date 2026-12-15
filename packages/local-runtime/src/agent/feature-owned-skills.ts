@@ -19,6 +19,7 @@ export interface FeatureOwnedSkillGates {
   miniappAvailable?: boolean;
   pluginRecommendationAvailable?: boolean;
   desktopManageAvailable?: boolean;
+  extensionToolsAvailable?: boolean;
   cronToolsAvailable?: boolean;
   memoryToolsAvailable?: boolean;
   canonicalRole?: string;
@@ -54,6 +55,9 @@ export function resolveFeatureAwareBuiltinSkillNames(
   }
   if (gates.pluginRecommendationAvailable === true) {
     selected.add('plugin-management');
+  }
+  if (gates.extensionToolsAvailable === true && hasTools(capabilities, ['read', 'write', 'edit'])) {
+    selected.add('extension-creator');
   }
   if (
     gates.miniappAvailable === true &&

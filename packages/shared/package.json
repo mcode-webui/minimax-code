@@ -56,6 +56,10 @@
       "types": "./src/questionnaire.ts",
       "import": "./dist/questionnaire.js"
     },
+    "./plugin-extension": {
+      "types": "./src/plugin-extension.ts",
+      "import": "./dist/plugin-extension.js"
+    },
     "./keyed-operation-lane": {
       "types": "./src/keyed-operation-lane.ts",
       "import": "./dist/keyed-operation-lane.js"

@@ -137,6 +137,7 @@ import { SpacePage } from "../features/space/ui/SpacePage.public.js";
 import { renderRemoteBody } from "../features/remote/ui/remote-tabs.js";
 import { useSessionRailActions } from "./use-session-rail-actions.js";
 import { WebuiZoneBoundary } from "./WebuiZoneBoundary.js";
+import { ExtensionBand, ExtensionSidePanel } from "../features/extension/ui/ExtensionHost.public.js";
 
 export interface WebuiClientFoundationAppProps {
   // Non-method props only (seed / UI / SSR). The capability methods the shell
@@ -1454,6 +1455,7 @@ export function WebuiClientFoundationApp(
                     sessionWorkflows.discardRetainedDeletionDraft(sessionId);
                   }}
                 />
+                <ExtensionBand owner={application.extensionOwner} sessionId={selectedSessionId} />
                 <Composer><WebuiZoneBoundary zone="composer"><WebuiComposer
                   sessionId={selectedSessionId}
                   sessionLayout={!homeMode}
@@ -1535,6 +1537,7 @@ export function WebuiClientFoundationApp(
                 /></WebuiZoneBoundary></Transcript> : null}
               </>}
               progressPanel={progressPanelContent}
+              extensionPanel={<ExtensionSidePanel owner={application.extensionOwner} sessionId={selectedSessionId} />}
               workspacePanel={workspacePanel.open ? <WebuiZoneBoundary zone="workspace"><WebuiWorkspacePanel
                 state={workspacePanel} dispatch={dispatchWorkspacePanel} sessionId={selectedSessionId}
                 workspaceDir={selectedSession?.workspaceDir} workspaceFileUrl={workspacePort.workspaceFileUrl}

@@ -28,6 +28,7 @@ export interface HostedAgentSkillScope {
   readonly miniappAvailable?: boolean;
   readonly pluginRecommendationAvailable?: boolean;
   readonly desktopManageAvailable?: boolean;
+  readonly extensionToolsAvailable?: boolean;
   readonly cronToolsAvailable?: boolean;
   readonly memoryToolsAvailable?: boolean;
 }
@@ -96,6 +97,9 @@ function resolveHostedSkillScope(
         : {}),
       ...(scope.desktopManageAvailable === true
         ? { desktopManageAvailable: true }
+        : {}),
+      ...(scope.extensionToolsAvailable === true
+        ? { extensionToolsAvailable: true }
         : {}),
       ...(scope.cronToolsAvailable === true ? { cronToolsAvailable: true } : {}),
       ...(scope.memoryToolsAvailable === true ? { memoryToolsAvailable: true } : {}),

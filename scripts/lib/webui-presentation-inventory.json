@@ -174,7 +174,8 @@
     {"path":"features/plugins/ui/PluginMarketplaceSourcesDialog.tsx","label":"PluginMarketplaceSourcesDialog","kind":"surface","families":["overlays","controls-and-form-composition"],"disposition":"newly-adopted-contract"},
     {"path":"features/plugins/ui/McpAuthDialog.public.tsx","label":"McpAuthDialog","kind":"surface","families":["overlays","controls-and-form-composition"],"disposition":"newly-adopted-contract"},
     {"path":"features/plugins/ui/McpAuthNotice.public.tsx","label":"McpAuthNotice","kind":"surface","families":["feedback-and-recovery","surfaces-and-content"],"disposition":"newly-adopted-contract"},
-    {"path":"features/space/ui/SpacePage.public.tsx","label":"SpacePage","kind":"surface","families":["structure","overlays","surfaces-and-content"],"disposition":"newly-adopted-contract"}
+    {"path":"features/space/ui/SpacePage.public.tsx","label":"SpacePage","kind":"surface","families":["structure","overlays","surfaces-and-content"],"disposition":"newly-adopted-contract"},
+    {"path":"features/extension/ui/ExtensionHost.public.tsx","label":"ExtensionHost","kind":"surface","families":["structure","surfaces-and-content","feedback-and-recovery"],"disposition":"newly-adopted-contract"}
   ],
   "reviewed": {
     "features/account/ui/AccountLoginPage.tsx": "37ae4e50a0f4dedb",
@@ -210,6 +211,7 @@
     "features/design/ui/DesignTaskPanel.tsx": "864b97bd314e992a",
     "features/design/ui/DesignTextTemplate.tsx": "73034cbf5d86a435",
     "features/design/ui/DesignToolPanel.tsx": "7cfc0bbb7ca15f40",
+    "features/extension/ui/ExtensionHost.public.tsx": "1d9cfa2ad6b25f89",
     "features/goal/ui/GoalBanner.public.tsx": "28cc4f8e15675ec7",
     "features/interactions/ui/InteractionPanel.public.tsx": "5b678bcfaf3465da",
     "features/interactions/ui/PlanModeCards.public.tsx": "8471880bc02a4a0a",
@@ -276,7 +278,7 @@
     "features/settings/ui/account-usage-glyphs.tsx": "42d9ecdccaae8b0f",
     "features/settings/ui/account-usage-share-image.ts": "0ce21d4877accf82",
     "features/settings/ui/settings-atoms.tsx": "0353d91d1715c983",
-    "features/space/ui/SpacePage.public.tsx": "a5bc9d3d0b014908",
+    "features/space/ui/SpacePage.public.tsx": "65df241cf924ac5a",
     "features/ssh/ui/SshPanel.public.tsx": "5017c57b5f9d3bd9",
     "features/ssh/ui/ssh-add-connection-dialog.tsx": "f15d966fc3c7cce8",
     "features/ssh/ui/ssh-connection-details-dialog.tsx": "fe91fb68dbe99377",
@@ -322,7 +324,7 @@
     "shell/HomeOctoWalk.tsx": "c4aa322503c6fc6b",
     "shell/NotFound.tsx": "2705ba2b45d01bbc",
     "shell/StartupFallback.tsx": "460140a1f82acd58",
-    "shell/WebuiClientFoundationApp.tsx": "50dd0786e04100bb",
+    "shell/WebuiClientFoundationApp.tsx": "33851d01b5a4061e",
     "shell/WebuiErrorBoundary.tsx": "f86f0972a149db62",
     "shell/WebuiZoneBoundary.tsx": "b7370dd481ca6053",
     "shell/icons.tsx": "36f19e48227db422",

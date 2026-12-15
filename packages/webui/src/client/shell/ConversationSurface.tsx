@@ -21,6 +21,7 @@ export function ConversationSurface(props: {
   readonly connectionStatus: ReactNode;
   readonly composerAndTranscript: ReactNode;
   readonly progressPanel: ReactNode;
+  readonly extensionPanel?: ReactElement;
   readonly workspacePanel?: ReactElement;
 }): ReactElement {
   const heroRef = useRef<HTMLDivElement | null>(null);
@@ -151,6 +152,7 @@ export function ConversationSurface(props: {
           </WebuiMotionSlot>
         </WebuiStack>
         {!props.home ? props.progressPanel : null}
+        {!props.home ? props.extensionPanel : null}
         {!props.home ? props.workspacePanel : null}
       </>
     </WebuiSkeletonProjection>

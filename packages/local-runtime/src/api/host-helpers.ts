@@ -21,6 +21,7 @@ import type {
   LocalSidebarManageAdapter,
   LocalSidebarToolsAdapter,
   LocalUiRequestAdapter,
+  LocalExtensionToolAdapter,
 } from "@mavis/agent-tools/desktop";
 import type { RuntimeConversation } from "@mavis/conversation-contract";
 import type { CronStorePort } from "@mavis/cron";
@@ -57,6 +58,7 @@ export interface LocalDesktopToolAdapters {
   readonly sessionManageAdapter?: LocalSessionManageAdapter;
   readonly appManageAdapter?: LocalAppManageAdapter;
   readonly uiRequestAdapter?: LocalUiRequestAdapter;
+  readonly extensionToolAdapter?: LocalExtensionToolAdapter;
 }
 import type { LegacyHistoryReader } from "../legacy-opencode/legacy-history-reader.js";
 import type { CliSunsetNoticeEvaluator } from "../memory/cli-sunset-notice.js";

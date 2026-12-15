@@ -49,6 +49,7 @@ import {
 import { createWebuiSchedulingOwner } from "../features/scheduling/application/scheduling-owner.js";
 import { createWebuiRemoteOwner } from "../features/remote/application/remote-owner.js";
 import { createWebuiSpaceOwner } from "../features/space/application/space-owner.js";
+import { createWebuiExtensionOwner } from "../features/extension/application/extension-owner.js";
 import { createWebuiChannelOwner } from "../features/channel/application/channel-owner.js";
 import { createWebuiRemoteControlOwner } from "../features/remote-control/application/remote-control-owner.js";
 import { createWebuiSshOwner } from "../features/ssh/application/ssh-owner.js";
@@ -421,6 +422,8 @@ export interface WebuiApplication {
   readonly remoteOwner: ReturnType<typeof createWebuiRemoteOwner>;
   /** The 资料空间 page owner. */
   readonly spaceOwner: ReturnType<typeof createWebuiSpaceOwner>;
+  /** Plugin extension band and side-panel view owner. */
+  readonly extensionOwner: ReturnType<typeof createWebuiExtensionOwner>;
   /** The 接入 IM business's owner. */
   readonly channelOwner: ReturnType<typeof createWebuiChannelOwner>;
   /** The 远程控制 business's owner. */
@@ -971,6 +974,7 @@ export function createWebuiApplication(
     port: slices.space,
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
   });
+  const extensionOwner = createWebuiExtensionOwner({ port: slices.extension });
   // The two tab bodies and the SSH surface each get their business's slice, not the composed
   // transport: a business sees its own capabilities and nothing else.
   const channelOwner = createWebuiChannelOwner({ port: slices.channel });
@@ -1211,6 +1215,7 @@ export function createWebuiApplication(
     schedulingOwner,
     remoteOwner,
     spaceOwner,
+    extensionOwner,
     channelOwner,
     remoteControlOwner,
     sshOwner,

@@ -36,6 +36,7 @@ import { WebuiDialog } from "../../../ui/dialog.js";
 import {
   FeedbackEmpty,
   FeedbackError,
+  FeedbackLiveRegion,
   WebuiSpinner,
 } from "../../../ui/feedback.js";
 import {
@@ -864,10 +865,10 @@ function PreviewContent({
   switch (preview.kind) {
     case "loading":
       return (
-        <div className="webui-space-preview-state" role="status">
+        <FeedbackLiveRegion className="webui-space-preview-state">
           <WebuiSpinner />
           <span>正在加载预览…</span>
-        </div>
+        </FeedbackLiveRegion>
       );
     case "text":
       return (

@@ -198,6 +198,7 @@ export function createRuntimeAgentProduct(
             // Only the WebUI host binds the Runtime-owned desktop namespace
             // adapters (sidebar/app/session) and its UI request channel.
             desktopManageAvailable: options.ownerPolicy.kind === 'webui',
+            extensionToolsAvailable: options.ownerPolicy.kind === 'webui',
             cronToolsAvailable: options.ownerPolicy.wiring.cronService === true,
             memoryToolsAvailable,
           };

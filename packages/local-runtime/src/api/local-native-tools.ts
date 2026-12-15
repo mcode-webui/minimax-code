@@ -22,6 +22,7 @@ import {
   type LocalTaskAppendAdapter,
   type LocalTaskControlAdapter,
   type LocalUiRequestAdapter,
+  type LocalExtensionToolAdapter,
   type LocalWebFetchAdapter,
   type LocalWebSearchAdapter,
   WebSearchToolDef,
@@ -110,6 +111,7 @@ export function buildLocalNativeRuntimeTools(input: {
   sessionManageAdapter?: LocalSessionManageAdapter;
   appManageAdapter?: LocalAppManageAdapter;
   uiRequestAdapter?: LocalUiRequestAdapter;
+  extensionToolAdapter?: LocalExtensionToolAdapter;
   emitBusEvent?: (type: string, payload: Record<string, unknown>) => void;
   /** Optional metrics reporter injected by the host. Absent → noop. */
   metrics?: ModuleMetricsReporter;
@@ -165,6 +167,7 @@ export function buildLocalNativeRuntimeTools(input: {
       input.sessionManageAdapter !== undefined ||
       input.appManageAdapter !== undefined ||
       input.uiRequestAdapter !== undefined,
+    extensionToolsAvailable: input.extensionToolAdapter !== undefined,
     coordinator: input.agentName === 'bunny',
     disabledSkillNames: input.disabledBuiltinSkillNames,
     resumeCodexAvailable: input.resumeCodexAvailable === true,
@@ -278,6 +281,7 @@ export function buildLocalNativeRuntimeTools(input: {
       sessionManageAdapter: input.sessionManageAdapter,
       appManageAdapter: input.appManageAdapter,
       uiRequestAdapter: input.uiRequestAdapter,
+      extensionToolAdapter: input.extensionToolAdapter,
       bunnyVerdictGate: input.mavisSessionAdapter
         ? isBunnyVerdictGateEnabledInConfig(
             (input.configGetter ?? getConfig)() as { bunny?: { verdictGate?: boolean } } | undefined,
@@ -393,6 +397,7 @@ export async function buildLocalTurnToolSources(
     sessionManageAdapter: input.sessionManageAdapter,
     appManageAdapter: input.appManageAdapter,
     uiRequestAdapter: input.uiRequestAdapter,
+    extensionToolAdapter: input.extensionToolAdapter,
     codeReviewAdapter: input.codeReviewAdapter,
     emitBusEvent: input.emitBusEvent,
     metrics: input.metrics,

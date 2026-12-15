@@ -108,6 +108,7 @@ export type WebuiOperationPort = Pick<
   | "listCronTaskRuns"
   | "pluginManagement"
   | "space"
+  | "extension"
   | "getPermissionMode"
   | "setPermissionMode"
   | "getSessionUsage"
@@ -279,6 +280,7 @@ export interface RuntimeGroups {
   >;
   readonly design: Pick<WebuiHarnessPort, "getDesignState" | "applyDesignAction">;
   readonly space: Pick<WebuiHarnessPort, "space">;
+  readonly extension: Pick<WebuiHarnessPort, "extension">;
   readonly execution: Pick<
     WebuiHarnessPort,
     | "getActiveTurn"

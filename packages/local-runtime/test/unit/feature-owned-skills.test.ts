@@ -89,6 +89,24 @@ describe('feature-owned builtin skills', () => {
     );
   });
 
+  it('offers extension-creator only when the extension tool adapter is present and read/write/edit are available', () => {
+    const active = resolveFeatureAwareBuiltinSkillNames(mavis, {
+      cuModeActive: false,
+      extensionToolsAvailable: true,
+    });
+    expect(active).toContain('extension-creator');
+    const off = resolveFeatureAwareBuiltinSkillNames(mavis, {
+      cuModeActive: false,
+      extensionToolsAvailable: false,
+    });
+    expect(off).not.toContain('extension-creator');
+    const noTools = resolveFeatureAwareBuiltinSkillNames(
+      resolveAgentCapabilities({ tools: ['read'], features: { mavis: false, delegation: false } }),
+      { cuModeActive: false, extensionToolsAvailable: true },
+    );
+    expect(noTools).not.toContain('extension-creator');
+  });
+
   it('removes a disabled builtin skill even when its capability is active', () => {
     const names = resolveFeatureAwareBuiltinSkillNames(mavis, {
       cuModeActive: false,
@@ -119,6 +137,7 @@ describe('feature-owned builtin skills', () => {
       'space',
       'im-routing',
       'minimax-code-product',
+      'extension-creator',
     ]) {
       expect(listed.has(name)).toBe(true);
       const skill = await readLocalBuiltinSkill(name);

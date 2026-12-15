@@ -21,6 +21,7 @@ export {
 } from "./scheduling.js";
 export { pluginManagementOperation } from "./plugin-management.js";
 export { spaceOperation } from "./space.js";
+export { extensionOperation } from "./extension.js";
 export {
   checkChannelConfigOperation,
   connectChannelOperation,
@@ -299,6 +300,7 @@ export function createOperationRegistry(
   registerOperation(registry, entry("listSkills"));
   registerOperation(registry, entry("pluginManagement"));
   registerOperation(registry, entry("space"));
+  registerOperation(registry, entry("extension"));
   registerOperation(registry, entry("getPermissionMode"));
   registerOperation(registry, entry("setPermissionMode"));
   registerOperation(registry, entry("getGlobalInstructions"));

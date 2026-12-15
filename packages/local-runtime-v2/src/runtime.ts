@@ -33,6 +33,9 @@ import {
   type DatabaseInitializationResult,
 } from "./infra/db/initialize.js";
 import { createCliService } from "./local/app.js";
+import { createExtensionService } from "./service/plugin-extension/extension.service.js";
+import type { ExtensionService } from "./service/plugin-extension/extension.service.js";
+import { createExtensionToolAdapter } from "./service/plugin-extension/extension-tool-adapter.js";
 import {
   createWebuiDesktopToolAdapters,
   createWebuiSidebarSectionsService,
@@ -151,6 +154,7 @@ async function createLocalRuntimeHostV2Internal(
       ),
   );
   const agentTelemetry = createDeferredAgentRuntimeTelemetry();
+  const extensionService = createExtensionService({ dataDir: options.dataDir });
   const spaceService = createSpaceService({
     ...(options.authContextGetter
       ? { authContextGetter: options.authContextGetter }
@@ -355,7 +359,10 @@ async function createLocalRuntimeHostV2Internal(
           logger,
           sidebarSections,
         });
-        resolvedV1.apiHost.bindDesktopToolAdapters(desktopToolAdapters);
+        resolvedV1.apiHost.bindDesktopToolAdapters({
+          ...desktopToolAdapters,
+          extensionToolAdapter: createExtensionToolAdapter(extensionService),
+        });
       }
     }
     const cliService = ownerRuntime
@@ -363,6 +370,7 @@ async function createLocalRuntimeHostV2Internal(
           ...ownerRuntime.services,
           ...(sidebarSections ? { sidebarSections } : {}),
           space: spaceService,
+          extension: extensionService,
           projectService: ownerRuntime.services.sessionSystem.projects.service,
           safety: ownerRuntime.services.safety,
           publishGlobalEvent: (event) =>
@@ -437,6 +445,7 @@ async function createLocalRuntimeHostV2Internal(
       v1.ready,
       sidebarSections,
       spaceService,
+      extensionService,
     );
   } catch (error) {
     compatibility?.failConversation(error);
@@ -516,12 +525,14 @@ function createStartedHost(
   ready: Promise<void>,
   sidebarSections?: ReturnType<typeof createWebuiSidebarSectionsService>,
   spaceService?: SpaceService,
+  extensionService?: ExtensionService,
 ): CreatedLocalRuntimeHost {
   const cliService = ownerRuntime
     ? createCliService({
         ...ownerRuntime.services,
         ...(sidebarSections ? { sidebarSections } : {}),
         ...(spaceService ? { space: spaceService } : {}),
+        ...(extensionService ? { extension: extensionService } : {}),
         projectService: ownerRuntime.services.sessionSystem.projects.service,
         safety: ownerRuntime.services.safety,
         publishGlobalEvent: (event) =>

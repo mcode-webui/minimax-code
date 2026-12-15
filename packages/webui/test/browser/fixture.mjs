@@ -172,6 +172,26 @@ export function installFixtureTransport() {
   let spaceContents = new Map();
   let spaceSeq = 0;
   let spaceConfirmToken = "";
+  let extensionView = { band: null, panes: [], diagnostics: [] };
+  let extensionAfterPress = null;
+  const extensionResponse = (body) => {
+    const action = body?.action;
+    if (action === "read") return clone(extensionView);
+    if (action === "press") {
+      if (extensionAfterPress) extensionView = clone(extensionAfterPress);
+      return clone(extensionView);
+    }
+    if (action === "closePane") {
+      extensionView = {
+        ...extensionView,
+        panes: (extensionView.panes ?? []).filter(
+          (pane) => !(pane.pluginId === body.pluginId && pane.paneId === body.paneId),
+        ),
+      };
+      return clone(extensionView);
+    }
+    return clone(extensionView);
+  };
   const spaceAllNodes = () => {
     const seen = new Set();
     const nodes = [];
@@ -954,6 +974,7 @@ export function installFixtureTransport() {
       return pluginManagementResults[action] ?? {};
     }
     if (operation === "space") return spaceResponse(body);
+    if (operation === "extension") return extensionResponse(body);
     if (operation === "dismissQuestionnaire") return { ok: true };
     if (operation === "replyQuestionnaire") return { ok: true };
     if (operation === "listQueueMessages") return { items: [] };
@@ -1286,6 +1307,10 @@ export function installFixtureTransport() {
     setDiscoveredModels(models) { discoveredModels = clone(models); },
     setPluginManagementResult(action, result) {
       pluginManagementResults[action] = result === undefined ? undefined : clone(result);
+    },
+    setExtensionState(next, afterPress) {
+      extensionView = clone(next);
+      extensionAfterPress = afterPress ? clone(afterPress) : null;
     },
     setSpaceState(next) {
       spaceFolders = clone(next?.folders ?? { "/": [] });

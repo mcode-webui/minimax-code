@@ -30,6 +30,7 @@ import { createRemoteControlAdapter } from "./remote-control.js";
 import { createChannelAdapter } from "./channel.js";
 import { createDesignAdapter } from "./design.js";
 import { createSpaceAdapter } from "./space.js";
+import { createExtensionAdapter } from "./extension.js";
 import { runWebuiCommand } from "../commands/runner.js";
 import { importWebuiSessionTransfer } from "../session-transfer.js";
 
@@ -98,6 +99,7 @@ export function createHarnessPortFromHost(
     ...createWorkspaceAdapter(host),
     ...createDesignAdapter(host),
     ...createSpaceAdapter(host),
+    ...createExtensionAdapter(host),
     ...createSettingsAdapter(host),
     ...createModelsPluginsAdapter(host),
     ...createMiniAppAdapter(host),

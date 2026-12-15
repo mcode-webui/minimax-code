@@ -218,6 +218,10 @@ import type {
   WebuiSpaceUploadRequest,
   WebuiSpaceUploadResult,
 } from "../shared/contracts/space.js";
+import type {
+  WebuiExtensionRequest,
+  WebuiExtensionResponse,
+} from "../shared/contracts/extension.js";
 
 // Harness seam for the WebUI service.
 //
@@ -505,6 +509,8 @@ export interface WebuiHarnessPort {
   pluginManagement?(request: WebuiPluginManagementRequest): Promise<unknown>;
   /** Space metadata and mutations the page sends over the wire. */
   space?(request: WebuiSpaceRequest): Promise<WebuiSpaceResponse>;
+  /** Plugin extension band and side-panel view state. */
+  extension?(request: WebuiExtensionRequest): Promise<WebuiExtensionResponse>;
   /** File bytes for preview or download, fetched by the HTTP content route. */
   spaceContent?(request: {
     readonly nodeId: string;

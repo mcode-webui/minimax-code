@@ -22,7 +22,7 @@ const ARENA: MiniAppAgentArena = {
   processGeneration: 'gen-1',
   policy: {
     kind: 'allowlist',
-    capabilities: ['session.run'],
+    capabilities: ['agent.run'],
     maxConcurrent: MINIAPP_AGENT_DEFAULT_CONCURRENCY,
   },
 };
@@ -1372,7 +1372,7 @@ describe('createMiniAppAgentGateway model override', () => {
     });
     gateway.registerArena({
       ...ARENA,
-      policy: { kind: 'allowlist', capabilities: ['session.run'], maxConcurrent: 1 },
+      policy: { kind: 'allowlist', capabilities: ['agent.run'], maxConcurrent: 1 },
     });
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -1501,7 +1501,7 @@ async function fullArena(maxConcurrent = MINIAPP_AGENT_DEFAULT_CONCURRENCY) {
   const turns = holdTurns(harness.ports);
   const release = harness.gateway.registerArena({
     ...ARENA,
-    policy: { kind: 'allowlist', capabilities: ['session.run'], maxConcurrent },
+    policy: { kind: 'allowlist', capabilities: ['agent.run'], maxConcurrent },
   });
   const running = Array.from({ length: maxConcurrent }, (_, index) =>
     harness.gateway.run(CALLER, { text: `r${index + 1}` }),
@@ -1677,7 +1677,7 @@ describe('createMiniAppAgentGateway models / agents / create', () => {
     ports.runTurn.mockImplementation(({ signal }) => untilAborted(signal));
     const release = gateway.registerArena({
       ...ARENA,
-      policy: { kind: 'allowlist', capabilities: ['session.run'], maxConcurrent: 1 },
+      policy: { kind: 'allowlist', capabilities: ['agent.run'], maxConcurrent: 1 },
     });
     const running = gateway.run(CALLER, { text: 'hold the only slot' });
     await vi.waitFor(() => expect(ports.runTurn).toHaveBeenCalledTimes(1));
@@ -1846,7 +1846,7 @@ describe('createMiniAppAgentGateway chosen agent and failing lookups', () => {
 });
 
 describe('watching turns', () => {
-  const READER = { ...ARENA, policy: { ...ARENA.policy, capabilities: ['session.run', 'session.read'] as const } };
+  const READER = { ...ARENA, policy: { ...ARENA.policy, capabilities: ['agent.run', 'session.read'] as const } };
 
   it('tells a watching page that a turn settled', async () => {
     const { gateway } = setup();
@@ -2003,7 +2003,7 @@ describe('createMiniAppAgentGateway permission switches', () => {
   it('refuses a session read while agent:session.read is off', async () => {
     const { gateway, ports } = setup();
     gateway.registerArena(ARENA);
-    attach(gateway, (permission) => permission !== 'agent:session.read');
+    attach(gateway, (permission) => permission !== 'session:read');
 
     await expect(gateway.sessions(CALLER)).rejects.toMatchObject({ code: 'NOT_PERMITTED' });
     expect(ports.listUserSessions).not.toHaveBeenCalled();
@@ -2024,7 +2024,7 @@ describe('createMiniAppAgentGateway permission switches', () => {
     const pending = gateway.run(CALLER, { text: 'hi' });
     await vi.waitFor(() => expect(ports.runTurn).toHaveBeenCalled());
     for (const listener of listeners) {
-      listener({ pluginId: CALLER.pluginId, permission: 'agent:session.run', enabled: false });
+      listener({ pluginId: CALLER.pluginId, permission: 'agent:run', enabled: false });
     }
     release?.();
 

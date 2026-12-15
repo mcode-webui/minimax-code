@@ -1027,7 +1027,7 @@ describe("the device access a Mini App is framed with", () => {
   });
 
   it("asks for nothing when the package declares no device", async () => {
-    const markup = await framed(list([{ id: "agent:session.run", enabled: true }]));
+    const markup = await framed(list([{ id: "agent:run", enabled: true }]));
 
     expect(markup).toContain("miniapp-view-frame");
     expect(markup).not.toContain("microphone");

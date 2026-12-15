@@ -1,6 +1,12 @@
 import type { ResolvedMcpServer } from '@mavis/mcp';
 import type { PluginHookCommandHandler } from '@mavis/plugin-hooks';
-import type { MiniAppDeviceAccessItem } from '@mavis/shared/miniapp-surface';
+import type {
+  MiniAppAgentCapability,
+  MiniAppDeviceAccessItem,
+  MiniAppFileHandler,
+  MiniAppHostAccessItem,
+  MiniAppSurfaceWindow,
+} from '@mavis/shared/miniapp-surface';
 
 export const MARKETPLACE_CATEGORY_NAMES = [
   'Office',
@@ -146,10 +152,13 @@ export interface MiniAppContribution {
   readonly manifestPath: string;
   readonly artifacts: MiniAppArtifacts;
   readonly runtime: MiniAppProcessRuntime;
-  readonly surface: { readonly path: string };
+  readonly surface: {
+    readonly path: string;
+    readonly window?: MiniAppSurfaceWindow;
+  };
   readonly mcpEndpoints: readonly MiniAppMcpEndpoint[];
   readonly hostConnectorAccess?: { readonly providers: readonly string[] };
-  readonly agentAccess?: readonly ('session.run' | 'session.read')[];
+  readonly agentAccess?: readonly MiniAppAgentCapability[];
   /** Agent runs of this Mini App at once; absent means the Host default. */
   readonly agentConcurrency?: number;
   /** The Host release the package requires, as declared; absent means no requirement. */
@@ -158,6 +167,10 @@ export interface MiniAppContribution {
   readonly toolAccess?: readonly 'call'[];
   /** Device permissions the page may hold, each a user switch. */
   readonly deviceAccess?: readonly MiniAppDeviceAccessItem[];
+  /** Host observations the page may make; each declaration has its own user switch. */
+  readonly hostAccess?: readonly MiniAppHostAccessItem[];
+  /** File extensions this Mini App opens, and the page that handles each. */
+  readonly fileHandlers?: readonly MiniAppFileHandler[];
 }
 
 type ScannedMiniAppContribution = MiniAppContribution & {

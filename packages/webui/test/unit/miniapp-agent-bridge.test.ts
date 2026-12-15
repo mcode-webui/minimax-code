@@ -1080,7 +1080,7 @@ describe("the approval rule the runtime applies", () => {
     gateway.registerArena({
       pluginId: PLUGIN,
       processGeneration: "gen-1",
-      policy: { kind: "allowlist", capabilities: ["session.run"], maxConcurrent: 1 },
+      policy: { kind: "allowlist", capabilities: ["agent.run"], maxConcurrent: 1 },
     });
     return gateway;
   }

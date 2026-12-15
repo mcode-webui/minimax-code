@@ -147,6 +147,14 @@
       "types": "./src/miniapp-surface.ts",
       "import": "./dist/miniapp-surface.js"
     },
+    "./miniapp-permissions": {
+      "types": "./src/miniapp-permissions.ts",
+      "import": "./dist/miniapp-permissions.js"
+    },
+    "./miniapp-host": {
+      "types": "./src/miniapp-host.ts",
+      "import": "./dist/miniapp-host.js"
+    },
     "./agent-mention": {
       "types": "./src/agent-mention/index.ts",
       "import": "./dist/agent-mention/index.js"

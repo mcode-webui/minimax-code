@@ -53,26 +53,34 @@ describe('Mini App manifest compatibility with the shipped generation', () => {
     });
 
     expect(contribution).toMatchObject({
-      surface: { path: '/dashboard' },
-      agentAccess: ['session.run', 'session.read'],
+      surface: { path: '/dashboard', window: { width: 800, height: 600, alwaysOnTop: true } },
+      agentAccess: ['agent.run', 'session.read'],
       agentConcurrency: 4,
     });
   });
 
   it.each([
     ['a desktop window declaration', { width: 800, height: 600, frame: false }],
-    ['a declaration the dropped rule set would reject', { transparent: true }],
-    ['a value of the wrong type', 'window'],
-  ])('gives surface.window no effect: %s', async (_label, window) => {
+    ['a resizable window declaration', { width: 800, height: 600, resizable: true }],
+  ])('keeps a valid surface.window on the contribution: %s', async (_label, window) => {
     const contribution = await readManifest({ surface: { path: '/dashboard', window } });
 
-    expect(contribution?.surface).toEqual({ path: '/dashboard' });
+    expect(contribution?.surface).toEqual({ path: '/dashboard', window });
+  });
+
+  it.each([
+    ['transparent without a frameless declaration', { transparent: true }],
+    ['a value of the wrong type', 'window'],
+  ])('rejects an invalid surface.window: %s', async (_label, window) => {
+    await expect(readManifest({ surface: { path: '/dashboard', window } })).rejects.toMatchObject({
+      code: 'MINIAPP_SURFACE_INVALID',
+    });
   });
 
   it('deduplicates agentAccess', async () => {
     const contribution = await readManifest({ agentAccess: ['session.run', 'session.run'] });
 
-    expect(contribution?.agentAccess).toEqual(['session.run']);
+    expect(contribution?.agentAccess).toEqual(['agent.run']);
   });
 
   it('omits both agent keys when the manifest does not declare them', async () => {
@@ -172,10 +180,18 @@ describe('Mini App manifest permissions of the shipped generation', () => {
     expect(contribution).not.toHaveProperty('engines');
   });
 
+  it('accepts camera and notifications as device items', async () => {
+    const contribution = await readManifest({
+      deviceAccess: ['microphone', 'camera', 'notifications'],
+    });
+    expect(contribution?.deviceAccess).toEqual(['microphone', 'camera', 'notifications']);
+  });
+
   it('rejects a device item the client cannot grant', async () => {
-    await expect(readManifest({ deviceAccess: ['camera'] })).rejects.toMatchObject({
+    await expect(readManifest({ deviceAccess: ['clipboard'] })).rejects.toMatchObject({
       code: 'MINIAPP_DEVICE_ACCESS_INVALID',
-      message: 'MINIAPP_DEVICE_ACCESS_INVALID: deviceAccess may only contain microphone',
+      message:
+        'MINIAPP_DEVICE_ACCESS_INVALID: deviceAccess may only contain microphone, camera, notifications',
     });
   });
 
@@ -191,6 +207,57 @@ describe('Mini App manifest permissions of the shipped generation', () => {
       code: 'MINIAPP_ENGINES_INVALID',
       message: 'MINIAPP_ENGINES_INVALID: engines.mcode must be ">=MAJOR.MINOR.PATCH"',
     });
+  });
+
+  it('reads the grouped permissions declaration and translates legacy fields', async () => {
+    const grouped = await readManifest({
+      permissions: {
+        agent: ['run'],
+        session: ['read'],
+        tool: ['call'],
+        device: ['microphone', 'camera', 'notifications'],
+        host: ['navigation.read'],
+        connector: ['github', 'linear'],
+      },
+    });
+    expect(grouped).toMatchObject({
+      agentAccess: ['agent.run', 'session.read'],
+      toolAccess: ['call'],
+      deviceAccess: ['microphone', 'camera', 'notifications'],
+      hostAccess: ['navigation.read'],
+      hostConnectorAccess: { providers: ['github', 'linear'] },
+    });
+  });
+
+  it('rejects permissions mixed with a legacy access field', async () => {
+    await expect(
+      readManifest({ permissions: { agent: ['run'] }, agentAccess: ['session.run'] }),
+    ).rejects.toMatchObject({ code: 'MINIAPP_PERMISSIONS_INVALID' });
+  });
+
+  it.each([
+    ['an unknown group', { unknown: ['run'] }],
+    ['an unknown agent item', { agent: ['execute'] }],
+    ['a duplicate item', { device: ['microphone', 'microphone'] }],
+    ['a non-array group value', { tool: 'call' }],
+  ])('rejects permissions with %s', async (_label, permissions) => {
+    await expect(readManifest({ permissions })).rejects.toMatchObject({
+      code: 'MINIAPP_PERMISSIONS_INVALID',
+    });
+  });
+
+  it('reads valid fileHandlers and rejects an unsafe one', async () => {
+    const contribution = await readManifest({
+      fileHandlers: [{ id: 'model', path: '/viewer', extensions: ['.stl', '.glb'] }],
+    });
+    expect(contribution?.fileHandlers).toEqual([
+      { id: 'model', path: '/viewer', extensions: ['.stl', '.glb'] },
+    ]);
+    await expect(
+      readManifest({
+        fileHandlers: [{ id: 'model', path: '//elsewhere.example', extensions: ['.stl'] }],
+      }),
+    ).rejects.toMatchObject({ code: 'MINIAPP_ROUTE_PATH_INVALID' });
   });
 });
 

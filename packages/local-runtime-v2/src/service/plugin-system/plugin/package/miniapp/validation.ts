@@ -3,9 +3,21 @@ import path from 'node:path';
 import { MINIAPP_AGENT_MAX_CONCURRENCY } from '../../../../miniapp/contracts.js';
 
 import {
+  MINIAPP_CAPABILITY_BY_GROUP,
+  MINIAPP_CAPABILITY_BY_LEGACY_AGENT_ACCESS,
   MINIAPP_DEVICE_ACCESS_ITEMS,
+  MINIAPP_PERMISSION_DOMAINS,
   isMiniAppDeviceAccessItem,
+  isMiniAppHostAccess,
+  isMiniAppLegacyAgentAccess,
+  isMiniAppPermissionItem,
+  validateMiniAppFileHandlers,
+  validateMiniAppSurfaceWindow,
+  type MiniAppAgentCapability,
   type MiniAppDeviceAccessItem,
+  type MiniAppFileHandler,
+  type MiniAppHostAccessItem,
+  type MiniAppSurfaceWindow,
 } from '@mavis/shared/miniapp-surface';
 
 import {
@@ -32,11 +44,14 @@ const MINIAPP_FIELDS = new Set([
   'surface',
   'mcpEndpoints',
   'hostConnectorAccess',
+  'permissions',
   'agentAccess',
   'agentConcurrency',
   'engines',
   'toolAccess',
   'deviceAccess',
+  'hostAccess',
+  'fileHandlers',
 ]);
 const ARTIFACT_FIELDS = new Set(['client', 'node']);
 const PROCESS_RUNTIME_FIELDS = new Set(['kind', 'entry', 'lifecycle']);
@@ -67,23 +82,25 @@ export async function readMiniAppManifest(
   const runtime = await readRuntime(root, value.runtime, artifacts);
   const surface = readSurface(value.surface);
   const mcpEndpoints = readMcpEndpoints(value.mcpEndpoints, mcpServerNames);
-  const hostConnectorAccess = readHostConnectorAccess(value.hostConnectorAccess);
-  const agentAccess = readAgentAccess(value.agentAccess);
+  const permissions = readPermissions(value);
   const agentConcurrency = readAgentConcurrency(value.agentConcurrency);
   const engines = readEngines(value.engines);
-  const toolAccess = readToolAccess(value.toolAccess);
-  const deviceAccess = readDeviceAccess(value.deviceAccess);
+  const fileHandlers = readFileHandlers(value.fileHandlers);
   return {
     artifacts,
     runtime,
     surface,
     mcpEndpoints,
-    ...(hostConnectorAccess ? { hostConnectorAccess } : {}),
-    ...(agentAccess ? { agentAccess } : {}),
+    ...(permissions.connectors
+      ? { hostConnectorAccess: { providers: permissions.connectors } }
+      : {}),
+    ...(permissions.agentAccess ? { agentAccess: permissions.agentAccess } : {}),
     ...(agentConcurrency === undefined ? {} : { agentConcurrency }),
     ...(engines ? { engines } : {}),
-    ...(toolAccess ? { toolAccess } : {}),
-    ...(deviceAccess ? { deviceAccess } : {}),
+    ...(permissions.toolAccess ? { toolAccess: permissions.toolAccess } : {}),
+    ...(permissions.deviceAccess ? { deviceAccess: permissions.deviceAccess } : {}),
+    ...(permissions.hostAccess ? { hostAccess: permissions.hostAccess } : {}),
+    ...(fileHandlers ? { fileHandlers } : {}),
   };
 }
 
@@ -166,14 +183,17 @@ async function readProcessRuntime(
   return { kind: 'process', entry, lifecycle: 'on-demand' };
 }
 
-function readSurface(value: unknown): { path: string } {
+function readSurface(value: unknown): {
+  path: string;
+  window?: MiniAppSurfaceWindow;
+} {
   if (!isRecord(value) || hasUnknownField(value, SURFACE_FIELDS)) {
     miniAppFail('SURFACE_INVALID', 'surface must contain only path and window');
   }
-  // `surface.window` is accepted and ignored: the window block is not part of this
-  // client's Mini App contract, so declaring it has no effect here. The key stays in
-  // the allowlist so a package built for the desktop client is not rejected.
-  return { path: normalizeRoutePath(value.path, 'surface.path') };
+  const route = normalizeRoutePath(value.path, 'surface.path');
+  const window = value.window === undefined ? undefined : validateMiniAppSurfaceWindow(value.window);
+  if (window && !window.ok) miniAppFail('SURFACE_INVALID', window.reason);
+  return { path: route, ...(window ? { window: window.value } : {}) };
 }
 
 function readMcpEndpoints(value: unknown, mcpServerNames: readonly string[]): MiniAppMcpEndpoint[] {
@@ -231,15 +251,18 @@ function readHostConnectorAccess(value: unknown): { providers: string[] } | unde
   return { providers };
 }
 
-function readAgentAccess(value: unknown): ('session.run' | 'session.read')[] | undefined {
+function readAgentAccess(value: unknown): readonly MiniAppAgentCapability[] | undefined {
   if (value === undefined) return undefined;
   if (
     !Array.isArray(value) ||
-    value.some((capability) => capability !== 'session.run' && capability !== 'session.read')
+    !value.every(isMiniAppLegacyAgentAccess)
   ) {
     miniAppFail('AGENT_ACCESS_INVALID', 'agentAccess may only contain session.run and session.read');
   }
-  return [...new Set(value as ('session.run' | 'session.read')[])];
+  const capabilities = value.map(
+    (capability) => MINIAPP_CAPABILITY_BY_LEGACY_AGENT_ACCESS[capability],
+  );
+  return [...new Set(capabilities)];
 }
 
 /** Allowed without `agentAccess`, where it has no effect. */
@@ -296,6 +319,125 @@ function readDeviceAccess(value: unknown): readonly MiniAppDeviceAccessItem[] | 
     );
   }
   return [...new Set(value as MiniAppDeviceAccessItem[])];
+}
+
+/** Host behavior the page may observe; each declaration has its own user switch. */
+function readHostAccess(value: unknown): readonly MiniAppHostAccessItem[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || !value.every(isMiniAppHostAccess)) {
+    miniAppFail('HOST_ACCESS_INVALID', 'hostAccess may only contain navigation.read');
+  }
+  return [...new Set(value as MiniAppHostAccessItem[])];
+}
+
+/** Files that open this Mini App, normalized to a host-relative route before the shared rules run. */
+function readFileHandlers(value: unknown): readonly MiniAppFileHandler[] | undefined {
+  if (value === undefined) return undefined;
+  const normalized = Array.isArray(value)
+    ? value.map((item) => {
+        if (!isRecord(item) || typeof item.path !== 'string') return item;
+        const route = item.path.trim();
+        return { ...item, path: route && !route.startsWith('/') ? `/${route}` : route };
+      })
+    : value;
+  const result = validateMiniAppFileHandlers(normalized);
+  if (!result.ok) {
+    miniAppFail(result.kind === 'path' ? 'ROUTE_PATH_INVALID' : 'FILE_HANDLERS_INVALID', result.reason);
+  }
+  return result.value;
+}
+
+interface ReadPermissions {
+  readonly agentAccess?: readonly MiniAppAgentCapability[];
+  readonly toolAccess?: readonly 'call'[];
+  readonly deviceAccess?: readonly MiniAppDeviceAccessItem[];
+  readonly hostAccess?: readonly MiniAppHostAccessItem[];
+  readonly connectors?: readonly string[];
+}
+
+/** The manifest fields that together express the same permission set as `permissions`. */
+const LEGACY_ACCESS_FIELDS = [
+  'agentAccess',
+  'toolAccess',
+  'deviceAccess',
+  'hostAccess',
+  'hostConnectorAccess',
+] as const;
+
+function readPermissions(manifest: Record<string, unknown>): ReadPermissions {
+  const value = manifest.permissions;
+  if (value === undefined) {
+    return {
+      agentAccess: readAgentAccess(manifest.agentAccess),
+      toolAccess: readToolAccess(manifest.toolAccess),
+      deviceAccess: readDeviceAccess(manifest.deviceAccess),
+      hostAccess: readHostAccess(manifest.hostAccess),
+      connectors: readHostConnectorAccess(manifest.hostConnectorAccess)?.providers,
+    };
+  }
+  const declared = LEGACY_ACCESS_FIELDS.filter((field) => manifest[field] !== undefined);
+  if (declared.length > 0) {
+    miniAppFail(
+      'PERMISSIONS_INVALID',
+      `permissions replaces ${declared.join(', ')}; declare one spelling or the other`,
+    );
+  }
+  if (!isRecord(value)) {
+    miniAppFail('PERMISSIONS_INVALID', 'permissions must be a grouped object');
+  }
+  const groups = readDeclaredPermissionGroups(value);
+  const capabilities = readGrantedCapabilities(groups);
+  return {
+    agentAccess:
+      value.agent === undefined && value.session === undefined ? undefined : capabilities,
+    toolAccess: groups.get('tool') as readonly 'call'[] | undefined,
+    deviceAccess: groups.get('device') as readonly MiniAppDeviceAccessItem[] | undefined,
+    hostAccess: groups.get('host') as readonly MiniAppHostAccessItem[] | undefined,
+    connectors: groups.get('connector'),
+  };
+}
+
+function readGrantedCapabilities(
+  groups: ReadonlyMap<string, readonly string[]>,
+): readonly MiniAppAgentCapability[] {
+  const capabilities: MiniAppAgentCapability[] = [];
+  for (const [group, capability] of Object.entries(MINIAPP_CAPABILITY_BY_GROUP)) {
+    if (groups.get(group)?.length) capabilities.push(capability);
+  }
+  return capabilities;
+}
+
+function readDeclaredPermissionGroups(
+  value: Record<string, unknown>,
+): ReadonlyMap<string, readonly string[]> {
+  for (const group of Object.keys(value)) {
+    if (!(MINIAPP_PERMISSION_DOMAINS as readonly string[]).includes(group)) {
+      miniAppFail('PERMISSIONS_INVALID', `permissions contains an unknown group: ${group}`);
+    }
+  }
+  const groups = new Map<string, readonly string[]>();
+  for (const group of MINIAPP_PERMISSION_DOMAINS) {
+    const declared = value[group];
+    if (declared === undefined) continue;
+    if (!Array.isArray(declared)) {
+      miniAppFail('PERMISSIONS_INVALID', `permissions.${group} must be an array`);
+    }
+    const items = new Set<string>();
+    for (const item of declared) {
+      if (typeof item !== 'string' || !isMiniAppPermissionItem(group, item)) {
+        miniAppFail(
+          'PERMISSIONS_INVALID',
+          `permissions.${group} contains an unknown item: ${JSON.stringify(item)}`,
+        );
+      }
+      if (items.has(item)) {
+        miniAppFail('PERMISSIONS_INVALID', `permissions.${group} contains a duplicate: ${item}`);
+      }
+      items.add(item);
+    }
+    groups.set(group, [...items]);
+  }
+  return groups;
 }
 
 async function resolveFileOrDirectory(

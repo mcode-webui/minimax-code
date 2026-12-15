@@ -151,7 +151,7 @@ describe("applyUpdate", () => {
     // so the row must offer the update even though the content digest is stable.
     const rows = await controllerWith("same-digest", "same-digest", {
       acceptedAgentAccess: [],
-      availableAgentAccess: ["session.run"],
+      availableAgentAccess: ["agent.run"],
       running: true,
     }).listInstalledMiniApps();
 

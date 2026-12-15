@@ -642,7 +642,7 @@ describe("the Mini App permission switches", () => {
   // Declared on the package, answered by the runtime. The client never derives a
   // switch from what it asked for: it shows what the runtime last said.
   const DECLARED = [
-    { id: "agent:session.run", enabled: true },
+    { id: "agent:run", enabled: true },
     { id: "device:microphone", enabled: true },
   ];
 

@@ -1805,7 +1805,7 @@ function rejectWithGatewayOutcomeOnAbort(
 
 const AGENT_ALLOWLIST: MiniAppAgentPolicy = {
   kind: 'allowlist',
-  capabilities: ['session.run'],
+  capabilities: ['agent.run'],
   maxConcurrent: 6,
 };
 
@@ -2172,7 +2172,7 @@ function controlledApprovalBridge() {
     { list: vi.fn(), call: vi.fn(), releaseHostProcess: vi.fn() },
     {
       agentGateway: gateway,
-      agentPolicy: { kind: 'allowlist', capabilities: ['session.run'], maxConcurrent: 4 },
+      agentPolicy: { kind: 'allowlist', capabilities: ['agent.run'], maxConcurrent: 4 },
       providers: [],
     },
   );

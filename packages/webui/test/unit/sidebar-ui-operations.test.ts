@@ -478,6 +478,46 @@ describe("CliService.setSidebarPinnedOrder", () => {
 });
 
 describe("CliService agent pins and sidebar state", () => {
+  it("pins and unpins the runtime default project by its default key", async () => {
+    const pinProject = vi.fn(async () => ({}));
+    const commitPin = vi.fn(async () => ({}));
+    const sectionOfTarget = vi.fn(() => undefined);
+    const publish = vi.fn();
+    const cli = new CliService({
+      pinService: { pinProject },
+      sidebarSections: { sectionOfTarget, commitPin },
+      publishGlobalEvent: publish,
+    } as never);
+    await expect(
+      cli.pinSidebarItem({ item_type: "project", id: "default", pinned: true }),
+    ).resolves.toEqual({
+      success: true,
+      item_type: "project",
+      id: "default",
+      pinned: true,
+    });
+    expect(pinProject).toHaveBeenCalledWith({ projectKey: "default" }, true);
+    expect(commitPin).toHaveBeenCalledWith({
+      item_type: "project",
+      id: "default",
+      pinned: true,
+      section_before: null,
+    });
+    expect(publish).toHaveBeenCalledWith({
+      type: "sidebar.changed",
+      payload: { scope: "pins" },
+    });
+    await cli.pinSidebarItem({
+      item_type: "project",
+      id: "default",
+      pinned: false,
+    });
+    expect(pinProject).toHaveBeenLastCalledWith(
+      { projectKey: "default" },
+      false,
+    );
+  });
+
   it("pins and unpins an agent through the runtime pin service", async () => {
     const pinAgent = vi.fn(async () => ({}));
     const publish = vi.fn();

@@ -43,6 +43,11 @@ export interface LocalTurnToolSourcesInput {
   eventWriter?: PiEventWriter;
   sessionId: string;
   authContext?: LocalRuntimeAuthContext;
+  authContextGetter?: () => LocalRuntimeAuthContext | undefined;
+  authContextInvalidator?: (
+    rejectedAccessToken?: string,
+    loginEpoch?: string,
+  ) => void | Promise<void>;
   routingContextGetter?: () => LocalRuntimeRoutingContext | undefined;
   fetchImpl?: typeof fetch;
   matrixLogger?: LocalRuntimeApiHostOptions['matrixLogger'];

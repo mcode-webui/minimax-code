@@ -2,6 +2,7 @@ import type { PiEventWriter } from "@mavis/agent-core/pi-turn-runner";
 import type { RuntimeTool } from "@mavis/agent-core/tools";
 import {
   buildLocalToolRegistry,
+  DesktopSpaceDriveBackend,
   LocalTodoWriteToolDef,
   type LocalAskUserAdapter,
   type LocalAppManageAdapter,
@@ -45,6 +46,7 @@ import type { LocalRuntimeRoutingContext } from "../runtime/routing-headers.js";
 import { buildLocalHostTrashRuntime } from "../permissions/host-trash-runtime.js";
 import { resolveAgentBashEnvPolicy } from "../infra/ensure-rm-shim.js";
 import { getSkillService } from "../skills/skill-service.js";
+import { LocalMatrixClient } from "../matrix/local-matrix-client.js";
 import { emitLocalTodoUpdatedEvent } from "../turns/todo-event.js";
 import { LocalWebFetchClient } from "../web-fetch/index.js";
 import { createManagedLocalWebSearchClient } from "../web-search/index.js";
@@ -287,6 +289,22 @@ export function buildLocalNativeRuntimeTools(input: {
         ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
         routingContextGetter: input.routingContextGetter,
       }),
+      space: {
+        backend: new DesktopSpaceDriveBackend(
+          new LocalMatrixClient({
+            ...(input.authContext ? { authContext: input.authContext } : {}),
+            ...(input.authContextGetter
+              ? { authContextGetter: input.authContextGetter }
+              : {}),
+            ...(input.authContextInvalidator
+              ? { authContextInvalidator: input.authContextInvalidator }
+              : {}),
+            ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+            routingContextGetter: input.routingContextGetter,
+          }),
+        ),
+        ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+      },
       codeReviewAdapter: input.codeReviewAdapter,
     }).values(),
   ];
@@ -349,6 +367,12 @@ export async function buildLocalTurnToolSources(
     bashAdapter: input.bashAdapter,
     sandboxOperationsFactory: input.sandboxOperationsFactory,
     authContext: input.authContext,
+    ...(input.authContextGetter
+      ? { authContextGetter: input.authContextGetter }
+      : {}),
+    ...(input.authContextInvalidator
+      ? { authContextInvalidator: input.authContextInvalidator }
+      : {}),
     routingContextGetter: input.routingContextGetter,
     fetchImpl: input.fetchImpl,
     webSearchEnabled: input.nativeWebSearchEnabled === true,

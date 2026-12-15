@@ -31,6 +31,7 @@ import type {
 } from "../projection/rail-groups.js";
 import {
   PROJECT_SESSION_BATCH_SIZE,
+  WEBUI_DEFAULT_PROJECT_KEY,
   WEBUI_RAIL_PINNED_BLOCK_ID,
   orderWebuiRailBlockIds,
   sortWebuiProjectSessionIds,
@@ -369,15 +370,20 @@ export function ProjectList({
         pinnedProjects?.[project.key] ??
         project.pinned,
     );
-    const projectDragItem: WebuiRailDragItem | undefined =
-      project.workspaceDir
-        ? {
-            kind: "project",
-            id: project.workspaceDir,
-            pinned: projectPinned,
-            ...(projectSectionId ? { sectionId: projectSectionId } : {}),
-          }
-        : undefined;
+    const projectDragId =
+      project.workspaceDir ??
+      (project.key === WEBUI_DEFAULT_PROJECT_KEY ? project.key : undefined);
+    const projectDragItem: WebuiRailDragItem | undefined = projectDragId
+      ? {
+          kind: "project",
+          id: projectDragId,
+          pinned: projectPinned,
+          ...(projectSectionId ? { sectionId: projectSectionId } : {}),
+        }
+      : undefined;
+    const canOpenProjectMenu = Boolean(
+      project.workspaceDir || project.key === WEBUI_DEFAULT_PROJECT_KEY,
+    );
     return (
       <li
         key={project.key}
@@ -414,7 +420,7 @@ export function ProjectList({
           </WebuiButton>
           <WebuiMotionSlot kind="feedback-opacity">
             <div className="webui-project-row-actions" aria-hidden="false">
-                {project.workspaceDir &&
+                {canOpenProjectMenu &&
                 (onRenameProject || onToggleProjectPin || onArchiveProject) ? (
                   <WebuiIconButton
                     tone="bare"

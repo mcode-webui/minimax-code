@@ -274,6 +274,8 @@ export function useSessionRailPins(
     (projectKey: string) => {
       if (runtimeEnabled && runtime?.pinSidebarItem) {
         const pinned = !Boolean(pinnedProjects[projectKey]);
+        const previousPinned = pinnedProjects;
+        const previousOrder = pinnedOrder;
         setPinnedProjects((current) => {
           const next = { ...current };
           if (pinned) next[projectKey] = true;
@@ -294,7 +296,10 @@ export function useSessionRailPins(
           .then(() => {
             options.onChanged?.();
           })
-          .catch(() => undefined);
+          .catch(() => {
+            setPinnedProjects(previousPinned);
+            setPinnedOrder(previousOrder);
+          });
         return;
       }
       const toggled = storage.toggleProjectPin(projectKey);
@@ -310,12 +315,21 @@ export function useSessionRailPins(
         return storage.writePinnedOrder?.(next) ?? next;
       });
     },
-    [runtimeEnabled, runtime?.pinSidebarItem, pinnedProjects, storage, options.onChanged],
+    [
+      runtimeEnabled,
+      runtime?.pinSidebarItem,
+      pinnedProjects,
+      pinnedOrder,
+      storage,
+      options.onChanged,
+    ],
   );
   const toggleAgentPin = useCallback(
     (agentId: string, agent?: WebuiRailPinnedAgent) => {
       if (!runtimeEnabled || !runtime?.pinSidebarItem) return;
       const pinned = !Boolean(pinnedAgents[agentId]);
+      const previousAgents = pinnedAgents;
+      const previousOrder = pinnedOrder;
       setPinnedAgents((current) => {
         const next = { ...current };
         if (pinned) next[agentId] = agent ?? { id: agentId, name: agentId };
@@ -336,12 +350,16 @@ export function useSessionRailPins(
         .then(() => {
           options.onChanged?.();
         })
-        .catch(() => undefined);
+        .catch(() => {
+          setPinnedAgents(previousAgents);
+          setPinnedOrder(previousOrder);
+        });
     },
     [
       runtimeEnabled,
       runtime?.pinSidebarItem,
       pinnedAgents,
+      pinnedOrder,
       options.onChanged,
     ],
   );

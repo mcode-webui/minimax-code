@@ -67,6 +67,7 @@ export const AGENT_BUILTIN_SKILL_IDS = [
   'pptx',
   'skill-creator',
   'skill-refiner',
+  'space',
   'visual-page',
   'x-link-reader',
   'xlsx',

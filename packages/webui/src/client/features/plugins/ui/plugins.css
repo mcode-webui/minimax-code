@@ -508,6 +508,27 @@
   .webui-agent-list-item {
     align-items: center;
     min-height: 44px;
+    padding-right: 64px;
+  }
+  .webui-agent-list-row {
+    position: relative;
+  }
+  .webui-agent-row-actions {
+    position: absolute;
+    top: 50%;
+    right: 2px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing_2);
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .webui-agent-list-row:hover .webui-agent-row-actions,
+  .webui-agent-list-row:has(:focus-visible) .webui-agent-row-actions {
+    opacity: 1;
+    pointer-events: auto;
   }
   .webui-agent-list-item > .webui-agent-avatar {
     width: 32px;

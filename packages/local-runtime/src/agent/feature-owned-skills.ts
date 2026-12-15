@@ -137,6 +137,9 @@ function isStandaloneSkillUsable(
       return isAgentBuiltinToolEnabled(capabilities, 'bash');
     case 'skill-refiner':
       return hasTools(capabilities, ['read', 'edit']);
+    // The space_* tools are on demand and always registered; the Skill needs no built-in tool.
+    case 'space':
+      return true;
     case 'visual-page':
       return isAgentBuiltinToolEnabled(capabilities, 'write');
     case 'x-link-reader':

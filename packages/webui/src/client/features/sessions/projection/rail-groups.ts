@@ -19,6 +19,26 @@ import type {
 
 export const PROJECT_SESSION_BATCH_SIZE = 6;
 export const PROJECT_GROUP_BATCH_SIZE = 6;
+/** The runtime project key of chats that are in no workspace project. */
+export const WEBUI_DEFAULT_PROJECT_KEY = "default";
+
+/**
+ * The rail group key for one runtime session or project record.
+ *
+ * The runtime's default project has no workspace directory and its pin ref is
+ * the literal key `default`; using a client-only sentinel here made a pinned
+ * default project visible in `getSidebarState` but unmatched on the rail.
+ */
+export function webuiRailProjectKey(input: {
+  readonly isDefaultWorkspace?: boolean;
+  readonly workspaceDir?: string | null;
+}): string {
+  const workspaceDir = input.workspaceDir?.trim();
+  if (input.isDefaultWorkspace === true || !workspaceDir) {
+    return WEBUI_DEFAULT_PROJECT_KEY;
+  }
+  return workspaceDir;
+}
 
 export interface WebuiProjectGroup {
   readonly key: string;
@@ -44,7 +64,12 @@ export function groupWebuiSessionsByWorkspace(
   const groups = new Map<string, WebuiProjectGroup>();
   for (const session of ordered) {
     const workspaceDir = session.workspaceDir?.trim() || undefined;
-    const key = workspaceDir ?? "__webui_unassigned_project__";
+    const key = webuiRailProjectKey({
+      ...(session.isDefaultWorkspace !== undefined
+        ? { isDefaultWorkspace: session.isDefaultWorkspace }
+        : {}),
+      ...(workspaceDir ? { workspaceDir } : {}),
+    });
     const current = groups.get(key);
     if (current) {
       groups.set(key, {
@@ -55,8 +80,12 @@ export function groupWebuiSessionsByWorkspace(
     }
     groups.set(key, {
       key,
-      name: workspaceProjectName(workspaceDir),
-      ...(workspaceDir ? { workspaceDir } : {}),
+      name: workspaceProjectName(
+        key === WEBUI_DEFAULT_PROJECT_KEY ? undefined : workspaceDir,
+      ),
+      ...(key === WEBUI_DEFAULT_PROJECT_KEY || !workspaceDir
+        ? {}
+        : { workspaceDir }),
       latestSessionId: session.sessionId,
       sessionIds: [session.sessionId],
       updatedAt: session.updatedAt,
@@ -678,6 +707,7 @@ export function planWebuiRailItemDrop(input: {
   if (item.kind === "agent") return undefined;
   const currentIds = section.sessions.map((session) => session.sessionId);
   if (item.kind === "project") {
+    if (item.id === WEBUI_DEFAULT_PROJECT_KEY) return undefined;
     if (item.sectionId === target.sectionId && !item.pinned) return undefined;
     return {
       action: "move",

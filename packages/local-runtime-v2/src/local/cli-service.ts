@@ -359,6 +359,23 @@ export class CliService {
     }
     const pin = this.options.pinService;
     if (!pin) throw new Error("project pinning is unavailable on this host");
+    if (input.id === "default") {
+      const before = sections?.sectionOfTarget({ projectKey: "default" });
+      await pin.pinProject({ projectKey: "default" }, input.pinned);
+      await sections?.commitPin({
+        item_type: "project",
+        id: "default",
+        pinned: input.pinned,
+        section_before: before ?? null,
+      });
+      this.publishSidebar(["pins", "projects", "sections"]);
+      return {
+        success: true as const,
+        item_type: "project" as const,
+        id: input.id,
+        pinned: input.pinned,
+      };
+    }
     const workspaceDir = input.id.startsWith("workspace:")
       ? input.id.slice("workspace:".length)
       : input.id;

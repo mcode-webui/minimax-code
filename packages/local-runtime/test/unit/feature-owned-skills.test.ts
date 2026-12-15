@@ -31,6 +31,7 @@ describe('feature-owned builtin skills', () => {
         'mavis',
         'create-agent',
         'skill-management',
+        'space',
         'windows-tool-bootstrap',
         'minimax-code-product',
       ]),
@@ -115,6 +116,9 @@ describe('feature-owned builtin skills', () => {
       'sidebar-view',
       'panel-manage',
       'app-manage',
+      'space',
+      'im-routing',
+      'minimax-code-product',
     ]) {
       expect(listed.has(name)).toBe(true);
       const skill = await readLocalBuiltinSkill(name);

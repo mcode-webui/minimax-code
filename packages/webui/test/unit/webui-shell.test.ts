@@ -873,7 +873,7 @@ describe("WebUI shell", () => {
         updatedAt: 30,
       },
       {
-        key: "__webui_unassigned_project__",
+        key: "default",
         name: "未选项目",
         latestSessionId: "unassigned-session",
         sessionIds: ["unassigned-session"],

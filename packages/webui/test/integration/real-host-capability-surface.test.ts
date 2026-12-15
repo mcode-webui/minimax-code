@@ -311,6 +311,7 @@ describe("the real host, the capability surface a turn offers", () => {
       // The three capabilities that went missing before, named one by one so
       // the failure says which one went.
       expect(skills).toContain("mcode-tools-master");
+      expect(skills).toContain("space");
       expect(tools).toContain("web_search");
       expect(tools).toContain(MCP_TOOL_NAME);
 
@@ -371,6 +372,16 @@ describe("the real host, the capability surface a turn offers", () => {
           "session_open",
           "session_fork",
           "session_wait",
+          "space_list",
+          "space_stat",
+          "space_search",
+          "space_upload",
+          "space_mkdir",
+          "space_move",
+          "space_rename",
+          "space_delete",
+          "space_favorite",
+          "space_quota",
         ]),
       );
 

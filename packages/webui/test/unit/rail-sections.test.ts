@@ -14,6 +14,9 @@ import {
   planWebuiRailPinnedOrderMove,
   planWebuiRailSessionStep,
   mergeWebuiRailPinnedOrder,
+  groupWebuiSessionsByWorkspace,
+  webuiRailProjectKey,
+  WEBUI_DEFAULT_PROJECT_KEY,
   webuiBlockMoveAvailability,
   webuiPinnedMoveAvailability,
   webuiSessionStepAvailability,
@@ -42,6 +45,89 @@ function session(
 
 const WORKSPACE = "/w/one";
 const OTHER = "/w/two";
+
+describe("default project mapping", () => {
+  it("maps the runtime default project and default-workspace sessions to the default key", () => {
+    expect(
+      webuiRailProjectKey({ isDefaultWorkspace: true, workspaceDir: "/w/one" }),
+    ).toBe(WEBUI_DEFAULT_PROJECT_KEY);
+    expect(webuiRailProjectKey({ workspaceDir: null })).toBe(
+      WEBUI_DEFAULT_PROJECT_KEY,
+    );
+    expect(webuiRailProjectKey({ workspaceDir: " /w/one " })).toBe("/w/one");
+
+    const groups = groupWebuiSessionsByWorkspace([
+      session("default-session", {
+        sessionId: "default-session",
+        isDefaultWorkspace: true,
+        workspaceDir: "/ignored/default/path",
+        updatedAt: 20,
+      }),
+      session("workspace-session", {
+        sessionId: "workspace-session",
+        workspaceDir: "/w/one",
+        updatedAt: 10,
+      }),
+    ]);
+    expect(groups).toEqual([
+      {
+        key: "default",
+        name: "未选项目",
+        latestSessionId: "default-session",
+        sessionIds: ["default-session"],
+        updatedAt: 20,
+      },
+      {
+        key: "/w/one",
+        name: "one",
+        workspaceDir: "/w/one",
+        latestSessionId: "workspace-session",
+        sessionIds: ["workspace-session"],
+        updatedAt: 10,
+      },
+    ]);
+  });
+
+  it("keeps the default project out of sections while allowing it in the pinned area", () => {
+    expect(
+      planWebuiRailItemDrop({
+        sections: [
+          {
+            sectionId: "sec_a",
+            name: "工作",
+            collapsed: false,
+            projects: [],
+            sessions: [],
+          },
+        ],
+        pinnedOrder: [],
+        item: {
+          kind: "project",
+          id: WEBUI_DEFAULT_PROJECT_KEY,
+          pinned: false,
+        },
+        target: { kind: "section", sectionId: "sec_a", index: 0 },
+      }),
+    ).toBeUndefined();
+    expect(
+      planWebuiRailItemDrop({
+        sections: [],
+        pinnedOrder: [],
+        item: {
+          kind: "project",
+          id: WEBUI_DEFAULT_PROJECT_KEY,
+          pinned: false,
+        },
+        target: { kind: "pinned" },
+      }),
+    ).toEqual({
+      action: "pin",
+      itemType: "project",
+      id: WEBUI_DEFAULT_PROJECT_KEY,
+      pinned: true,
+    });
+  });
+});
 
 function project(workspaceDir: string, projectId: number): WebuiProjectGroup {
   return {

@@ -131,6 +131,49 @@ describe("runtime sidebar state over the real host", () => {
     };
     expect(afterUnpin.pins).toEqual([]);
 
+    const defaultSession = (await call("createSession", {
+      name: "main",
+    })) as { sessionId?: string; session?: { sessionId?: string } };
+    expect(defaultSession.session?.sessionId).toBeTruthy();
+    const defaultProjects = (await call("listVisibleProjects", {
+      limit: 100,
+    })) as readonly {
+      projectKind: string;
+      workspaceDir: string | null;
+    }[];
+    expect(
+      defaultProjects.some(
+        (project) => project.projectKind === "default" && project.workspaceDir === null,
+      ),
+    ).toBe(true);
+    await call("pinSidebarItem", {
+      item_type: "project",
+      id: "default",
+      pinned: true,
+    });
+    const defaultPinned = (await call("getSidebarState", undefined)) as {
+      pins: readonly {
+        item_type: string;
+        id: string;
+        workspace_dir?: string;
+        project_key?: string;
+      }[];
+    };
+    expect(defaultPinned.pins).toContainEqual({
+      item_type: "project",
+      id: "default",
+      project_key: "default",
+    });
+    await call("pinSidebarItem", {
+      item_type: "project",
+      id: "default",
+      pinned: false,
+    });
+    const afterDefaultUnpin = (await call("getSidebarState", undefined)) as {
+      pins: readonly { item_type: string; id: string }[];
+    };
+    expect(afterDefaultUnpin.pins).toEqual([]);
+
     const createdSection = (await call("createSidebarSection", {
       name: "工作",
     })) as { section: { section_id: string; name: string }; created: boolean };

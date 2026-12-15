@@ -668,6 +668,7 @@ export function WebuiClientFoundationApp(
     pinnedSessions,
     pinnedProjects,
     pinnedAgents,
+    sidebarRuntimeAvailable,
     projectNames,
     sidebarSections,
     onToggleSectionCollapsed,
@@ -714,6 +715,13 @@ export function WebuiClientFoundationApp(
   });
   const pluginManagementArea = webuiPluginManagementArea(shellSurface);
   const pluginManagementOpen = isPluginManagementSurface(shellSurface);
+  const pinnedAgentNames = useMemo(
+    () =>
+      new Set(
+        Object.values(pinnedAgents).flatMap((agent) => [agent.id, agent.name]),
+      ),
+    [pinnedAgents],
+  );
   /**
    * The scheduled-task panel (ADR 0027). A surface of its own: scheduled tasks are not
    * session-scoped, so the rail is the way in and out, exactly as it is for plugin management.
@@ -1343,7 +1351,13 @@ export function WebuiClientFoundationApp(
                   }}
                 />
               </WebuiZoneBoundary>
-              : pluginManagementArea ? <WebuiZoneBoundary zone="plugins"><PluginCatalogue initialArea={pluginManagementArea} selectedSessionId={selectedSessionId} onChatWithAgent={async (name) => {
+              : pluginManagementArea ? <WebuiZoneBoundary zone="plugins"><PluginCatalogue
+                initialArea={pluginManagementArea}
+                selectedSessionId={selectedSessionId}
+                pinnedAgentNames={pinnedAgentNames}
+                canPinAgents={sidebarRuntimeAvailable}
+                onToggleAgentPin={onToggleAgentPin}
+                onChatWithAgent={async (name) => {
               // Plugin-chat creation is the same completion policy as the composer's
               // and the goal path's: it goes through the task use case, so the
               // admission reservation, the guarded transfer and the catalogue

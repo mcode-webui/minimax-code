@@ -25,6 +25,7 @@ import type {
 import {
   filterWebuiSessionsByQuery,
   sessionLabel,
+  WEBUI_DEFAULT_PROJECT_KEY,
 } from "../features/sessions/projection/rail-groups.js";
 import type {
   WebuiClientSession,
@@ -103,6 +104,8 @@ export interface SessionRailActions {
   readonly pinnedProjects: Record<string, boolean>;
   readonly projectNames: Record<string, string>;
   readonly sidebarSections?: WebuiSidebarSectionsState;
+  /** Whether the runtime sidebar state is available (rather than storage fallback). */
+  readonly sidebarRuntimeAvailable: boolean;
   readonly onToggleSectionCollapsed: (sectionId: string, collapsed: boolean) => void;
   readonly onCreateSection: () => void;
   readonly onRenameSection: (section: WebuiRailSectionGroup) => void;
@@ -217,6 +220,7 @@ export function useSessionRailActions({
     else void refreshRail().catch(fail);
   };
   const handleRenameProject = (project: WebuiProjectGroup) => {
+    if (project.key === WEBUI_DEFAULT_PROJECT_KEY) return;
     if (typeof window === "undefined") return;
     const next = window.prompt("重命名项目", projectNames[project.key] ?? project.name)?.trim();
     if (!next || next === (projectNames[project.key] ?? project.name)) return;
@@ -277,7 +281,14 @@ export function useSessionRailActions({
     project: WebuiProjectGroup,
     sectionId: string | null,
   ) => {
-    if (!sidebarRuntimeAvailable || !sidebarRuntime?.moveSidebarItem || !project.workspaceDir) return;
+    if (
+      !sidebarRuntimeAvailable ||
+      !sidebarRuntime?.moveSidebarItem ||
+      !project.workspaceDir ||
+      project.key === WEBUI_DEFAULT_PROJECT_KEY
+    ) {
+      return;
+    }
     void sidebarRuntime
       .moveSidebarItem({
         item_type: "project",
@@ -288,7 +299,7 @@ export function useSessionRailActions({
       .catch(fail);
   };
   const handleMoveProjectToNewSection = (project: WebuiProjectGroup) => {
-    if (!project.workspaceDir) return;
+    if (!project.workspaceDir || project.key === WEBUI_DEFAULT_PROJECT_KEY) return;
     createSection({ projectKey: project.workspaceDir });
   };
   const handleRailDropPlan = (plan: WebuiRailOrderPlan) => {
@@ -477,6 +488,7 @@ export function useSessionRailActions({
     onSetRailBlockOrder: handleRailBlockOrder,
     pinnedOrder,
     pinnedAgents,
+    sidebarRuntimeAvailable,
     onToggleAgentPin: handleToggleAgentPin,
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,

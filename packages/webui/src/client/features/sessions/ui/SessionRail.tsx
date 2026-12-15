@@ -41,10 +41,12 @@ import { RailRow } from "./RailRow.js";
 import {
   PROJECT_SESSION_BATCH_SIZE,
   PROJECT_GROUP_BATCH_SIZE,
+  WEBUI_DEFAULT_PROJECT_KEY,
   filterWebuiRailPinnedAgentsByQuery,
   filterWebuiSessionsByQuery,
   filterWebuiProjectsByQuery,
   groupWebuiSessionsByWorkspace,
+  webuiRailProjectKey,
   buildWebuiRailSections,
   orderWebuiRailPinnedEntries,
   orderWebuiRailBlockIds,
@@ -258,9 +260,12 @@ function WebuiProjectListView({
       ? (() => {
           const sessionsByWorkspace = new Map<string, WebuiClientSession[]>();
           for (const session of page.sessions) {
-            const key = session.isDefaultWorkspace
-              ? "__webui_unassigned_project__"
-              : session.workspaceDir?.trim() || "__webui_unassigned_project__";
+            const key = webuiRailProjectKey({
+              ...(session.isDefaultWorkspace !== undefined
+                ? { isDefaultWorkspace: session.isDefaultWorkspace }
+                : {}),
+              ...(session.workspaceDir ? { workspaceDir: session.workspaceDir } : {}),
+            });
             const values = sessionsByWorkspace.get(key) ?? [];
             values.push(session);
             sessionsByWorkspace.set(key, values);
@@ -268,16 +273,24 @@ function WebuiProjectListView({
           return projectRecords
             .filter((project) => !project.hidden)
             .map((project) => {
-              const key =
-                project.workspaceDir ?? "__webui_unassigned_project__";
+              const key = webuiRailProjectKey({
+                ...(project.projectKind === "default"
+                  ? { isDefaultWorkspace: true }
+                  : {}),
+                ...(project.workspaceDir ? { workspaceDir: project.workspaceDir } : {}),
+              });
               const sessions = sessionsByWorkspace.get(key) ?? [];
               return {
                 key,
                 name:
                   projectNames?.[key]?.trim() ||
                   project.displayName?.trim() ||
-                  workspaceProjectName(project.workspaceDir ?? undefined),
-                ...(project.workspaceDir
+                  workspaceProjectName(
+                    key === WEBUI_DEFAULT_PROJECT_KEY
+                      ? undefined
+                      : project.workspaceDir ?? undefined,
+                  ),
+                ...(key !== WEBUI_DEFAULT_PROJECT_KEY && project.workspaceDir
                   ? { workspaceDir: project.workspaceDir }
                   : {}),
                 latestSessionId: sessions[0]?.sessionId ?? "",
@@ -800,7 +813,8 @@ function WebuiProjectListView({
     project: WebuiProjectGroup,
   ) => {
     const context = railMenuContext.current;
-    if (!project.workspaceDir) return;
+    const hasWorkspace = Boolean(project.workspaceDir);
+    if (!hasWorkspace && project.key !== WEBUI_DEFAULT_PROJECT_KEY) return;
     const pinned = Boolean(context.pinnedProjects?.[project.key] ?? project.pinned);
     const pinnedStep = pinned
       ? webuiPinnedMoveAvailability(
@@ -816,17 +830,26 @@ function WebuiProjectListView({
         project,
         pinned,
         archived: false,
-        hasWorkspaceDir: true,
-        ...(sectionIdForProject(project)
+        hasWorkspaceDir: hasWorkspace,
+        ...(hasWorkspace && context.onRenameProject
+          ? { onRenameProject: context.onRenameProject }
+          : {}),
+        ...(context.onToggleProjectPin
+          ? { onToggleProjectPin: context.onToggleProjectPin }
+          : {}),
+        ...(hasWorkspace && context.onArchiveProject
+          ? { onArchiveProject: context.onArchiveProject }
+          : {}),
+        ...(hasWorkspace && sectionIdForProject(project)
           ? { currentSectionId: sectionIdForProject(project) }
           : {}),
-        ...(sidebarSections && context.onMoveProjectToSection
+        ...(hasWorkspace && sidebarSections && context.onMoveProjectToSection
           ? { onMoveToSection: (sectionId: string) => context.onMoveProjectToSection?.(project, sectionId) }
           : {}),
-        ...(sidebarSections && context.onMoveProjectToNewSection
+        ...(hasWorkspace && sidebarSections && context.onMoveProjectToNewSection
           ? { onMoveToNewSection: () => context.onMoveProjectToNewSection?.(project) }
           : {}),
-        ...(sidebarSections && context.onMoveProjectToSection
+        ...(hasWorkspace && sidebarSections && context.onMoveProjectToSection
           ? { onMoveOutOfSection: () => context.onMoveProjectToSection?.(project, null) }
           : {}),
         ...(pinned && context.onApplyRailDropPlan
@@ -859,9 +882,6 @@ function WebuiProjectListView({
               },
             }
           : {}),
-        onRenameProject: context.onRenameProject,
-        onToggleProjectPin: context.onToggleProjectPin,
-        onArchiveProject: context.onArchiveProject,
       }),
     );
   }, [sidebarSections, pinnedOrder, visiblePinnedOrder]);

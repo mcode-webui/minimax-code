@@ -624,6 +624,138 @@ test("the agent row menu moves a mixed pinned item across types and persists the
   ]);
 });
 
+test("an unpinned agent pins from the Agents management list and appears in the rail", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setPluginManagementResult("listAgents", {
+      agents: [
+        {
+          name: "worker",
+          displayName: "Worker Agent",
+          description: "Synthetic worker",
+          agentRole: "worker",
+        },
+      ],
+    });
+    window.__fixture.setSidebarState({
+      pins: [],
+      sections: {
+        sections: [],
+        assignments: {},
+        projectAssignments: {},
+        collapsed: {},
+        sessionOrder: {},
+        pinnedFrom: { sessions: {}, projects: {} },
+        blockOrder: ["pinned"],
+        imported: true,
+      },
+    });
+  });
+  await openApp(page, "#session=A");
+  await page.getByRole("button", { name: "插件" }).first().click();
+  await page.getByTestId("plugin-manage-trigger").click();
+  await page.locator(".webui-plugin-category-filter button", { hasText: "Agents" }).click();
+
+  const row = page.locator('[data-webui-agent-row="worker"]');
+  const pin = row.locator('[data-webui-agent-pin="worker"]');
+  await expect(row).toBeVisible();
+  await row.hover();
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+  await expect(pin).toHaveAttribute("aria-label", "置顶");
+  await pin.click();
+
+  await expect.poll(() =>
+    page.evaluate(() =>
+      window.__fixture.requests.find(
+        (request) => request.operation === "pinSidebarItem",
+      )?.body,
+    ),
+  ).toEqual({ item_type: "agent", id: "worker", pinned: true });
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await expect(pin).toHaveAttribute("aria-label", "取消置顶");
+  await expect(page.locator('[data-webui-agent-link="worker"]')).toBeVisible();
+
+  await pin.click();
+  await expect.poll(() =>
+    page.evaluate(() => {
+      const requests = window.__fixture.requests.filter(
+        (request) => request.operation === "pinSidebarItem",
+      );
+      return requests.at(-1)?.body;
+    }),
+  ).toEqual({ item_type: "agent", id: "worker", pinned: false });
+  await expect(page.locator('[data-webui-agent-link="worker"]')).toHaveCount(0);
+});
+
+test("the default project keeps its runtime key and can be pinned and unpinned from the rail", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setProjects([
+      {
+        projectId: 1,
+        projectKind: "workspace",
+        workspaceDir: "/synthetic/workspace",
+        pinned: false,
+        hidden: false,
+        orderIndex: 0,
+        recentAtMs: 1_700_000_000_001,
+        latestActivityAtMs: 1_700_000_000_001,
+        sessionCount: 2,
+      },
+      {
+        projectId: 2,
+        projectKind: "default",
+        workspaceDir: null,
+        pinned: false,
+        hidden: false,
+        orderIndex: 1,
+        recentAtMs: 1_700_000_000_000,
+        latestActivityAtMs: 1_700_000_000_000,
+        sessionCount: 0,
+      },
+    ]);
+    window.__fixture.setSidebarState({
+      pins: [{ item_type: "project", id: "default", project_key: "default" }],
+      sections: {
+        sections: [],
+        assignments: {},
+        projectAssignments: {},
+        collapsed: {},
+        sessionOrder: {},
+        pinnedFrom: { sessions: {}, projects: {} },
+        blockOrder: ["pinned"],
+        imported: true,
+      },
+    });
+  });
+  await openApp(page, "#session=A");
+
+  const row = page.locator('[data-webui-project-link="default"]');
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("未选项目");
+  const pinned = page.locator('[data-webui-pinned-section="true"]');
+  await expect(pinned.locator('[data-webui-project-link="default"]')).toHaveCount(1);
+
+  const projectRow = page.locator('div:has(> [data-webui-project-link="default"])');
+  await projectRow.hover();
+  await projectRow.getByRole("button", { name: "未选项目 项目操作" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "取消置顶项目" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "重命名项目" })).toBeDisabled();
+  await menu.getByRole("menuitem", { name: "取消置顶项目" }).click();
+
+  await expect.poll(() =>
+    page.evaluate(() =>
+      window.__fixture.requests.find(
+        (request) => request.operation === "pinSidebarItem",
+      )?.body,
+    ),
+  ).toEqual({ item_type: "project", id: "default", pinned: false });
+  await expect(
+    page.locator('[data-webui-pinned-section="true"] [data-webui-project-link="default"]'),
+  ).toHaveCount(0);
+  await expect(page.locator('[data-webui-project-link="default"]')).toBeVisible();
+});
+
 test("dragging a pinned agent across mixed rows drops it at the global index", async ({ page }) => {
   await configureFixture(page, () => {
     window.__fixture.setProjects([

@@ -10,8 +10,14 @@ import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
 import { WebuiDropdown } from "../../../ui/Dropdown.js";
 import { WebuiMenuItem } from "../../../ui/menu-item.js";
 import {
+  WebuiIconContextPin,
+  WebuiIconSession,
+} from "../../../shell/icons.js";
+import {
   readWebuiPluginRow as read,
   readWebuiAgentModel,
+  readWebuiAgentPinEntry,
+  type WebuiAgentPinEntry,
   type WebuiPluginRow as Row,
 } from "../contracts/plugin-rows.js";
 import { PluginImportDialog } from "./PluginImportDialog.js";
@@ -90,10 +96,18 @@ export function PluginCatalogue({
   initialArea = "plugins",
   onChatWithAgent,
   selectedSessionId,
+  pinnedAgentNames,
+  canPinAgents = false,
+  onToggleAgentPin,
 }: {
   readonly initialArea?: Area;
   readonly onChatWithAgent?: (name: string) => Promise<void>;
   readonly selectedSessionId?: string;
+  /** Names (id or runtime name) of Agents currently pinned in the sidebar. */
+  readonly pinnedAgentNames?: ReadonlySet<string>;
+  /** Whether the runtime sidebar exposes Agent pinning. */
+  readonly canPinAgents?: boolean;
+  readonly onToggleAgentPin?: (agent: WebuiAgentPinEntry) => void;
 }): ReactElement {
   const [area, setArea] = useState<Area>(initialArea);
   const [view, setView] = useState<"market" | "personal">("market");
@@ -763,26 +777,80 @@ export function PluginCatalogue({
         <div className="webui-agent-editor">
           <div className="webui-agent-list">
             <div className="webui-agent-list-heading">全部 Agent</div>
-            {filtered.map((item) => (
-              <WebuiButton
-                variant="selectable-row"
-                size="row"
-                className="webui-agent-list-item w-full gap-2.5 overflow-hidden"
-                key={nameOf(item)}
-                aria-pressed={activeAgent !== undefined && nameOf(activeAgent) === nameOf(item)}
-                onClick={() => {
-                  attachItemDialog();
-                  setEditing(item);
-                  setSelectedAgent(item);
-                  setDialog("agent");
-                }}
-              >
-                <WebuiAgentAvatar agent={item} size="small" />
-                <span>
-                  {read(item, "displayName", "display_name") || nameOf(item)}
-                </span>
-              </WebuiButton>
-            ))}
+            {filtered.map((item) => {
+              const name = nameOf(item);
+              const displayName =
+                read(item, "displayName", "display_name") || name;
+              const pinEntry = readWebuiAgentPinEntry(item);
+              const pinned = Boolean(
+                pinnedAgentNames?.has(name) ||
+                  (pinEntry && pinnedAgentNames?.has(pinEntry.id)),
+              );
+              return (
+                <div
+                  className="webui-agent-list-row group relative"
+                  key={name}
+                  data-webui-agent-row={name}
+                >
+                  <WebuiButton
+                    variant="selectable-row"
+                    size="row"
+                    className="webui-agent-list-item w-full gap-2.5 overflow-hidden"
+                    aria-pressed={
+                      activeAgent !== undefined &&
+                      nameOf(activeAgent) === name
+                    }
+                    onClick={() => {
+                      attachItemDialog();
+                      setEditing(item);
+                      setSelectedAgent(item);
+                      setDialog("agent");
+                    }}
+                  >
+                    <WebuiAgentAvatar agent={item} size="small" />
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {displayName}
+                    </span>
+                  </WebuiButton>
+                  {onChatWithAgent ||
+                  (canPinAgents && onToggleAgentPin && pinEntry) ? (
+                    <div className="webui-agent-row-actions">
+                      {onChatWithAgent ? (
+                        <WebuiIconButton
+                          tone="bare"
+                          size="micro"
+                          label="对话"
+                          title="对话"
+                          data-webui-agent-chat={name}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void chatWithAgent(item);
+                          }}
+                        >
+                          <WebuiIconSession />
+                        </WebuiIconButton>
+                      ) : null}
+                      {canPinAgents && onToggleAgentPin && pinEntry ? (
+                        <WebuiIconButton
+                          tone="bare"
+                          size="micro"
+                          label={pinned ? "取消置顶" : "置顶"}
+                          title={pinned ? "取消置顶" : "置顶"}
+                          aria-pressed={pinned}
+                          data-webui-agent-pin={name}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onToggleAgentPin(pinEntry);
+                          }}
+                        >
+                          <WebuiIconContextPin pinned={pinned} />
+                        </WebuiIconButton>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
             <WebuiButton
               variant="quiet-secondary"
               size="row"

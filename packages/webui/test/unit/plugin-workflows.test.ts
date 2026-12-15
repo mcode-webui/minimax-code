@@ -15,6 +15,31 @@ import {
   initialWebuiPluginSelection,
 } from "../../src/client/features/plugins/application/plugin-workflows.js";
 import type { WebuiPluginIntent } from "../../src/client/features/plugins/contracts/plugin-actions.js";
+import { readWebuiAgentPinEntry } from "../../src/client/features/plugins/contracts/plugin-rows.js";
+
+describe("agent pin entry projection", () => {
+  it("reads the agent identity and display fields from a catalogue row", () => {
+    expect(
+      readWebuiAgentPinEntry({
+        name: "worker",
+        displayName: "Worker",
+        agentRole: "worker",
+        rootSessionId: "root-1",
+        defaultWorkspaceDir: "/w/one",
+        avatar: "data:image/png;base64,AAAA",
+      }),
+    ).toEqual({
+      id: "worker",
+      name: "worker",
+      displayName: "Worker",
+      agentRole: "worker",
+      rootSessionId: "root-1",
+      defaultWorkspaceDir: "/w/one",
+      avatar: "data:image/png;base64,AAAA",
+    });
+    expect(readWebuiAgentPinEntry({ displayName: "Only Display" })).toBeUndefined();
+  });
+});
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 

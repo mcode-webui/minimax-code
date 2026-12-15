@@ -5254,6 +5254,7 @@
     "packages/webui/docs/releasing.md",
     "packages/webui/docs/runtime/boot.md",
     "packages/webui/docs/runtime/harness-boundary.md",
+    "packages/webui/docs/runtime/miniapp-host-permission-environment-2026-12-15-addendum-1.md",
     "packages/webui/docs/runtime/miniapp-host-permission-environment-2026-12-15.md",
     "packages/webui/docs/runtime/owner-identity.md",
     "packages/webui/docs/runtime/remote-control.md",

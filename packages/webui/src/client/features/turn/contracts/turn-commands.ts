@@ -40,6 +40,7 @@ export interface WebuiTurnSendIntent {
    * forgot it leaked staged files into a submission that had already happened.
    */
   readonly createSessionWorkspaceDir?: string;
+  readonly homeAgentName?: string;
   readonly teamModeOff?: boolean;
   /** Apply home-only composer choices to a new session before dispatch. */
   readonly prepareCreatedSession?: (sessionId: string) => Promise<void>;

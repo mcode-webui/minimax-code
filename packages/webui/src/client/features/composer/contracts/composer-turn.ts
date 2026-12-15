@@ -33,6 +33,7 @@ export interface WebuiComposerSubmitArgs {
    * means the host cannot create, which the submission reports as `unsupported`.
    */
   readonly submitTask?: WebuiTaskSessionSubmitter;
+  readonly homeAgentName?: string;
   readonly createSessionWorkspaceDir?: string;
   readonly teamModeOff?: boolean;
 }

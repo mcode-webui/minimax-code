@@ -40,6 +40,14 @@ describe("sidebar operation descriptors", () => {
       }),
       { ok: true, body: { item_type: "session", id: "s1", pinned: true } },
     );
+    assert.deepEqual(
+      pinSidebarItemOperation.validate({
+        item_type: "agent",
+        id: " worker ",
+        pinned: true,
+      }),
+      { ok: true, body: { item_type: "agent", id: "worker", pinned: true } },
+    );
     assert.equal(
       pinSidebarItemOperation.validate({ item_type: "client", id: "s1", pinned: true }).ok,
       false,
@@ -184,11 +192,11 @@ describe("sidebar operation descriptors", () => {
         },
       },
     );
-    assert.equal(
+    assert.deepEqual(
       setSidebarPinnedOrderOperation.validate({
         items: [{ item_type: "agent", id: "a" }],
-      }).ok,
-      false,
+      }),
+      { ok: true, body: { items: [{ item_type: "agent", id: "a" }] } },
     );
   });
 });
@@ -438,5 +446,114 @@ describe("CliService.setSidebarPinnedOrder", () => {
       { itemType: 3, id: "workspace:/w/two" },
       { itemType: 1, id: "s1" },
     ]);
+  });
+
+  it("accepts a full mixed roster containing agent pins without remapping slots", async () => {
+    const { cli, putOrder } = makeService();
+    const result = await cli.setSidebarPinnedOrder({
+      items: [
+        { item_type: "agent", id: "agent-a" },
+        { item_type: "session", id: "s2" },
+        { item_type: "project", id: "/w/one" },
+        { item_type: "session", id: "s1" },
+      ],
+    });
+    expect(putOrder).toHaveBeenCalledWith([
+      { itemType: 2, id: "agent-a" },
+      { itemType: 1, id: "s2" },
+      { itemType: 3, id: "workspace:/w/one" },
+      { itemType: 1, id: "s1" },
+    ]);
+    expect(result.items).toEqual([
+      { item_type: "agent", id: "agent-a" },
+      { item_type: "session", id: "s2" },
+      {
+        item_type: "project",
+        id: "/w/one",
+        project_key: "workspace:/w/one",
+      },
+      { item_type: "session", id: "s1" },
+    ]);
+  });
+});
+
+describe("CliService agent pins and sidebar state", () => {
+  it("pins and unpins an agent through the runtime pin service", async () => {
+    const pinAgent = vi.fn(async () => ({}));
+    const publish = vi.fn();
+    const cli = new CliService({
+      pinService: { pinAgent },
+      publishGlobalEvent: publish,
+    } as never);
+    await expect(
+      cli.pinSidebarItem({ item_type: "agent", id: "worker", pinned: true }),
+    ).resolves.toEqual({
+      success: true,
+      item_type: "agent",
+      id: "worker",
+      pinned: true,
+    });
+    expect(pinAgent).toHaveBeenCalledWith("worker", true);
+    expect(publish).toHaveBeenCalledWith({
+      type: "sidebar.changed",
+      payload: { scope: "pins" },
+    });
+    await cli.pinSidebarItem({ item_type: "agent", id: "worker", pinned: false });
+    expect(pinAgent).toHaveBeenCalledWith("worker", false);
+  });
+
+  it("returns hydrated agent data in getSidebarState pins", async () => {
+    const cli = new CliService({
+      applications: {
+        session: {
+          pin: {
+            getOrder: vi.fn(async () => ({
+              items: [
+                {
+                  itemType: 2,
+                  id: "agent:worker",
+                  agent: {
+                    name: "agent:worker",
+                    displayName: "Worker",
+                    rootSessionId: "root-1",
+                    defaultWorkspaceDir: "/w/one",
+                    agentRole: "worker",
+                    avatar: "https://example.invalid/worker.png",
+                  },
+                },
+              ],
+            })),
+          },
+        },
+      },
+      sidebarSections: {
+        read: () => ({
+          sections: [],
+          assignments: {},
+          projectAssignments: {},
+          collapsed: {},
+          sessionOrder: {},
+          pinnedFrom: { sessions: {}, projects: {} },
+          blockOrder: [],
+        }),
+        isImported: () => false,
+      },
+    } as never);
+    await expect(cli.getSidebarState()).resolves.toMatchObject({
+      pins: [
+        {
+          item_type: "agent",
+          id: "agent:worker",
+          agent: {
+            name: "agent:worker",
+            displayName: "Worker",
+            rootSessionId: "root-1",
+            defaultWorkspaceDir: "/w/one",
+            agentRole: "worker",
+            avatar: "https://example.invalid/worker.png",
+          },
+        },
+      ],
+    });
   });
 });

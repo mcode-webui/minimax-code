@@ -279,6 +279,79 @@ describe("runtime sidebar state over the real host", () => {
       `session:${sessionId}`,
     ]);
 
+    const listedAgents = (await call("pluginManagement", {
+      action: "listAgents",
+      input: { limit: 10, include: "identity" },
+    })) as {
+      agents?: readonly {
+        name?: string;
+        displayName?: string;
+      }[];
+    };
+    const agent = listedAgents.agents?.find((entry) => entry.name);
+    const agentName = agent?.name;
+    expect(typeof agentName).toBe("string");
+    if (!agentName) throw new Error("a real agent was not listed");
+    await call("pinSidebarItem", {
+      item_type: "agent",
+      id: agentName,
+      pinned: true,
+    });
+    const withAgent = (await call("getSidebarState", undefined)) as {
+      pins: readonly {
+        item_type: string;
+        id: string;
+        agent?: { name?: string; displayName?: string };
+      }[];
+    };
+    const agentPin = withAgent.pins.find((pin) => pin.item_type === "agent");
+    expect(agentPin).toMatchObject({
+      item_type: "agent",
+      id: agentName,
+      agent: {
+        name: agentName,
+        ...(agent?.displayName ? { displayName: agent.displayName } : {}),
+      },
+    });
+    const mixedOrder = (await call("setSidebarPinnedOrder", {
+      items: [
+        { item_type: "agent", id: agentName },
+        { item_type: "session", id: sessionId },
+        { item_type: "project", id: workspaceDir },
+        { item_type: "session", id: sessionId2 },
+      ],
+    })) as {
+      items: readonly {
+        item_type: string;
+        id: string;
+        project_key?: string;
+      }[];
+    };
+    expect(mixedOrder.items.map((item) => `${item.item_type}:${item.id}`)).toEqual([
+      `agent:${agentName}`,
+      `session:${sessionId}`,
+      `project:${workspaceDir}`,
+      `session:${sessionId2}`,
+    ]);
+    const afterMixedOrder = (await call("getSidebarState", undefined)) as {
+      pins: readonly { item_type: string; id: string }[];
+    };
+    expect(afterMixedOrder.pins.map((item) => `${item.item_type}:${item.id}`)).toEqual([
+      `agent:${agentName}`,
+      `session:${sessionId}`,
+      `project:${workspaceDir}`,
+      `session:${sessionId2}`,
+    ]);
+    await call("pinSidebarItem", {
+      item_type: "agent",
+      id: agentName,
+      pinned: false,
+    });
+    const afterAgentUnpin = (await call("getSidebarState", undefined)) as {
+      pins: readonly { item_type: string; id: string }[];
+    };
+    expect(afterAgentUnpin.pins.some((pin) => pin.item_type === "agent")).toBe(false);
+
     const opened = await call("openExternal", {
       workspaceDir,
       path: "hello.txt",

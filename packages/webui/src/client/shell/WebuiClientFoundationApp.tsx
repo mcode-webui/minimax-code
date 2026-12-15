@@ -568,12 +568,14 @@ export function WebuiClientFoundationApp(
   const selectedSession = selectedSessionId ? catalog.entities.get(selectedSessionId) : undefined;
   const {
     newTaskWorkspaceDir,
+    newTaskAgentName,
     workspaceMenuOpen,
     setWorkspaceMenuOpen,
     recentWorkspaceDirs,
     handleWorkspaceChange,
     handleSessionCreatedViewEffect,
     startNewTask,
+    startAgentTask,
   } = useNewTaskWorkspace({
     // The workspace policy is the application's use case now: the shell still
     // owns the picker, the recent list and the navigation effects, and it asks
@@ -665,6 +667,7 @@ export function WebuiClientFoundationApp(
     railTreePage,
     pinnedSessions,
     pinnedProjects,
+    pinnedAgents,
     projectNames,
     sidebarSections,
     onToggleSectionCollapsed,
@@ -678,6 +681,7 @@ export function WebuiClientFoundationApp(
     onApplyRailDropPlan,
     onSetRailBlockOrder,
     pinnedOrder,
+    onToggleAgentPin,
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,
     onArchiveProject: handleArchiveProject,
@@ -1258,6 +1262,8 @@ export function WebuiClientFoundationApp(
                 loading, onLoadMore: loadMore, selectedSessionId, activity: sessionActivity,
                 now: activityNow, onCreateTaskInProject: createTaskInProject,
                 error: pageError, pinnedSessions, pinnedProjects, projectNames,
+                pinnedAgents,
+                activeAgentName: homeMode ? newTaskAgentName : undefined,
                 ...(sidebarSections ? { sidebarSections } : {}),
                 onToggleSectionCollapsed,
                 onCreateSection,
@@ -1270,6 +1276,8 @@ export function WebuiClientFoundationApp(
                 onApplyRailDropPlan,
                 onSetRailBlockOrder,
                 pinnedOrder,
+                onOpenAgent: (agent) => startAgentTask(agent.name),
+                onToggleAgentPin,
                 onRenameProject: handleRenameProject, onToggleProjectPin: handleToggleProjectPin,
                 onArchiveProject: handleArchiveProject, onRenameSession: handleRenameSession,
                 onToggleSessionPin: handleToggleSessionPin,
@@ -1421,6 +1429,7 @@ export function WebuiClientFoundationApp(
                   sessionLayout={!homeMode}
                   usageQuota={usageQuota}
                   agentName={selectedAgentName}
+                  homeAgentName={homeMode ? newTaskAgentName : undefined}
                   createSessionWorkspaceDir={newTaskWorkspaceDir}
                   onWorkspaceChange={handleWorkspaceChange}
                   workspaceMenuOpen={workspaceMenuOpen}

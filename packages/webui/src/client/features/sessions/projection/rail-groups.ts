@@ -12,7 +12,10 @@
 
 import type { WebuiClientSession } from "../contracts/session-view.js";
 import { workspaceProjectName } from "../../workspace/projection/workspace-name.public.js";
-import type { WebuiSidebarSectionsState } from "../../../../shared/contracts/session.js";
+import type {
+  WebuiSidebarPinAgent,
+  WebuiSidebarSectionsState,
+} from "../../../../shared/contracts/session.js";
 
 export const PROJECT_SESSION_BATCH_SIZE = 6;
 export const PROJECT_GROUP_BATCH_SIZE = 6;
@@ -231,15 +234,22 @@ export function webuiBlockMoveAvailability(input: {
   };
 }
 
+export type WebuiRailPinnedItemType = "session" | "project" | "agent";
+
+/** One hydrated Agent shown in the pinned region. */
+export type WebuiRailPinnedAgent = WebuiSidebarPinAgent & {
+  readonly id: string;
+};
+
 export interface WebuiRailDragItem {
-  readonly kind: "session" | "project";
+  readonly kind: WebuiRailPinnedItemType;
   readonly id: string;
   readonly sectionId?: string;
   readonly pinned: boolean;
 }
 
 export interface WebuiRailPinnedOrderRef {
-  readonly item_type: "session" | "project";
+  readonly item_type: WebuiRailPinnedItemType;
   readonly id: string;
   readonly project_key?: string;
 }
@@ -254,13 +264,13 @@ export type WebuiRailDropTarget =
 export type WebuiRailOrderPlan =
   | {
       readonly action: "pin";
-      readonly itemType: "session" | "project";
+      readonly itemType: WebuiRailPinnedItemType;
       readonly id: string;
       readonly pinned: boolean;
     }
   | {
       readonly action: "move";
-      readonly itemType: "session" | "project";
+      readonly itemType: WebuiRailPinnedItemType;
       readonly id: string;
       readonly sectionId: string | null;
       readonly position?: number;
@@ -276,30 +286,53 @@ export type WebuiRailOrderPlan =
       readonly items: WebuiRailPinnedOrder;
     };
 
+function normalizedAgentKey(id: string): string {
+  const trimmed = id.trim();
+  return trimmed.startsWith("agent:") ? trimmed.slice("agent:".length) : trimmed;
+}
+
+function projectKeyCandidates(id: string, projectKey?: string): string[] {
+  const candidates = new Set<string>();
+  for (const raw of [id, ...(projectKey ? [projectKey] : [])]) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    candidates.add(normalizedWorkspaceKey(trimmed));
+    if (trimmed.startsWith("workspace:")) {
+      candidates.add(
+        normalizedWorkspaceKey(trimmed.slice("workspace:".length)),
+      );
+    }
+  }
+  return [...candidates];
+}
+
 function samePinnedItem(
   ref: WebuiRailPinnedOrderRef,
-  itemType: "session" | "project",
+  itemType: WebuiRailPinnedItemType,
   id: string,
+  projectKey?: string,
 ): boolean {
   if (ref.item_type !== itemType) return false;
   if (itemType === "session") return ref.id === id;
-  const expected = normalizedWorkspaceKey(id.startsWith("workspace:") ? id.slice("workspace:".length) : id);
-  const refKey = ref.project_key?.startsWith("workspace:")
-    ? ref.project_key.slice("workspace:".length)
-    : undefined;
-  return (
-    normalizedWorkspaceKey(ref.id) === expected ||
-    (refKey !== undefined && normalizedWorkspaceKey(refKey) === expected)
+  if (itemType === "agent") {
+    return normalizedAgentKey(ref.id) === normalizedAgentKey(id);
+  }
+  const expected = new Set(projectKeyCandidates(id, projectKey));
+  return projectKeyCandidates(ref.id, ref.project_key).some((candidate) =>
+    expected.has(candidate),
   );
 }
 
 export function webuiPinnedMoveAvailability(
   order: WebuiRailPinnedOrder,
-  itemType: "session" | "project",
+  itemType: WebuiRailPinnedItemType,
   id: string,
+  visible?: WebuiRailPinnedOrder,
 ): { readonly canMoveUp: boolean; readonly canMoveDown: boolean } {
-  const items = order.filter((entry) => entry.item_type === itemType);
-  const index = items.findIndex((entry) => samePinnedItem(entry, itemType, id));
+  const items = visible ?? order;
+  const index = items.findIndex((entry) =>
+    samePinnedItem(entry, itemType, id),
+  );
   return {
     canMoveUp: index > 0,
     canMoveDown: index >= 0 && index < items.length - 1,
@@ -307,45 +340,84 @@ export function webuiPinnedMoveAvailability(
 }
 
 /**
- * Plan a move of one pinned item within its own pinned list (sessions and
- * projects keep their relative slots; other pins such as agents are untouched).
- * `targetIndex` is the insertion index measured in the whole pinned list of
- * that type before the active row is removed.
+ * Plan a global move of one pinned item across the mixed session/project/agent
+ * roster. `targetIndex` is an insertion index in the visible mixed list before
+ * the active row is removed (the drag/drop contract); `visible` may narrow the
+ * roster to rendered rows while `order` keeps hidden refs in their slots.
  */
 export function planWebuiRailPinnedOrderMove(input: {
   readonly order: WebuiRailPinnedOrder;
-  readonly itemType: "session" | "project";
+  readonly visible?: WebuiRailPinnedOrder;
+  readonly itemType: WebuiRailPinnedItemType;
   readonly id: string;
   readonly targetIndex?: number;
   readonly direction?: -1 | 1;
 }): WebuiRailPinnedOrder | undefined {
   const { order, itemType, id } = input;
-  const positions: number[] = [];
-  for (const [index, entry] of order.entries()) {
-    if (entry.item_type === itemType) positions.push(index);
-  }
-  const items = positions.map((position) => order[position]!);
-  const activeIndex = items.findIndex((entry) => samePinnedItem(entry, itemType, id));
-  if (activeIndex < 0) return undefined;
-  const rest = items.filter((_, index) => index !== activeIndex);
-  let at: number;
+  const visible = input.visible ?? order;
+  const activeVisibleIndex = visible.findIndex((entry) =>
+    samePinnedItem(entry, itemType, id),
+  );
+  if (activeVisibleIndex < 0) return undefined;
+  const activeOrderIndex = order.findIndex((entry) =>
+    samePinnedItem(entry, itemType, id),
+  );
+  if (activeOrderIndex < 0) return undefined;
+  const restVisible = visible.filter(
+    (_, index) => index !== activeVisibleIndex,
+  );
+  if (restVisible.length === 0) return undefined;
+  let desiredRestIndex: number;
   if (input.direction !== undefined) {
-    const nextIndex = activeIndex + input.direction;
-    if (nextIndex < 0 || nextIndex >= items.length) return undefined;
-    at = nextIndex;
+    const nextVisibleIndex = activeVisibleIndex + input.direction;
+    if (nextVisibleIndex < 0 || nextVisibleIndex >= visible.length) {
+      return undefined;
+    }
+    desiredRestIndex = activeVisibleIndex + input.direction;
   } else if (input.targetIndex !== undefined) {
-    const requested = Number.isFinite(input.targetIndex) ? Math.trunc(input.targetIndex) : rest.length;
-    at = activeIndex < requested ? requested - 1 : requested;
+    const requested = Number.isFinite(input.targetIndex)
+      ? Math.max(
+          0,
+          Math.min(Math.trunc(input.targetIndex), visible.length),
+        )
+      : visible.length;
+    desiredRestIndex =
+      activeVisibleIndex < requested ? requested - 1 : requested;
   } else {
     return undefined;
   }
-  const bounded = Math.max(0, Math.min(at, rest.length));
-  const active = items[activeIndex]!;
-  const next = [...rest.slice(0, bounded), active, ...rest.slice(bounded)];
-  if (next.every((entry, index) => entry === items[index])) return undefined;
-  const result = [...order];
-  for (const [slot, position] of positions.entries()) {
-    result[position] = next[slot]!;
+  if (desiredRestIndex < 0 || desiredRestIndex > restVisible.length) {
+    return undefined;
+  }
+  const active = order[activeOrderIndex]!;
+  const orderRest = order.filter((_, index) => index !== activeOrderIndex);
+  const findInRest = (reference: WebuiRailPinnedOrderRef): number =>
+    orderRest.findIndex((entry) =>
+      samePinnedItem(
+        entry,
+        reference.item_type,
+        reference.id,
+        reference.project_key,
+      ),
+    );
+  let insertAt: number;
+  if (desiredRestIndex < restVisible.length) {
+    const neighbor = restVisible[desiredRestIndex]!;
+    const neighborIndex = findInRest(neighbor);
+    if (neighborIndex < 0) return undefined;
+    insertAt = neighborIndex;
+  } else {
+    const lastVisible = restVisible[restVisible.length - 1]!;
+    const lastIndex = findInRest(lastVisible);
+    if (lastIndex < 0) return undefined;
+    insertAt = lastIndex + 1;
+  }
+  const result = [...orderRest.slice(0, insertAt), active, ...orderRest.slice(insertAt)];
+  if (
+    result.length === order.length &&
+    result.every((entry, index) => entry === order[index])
+  ) {
+    return undefined;
   }
   return result;
 }
@@ -359,7 +431,12 @@ export function mergeWebuiRailPinnedOrder(
   const merged: WebuiRailPinnedOrderRef[] = [];
   for (const stored of storedOrder) {
     const index = remaining.findIndex((entry) =>
-      samePinnedItem(entry, stored.item_type, stored.id),
+      samePinnedItem(
+        entry,
+        stored.item_type,
+        stored.id,
+        stored.project_key,
+      ),
     );
     if (index < 0) continue;
     merged.push(remaining[index]!);
@@ -375,17 +452,11 @@ export function pinnedOrderOfState(state: {
     readonly project_key?: string;
   }[];
 }): WebuiRailPinnedOrder {
-  return state.pins.flatMap((pin) =>
-    pin.item_type === "agent"
-      ? []
-      : [
-          {
-            item_type: pin.item_type,
-            id: pin.id,
-            ...(pin.project_key ? { project_key: pin.project_key } : {}),
-          },
-        ],
-  );
+  return state.pins.map((pin) => ({
+    item_type: pin.item_type,
+    id: pin.id,
+    ...(pin.project_key ? { project_key: pin.project_key } : {}),
+  }));
 }
 
 export function orderWebuiRailPinnedSessions<T extends { readonly sessionId: string }>(
@@ -437,6 +508,116 @@ export function orderWebuiRailPinnedProjects<T extends { readonly key: string }>
   });
 }
 
+export type WebuiRailPinnedEntry =
+  | { readonly kind: "session"; readonly session: WebuiClientSession }
+  | { readonly kind: "project"; readonly project: WebuiProjectGroup }
+  | { readonly kind: "agent"; readonly agent: WebuiRailPinnedAgent };
+
+/** The refs of rendered pinned rows, in the order the user sees them. */
+export function pinnedOrderOfEntries(
+  entries: readonly WebuiRailPinnedEntry[],
+): WebuiRailPinnedOrder {
+  return entries.map((entry) => {
+    if (entry.kind === "session") {
+      return { item_type: "session" as const, id: entry.session.sessionId };
+    }
+    if (entry.kind === "agent") {
+      return { item_type: "agent" as const, id: entry.agent.id };
+    }
+    return {
+      item_type: "project" as const,
+      id: entry.project.workspaceDir ?? entry.project.key,
+    };
+  });
+}
+
+/**
+ * Project the visible pinned entities onto the persisted mixed roster.
+ *
+ * The roster is the source of truth for order; entities not referenced by it
+ * (older hosts, a pin whose entity has not loaded yet) keep a deterministic
+ * trailing position so no pinned row silently disappears.
+ */
+export function orderWebuiRailPinnedEntries(input: {
+  readonly sessions: readonly WebuiClientSession[];
+  readonly projects: readonly WebuiProjectGroup[];
+  readonly agents?: readonly WebuiRailPinnedAgent[];
+  readonly order: WebuiRailPinnedOrder;
+}): WebuiRailPinnedEntry[] {
+  const sessions = [...input.sessions];
+  const projects = [...input.projects];
+  const agents = [...(input.agents ?? [])];
+  const usedSessions = new Set<string>();
+  const usedProjects = new Set<string>();
+  const usedAgents = new Set<string>();
+  const entries: WebuiRailPinnedEntry[] = [];
+  for (const ref of input.order) {
+    if (ref.item_type === "session") {
+      const session = sessions.find(
+        (entry) =>
+          !usedSessions.has(entry.sessionId) && entry.sessionId === ref.id,
+      );
+      if (!session) continue;
+      usedSessions.add(session.sessionId);
+      entries.push({ kind: "session", session });
+      continue;
+    }
+    if (ref.item_type === "agent") {
+      const agent = agents.find(
+        (entry) =>
+          !usedAgents.has(entry.id) &&
+          (samePinnedItem(ref, "agent", entry.id) ||
+            samePinnedItem(ref, "agent", entry.name)),
+      );
+      if (!agent) continue;
+      usedAgents.add(agent.id);
+      entries.push({ kind: "agent", agent });
+      continue;
+    }
+    const project = projects.find(
+      (entry) =>
+        !usedProjects.has(entry.key) &&
+        samePinnedItem(
+          ref,
+          "project",
+          entry.workspaceDir ?? entry.key,
+          undefined,
+        ),
+    );
+    if (!project) continue;
+    usedProjects.add(project.key);
+    entries.push({ kind: "project", project });
+  }
+  for (const session of sessions) {
+    if (!usedSessions.has(session.sessionId)) {
+      entries.push({ kind: "session", session });
+    }
+  }
+  for (const project of projects) {
+    if (!usedProjects.has(project.key)) {
+      entries.push({ kind: "project", project });
+    }
+  }
+  for (const agent of agents) {
+    if (!usedAgents.has(agent.id)) {
+      entries.push({ kind: "agent", agent });
+    }
+  }
+  return entries;
+}
+
+export function filterWebuiRailPinnedAgentsByQuery(
+  agents: readonly WebuiRailPinnedAgent[],
+  query: string,
+): readonly WebuiRailPinnedAgent[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return agents;
+  return agents.filter((agent) => {
+    const label = (agent.displayName ?? agent.name).toLowerCase();
+    return label.includes(needle) || agent.name.toLowerCase().includes(needle);
+  });
+}
+
 function insertSession(
   current: readonly string[],
   sessionId: string,
@@ -457,6 +638,7 @@ function insertSession(
 export function planWebuiRailItemDrop(input: {
   readonly sections: readonly WebuiRailSectionGroup[];
   readonly pinnedOrder?: WebuiRailPinnedOrder;
+  readonly visiblePinnedOrder?: WebuiRailPinnedOrder;
   readonly item: WebuiRailDragItem;
   readonly target: WebuiRailDropTarget;
 }): WebuiRailOrderPlan | undefined {
@@ -466,6 +648,9 @@ export function planWebuiRailItemDrop(input: {
       if (!input.pinnedOrder || target.index === undefined) return undefined;
       const items = planWebuiRailPinnedOrderMove({
         order: input.pinnedOrder,
+        ...(input.visiblePinnedOrder
+          ? { visible: input.visiblePinnedOrder }
+          : {}),
         itemType: item.kind,
         id: item.id,
         targetIndex: target.index,
@@ -475,6 +660,11 @@ export function planWebuiRailItemDrop(input: {
     return { action: "pin", itemType: item.kind, id: item.id, pinned: true };
   }
   if (target.kind === "unsectioned") {
+    if (item.kind === "agent") {
+      return item.pinned
+        ? { action: "pin", itemType: "agent", id: item.id, pinned: false }
+        : undefined;
+    }
     if (item.sectionId && !item.pinned) {
       return { action: "move", itemType: item.kind, id: item.id, sectionId: null };
     }
@@ -485,6 +675,7 @@ export function planWebuiRailItemDrop(input: {
   }
   const section = input.sections.find((entry) => entry.sectionId === target.sectionId);
   if (!section) return undefined;
+  if (item.kind === "agent") return undefined;
   const currentIds = section.sessions.map((session) => session.sessionId);
   if (item.kind === "project") {
     if (item.sectionId === target.sectionId && !item.pinned) return undefined;

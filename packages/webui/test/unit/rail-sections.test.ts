@@ -399,6 +399,7 @@ describe("pinned-region ordering", () => {
       id: WORKSPACE,
       project_key: `workspace:${WORKSPACE}`,
     },
+    { item_type: "agent" as const, id: "agent-a" },
     { item_type: "session" as const, id: "s1" },
     { item_type: "project" as const, id: OTHER },
   ];
@@ -418,6 +419,7 @@ describe("pinned-region ordering", () => {
       }),
     ).toEqual([
       { item_type: "session", id: "s1" },
+      { item_type: "agent", id: "agent-a" },
       {
         item_type: "project",
         id: WORKSPACE,
@@ -443,7 +445,7 @@ describe("pinned-region ordering", () => {
     ).toEqual([WORKSPACE, OTHER]);
   });
 
-  it("reorders only same-type pinned rows and keeps other slots", () => {
+  it("reorders mixed pinned rows across types and reports global availability", () => {
     expect(
       planWebuiRailPinnedOrderMove({
         order,
@@ -452,23 +454,39 @@ describe("pinned-region ordering", () => {
         direction: -1,
       }),
     ).toEqual([
-      { item_type: "session", id: "s1" },
+      order[0],
       order[1],
-      { item_type: "session", id: "s2" },
       order[3],
+      order[2],
+      order[4],
     ]);
     expect(
       planWebuiRailPinnedOrderMove({
         order,
         itemType: "session",
         id: "s2",
-        targetIndex: 2,
+        direction: 1,
       }),
     ).toEqual([
-      { item_type: "session", id: "s1" },
       order[1],
-      { item_type: "session", id: "s2" },
+      order[0],
+      order[2],
       order[3],
+      order[4],
+    ]);
+    expect(
+      planWebuiRailPinnedOrderMove({
+        order,
+        itemType: "agent",
+        id: "agent-a",
+        direction: -1,
+      }),
+    ).toEqual([
+      order[0],
+      order[2],
+      order[1],
+      order[3],
+      order[4],
     ]);
     expect(
       planWebuiRailPinnedOrderMove({
@@ -479,9 +497,24 @@ describe("pinned-region ordering", () => {
       }),
     ).toEqual([
       order[0],
-      order[3],
       order[2],
       order[1],
+      order[3],
+      order[4],
+    ]);
+    expect(
+      planWebuiRailPinnedOrderMove({
+        order,
+        itemType: "session",
+        id: "s2",
+        targetIndex: 3,
+      }),
+    ).toEqual([
+      order[1],
+      order[2],
+      order[0],
+      order[3],
+      order[4],
     ]);
     expect(
       planWebuiRailPinnedOrderMove({
@@ -491,10 +524,49 @@ describe("pinned-region ordering", () => {
         direction: -1,
       }),
     ).toBeUndefined();
+    expect(
+      planWebuiRailPinnedOrderMove({
+        order,
+        itemType: "project",
+        id: OTHER,
+        direction: 1,
+      }),
+    ).toBeUndefined();
+    expect(
+      planWebuiRailPinnedOrderMove({
+        order,
+        itemType: "session",
+        id: "s2",
+        targetIndex: 0,
+      }),
+    ).toBeUndefined();
     expect(webuiPinnedMoveAvailability(order, "session", "s2")).toEqual({
       canMoveUp: false,
       canMoveDown: true,
     });
+    expect(webuiPinnedMoveAvailability(order, "project", OTHER)).toEqual({
+      canMoveUp: true,
+      canMoveDown: false,
+    });
+    expect(webuiPinnedMoveAvailability(order, "agent", "agent-a")).toEqual({
+      canMoveUp: true,
+      canMoveDown: true,
+    });
+    // Hidden refs stay in the full roster while moves follow the visible rows.
+    const hiddenOrder = [
+      { item_type: "session" as const, id: "s1" },
+      { item_type: "session" as const, id: "hidden" },
+      { item_type: "agent" as const, id: "agent-a" },
+    ];
+    expect(
+      planWebuiRailPinnedOrderMove({
+        order: hiddenOrder,
+        visible: [hiddenOrder[0], hiddenOrder[2]],
+        itemType: "session",
+        id: "s1",
+        direction: 1,
+      }),
+    ).toEqual([hiddenOrder[1], hiddenOrder[2], hiddenOrder[0]]);
   });
 
   it("plans pinned drops and merges stored fallback order onto runtime pins", () => {
@@ -508,12 +580,59 @@ describe("pinned-region ordering", () => {
     ).toEqual({
       action: "order-pinned",
       items: [
-        { item_type: "session", id: "s1" },
         order[1],
         { item_type: "session", id: "s2" },
+        order[2],
         order[3],
+        order[4],
       ],
     });
+    expect(
+      planWebuiRailItemDrop({
+        sections: [],
+        pinnedOrder: order,
+        item: { kind: "agent", id: "agent-a", pinned: true },
+        target: { kind: "pinned", index: 0 },
+      }),
+    ).toEqual({
+      action: "order-pinned",
+      items: [
+        order[2],
+        order[0],
+        order[1],
+        order[3],
+        order[4],
+      ],
+    });
+    expect(
+      planWebuiRailItemDrop({
+        sections: [],
+        pinnedOrder: order,
+        item: { kind: "agent", id: "agent-a", pinned: true },
+        target: { kind: "unsectioned" },
+      }),
+    ).toEqual({
+      action: "pin",
+      itemType: "agent",
+      id: "agent-a",
+      pinned: false,
+    });
+    expect(
+      planWebuiRailItemDrop({
+        sections: [
+          {
+            sectionId: "sec_a",
+            name: "工作",
+            collapsed: false,
+            projects: [],
+            sessions: [],
+          },
+        ],
+        pinnedOrder: order,
+        item: { kind: "agent", id: "agent-a", pinned: true },
+        target: { kind: "section", sectionId: "sec_a", index: 0 },
+      }),
+    ).toBeUndefined();
     expect(
       planWebuiRailItemDrop({
         sections: [],
@@ -530,10 +649,11 @@ describe("pinned-region ordering", () => {
     expect(
       mergeWebuiRailPinnedOrder(order, [
         { item_type: "session", id: "s1" },
+        { item_type: "agent", id: "agent-a" },
         { item_type: "session", id: "missing" },
         { item_type: "project", id: OTHER },
       ]),
-    ).toEqual([order[2], order[3], order[0], order[1]]);
+    ).toEqual([order[3], order[2], order[4], order[0], order[1]]);
   });
 
   it("persists the fallback pinned order in browser storage", () => {
@@ -580,5 +700,61 @@ describe("pinned-region ordering", () => {
     expect(other).toBeGreaterThan(workspace);
     expect(html).toContain('data-webui-pinned-order-item="session"');
     expect(html).toContain('data-webui-pinned-order-item="project"');
+  });
+
+  it("renders pinned sessions, projects and agents in one mixed roster", () => {
+    const mixedOrder = [
+      { item_type: "project" as const, id: OTHER },
+      { item_type: "agent" as const, id: "agent-a" },
+      { item_type: "session" as const, id: "s1" },
+      {
+        item_type: "project" as const,
+        id: WORKSPACE,
+        project_key: `workspace:${WORKSPACE}`,
+      },
+      { item_type: "session" as const, id: "s2" },
+    ];
+    const html = renderToStaticMarkup(
+      createElement(WebuiProjectList, {
+        page: {
+          sessions: [
+            session("s1", { workspaceDir: WORKSPACE }),
+            session("s2", { workspaceDir: OTHER }),
+          ],
+          hasMore: false,
+        },
+        projectRecords: [record(WORKSPACE, 1), record(OTHER, 2)],
+        loading: false,
+        now: 1_000_000,
+        pinnedSessions: { s1: true, s2: true },
+        pinnedProjects: { [WORKSPACE]: true, [OTHER]: true },
+        pinnedAgents: {
+          "agent-a": {
+            id: "agent-a",
+            name: "worker",
+            displayName: "Worker Agent",
+          },
+        },
+        activeAgentName: "worker",
+        pinnedOrder: mixedOrder,
+        onOpenAgent: () => {},
+        onToggleAgentPin: () => {},
+      }),
+    );
+    const other = html.indexOf(`data-webui-project-link="${OTHER}"`);
+    const agent = html.indexOf('data-webui-agent-link="agent-a"');
+    const s1 = html.indexOf('data-webui-session-link="s1"');
+    const workspace = html.indexOf(`data-webui-project-link="${WORKSPACE}"`);
+    const s2 = html.indexOf('data-webui-session-link="s2"');
+    expect(other).toBeGreaterThanOrEqual(0);
+    expect(agent).toBeGreaterThan(other);
+    expect(s1).toBeGreaterThan(agent);
+    expect(workspace).toBeGreaterThan(s1);
+    expect(s2).toBeGreaterThan(workspace);
+    expect(html).toContain('data-webui-pinned-order-item="agent"');
+    expect(html).toContain('data-webui-agent-active="true"');
+    expect(html).toContain("Worker Agent");
+    expect(html).toContain("webui-agent-avatar");
+    expect(html).toContain('data-webui-rail-action="agent-pin"');
   });
 });

@@ -19,6 +19,8 @@ interface PinAgentRecord {
   readonly rootSessionId?: string;
   readonly displayName?: string;
   readonly defaultWorkspaceDir?: string;
+  readonly agentRole?: string;
+  readonly avatar?: string;
 }
 
 export interface PinItem {

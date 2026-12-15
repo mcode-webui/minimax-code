@@ -45,6 +45,7 @@ import type {
 import {
   mergeWebuiRailPinnedOrder,
   pinnedOrderOfState,
+  type WebuiRailPinnedAgent,
   type WebuiRailPinnedOrder,
 } from "../projection/rail-groups.js";
 
@@ -117,6 +118,8 @@ export interface SessionRailPins {
   readonly sidebarRuntimeAvailable: boolean;
   /** Manual top-to-bottom order of pinned sessions and projects. */
   readonly pinnedOrder: WebuiRailPinnedOrder;
+  /** Hydrated runtime agent pins, keyed by pin id. */
+  readonly pinnedAgents: Readonly<Record<string, WebuiRailPinnedAgent>>;
   /** Persist a new pinned-region order, falling back to browser storage when unsupported. */
   readonly reorderPinnedItems: (items: WebuiRailPinnedOrder) => void;
   /** Toggle one session's pin and take the persisted map as truth. */
@@ -125,6 +128,11 @@ export interface SessionRailPins {
     sessionId: string,
   ) => void;
   readonly toggleProjectPin: (projectKey: string) => void;
+  /** Toggle one runtime agent pin, keeping the mixed order in sync. */
+  readonly toggleAgentPin: (
+    agentId: string,
+    agent?: WebuiRailPinnedAgent,
+  ) => void;
   /** Persist a project's display name. The prompt that asks for it stays UI. */
   readonly renameProject: (projectKey: string, name: string) => void;
   /** Collapse or expand one runtime sidebar section. */
@@ -163,6 +171,9 @@ export function useSessionRailPins(
   const [pinnedProjects, setPinnedProjects] = useState<Record<string, boolean>>(
     () => storage.readProjectPins(),
   );
+  const [pinnedAgents, setPinnedAgents] = useState<
+    Readonly<Record<string, WebuiRailPinnedAgent>>
+  >({});
   const [projectNames, setProjectNames] = useState<Record<string, string>>(
     () => (runtimeProjectNaming ? {} : storage.readProjectNames()),
   );
@@ -188,6 +199,7 @@ export function useSessionRailPins(
         setSidebarSections(state.sections);
         setPinnedSessions(pinsOf(state, "session"));
         setPinnedProjects(pinsOf(state, "project"));
+        setPinnedAgents(agentsOf(state));
         const runtimeOrder = pinnedOrderOfState(state);
         setPinnedOrder(
           runtimePinnedOrderEnabled
@@ -300,6 +312,39 @@ export function useSessionRailPins(
     },
     [runtimeEnabled, runtime?.pinSidebarItem, pinnedProjects, storage, options.onChanged],
   );
+  const toggleAgentPin = useCallback(
+    (agentId: string, agent?: WebuiRailPinnedAgent) => {
+      if (!runtimeEnabled || !runtime?.pinSidebarItem) return;
+      const pinned = !Boolean(pinnedAgents[agentId]);
+      setPinnedAgents((current) => {
+        const next = { ...current };
+        if (pinned) next[agentId] = agent ?? { id: agentId, name: agentId };
+        else delete next[agentId];
+        return next;
+      });
+      setPinnedOrder((current) => {
+        const without = current.filter(
+          (entry) =>
+            !(entry.item_type === "agent" && entry.id === agentId),
+        );
+        return pinned
+          ? [...without, { item_type: "agent" as const, id: agentId }]
+          : without;
+      });
+      void runtime
+        .pinSidebarItem({ item_type: "agent", id: agentId, pinned })
+        .then(() => {
+          options.onChanged?.();
+        })
+        .catch(() => undefined);
+    },
+    [
+      runtimeEnabled,
+      runtime?.pinSidebarItem,
+      pinnedAgents,
+      options.onChanged,
+    ],
+  );
   const renameProject = useCallback(
     (projectKey: string, name: string) => {
       if (runtimeProjectNaming) return;
@@ -359,7 +404,7 @@ export function useSessionRailPins(
           const message =
             reason instanceof Error ? reason.message : String(reason ?? "");
           if (
-            /does not expose|unknown operation|not registered|unsupported/iu.test(
+            /does not expose|unknown operation|not registered|unsupported|session or project|item_type/iu.test(
               message,
             )
           ) {
@@ -385,9 +430,11 @@ export function useSessionRailPins(
     ...(sidebarSections ? { sidebarSections } : {}),
     sidebarRuntimeAvailable: runtimeEnabled,
     pinnedOrder,
+    pinnedAgents,
     reorderPinnedItems,
     toggleSessionPins,
     toggleProjectPin,
+    toggleAgentPin,
     renameProject,
     toggleSectionCollapsed,
   };
@@ -401,6 +448,30 @@ function pinsOf(
   for (const item of state.pins) {
     if (item.item_type !== itemType) continue;
     result[item.item_type === "project" ? item.workspace_dir ?? item.id : item.id] = true;
+  }
+  return result;
+}
+
+function agentsOf(
+  state: WebuiSidebarState,
+): Readonly<Record<string, WebuiRailPinnedAgent>> {
+  const result: Record<string, WebuiRailPinnedAgent> = {};
+  for (const item of state.pins) {
+    if (item.item_type !== "agent") continue;
+    const details = item.agent;
+    result[item.id] = {
+      id: item.id,
+      name: details?.name ?? item.id,
+      ...(details?.displayName ? { displayName: details.displayName } : {}),
+      ...(details?.rootSessionId
+        ? { rootSessionId: details.rootSessionId }
+        : {}),
+      ...(details?.defaultWorkspaceDir
+        ? { defaultWorkspaceDir: details.defaultWorkspaceDir }
+        : {}),
+      ...(details?.agentRole ? { agentRole: details.agentRole } : {}),
+      ...(details?.avatar ? { avatar: details.avatar } : {}),
+    };
   }
   return result;
 }

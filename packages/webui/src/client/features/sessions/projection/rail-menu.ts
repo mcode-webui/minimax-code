@@ -12,6 +12,7 @@ export type WebuiRailMenuSubject =
   | "session"
   | "child-session"
   | "project"
+  | "agent"
   | "section"
   | "section-move"
   | "block";
@@ -90,6 +91,11 @@ export const WEBUI_RAIL_MENU: Readonly<Record<WebuiRailMenuSubject, readonly Web
     { kind: "item", key: "show-project-in-folder", label: "在文件夹中显示", unwired: true },
     { kind: "item", key: "archive-project-sessions", label: "归档对话" },
     { kind: "item", key: "remove-project", label: "移除", danger: true, unwired: true },
+  ],
+  agent: [
+    { kind: "item", key: "move-agent-up", label: "上移" },
+    { kind: "item", key: "move-agent-down", label: "下移" },
+    { kind: "item", key: "unpin-agent", label: "取消置顶" },
   ],
   section: [
     { kind: "item", key: "create-section", label: "新建分区" },

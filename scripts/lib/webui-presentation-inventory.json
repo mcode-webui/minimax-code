@@ -251,7 +251,7 @@
     "features/scheduling/ui/scheduling-editor.tsx": "a952e3163dcd78eb",
     "features/sessions/ui/ExternalDeletionDraftNotice.public.tsx": "ffa8c6ab7184f100",
     "features/sessions/ui/LeftRail.tsx": "8e4c7409afe527f9",
-    "features/sessions/ui/ProjectList.tsx": "634a9b14600d54ce",
+    "features/sessions/ui/ProjectList.tsx": "8b3d62060c93697b",
     "features/sessions/ui/RailRow.tsx": "f08f294e403b0bae",
     "features/sessions/ui/SessionRail.tsx": "74919d289b5cc2af",
     "features/sessions/ui/SessionRailRegion.tsx": "6a93ac88dd22f10d",

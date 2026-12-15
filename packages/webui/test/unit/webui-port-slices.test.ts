@@ -37,6 +37,10 @@ const EXPECTED: Record<
     "getSession",
     "createSession", "archiveSession", "deleteSession", "updateSession",
     "getSessionForkOptions", "forkSession", "getSessionUsage",
+    "getSidebarState", "pinSidebarItem", "updateSidebarSection",
+    "createSidebarSection", "deleteSidebarSection", "moveSidebarItem",
+    "setSidebarBlockOrder", "setSidebarSessionOrder", "setSidebarPinnedOrder",
+    "renameProject",
   ],
   transcript: [
     "loadMessages", "getSessionDiff", "getTurnDiff", "revertTurnDiff",
@@ -50,7 +54,7 @@ const EXPECTED: Record<
     "searchWorkspaceReviewDiffs", "readCanvas", "applyCanvas", "workspaceFileUrl",
     "readWorkspaceArchive", "extractWorkspaceArchive",
     "createTerminal", "listTerminals", "writeTerminal", "resizeTerminal",
-    "disposeTerminal", "watchTerminal",
+    "disposeTerminal", "watchTerminal", "openExternal",
   ],
   browser: [
     "getBrowserAuthorization", "setBrowserAuthorization", "listBrowserTargets",

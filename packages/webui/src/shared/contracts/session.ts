@@ -99,6 +99,18 @@ export interface WebuiProjectRecord {
   readonly displayName?: string | null;
 }
 
+/** The runtime fields a pinned Agent row needs to render and open. */
+export interface WebuiSidebarPinAgent {
+  readonly name: string;
+  readonly displayName?: string;
+  readonly rootSessionId?: string;
+  readonly defaultWorkspaceDir?: string;
+  /** Built-in role identity used by the shared Agent avatar mapping. */
+  readonly agentRole?: string;
+  /** Runtime avatar reference (URL or data URI), when the Agent has one. */
+  readonly avatar?: string;
+}
+
 /** One runtime-pinned sidebar item, as the WebUI rail needs it. */
 export interface WebuiSidebarPinItem {
   readonly item_type: "session" | "project" | "agent";
@@ -106,6 +118,8 @@ export interface WebuiSidebarPinItem {
   readonly workspace_dir?: string;
   /** Exact runtime pin ref id for project pins (`workspace:<canonicalDir>` or `default`). */
   readonly project_key?: string;
+  /** Hydrated Agent data for an agent pin; absent when the entity is gone. */
+  readonly agent?: WebuiSidebarPinAgent;
 }
 
 export interface WebuiSidebarSectionRecord {
@@ -135,14 +149,14 @@ export interface WebuiSidebarState {
 }
 
 export interface WebuiSidebarPinRequest {
-  readonly item_type: "session" | "project";
+  readonly item_type: "session" | "project" | "agent";
   readonly id: string;
   readonly pinned: boolean;
 }
 
 export interface WebuiSidebarPinResult {
   readonly success: true;
-  readonly item_type: "session" | "project";
+  readonly item_type: "session" | "project" | "agent";
   readonly id: string;
   readonly pinned: boolean;
 }
@@ -216,7 +230,7 @@ export interface WebuiSidebarSessionOrderResult {
 }
 
 export interface WebuiSidebarPinnedOrderItem {
-  readonly item_type: "session" | "project";
+  readonly item_type: "session" | "project" | "agent";
   readonly id: string;
   readonly project_key?: string;
 }

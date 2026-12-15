@@ -17,6 +17,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 
 import type {
   WebuiProjectGroup,
+  WebuiRailPinnedAgent,
   WebuiRailSectionGroup,
   WebuiRailOrderPlan,
   WebuiRailPinnedOrder,
@@ -119,6 +120,8 @@ export interface SessionRailActions {
   readonly onApplyRailDropPlan: (plan: WebuiRailOrderPlan) => void;
   readonly onSetRailBlockOrder: (order: readonly string[]) => void;
   readonly pinnedOrder: WebuiRailPinnedOrder;
+  readonly pinnedAgents: Readonly<Record<string, WebuiRailPinnedAgent>>;
+  readonly onToggleAgentPin: (agent: WebuiRailPinnedAgent) => void;
   readonly onRenameProject: (project: WebuiProjectGroup) => void;
   readonly onToggleProjectPin: (project: WebuiProjectGroup) => void;
   readonly onArchiveProject: (project: WebuiProjectGroup) => void;
@@ -158,6 +161,7 @@ export function useSessionRailActions({
     sidebarSections,
     sidebarRuntimeAvailable,
     pinnedOrder,
+    pinnedAgents,
     reorderPinnedItems,
   } = overlays;
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -312,6 +316,9 @@ export function useSessionRailActions({
           session_ids: [...plan.sessionIds],
         });
       } else {
+        if (plan.itemType === "agent") {
+          throw new Error("runtime host does not move agent pins into sections");
+        }
         if (!sidebarRuntime.moveSidebarItem) {
           throw new Error("runtime host does not expose sidebar moves");
         }
@@ -349,6 +356,9 @@ export function useSessionRailActions({
   };
   const handleToggleProjectPin = (project: WebuiProjectGroup) => {
     overlays.toggleProjectPin(project.key);
+  };
+  const handleToggleAgentPin = (agent: WebuiRailPinnedAgent) => {
+    overlays.toggleAgentPin(agent.id, agent);
   };
   const handleRenameSession = (session: WebuiClientSession) => {
     if (!workflows.canMutate || typeof window === "undefined") return;
@@ -466,6 +476,8 @@ export function useSessionRailActions({
     onApplyRailDropPlan: handleRailDropPlan,
     onSetRailBlockOrder: handleRailBlockOrder,
     pinnedOrder,
+    pinnedAgents,
+    onToggleAgentPin: handleToggleAgentPin,
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,
     onArchiveProject: handleArchiveProject,

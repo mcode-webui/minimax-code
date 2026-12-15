@@ -51,6 +51,7 @@ describe("buildWebuiComposerSubmitIntent", () => {
     expect(intent.draft).toBe(BASE.draft);
     expect(intent.attachments).toBe(ATTACHMENTS);
     expect(intent.teamModeOff).toBeUndefined();
+    expect(intent.homeAgentName).toBeUndefined();
     expect(intent.createSessionWorkspaceDir).toBeUndefined();
     expect(intent.prepareCreatedSession).toBeUndefined();
     expect(intent.onSessionCreated).toBeUndefined();
@@ -64,6 +65,14 @@ describe("buildWebuiComposerSubmitIntent", () => {
     });
     expect(intent.createSessionWorkspaceDir).toBe("/work/project");
     expect(intent.teamModeOff).toBe(true);
+  });
+
+  it("carries the home agent only when the home surface selected one", () => {
+    const intent = buildWebuiComposerSubmitIntent({
+      ...BASE,
+      homeAgentName: "worker",
+    });
+    expect(intent.homeAgentName).toBe("worker");
   });
 
   it("carries a command and its body, including an empty body", () => {

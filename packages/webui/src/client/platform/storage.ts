@@ -60,7 +60,7 @@ export interface WebuiBrowserStorage {
 }
 
 export type WebuiBrowserPinnedOrder = readonly {
-  readonly item_type: "session" | "project";
+  readonly item_type: "session" | "project" | "agent";
   readonly id: string;
   readonly project_key?: string;
 }[];
@@ -241,14 +241,20 @@ export function readPinnedOrder(storage: WebuiBrowserStorage): WebuiBrowserPinne
     );
     if (!Array.isArray(value)) return [];
     const items: Array<{
-      item_type: "session" | "project";
+      item_type: "session" | "project" | "agent";
       id: string;
       project_key?: string;
     }> = [];
     for (const raw of value) {
       if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
       const entry = raw as Record<string, unknown>;
-      if (entry.item_type !== "session" && entry.item_type !== "project") continue;
+      if (
+        entry.item_type !== "session" &&
+        entry.item_type !== "project" &&
+        entry.item_type !== "agent"
+      ) {
+        continue;
+      }
       const id = typeof entry.id === "string" ? entry.id.trim() : "";
       if (!id) continue;
       const projectKey =

@@ -397,7 +397,43 @@ describe("the real host, the capability surface a turn offers", () => {
       await runTool("project_list", {});
       const plugins = await runTool("plugin_list", {});
       expect(plugins.details).toMatchObject({ ok: true });
-      await runTool("panel_open_file", { path: "README.md" });
+      // The panel operation waits for the mounted WebUI window to perform it
+      // and reply; this test has no browser, so answer the published request
+      // the way the shell does and assert the tool settles on that reply.
+      const hostApi = assembled.host.apiHost as unknown as {
+        publishGlobalEvent?: (event: unknown) => void;
+      };
+      const broker = (
+        assembled.host as unknown as {
+          uiRequestBroker: {
+            reply: (requestId: string, reply: unknown) => string;
+          };
+        }
+      ).uiRequestBroker;
+      const originalPublish = hostApi.publishGlobalEvent;
+      hostApi.publishGlobalEvent = (event: unknown) => {
+        const record = event as {
+          type?: string;
+          payload?: { requestId?: string; operation?: string };
+        };
+        if (
+          record.type === "ui.request" &&
+          record.payload?.operation === "panel.open_file" &&
+          typeof record.payload.requestId === "string"
+        ) {
+          broker.reply(record.payload.requestId, {
+            ok: true,
+            data: { opened: true },
+          });
+        }
+        originalPublish?.(event);
+      };
+      try {
+        await runTool("panel_open_file", { path: "README.md" });
+      } finally {
+        if (originalPublish) hostApi.publishGlobalEvent = originalPublish;
+        else delete hostApi.publishGlobalEvent;
+      }
     },
     240_000,
   );

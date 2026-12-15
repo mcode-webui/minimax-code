@@ -37,6 +37,7 @@ export interface WebuiComposerControllerDeps {
   readonly submitGoal: (input: {
     readonly sessionId?: string;
     readonly objective: string;
+    readonly homeAgentName?: string;
     readonly createSessionWorkspaceDir?: string;
     readonly teamModeOff?: boolean;
   }, onSessionCreated: (sessionId: string, selected: boolean) => void) => Promise<{ readonly goal: WebuiGoal; readonly sessionId: string }>;
@@ -159,6 +160,7 @@ export function createWebuiComposerController(deps: WebuiComposerControllerDeps)
     readonly clientIntent?: string;
     readonly attachments?: WebuiComposerSubmitIntent["attachments"];
     readonly planMode?: boolean;
+    readonly homeAgentName?: string;
     readonly createSessionWorkspaceDir?: string;
     readonly teamModeOff?: boolean;
     readonly prepareCreatedSession?: WebuiComposerSubmitIntent["prepareCreatedSession"];
@@ -173,6 +175,7 @@ export function createWebuiComposerController(deps: WebuiComposerControllerDeps)
       ...(turn.clientIntent ? { clientIntent: turn.clientIntent } : {}),
       ...(turn.planMode ? { planMode: true } : {}),
       attachments: turn.attachments,
+      ...(turn.homeAgentName ? { homeAgentName: turn.homeAgentName } : {}),
       ...(turn.createSessionWorkspaceDir
         ? { createSessionWorkspaceDir: turn.createSessionWorkspaceDir }
         : {}),
@@ -255,6 +258,7 @@ export function createWebuiComposerController(deps: WebuiComposerControllerDeps)
           const result = await deps.submitGoal({
             sessionId,
             objective: resolved.objective,
+            ...(input.homeAgentName ? { homeAgentName: input.homeAgentName } : {}),
             ...(input.createSessionWorkspaceDir ? { createSessionWorkspaceDir: input.createSessionWorkspaceDir } : {}),
             ...(input.teamModeOff ? { teamModeOff: true } : {}),
           }, (createdId, selected) => {
@@ -335,6 +339,7 @@ export function createWebuiComposerController(deps: WebuiComposerControllerDeps)
         ...(resolved.clientIntent ? { clientIntent: resolved.clientIntent } : {}),
         attachments: input.attachments,
         ...(input.planMode ? { planMode: true } : {}),
+        ...(input.homeAgentName ? { homeAgentName: input.homeAgentName } : {}),
         ...(input.createSessionWorkspaceDir ? { createSessionWorkspaceDir: input.createSessionWorkspaceDir } : {}),
         ...(input.teamModeOff ? { teamModeOff: true } : {}),
         ...(input.prepareCreatedSession

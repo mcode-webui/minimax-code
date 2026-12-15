@@ -41,6 +41,7 @@ export interface WebuiGoalSubmitArgs {
    */
   readonly submitTask?: WebuiTaskSessionSubmitter;
   readonly createSessionWorkspaceDir?: string;
+  readonly homeAgentName?: string;
   readonly teamModeOff?: boolean;
   /**
    * Commit a goal this submission *created* onto its session owner. A patch went
@@ -66,7 +67,7 @@ export async function submitWebuiGoal(
     if (!submitTask) throw new Error("无法创建目标会话");
     const workspaceDir = readWorkspaceDirField(args.createSessionWorkspaceDir);
     const outcome = await submitTask.submit({
-      name: "main",
+      name: args.homeAgentName?.trim() || "main",
       ...(workspaceDir === undefined ? {} : { workspaceDir }),
       ...(args.teamModeOff === undefined ? {} : { teamModeOff: args.teamModeOff }),
     });

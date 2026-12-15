@@ -197,8 +197,8 @@ export interface CliServiceOptions {
   readonly sessionActivity?: SessionActivityApplication;
   /** Shared sidebar sections owner; present on hosts that compose owner state. */
   readonly sidebarSections?: SidebarSectionsService;
-  /** Project pin owner used by the WebUI sidebar; absent on hosts without it. */
-  readonly pinService?: Pick<PinService, "pinProject">;
+  /** Pin owner used by the WebUI sidebar; absent on hosts without it. */
+  readonly pinService?: Pick<PinService, "pinProject" | "pinAgent">;
   /** Project naming owner used by the WebUI rail rename entry. */
   readonly projectService?: Pick<ProjectService, "resolve" | "updateDisplayName">;
   readonly safety?: { readonly review: ContentSafetyChecker };
@@ -278,7 +278,30 @@ export class CliService {
           };
         }
         if (item.itemType === 2) {
-          return { item_type: "agent" as const, id: item.id };
+          return {
+            item_type: "agent" as const,
+            id: item.id,
+            ...(item.agent
+              ? {
+                  agent: {
+                    name: item.agent.name,
+                    ...(item.agent.displayName
+                      ? { displayName: item.agent.displayName }
+                      : {}),
+                    ...(item.agent.rootSessionId
+                      ? { rootSessionId: item.agent.rootSessionId }
+                      : {}),
+                    ...(item.agent.defaultWorkspaceDir
+                      ? { defaultWorkspaceDir: item.agent.defaultWorkspaceDir }
+                      : {}),
+                    ...(item.agent.agentRole
+                      ? { agentRole: item.agent.agentRole }
+                      : {}),
+                    ...(item.agent.avatar ? { avatar: item.agent.avatar } : {}),
+                  },
+                }
+              : {}),
+          };
         }
         return { item_type: "session" as const, id: item.id };
       }),
@@ -292,11 +315,28 @@ export class CliService {
    * `sidebar_pin` tool applies them.
    */
   async pinSidebarItem(input: {
-    readonly item_type: "session" | "project";
+    readonly item_type: "session" | "project" | "agent";
     readonly id: string;
     readonly pinned: boolean;
   }) {
     const sections = this.options.sidebarSections;
+    if (input.item_type === "agent") {
+      const pin = this.options.pinService;
+      if (!pin) throw new Error("agent pinning is unavailable on this host");
+      await pin.pinAgent(input.id, input.pinned);
+      await sections?.commitPin({
+        item_type: "agent",
+        id: input.id,
+        pinned: input.pinned,
+      });
+      this.publishSidebar(["pins"]);
+      return {
+        success: true as const,
+        item_type: "agent" as const,
+        id: input.id,
+        pinned: input.pinned,
+      };
+    }
     if (input.item_type === "session") {
       const before = sections?.sectionOfTarget({ sessionId: input.id });
       await this.options.applications.session.pin.pinSession({
@@ -446,7 +486,7 @@ export class CliService {
    */
   async setSidebarPinnedOrder(input: {
     readonly items: readonly {
-      readonly item_type: "session" | "project";
+      readonly item_type: "session" | "project" | "agent";
       readonly id: string;
       readonly project_key?: string;
     }[];
@@ -455,6 +495,15 @@ export class CliService {
     const current = (await pin.getOrder()).items;
     const requested: PinnedItemRef[] = [];
     for (const item of input.items) {
+      if (item.item_type === "agent") {
+        if (!item.id.trim()) {
+          throw Object.assign(new Error("An agent id is required."), {
+            code: "INVALID_ARGUMENT",
+          });
+        }
+        requested.push({ itemType: 2, id: item.id });
+        continue;
+      }
       if (item.item_type === "session") {
         if (!item.id.trim()) {
           throw Object.assign(new Error("A session id is required."), {
@@ -494,36 +543,22 @@ export class CliService {
       }
       requested.push({ itemType: 3, id: key });
     }
-    const merged: PinnedItemRef[] = [];
-    let requestedIndex = 0;
-    let filled = false;
-    for (const entry of current) {
-      if (entry.itemType === 2) {
-        merged.push({ itemType: 2, id: entry.id });
-      } else if (!filled) {
-        const replacement = requested[requestedIndex];
-        if (replacement) {
-          merged.push(replacement);
-          requestedIndex += 1;
-        } else {
-          filled = true;
-        }
-      }
-    }
-    while (requestedIndex < requested.length) {
-      const replacement = requested[requestedIndex];
-      if (replacement) merged.push(replacement);
-      requestedIndex += 1;
-    }
+    const fullRoster = input.items.some((item) => item.item_type === "agent");
+    const merged: PinnedItemRef[] = fullRoster
+      ? requested
+      : mergePinnedOrderPreservingAgentSlots(current, requested);
     const result = await pin.putOrder(merged);
     this.publishSidebar(["pins", "projects"]);
     const items: Array<{
-      readonly item_type: "session" | "project";
+      readonly item_type: "session" | "project" | "agent";
       readonly id: string;
       readonly project_key?: string;
     }> = [];
     for (const entry of result.items) {
-      if (entry.itemType === 2) continue;
+      if (entry.itemType === 2) {
+        if (fullRoster) items.push({ item_type: "agent", id: entry.id });
+        continue;
+      }
       if (entry.itemType === 3) {
         const workspaceDir = entry.desktopProject?.workspaceDir;
         items.push({
@@ -2227,4 +2262,37 @@ function toQuestionnaireStatus(
     case "dismissed":
       return QuestionnaireStatus.Dismissed;
   }
+}
+
+/**
+ * Keep the existing agent slots while filling every other slot with the
+ * caller's session/project order. Older clients submit only those two types,
+ * so the full-roster contract cannot replace the agent order they never saw.
+ */
+function mergePinnedOrderPreservingAgentSlots(
+  current: readonly { readonly itemType: number; readonly id: string }[],
+  requested: readonly PinnedItemRef[],
+): PinnedItemRef[] {
+  const merged: PinnedItemRef[] = [];
+  let requestedIndex = 0;
+  let filled = false;
+  for (const entry of current) {
+    if (entry.itemType === 2) {
+      merged.push({ itemType: 2, id: entry.id });
+    } else if (!filled) {
+      const replacement = requested[requestedIndex];
+      if (replacement) {
+        merged.push(replacement);
+        requestedIndex += 1;
+      } else {
+        filled = true;
+      }
+    }
+  }
+  while (requestedIndex < requested.length) {
+    const replacement = requested[requestedIndex];
+    if (replacement) merged.push(replacement);
+    requestedIndex += 1;
+  }
+  return merged;
 }

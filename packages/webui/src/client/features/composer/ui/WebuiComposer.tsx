@@ -182,6 +182,7 @@ export function WebuiComposer({
   sessionLayout = false,
   usageQuota,
   agentName,
+  homeAgentName,
   createSessionWorkspaceDir,
   onWorkspaceChange,
   workspaceMenuOpen,
@@ -206,6 +207,7 @@ export function WebuiComposer({
   readonly sessionLayout?: boolean;
   readonly usageQuota?: WebuiUsageQuotaResult;
   readonly agentName: string;
+  readonly homeAgentName?: string;
   readonly createSessionWorkspaceDir?: string;
   readonly onWorkspaceChange: (workspaceDir?: string) => void;
   /** Open state for the workspace picker; owned by the parent so the
@@ -801,6 +803,7 @@ export function WebuiComposer({
     planMode,
     goalEnabled: goalInput.goalEnabled,
     agentName,
+    ...(homeAgentName ? { homeAgentName } : {}),
     ...(createSessionWorkspaceDir ? { createSessionWorkspaceDir } : {}),
     teamModeOff,
     pendingHomeModelSelection: pendingHomeModelSelectionRef,

@@ -50,7 +50,7 @@ describe("the rail menu is declared once", () => {
     // subjects: `rename`, `export` and `delete` deliberately name the same
     // wiring for a session and for a child session, which is why one host branch
     // serves both menus.
-    for (const subject of ["session", "child-session", "project"] as const) {
+    for (const subject of ["session", "child-session", "project", "agent"] as const) {
       const keys: string[] = [];
       for (const entry of webuiRailMenuFor(subject, state())) {
         for (const nested of entry.submenu ?? [entry]) keys.push(nested.key);
@@ -73,7 +73,7 @@ describe("the rail menu is declared once", () => {
   });
 
   it("keeps session pinning on the row toggle and labels remaining stateful actions", () => {
-    const labels = (subject: "session" | "project", s: WebuiRailMenuState): string[] =>
+    const labels = (subject: "session" | "project" | "agent", s: WebuiRailMenuState): string[] =>
       webuiRailMenuFor(subject, s).map((entry) =>
         typeof entry.label === "string" ? entry.label : String(entry.label?.(s)),
       );
@@ -81,6 +81,7 @@ describe("the rail menu is declared once", () => {
     expect(labels("session", state())).not.toContain("置顶");
     expect(labels("session", state({ archived: true }))).toContain("取消归档");
     expect(labels("project", state({ pinned: true }))).toContain("取消置顶项目");
+    expect(labels("agent", state())).toContain("取消置顶");
   });
 
   it("keeps the render order the two builders had", () => {
@@ -116,6 +117,11 @@ describe("the rail menu is declared once", () => {
       "show-project-in-folder",
       "archive-project-sessions",
       "remove-project",
+    ]);
+    expect(webuiRailMenuFor("agent", state()).map((entry) => entry.key)).toEqual([
+      "move-agent-up",
+      "move-agent-down",
+      "unpin-agent",
     ]);
   });
 });

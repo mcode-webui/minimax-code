@@ -911,6 +911,7 @@ export function createWebuiApplication(
           // slot move happen once.
           submitTask: taskSessionWorkflows,
           applyGoal: (sessionId, goal) => goals.owner(sessionId).applyGoal(goal),
+          ...(input.homeAgentName ? { homeAgentName: input.homeAgentName } : {}),
           ...(input.createSessionWorkspaceDir ? { createSessionWorkspaceDir: input.createSessionWorkspaceDir } : {}),
           ...(input.teamModeOff ? { teamModeOff: true } : {}),
         },

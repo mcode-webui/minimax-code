@@ -31,6 +31,10 @@ export function installFixtureTransport() {
       sessionCount: sessions.length,
     },
   ];
+  // Opt-in runtime sidebar state. Absent keeps the legacy host shape (storage
+  // fallback), so existing rail specs keep exercising that path; a spec that
+  // seeds it gets the real `getSidebarState`/pin/order operations.
+  let sidebarState;
   const child = {
     sessionId: "C",
     agentName: "synthetic-C",
@@ -361,6 +365,105 @@ export function installFixtureTransport() {
   const responseFor = (operation, body) => {
     if (responses.has(operation)) return clone(responses.get(operation));
     if (unanswered.has(operation)) return {};
+    if (sidebarState) {
+      if (operation === "getSidebarState") return clone(sidebarState);
+      if (operation === "updateSidebarSection") {
+        const sectionId = String(body?.section ?? "");
+        const section = sidebarState.sections.sections.find(
+          (entry) => entry.id === sectionId,
+        );
+        if (section) {
+          if (typeof body?.name === "string") section.name = body.name;
+          if (typeof body?.collapsed === "boolean") {
+            if (body.collapsed) sidebarState.sections.collapsed[sectionId] = true;
+            else delete sidebarState.sections.collapsed[sectionId];
+          }
+        }
+        return {
+          section_id: sectionId,
+          name: section?.name ?? "",
+          collapsed: sidebarState.sections.collapsed[sectionId] === true,
+        };
+      }
+      if (operation === "pinSidebarItem") {
+        const itemType = String(body?.item_type ?? "");
+        const id = String(body?.id ?? "");
+        const pinned = body?.pinned === true;
+        const without = sidebarState.pins.filter(
+          (pin) => !(pin.item_type === itemType && pin.id === id),
+        );
+        if (pinned) {
+          const existing = sidebarState.pins.find(
+            (pin) => pin.item_type === itemType && pin.id === id,
+          );
+          without.push(
+            existing ?? {
+              item_type: itemType,
+              id,
+              ...(itemType === "project" ? { project_key: `workspace:${id}` } : {}),
+              ...(itemType === "agent"
+                ? {
+                    agent: {
+                      name: id,
+                      displayName: id,
+                    },
+                  }
+                : {}),
+            },
+          );
+        }
+        sidebarState.pins = without;
+        return { success: true, item_type: itemType, id, pinned };
+      }
+      if (operation === "setSidebarPinnedOrder") {
+        const requested = Array.isArray(body?.items) ? body.items : [];
+        const fullRoster = requested.some((item) => item.item_type === "agent");
+        const byKey = new Map(
+          sidebarState.pins.map((pin) => [
+            `${pin.item_type}:${pin.id}`,
+            pin,
+          ]),
+        );
+        const next = fullRoster
+          ? requested.map((item) => {
+              const existing = byKey.get(`${item.item_type}:${item.id}`);
+              return existing ?? {
+                item_type: item.item_type,
+                id: item.id,
+                ...(item.item_type === "project"
+                  ? { project_key: item.project_key ?? `workspace:${item.id}` }
+                  : {}),
+              };
+            })
+          : sidebarState.pins.map((pin, index) => {
+              if (pin.item_type === "agent") return pin;
+              const replacement = requested[index];
+              return replacement
+                ? {
+                    ...pin,
+                    item_type: replacement.item_type,
+                    id: replacement.id,
+                    ...(replacement.item_type === "project"
+                      ? {
+                          project_key:
+                            replacement.project_key ?? `workspace:${replacement.id}`,
+                        }
+                      : {}),
+                  }
+                : pin;
+            });
+        sidebarState.pins = next;
+        return {
+          items: next
+            .filter((pin) => fullRoster || pin.item_type !== "agent")
+            .map((pin) => ({
+              item_type: pin.item_type,
+              id: pin.id,
+              ...(pin.project_key ? { project_key: pin.project_key } : {}),
+            })),
+        };
+      }
+    }
     if (operation === "listSessions") {
       if (body?.onlyArchived) {
         return {
@@ -961,6 +1064,9 @@ export function installFixtureTransport() {
     allowOperation(operation) { refusals.delete(operation); },
     setSessions(next) { sessions.splice(0, sessions.length, ...clone(next)); },
     setProjects(next) { projects = clone(next); },
+    /** Opt in to the runtime sidebar operations with a pinned/sections state. */
+    setSidebarState(next) { sidebarState = clone(next); },
+    sidebarState() { return clone(sidebarState); },
     delayNext(operation, condition) { delayed.push({ operation, condition }); },
     // Holds EVERY matching request, not just the next one. A session switch
     // fans out into several concurrent `getMessages` for the same session

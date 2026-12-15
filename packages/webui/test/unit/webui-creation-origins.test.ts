@@ -107,6 +107,25 @@ describe("the creation origins with nothing mounted", () => {
     app.dispose();
   });
 
+  it("home agent: the first send creates the session for the pending agent", async () => {
+    const { app, createSession, sendMessage } = host();
+    app.composer.setDraft(WEBUI_COMPOSER_HOME_KEY, "run as worker");
+
+    const outcome = await app.composerController.submit({
+      draft: "run as worker",
+      sending: false,
+      goalEnabled: false,
+      agentName: "main",
+      homeAgentName: "worker",
+    });
+
+    expect(outcome.kind).toBe("submitted");
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(createSession).toHaveBeenCalledWith({ name: "worker" });
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    app.dispose();
+  });
+
   it("goal submission: one create, and the goal created on the created session", async () => {
     const { app, createSession, createGoal } = host();
     app.store.createSessionWriter({ kind: "home" }).setSending(true);

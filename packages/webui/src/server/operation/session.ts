@@ -189,8 +189,8 @@ export const pinSidebarItemOperation: WebuiOperation<
     if (!record.ok) return record;
     const itemType = record.body.item_type;
     const id = typeof record.body.id === "string" ? record.body.id.trim() : "";
-    if (itemType !== "session" && itemType !== "project") {
-      return invalidBody("pinSidebarItem item_type must be session or project");
+    if (itemType !== "session" && itemType !== "project" && itemType !== "agent") {
+      return invalidBody("pinSidebarItem item_type must be session, project or agent");
     }
     if (!id) return invalidBody("pinSidebarItem requires a non-empty id");
     if (typeof record.body.pinned !== "boolean") {
@@ -408,7 +408,7 @@ export const setSidebarPinnedOrderOperation: WebuiOperation<
       return invalidBody("setSidebarPinnedOrder items must be an array");
     }
     const items: Array<{
-      readonly item_type: "session" | "project";
+      readonly item_type: "session" | "project" | "agent";
       readonly id: string;
       readonly project_key?: string;
     }> = [];
@@ -419,8 +419,8 @@ export const setSidebarPinnedOrderOperation: WebuiOperation<
       const entry = raw as Record<string, unknown>;
       const itemType = entry.item_type;
       const id = typeof entry.id === "string" ? entry.id.trim() : "";
-      if (itemType !== "session" && itemType !== "project") {
-        return invalidBody("setSidebarPinnedOrder item_type must be session or project");
+      if (itemType !== "session" && itemType !== "project" && itemType !== "agent") {
+        return invalidBody("setSidebarPinnedOrder item_type must be session, project or agent");
       }
       if (!id) return invalidBody("setSidebarPinnedOrder requires a non-empty id");
       const projectKey =

@@ -6515,7 +6515,20 @@
     { "path": "runtime/design/export.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
     { "path": "runtime/design/posters.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
     { "path": "runtime/design/voices.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/remote-control/bridge/session-history-bounds.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" }
+    { "path": "runtime/remote-control/bridge/session-history-bounds.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
+    { "path": "client/features/interactions/projection/plugin-preparation.ts", "layers": ["view"], "role": "feature-projection", "business": "interactions", "home": "target" },
+    { "path": "client/features/interactions/ui/PluginPreparationCard.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "interactions", "home": "target" },
+    { "path": "client/features/plugins/application/mcp-auth-attention.ts", "layers": ["application"], "role": "feature-application", "business": "plugins", "home": "target" },
+    { "path": "client/features/plugins/application/mcp-auth-controller.ts", "layers": ["application"], "role": "feature-application", "business": "plugins", "home": "target" },
+    { "path": "client/features/plugins/bindings/use-mcp-auth.ts", "layers": ["bindings"], "role": "feature-bindings", "business": "plugins", "home": "target" },
+    { "path": "client/features/plugins/projection/marketplace-links.ts", "layers": ["view"], "role": "feature-projection", "business": "plugins", "home": "target" },
+    { "path": "client/features/plugins/projection/marketplace-sources.ts", "layers": ["view"], "role": "feature-projection", "business": "plugins", "home": "target" },
+    { "path": "client/features/plugins/projection/mcp-auth.ts", "layers": ["view"], "role": "feature-projection", "business": "plugins", "home": "target" },
+    { "path": "client/features/plugins/ui/McpAuthDialog.public.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "plugins", "home": "target" },
+    { "path": "client/features/plugins/ui/McpAuthNotice.public.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "plugins", "home": "target" },
+    { "path": "client/features/plugins/ui/PluginMarketplaceSourcesDialog.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "plugins", "home": "target" },
+    { "path": "client/features/plugins/ui/PluginRecommendationSettingsDialog.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "plugins", "home": "target" },
+    { "path": "client/features/plugins/ui/PluginWishDialog.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "plugins", "home": "target" }
   ],
   "directions": [
     {

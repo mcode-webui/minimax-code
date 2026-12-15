@@ -3,7 +3,7 @@
 // server that scripts the two tool calls; no account, credential or network
 // service outside the temporary data directory is involved.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -323,6 +323,157 @@ describe("the real WebUI host, extension flow", () => {
         gesture: "press",
       })) as typeof view;
       expect(findButton(pressed.band!.rows[0]!.tree)?.props.label).toBe("Count 1");
+
+      // A source edit is reloaded at the end of the next real turn through the
+      // runtime's terminal turn event, without calling `preview` again.
+      const register = join(packageRoot, "hooks", "register.tsx");
+      await writeFile(
+        register,
+        (await readFile(register, "utf8")).replace("Hello extension", "Reloaded extension"),
+        "utf8",
+      );
+      const second = await port.sendMessage({
+        id: sessionId as string,
+        content: "Finish the turn so the extension reloads",
+      });
+      expect(second.ok).toBe(true);
+      if (second.ok) for await (const _frame of second.source) void _frame;
+      let reloaded: typeof view | undefined;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        reloaded = (await call("extension", { action: "read", sessionId })) as typeof view;
+        if (JSON.stringify(reloaded).includes("Reloaded extension")) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(JSON.stringify(reloaded)).toContain("Reloaded extension");
+
+      // Deleting the session reclaims the dev package directory and record.
+      const removed = await port.deleteSession({ id: sessionId as string });
+      expect(removed.success).toBe(true);
+      await expect(stat(join(packageRoot, "hooks", "register.tsx"))).rejects.toThrow();
+      const afterDelete = (await call("extension", { action: "read", sessionId })) as typeof view;
+      expect(afterDelete.band ?? null).toBeNull();
+    },
+    120_000,
+  );
+
+  it(
+    "asks the user before previewing an extension in default permission mode and activates after allowOnce",
+    async () => {
+      const stub = await startStubServer();
+      stubs.push(stub);
+      process.env.MAVIS_BUILD_ENV = "test";
+      process.env.MAVIS_REGION = "cn";
+      const reviewBaseUrl = stub.url.replace(/\/v1$/u, "");
+      const dataDir = await mkdtemp(join(tmpdir(), "webui-real-host-extension-ask-"));
+      const workspaceDir = join(dataDir, "workspace");
+      await mkdir(workspaceDir, { recursive: true });
+      await writeFile(
+        join(dataDir, "config.yaml"),
+        [
+          `defaultModel: ${PROVIDER_ID}/${MODEL_ID}`,
+          "permissionMode: default",
+          "contentReview:",
+          `  testBaseURL: ${reviewBaseUrl}`,
+          "custom_provider:",
+          `  ${PROVIDER_NAME}:`,
+          "    name: Stub",
+          "    api: openai-completions",
+          "    options:",
+          `      baseURL: ${stub.url}`,
+          "      apiKey: stub-key",
+          "    models:",
+          `      ${MODEL_ID}:`,
+          `        id: ${MODEL_ID}`,
+          "        name: Stub Model",
+          "        tool_call: true",
+          "        limit:",
+          "          context: 100000",
+          "          output: 4096",
+          "        modalities:",
+          "          input: [text]",
+          "          output: [text]",
+          "",
+        ].join("\n"),
+        { mode: 0o600 },
+      );
+      process.env.MINIMAX_DATA_DIR = dataDir;
+      (await import("@mavis/config")).resetConfig();
+
+      const { createWebuiRuntimeHost } = await import("../../src/runtime/assembly.js");
+      const { createHarnessPortFromHost } = await import("../../src/runtime/harness/adapter.js");
+      const { createOperationRegistry } = await import("../../src/server/operation/operations.js");
+
+      const assembled = await createWebuiRuntimeHost({
+        dataDir,
+        appVersion: "real-host-extension-ask",
+        mcodeTools: {
+          prepare: async () => ({
+            requested: false,
+            ready: false,
+            category: "disabled" as const,
+            ensureCommandPath: () => undefined,
+            dispose: async () => undefined,
+          }),
+        },
+      });
+      booted.push({
+        close: async () => {
+          await assembled.host.apiHost.close().catch(() => undefined);
+          await removeRealHostDataDir(dataDir);
+        },
+      });
+      const port = createHarnessPortFromHost(assembled.host);
+      const created = await port.createSession({ name: "main", workspaceDir });
+      const sessionId = created.session?.sessionId as string;
+      expect(typeof sessionId).toBe("string");
+      const sent = await port.sendMessage({
+        id: sessionId,
+        content: "Create and preview a sprint board extension",
+      });
+      expect(sent.ok).toBe(true);
+      const asked: Array<{ readonly toolName: string; readonly toolInput?: string }> = [];
+      const seen = new Set<string>();
+      let finished = false;
+      const poller = (async () => {
+        while (!finished) {
+          const pending = await port.listPendingPermissions().catch(() => ({ requests: [] }));
+          for (const request of pending.requests) {
+            if (seen.has(request.requestId)) continue;
+            seen.add(request.requestId);
+            asked.push({
+              toolName: request.toolName,
+              ...(request.toolInput === undefined ? {} : { toolInput: request.toolInput }),
+            });
+            await port
+              .replyPermission({
+                name: request.agentName,
+                requestId: request.requestId,
+                reply: "allowOnce",
+              })
+              .catch(() => undefined);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      })();
+      if (sent.ok) for await (const _frame of sent.source) void _frame;
+      finished = true;
+      await poller;
+
+      expect(
+        asked.some(
+          (entry) =>
+            entry.toolName === "extension" &&
+            (entry.toolInput ?? "").includes("preview"),
+        ),
+      ).toBe(true);
+      const registry = createOperationRegistry(assembled.harnessPort);
+      const entry = registry.get("extension");
+      expect(entry).toBeDefined();
+      const view = ((await entry!.handle({ requestId: "extension-ask-1" }, {
+        action: "read",
+        sessionId,
+      })) as { body?: { readonly band?: { readonly rows?: readonly unknown[] } | null } }).body;
+      expect(view?.band?.rows?.length ?? 0).toBeGreaterThanOrEqual(1);
     },
     120_000,
   );

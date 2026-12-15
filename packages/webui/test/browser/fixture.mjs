@@ -196,6 +196,12 @@ export function installFixtureTransport() {
       };
       return clone(extensionView);
     }
+    if (action === "command") {
+      return {
+        ...clone(extensionView),
+        commandText: `ran ${body.name} ${body.args ?? ""}`.trim(),
+      };
+    }
     return clone(extensionView);
   };
   const spaceAllNodes = () => {

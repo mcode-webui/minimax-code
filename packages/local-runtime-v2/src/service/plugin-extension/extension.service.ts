@@ -3,9 +3,20 @@ import path from "node:path";
 
 import {
   EXTENSION_BAND_ELEMENTS,
+  EXTENSION_BAND_LIST_SITE,
   EXTENSION_BAND_SITE,
+  EXTENSION_COMMAND_ARGS_MAX,
+  EXTENSION_COMMAND_ARGUMENT_HINT_MAX,
+  EXTENSION_COMMAND_DESCRIPTION_MAX,
+  EXTENSION_COMMAND_LIMIT_PER_SESSION,
+  EXTENSION_COMMAND_NAME_PATTERN,
+  EXTENSION_COMMAND_REGISTER_CALLS_PER_ACTIVATION,
+  EXTENSION_COMMAND_TEXT_MAX,
+  EXTENSION_OBSERVE_EVENT_TABLE,
   EXTENSION_PANE_ELEMENTS,
   EXTENSION_PANE_SITE,
+  EXTENSION_RESERVED_COMMAND_NAMES,
+  extensionCommandNameKey,
   validateExtensionTree,
   type ExtensionDiagnostic,
   type ExtensionTree,
@@ -13,7 +24,7 @@ import {
 import { EXTENSION_DEV_ROOT_SEGMENTS } from "@mavis/permission";
 
 import { compileExtensionModule, compileExtensionTest } from "./compile.js";
-import { diagnostic, ExtensionHostError } from "./extension-errors.js";
+import { diagnostic, ExtensionHostError, warning } from "./extension-errors.js";
 import {
   assertPluginId,
   assertSession,
@@ -41,10 +52,18 @@ export interface ExtensionToolInput {
   readonly sourcePath?: string;
 }
 
+export interface ExtensionCommandView {
+  readonly pluginId: string;
+  readonly name: string;
+  readonly description: string;
+  readonly argumentHint?: string;
+}
+
 export interface ExtensionBandRowView {
   readonly pluginId: string;
   readonly title: string;
   readonly tree: ExtensionTree;
+  readonly renderSeq: number;
 }
 
 export interface ExtensionPaneView {
@@ -52,22 +71,72 @@ export interface ExtensionPaneView {
   readonly paneId: string;
   readonly title: string;
   readonly tree: ExtensionTree;
+  readonly renderSeq: number;
 }
 
 export interface ExtensionView {
   readonly band: { readonly rows: readonly ExtensionBandRowView[] } | null;
   readonly panes: readonly ExtensionPaneView[];
+  readonly commands: readonly ExtensionCommandView[];
+  /** Present only on an `action: "command"` answer: the command hook's text. */
+  readonly commandText?: string;
   readonly diagnostics: readonly ExtensionDiagnostic[];
 }
 
 export interface ExtensionUiRequest {
-  readonly action: "read" | "press" | "closePane";
+  readonly action: "read" | "press" | "closePane" | "command";
   readonly sessionId: string;
   readonly pluginId?: string;
   readonly handle?: number;
   readonly value?: string | boolean;
   readonly gesture?: "press" | "input" | "select" | "change";
   readonly paneId?: string;
+  readonly renderSeq?: number;
+  readonly name?: string;
+  readonly args?: string;
+}
+
+/** Optional host capabilities the extension SDK exposes. Each handler is narrow and validated. */
+export interface ExtensionHostHandlers {
+  readonly sessionUsage?: (
+    sessionId: string,
+  ) => Promise<Record<string, unknown>> | Record<string, unknown>;
+  readonly promptFill?: (input: {
+    readonly sessionId: string;
+    readonly pluginId: string;
+    readonly text: string;
+    readonly mode: "replace" | "append";
+  }) => Promise<Record<string, unknown>> | Record<string, unknown>;
+  readonly promptSuggest?: (input: {
+    readonly sessionId: string;
+    readonly pluginId: string;
+    readonly text: string;
+  }) => Promise<Record<string, unknown>> | Record<string, unknown>;
+  readonly promptRead?: (input: {
+    readonly sessionId: string;
+    readonly pluginId: string;
+  }) => Promise<Record<string, unknown>> | Record<string, unknown>;
+  readonly modelComplete?: (input: {
+    readonly sessionId: string;
+    readonly pluginId: string;
+    readonly request: Record<string, unknown>;
+  }) => Promise<Record<string, unknown>> | Record<string, unknown>;
+  readonly mcpCall?: (input: {
+    readonly sessionId: string;
+    readonly pluginId: string;
+    readonly server: string;
+    readonly tool: string;
+    readonly args: unknown;
+  }) => Promise<Record<string, unknown>> | Record<string, unknown>;
+  readonly agentList?: (input: {
+    readonly sessionId: string;
+    readonly pluginId: string;
+  }) => Promise<readonly Record<string, unknown>[]> | readonly Record<string, unknown>[];
+  readonly agentSpawn?: (input: {
+    readonly sessionId: string;
+    readonly pluginId: string;
+    readonly spec: Record<string, unknown>;
+  }) => Promise<Record<string, unknown>> | Record<string, unknown>;
 }
 
 export interface ExtensionWorkerTimeouts {
@@ -84,15 +153,26 @@ export interface ExtensionWorkerTimeouts {
 export interface CreateExtensionServiceOptions {
   readonly dataDir: string;
   readonly timeouts?: ExtensionWorkerTimeouts;
+  readonly handlers?: ExtensionHostHandlers;
+  readonly onLifecycleError?: (error: unknown) => void;
 }
 
-interface HookDescriptor {
-  readonly site: "above-prompt" | "pane";
-  readonly id?: string;
-  readonly label: string;
-}
+type HookDescriptor =
+  | {
+      readonly kind: "render";
+      readonly site: "above-prompt" | "above-prompt-list" | "pane";
+      readonly id?: string;
+      readonly label: string;
+    }
+  | {
+      readonly kind: "observe";
+      readonly event: string;
+      readonly matcher?: Readonly<Record<string, string>>;
+      readonly label: string;
+    };
 
 interface Activation {
+  readonly activationId: number;
   readonly pluginId: string;
   readonly title: string;
   readonly sourceDir: string;
@@ -103,7 +183,22 @@ interface Activation {
   readonly panes: Map<string, { readonly title: string }>;
   readonly diagnostics: ExtensionDiagnostic[];
   readonly console: Array<{ readonly at: number; readonly level: string; readonly text: string }>;
+  readonly commands: Map<string, ExtensionCommandView>;
+  registerCalls: number;
+  readonly store: Map<string, unknown>;
+  readonly renderTargets: Map<string, { readonly seq: number; readonly signature: string }>;
+  readonly handleSeqs: Map<number, number>;
+  pendingStoreChanges: Array<{ readonly key: string; readonly value: unknown }>;
   broken?: ExtensionDiagnostic;
+}
+
+interface CommandRecord extends ExtensionCommandView {
+  readonly activationId: number;
+}
+
+interface RuntimeLifecycleEvent {
+  readonly type: string;
+  readonly payload?: Readonly<Record<string, unknown>>;
 }
 
 interface PreviewRecord {
@@ -160,20 +255,54 @@ test("counts presses in the band", async () => {
 export class ExtensionService {
   private readonly devRoot: string;
   private readonly recordsRoot: string;
+  private readonly storesRoot: string;
   private readonly timeouts: ResolvedTimeouts;
   private readonly sessions = new Map<string, Map<string, Activation>>();
   private readonly restored = new Set<string>();
   private readonly sessionDiagnostics = new Map<string, ExtensionDiagnostic[]>();
+  private readonly commands = new Map<string, Map<string, CommandRecord>>();
+  private readonly lifecycleQueues = new Map<string, Promise<unknown>>();
+  private readonly generations = new Map<string, number>();
+  private readonly unsubscribers: Array<() => void> = [];
+  private nextActivationId = 1;
+  private nextRenderSeq = 1;
 
   constructor(private readonly options: CreateExtensionServiceOptions) {
     this.devRoot = path.join(options.dataDir, ...EXTENSION_DEV_ROOT_SEGMENTS);
     this.recordsRoot = path.join(options.dataDir, "plugin-extension-previews");
+    this.storesRoot = path.join(options.dataDir, "plugin-extension-stores");
     this.timeouts = {
       loadMs: options.timeouts?.loadMs ?? 1_500,
       invokeMs: options.timeouts?.invokeMs ?? 1_500,
       testMs: options.timeouts?.testMs ?? 5_000,
       graceMs: options.timeouts?.graceMs ?? 700,
     };
+  }
+
+  private generation(sessionId: string): number {
+    return this.generations.get(sessionId) ?? 0;
+  }
+
+  private bumpGeneration(sessionId: string): number {
+    const next = this.generation(sessionId) + 1;
+    this.generations.set(sessionId, next);
+    return next;
+  }
+
+  private enqueueSession<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
+    const prior = this.lifecycleQueues.get(sessionId) ?? Promise.resolve();
+    const run = prior.then(task, task);
+    const tracked = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.lifecycleQueues.set(sessionId, tracked);
+    void tracked.finally(() => {
+      if (this.lifecycleQueues.get(sessionId) === tracked) {
+        this.lifecycleQueues.delete(sessionId);
+      }
+    });
+    return run;
   }
 
   private sessionDir(sessionId: string): string {
@@ -316,6 +445,7 @@ export class ExtensionService {
         console: active?.console.slice(-50) ?? [],
         disabledHooks: [],
         disabled: active?.broken !== undefined,
+        commands: this.commandList(sessionId),
         isolation: {
           kind: "subprocess-permission-model",
           detail:
@@ -408,7 +538,7 @@ export class ExtensionService {
     const session = this.sessions.get(sessionId);
     const activation = session?.get(request.pluginId);
     if (activation) {
-      activation.worker.kill("Extension preview withdrawn.");
+      this.retireActivation(sessionId, activation, "Extension preview withdrawn.");
       session?.delete(request.pluginId);
       if (session?.size === 0) this.sessions.delete(sessionId);
       await this.saveRecord(sessionId);
@@ -430,6 +560,18 @@ export class ExtensionService {
     if (request.action === "read") {
       return await this.renderViews(request.sessionId);
     }
+    if (request.action === "command") {
+      const result = await this.runCommand(
+        request.sessionId,
+        request.name,
+        request.args ?? "",
+      );
+      const view = await this.renderViews(request.sessionId);
+      return {
+        ...view,
+        ...(result.text === undefined ? {} : { commandText: result.text }),
+      };
+    }
     const pluginId = request.pluginId;
     if (!pluginId) throw new ExtensionHostError("ARGUMENT_INVALID", "pluginId is required");
     assertPluginId(pluginId);
@@ -449,6 +591,15 @@ export class ExtensionService {
     if (request.action === "press") {
       if (typeof request.handle !== "number") {
         throw new ExtensionHostError("ARGUMENT_INVALID", "handle is required");
+      }
+      if (request.renderSeq !== undefined) {
+        const boundSeq = activation.handleSeqs.get(request.handle);
+        if (boundSeq === undefined || boundSeq !== request.renderSeq) {
+          throw new ExtensionHostError(
+            "EXTENSION_HANDLE_UNKNOWN",
+            "This extension drawing is stale; refresh the view and press again.",
+          );
+        }
       }
       const response = await this.invokeWorker(activation, {
         action: "press",
@@ -486,10 +637,123 @@ export class ExtensionService {
       return await this.renderViews(request.sessionId);
     }
     if (!request.paneId) throw new ExtensionHostError("ARGUMENT_INVALID", "paneId is required");
+    const closedId = request.paneId;
     if (activation.panes.delete(request.paneId)) {
       await this.saveRecord(request.sessionId);
     }
+    await this.dispatchObserve(activation, "ui.close", {
+      sessionId: request.sessionId,
+      id: closedId,
+    }).catch(() => undefined);
     return await this.renderViews(request.sessionId);
+  }
+
+  /** Runs a registered plugin `/` command and returns its first text answer. */
+  async runCommand(
+    sessionId: string,
+    name: string | undefined,
+    args: string,
+  ): Promise<{ readonly text?: string }> {
+    assertSession(sessionId);
+    if (typeof name !== "string" || name.trim() === "") {
+      throw new ExtensionHostError("ARGUMENT_INVALID", "command name is required");
+    }
+    if (args.length > EXTENSION_COMMAND_ARGS_MAX) {
+      throw new ExtensionHostError(
+        "COMMAND_ARGS_TOO_LONG",
+        `/${name} takes at most ${EXTENSION_COMMAND_ARGS_MAX} characters of arguments`,
+      );
+    }
+    await this.ensureRestored(sessionId);
+    const record = this.commands
+      .get(sessionId)
+      ?.get(extensionCommandNameKey(name));
+    if (!record) {
+      throw new ExtensionHostError(
+        "COMMAND_UNKNOWN",
+        `no plugin registered /${name} in this session`,
+      );
+    }
+    const activation = this.activation(sessionId, record.pluginId);
+    if (!activation || activation.activationId !== record.activationId) {
+      throw new ExtensionHostError(
+        "COMMAND_RETIRED",
+        `/${record.name} is no longer registered`,
+      );
+    }
+    if (activation.broken) {
+      throw new ExtensionHostError(activation.broken.code, activation.broken.message);
+    }
+    const hooks = activation.hooks.filter(
+      (hook) =>
+        hook.kind === "observe" &&
+        hook.event === "command.run" &&
+        hook.matcher?.command !== undefined &&
+        extensionCommandNameKey(hook.matcher.command) === extensionCommandNameKey(record.name),
+    );
+    if (hooks.length === 0) {
+      const diagnosticEntry = diagnostic(
+        "COMMAND_UNHANDLED",
+        `${record.pluginId} registered /${record.name} but no command.run hook answered it`,
+      );
+      activation.diagnostics.push(diagnosticEntry);
+      throw new ExtensionHostError("COMMAND_UNHANDLED", `/${record.name} was not answered`);
+    }
+    const response = await this.invokeWorker(activation, {
+      action: "observe",
+      event: "command.run",
+      payload: {
+        sessionId,
+        command: record.name,
+        args: args.trim(),
+      },
+    });
+    if (!response.ok) {
+      const code = response.error?.code ?? "COMMAND_FAILED";
+      const message = response.error?.message ?? "Command hook failed.";
+      activation.diagnostics.push(
+        diagnostic(
+          code === "EXTENSION_TIMEOUT" ? "COMMAND_TIMEOUT" : "COMMAND_FAILED",
+          message,
+        ),
+      );
+      throw new ExtensionHostError(
+        code === "EXTENSION_TIMEOUT" ? "COMMAND_TIMEOUT" : "COMMAND_FAILED",
+        message,
+      );
+    }
+    const value = (response.value ?? {}) as {
+      readonly results?: readonly unknown[];
+      readonly failures?: readonly { readonly code?: string; readonly message?: string }[];
+      readonly effects?: readonly ExtensionEffect[];
+      readonly logs?: readonly LogEntry[];
+    };
+    this.appendLogs(activation, value.logs ?? []);
+    if (this.applyEffects(activation, value.effects ?? [])) {
+      await this.saveRecord(sessionId);
+    }
+    const failure = value.failures?.[0];
+    if (failure) {
+      const code = failure.code === "EXTENSION_TIMEOUT" ? "COMMAND_TIMEOUT" : "COMMAND_FAILED";
+      activation.diagnostics.push(
+        diagnostic(code, failure.message ?? "Command hook failed."),
+      );
+      throw new ExtensionHostError(code, failure.message ?? "Command hook failed.");
+    }
+    const first = value.results?.[0];
+    if (
+      first &&
+      typeof first === "object" &&
+      typeof (first as { readonly text?: unknown }).text === "string"
+    ) {
+      return {
+        text: (first as { readonly text: string }).text.slice(
+          0,
+          EXTENSION_COMMAND_TEXT_MAX,
+        ),
+      };
+    }
+    return {};
   }
 
   /** Reloads previews whose source changed since activation (turn-end lifecycle hook). */
@@ -497,12 +761,26 @@ export class ExtensionService {
     sessionId: string,
   ): Promise<readonly Record<string, unknown>[]> {
     assertSession(sessionId);
+    return await this.enqueueSession(sessionId, async () => {
+      const generation = this.generation(sessionId);
+      return await this.reloadSessionNow(sessionId, generation);
+    });
+  }
+
+  private async reloadSessionNow(
+    sessionId: string,
+    generation: number,
+  ): Promise<readonly Record<string, unknown>[]> {
+    if (this.generation(sessionId) !== generation) return [];
     await this.ensureRestored(sessionId);
+    if (this.generation(sessionId) !== generation) return [];
     const results: Record<string, unknown>[] = [];
     const session = this.sessions.get(sessionId);
     if (!session) return results;
     for (const [pluginId, activation] of [...session.entries()]) {
+      if (this.generation(sessionId) !== generation) return results;
       const validation = await this.validateSource(pluginId, activation.sourceDir);
+      if (this.generation(sessionId) !== generation) return results;
       if (!validation.ok) {
         const outcome = {
           status: "kept",
@@ -517,6 +795,14 @@ export class ExtensionService {
       const outcome = await this.activate(sessionId, pluginId, activation.sourceDir, {
         panes: activation.panes,
       });
+      if (this.generation(sessionId) !== generation) {
+        const replaced = this.sessions.get(sessionId)?.get(pluginId);
+        if (replaced) {
+          replaced.worker.kill("Session changed during reload.");
+          this.sessions.get(sessionId)?.delete(pluginId);
+        }
+        return results;
+      }
       if (outcome.ok) {
         await this.saveRecord(sessionId);
         results.push({ status: "reloaded", pluginId });
@@ -531,22 +817,134 @@ export class ExtensionService {
   /** Stops previews and removes their persisted records and dev directory. */
   async deleteSession(sessionId: string): Promise<void> {
     assertSession(sessionId);
+    this.bumpGeneration(sessionId);
+    await this.enqueueSession(sessionId, () => this.deleteSessionNow(sessionId));
+  }
+
+  private async deleteSessionNow(sessionId: string): Promise<void> {
     const session = this.sessions.get(sessionId);
     if (session) {
       for (const activation of session.values()) {
-        activation.worker.kill("Session deleted.");
+        this.retireActivation(sessionId, activation, "Session deleted.");
       }
       this.sessions.delete(sessionId);
     }
+    this.commands.delete(sessionId);
     this.restored.delete(sessionId);
     this.sessionDiagnostics.delete(sessionId);
     await rm(this.recordPath(sessionId), { force: true }).catch(() => undefined);
     await rm(this.sessionDir(sessionId), { recursive: true, force: true }).catch(
       () => undefined,
     );
+    await rm(path.join(this.storesRoot, sessionId), {
+      recursive: true,
+      force: true,
+    }).catch(() => undefined);
+  }
+
+  /**
+   * Follows runtime global events without blocking the event producer. A
+   * session deletion reclaims previews, dev directories, store overlays and
+   * commands; a terminal turn event dispatches `turn.complete` and reloads
+   * changed sources; a turn start dispatches `turn.start`.
+   */
+  observeRuntimeEvents(
+    subscribe: (listener: (event: unknown) => void) => () => void,
+  ): () => void {
+    const unsubscribe = subscribe((raw) => {
+      void this.handleRuntimeEvent(raw as RuntimeLifecycleEvent).catch((error) => {
+        try {
+          this.options.onLifecycleError?.(error);
+        } catch {
+          // A lifecycle observer must never break the runtime event bus.
+        }
+      });
+    });
+    const once = (): void => {
+      const index = this.unsubscribers.indexOf(once);
+      if (index !== -1) this.unsubscribers.splice(index, 1);
+      try {
+        unsubscribe();
+      } catch {
+        // Already detached.
+      }
+    };
+    this.unsubscribers.push(once);
+    return once;
+  }
+
+  /** Processes one runtime global event; exposed for focused tests. */
+  async handleRuntimeEvent(event: RuntimeLifecycleEvent): Promise<void> {
+    if (!event || typeof event.type !== "string") return;
+    const payload = event.payload ?? {};
+    const sessionId =
+      typeof payload.sessionId === "string" ? payload.sessionId : undefined;
+    if (!sessionId) return;
+    if (event.type === "session.deleted") {
+      await this.deleteSession(sessionId);
+      return;
+    }
+    if (event.type === "session.finish" || event.type === "session.error" || event.type === "session.abort") {
+      const status =
+        event.type === "session.finish"
+          ? "completed"
+          : event.type === "session.abort"
+            ? "aborted"
+            : "error";
+      await this.enqueueSession(sessionId, async () => {
+        const generation = this.generation(sessionId);
+        await this.ensureRestored(sessionId);
+        if (this.generation(sessionId) !== generation) return;
+        const session = this.sessions.get(sessionId);
+        if (!session) return;
+        const turnId = typeof payload.turnId === "string" ? payload.turnId : "";
+        const observePayload = {
+          sessionId,
+          turnId,
+          status,
+          durationMs: 0,
+        };
+        for (const activation of [...session.values()]) {
+          await this.dispatchObserve(activation, "turn.complete", observePayload).catch(
+            () => undefined,
+          );
+        }
+        await this.reloadSessionNow(sessionId, generation);
+      });
+      return;
+    }
+    if (event.type === "session.start") {
+      const turnId = typeof payload.turnId === "string" ? payload.turnId : undefined;
+      if (!turnId) return;
+      await this.enqueueSession(sessionId, async () => {
+        const generation = this.generation(sessionId);
+        await this.ensureRestored(sessionId);
+        if (this.generation(sessionId) !== generation) return;
+        const session = this.sessions.get(sessionId);
+        if (!session) return;
+        const observePayload = {
+          sessionId,
+          turnId,
+          startedAt: Date.now(),
+        };
+        for (const activation of [...session.values()]) {
+          await this.dispatchObserve(activation, "turn.start", observePayload).catch(
+            () => undefined,
+          );
+        }
+      });
+    }
   }
 
   dispose(): void {
+    for (const unsubscribe of this.unsubscribers.splice(0)) {
+      try {
+        unsubscribe();
+      } catch {
+        // Ignore already-detached subscriptions.
+      }
+    }
+    for (const sessionId of this.sessions.keys()) this.bumpGeneration(sessionId);
     for (const session of this.sessions.values()) {
       for (const activation of session.values()) {
         activation.worker.kill("Extension service disposed.");
@@ -555,6 +953,8 @@ export class ExtensionService {
     this.sessions.clear();
     this.restored.clear();
     this.sessionDiagnostics.clear();
+    this.commands.clear();
+    this.lifecycleQueues.clear();
   }
 
   private activation(sessionId: string, pluginId: string): Activation | undefined {
@@ -696,7 +1096,10 @@ export class ExtensionService {
     if (!validation.ok || validation.code === undefined) {
       return { ok: false, errors: validation.errors, warnings: validation.warnings };
     }
-    const worker = new ExtensionWorkerClient();
+    let activationRef: Activation | undefined;
+    const worker = new ExtensionWorkerClient((method, args) =>
+      this.handleWorkerCall(activationRef, sessionId, pluginId, method, args),
+    );
     const response = await worker.send(
       "load",
       {
@@ -737,8 +1140,10 @@ export class ExtensionService {
       };
     }
     const previous = this.activation(sessionId, pluginId);
-    if (previous) previous.worker.kill("Extension preview replaced.");
+    if (previous) this.retireActivation(sessionId, previous, "Extension preview replaced.");
+    const stored = await this.readStore(sessionId, pluginId);
     const activation: Activation = {
+      activationId: this.nextActivationId++,
       pluginId,
       title: validation.title,
       sourceDir: validation.root,
@@ -749,32 +1154,107 @@ export class ExtensionService {
       panes: new Map(options.panes ?? []),
       diagnostics: [],
       console: [],
+      commands: new Map(),
+      registerCalls: 0,
+      store: new Map(Object.entries(stored)),
+      renderTargets: new Map(),
+      handleSeqs: new Map(),
+      pendingStoreChanges: [],
     };
+    activationRef = activation;
     this.appendLogs(activation, response.logs ?? []);
     const session = this.sessions.get(sessionId) ?? new Map<string, Activation>();
     session.set(pluginId, activation);
     this.sessions.set(sessionId, session);
+    this.restored.add(sessionId);
+    await this.dispatchObserve(activation, "session.start", {
+      cwd: validation.root,
+    }).catch((error) => {
+      activation.diagnostics.push(
+        diagnostic(
+          "EXTENSION_OBSERVE_FAILED",
+          error instanceof Error ? error.message : String(error),
+        ),
+      );
+    });
     return { ok: true, title: validation.title, digest: validation.digest, hooks, warnings: validation.warnings };
   }
 
   private validateHooks(
-    candidates: readonly { readonly site?: unknown; readonly id?: unknown; readonly label?: unknown }[],
+    candidates: readonly {
+      readonly kind?: unknown;
+      readonly site?: unknown;
+      readonly id?: unknown;
+      readonly event?: unknown;
+      readonly matcher?: unknown;
+      readonly label?: unknown;
+    }[],
   ): HookDescriptor[] | undefined {
     const hooks: HookDescriptor[] = [];
     const seen = new Set<string>();
     for (const candidate of candidates) {
-      const site = candidate.site;
-      if (site !== EXTENSION_BAND_SITE && site !== EXTENSION_PANE_SITE) return undefined;
-      const id = candidate.id;
-      if (id !== undefined && typeof id !== "string") return undefined;
-      if (site === EXTENSION_BAND_SITE && id !== undefined) return undefined;
-      const identity = `${site}:${id ?? ""}`;
-      if (seen.has(identity)) return undefined;
-      seen.add(identity);
+      const kind = candidate.kind ?? "render";
+      if (kind === "render") {
+        const site = candidate.site;
+        if (
+          site !== EXTENSION_BAND_SITE &&
+          site !== EXTENSION_BAND_LIST_SITE &&
+          site !== EXTENSION_PANE_SITE
+        ) {
+          return undefined;
+        }
+        const id = candidate.id;
+        if (id !== undefined && typeof id !== "string") return undefined;
+        if (site !== EXTENSION_PANE_SITE && id !== undefined) return undefined;
+        const identity = `render:${site}:${id ?? ""}`;
+        if (seen.has(identity)) return undefined;
+        seen.add(identity);
+        hooks.push({
+          kind: "render",
+          site,
+          ...(id === undefined ? {} : { id }),
+          label: typeof candidate.label === "string" ? candidate.label : site,
+        });
+        continue;
+      }
+      if (kind !== "observe") return undefined;
+      const event = candidate.event;
+      if (typeof event !== "string") return undefined;
+      const spec = EXTENSION_OBSERVE_EVENT_TABLE.find((entry) => entry.event === event);
+      if (!spec) return undefined;
+      const matcher: Record<string, string> = {};
+      if (candidate.matcher !== undefined) {
+        if (
+          typeof candidate.matcher !== "object" ||
+          candidate.matcher === null ||
+          Array.isArray(candidate.matcher)
+        ) {
+          return undefined;
+        }
+        for (const [key, value] of Object.entries(
+          candidate.matcher as Record<string, unknown>,
+        )) {
+          if (!(spec.matcherFields as readonly string[]).includes(key)) return undefined;
+          if (typeof value !== "string") return undefined;
+          matcher[key] = value;
+        }
+      }
+      if (event === "command.run") {
+        if (
+          typeof matcher.command !== "string" ||
+          !EXTENSION_COMMAND_NAME_PATTERN.test(matcher.command)
+        ) {
+          return undefined;
+        }
+      }
       hooks.push({
-        site,
-        ...(id === undefined ? {} : { id }),
-        label: typeof candidate.label === "string" ? candidate.label : site,
+        kind: "observe",
+        event,
+        ...(Object.keys(matcher).length > 0 ? { matcher } : {}),
+        label:
+          typeof candidate.label === "string"
+            ? candidate.label
+            : event + (matcher.command ? `:${matcher.command}` : ""),
       });
     }
     return hooks;
@@ -804,6 +1284,36 @@ export class ExtensionService {
       },
       this.timeouts.invokeMs * 2 + this.timeouts.graceMs,
     );
+    if (
+      response.ok &&
+      request.action !== "store-change" &&
+      activation.pendingStoreChanges.length > 0 &&
+      activation.worker.alive
+    ) {
+      const changes = activation.pendingStoreChanges.splice(0);
+      for (const change of changes) {
+        const notified = await activation.worker.send(
+          "invoke",
+          {
+            request: {
+              action: "store-change",
+              change,
+              syncTimeoutMs: this.timeouts.invokeMs,
+              asyncTimeoutMs: this.timeouts.invokeMs,
+            },
+          },
+          this.timeouts.invokeMs * 2 + this.timeouts.graceMs,
+        );
+        if (notified.ok) {
+          const value = (notified.value ?? {}) as {
+            readonly logs?: readonly LogEntry[];
+            readonly effects?: readonly ExtensionEffect[];
+          };
+          this.appendLogs(activation, value.logs ?? []);
+          this.applyEffects(activation, value.effects ?? []);
+        }
+      }
+    }
     return response;
   }
 
@@ -844,6 +1354,352 @@ export class ExtensionService {
     return changed;
   }
 
+  private retireActivation(
+    sessionId: string,
+    activation: Activation,
+    reason: string,
+  ): void {
+    activation.worker.kill(reason);
+    const commands = this.commands.get(sessionId);
+    if (commands) {
+      for (const [key, record] of commands) {
+        if (record.activationId === activation.activationId) {
+          commands.delete(key);
+        }
+      }
+      if (commands.size === 0) this.commands.delete(sessionId);
+    }
+  }
+
+  private commandList(sessionId: string): readonly ExtensionCommandView[] {
+    return [...(this.commands.get(sessionId)?.values() ?? [])].map(
+      ({ activationId: _activationId, ...view }) => view,
+    );
+  }
+
+  private async dispatchObserve(
+    activation: Activation,
+    event: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    if (activation.broken) return;
+    const hooks = activation.hooks.filter(
+      (hook) => hook.kind === "observe" && hook.event === event,
+    );
+    if (hooks.length === 0) {
+      if (event === "ui.close") return;
+      if (event === "session.start" || event === "turn.start" || event === "turn.complete") {
+        // No observer registered; still a valid lifecycle pass.
+      }
+      return;
+    }
+    if (!activation.worker.alive) {
+      activation.broken = diagnostic(
+        "EXTENSION_WORKER_CRASHED",
+        "The extension worker is no longer running.",
+      );
+      return;
+    }
+    const response = await this.invokeWorker(activation, {
+      action: "observe",
+      event,
+      payload,
+    });
+    if (!response.ok) {
+      const code = response.error?.code ?? "EXTENSION_OBSERVE_FAILED";
+      const failure = diagnostic(
+        code === "EXTENSION_TIMEOUT" ? "EXTENSION_TIMEOUT" : "EXTENSION_OBSERVE_FAILED",
+        response.error?.message ?? `Extension ${event} hook failed.`,
+      );
+      activation.diagnostics.push(failure);
+      if (code === "EXTENSION_TIMEOUT" || code === "EXTENSION_WORKER_CRASHED") {
+        activation.broken = failure;
+        activation.worker.kill("Extension observe hook failed.");
+      }
+      return;
+    }
+    const value = (response.value ?? {}) as {
+      readonly failures?: readonly { readonly code?: string; readonly message?: string }[];
+      readonly effects?: readonly ExtensionEffect[];
+      readonly logs?: readonly LogEntry[];
+    };
+    this.appendLogs(activation, value.logs ?? []);
+    this.applyEffects(activation, value.effects ?? []);
+    for (const failure of value.failures ?? []) {
+      activation.diagnostics.push(
+        diagnostic(
+          failure.code === "EXTENSION_TIMEOUT" ? "EXTENSION_TIMEOUT" : "EXTENSION_OBSERVE_FAILED",
+          failure.message ?? `Extension ${event} hook failed.`,
+        ),
+      );
+    }
+  }
+
+  private storePath(sessionId: string, pluginId: string): string {
+    assertSession(sessionId);
+    assertPluginId(pluginId);
+    return path.join(this.storesRoot, sessionId, `${pluginId}.json`);
+  }
+
+  private async readStore(
+    sessionId: string,
+    pluginId: string,
+  ): Promise<Record<string, unknown>> {
+    try {
+      const parsed = JSON.parse(
+        await readFile(this.storePath(sessionId, pluginId), "utf8"),
+      ) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // No store yet.
+    }
+    return {};
+  }
+
+  private async writeStore(
+    sessionId: string,
+    pluginId: string,
+    activation: Activation,
+  ): Promise<void> {
+    const file = this.storePath(sessionId, pluginId);
+    await mkdir(path.dirname(file), { recursive: true });
+    const data: Record<string, unknown> = {};
+    for (const [key, value] of activation.store) data[key] = value;
+    await writeFile(file, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+  }
+
+  private async handleWorkerCall(
+    activation: Activation | undefined,
+    sessionId: string,
+    pluginId: string,
+    method: string,
+    rawArgs: unknown,
+  ): Promise<unknown> {
+    const current = activation ? this.activation(sessionId, pluginId) : undefined;
+    if (!activation || !current || current.activationId !== activation.activationId) {
+      throw new ExtensionHostError("ACTIVATION_RETIRED", "The extension activation is no longer active.");
+    }
+    const input =
+      rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)
+        ? (rawArgs as Record<string, unknown>)
+        : {};
+    switch (method) {
+      case "command.register": {
+        if (typeof input.name !== "string" || !EXTENSION_COMMAND_NAME_PATTERN.test(input.name)) {
+          throw new ExtensionHostError(
+            "EXTENSION_COMMAND_NAME_INVALID",
+            `command name must match ${EXTENSION_COMMAND_NAME_PATTERN.source}`,
+          );
+        }
+        if (
+          typeof input.description !== "string" ||
+          input.description.length < 1 ||
+          input.description.length > EXTENSION_COMMAND_DESCRIPTION_MAX
+        ) {
+          throw new ExtensionHostError(
+            "ARGUMENT_INVALID",
+            `command.register description must be 1-${EXTENSION_COMMAND_DESCRIPTION_MAX} characters`,
+          );
+        }
+        if (
+          input.argumentHint !== undefined &&
+          (typeof input.argumentHint !== "string" ||
+            input.argumentHint.length < 1 ||
+            input.argumentHint.length > EXTENSION_COMMAND_ARGUMENT_HINT_MAX)
+        ) {
+          throw new ExtensionHostError(
+            "ARGUMENT_INVALID",
+            `command.register argumentHint must be 1-${EXTENSION_COMMAND_ARGUMENT_HINT_MAX} characters`,
+          );
+        }
+        const name = input.name;
+        const description = input.description;
+        const argumentHint =
+          typeof input.argumentHint === "string" ? input.argumentHint : undefined;
+        const key = extensionCommandNameKey(name);
+        if (EXTENSION_RESERVED_COMMAND_NAMES.has(key)) {
+          throw new ExtensionHostError(
+            "EXTENSION_COMMAND_NAME_INVALID",
+            `command name "${name}" is reserved`,
+          );
+        }
+        const commands = this.commands.get(sessionId) ?? new Map<string, CommandRecord>();
+        const held = commands.get(key);
+        if (held) {
+          if (
+            held.activationId === activation.activationId &&
+            held.name === name &&
+            held.description === description &&
+            held.argumentHint === argumentHint
+          ) {
+            return { command: name };
+          }
+          throw new ExtensionHostError(
+            "COMMAND_NAME_TAKEN",
+            `command name "${name}" is already taken`,
+          );
+        }
+        if (commands.size >= EXTENSION_COMMAND_LIMIT_PER_SESSION) {
+          throw new ExtensionHostError(
+            "COMMAND_LIMIT_REACHED",
+            `the session already holds ${EXTENSION_COMMAND_LIMIT_PER_SESSION} plugin commands`,
+          );
+        }
+        if (activation.registerCalls >= EXTENSION_COMMAND_REGISTER_CALLS_PER_ACTIVATION) {
+          throw new ExtensionHostError(
+            "COMMAND_LIMIT_REACHED",
+            `at most ${EXTENSION_COMMAND_REGISTER_CALLS_PER_ACTIVATION} command.register calls per activation`,
+          );
+        }
+        activation.registerCalls += 1;
+        const record: CommandRecord = {
+          activationId: activation.activationId,
+          pluginId,
+          name,
+          description,
+          ...(argumentHint === undefined ? {} : { argumentHint }),
+        };
+        commands.set(key, record);
+        this.commands.set(sessionId, commands);
+        activation.commands.set(key, record);
+        return { command: name };
+      }
+      case "command.list":
+        return this.commandList(sessionId);
+      case "store.get": {
+        if (typeof input.key !== "string") {
+          throw new ExtensionHostError("ARGUMENT_INVALID", "store.get needs a string key");
+        }
+        return activation.store.get(input.key);
+      }
+      case "store.set": {
+        if (typeof input.key !== "string") {
+          throw new ExtensionHostError("ARGUMENT_INVALID", "store.set needs a string key");
+        }
+        if (input.key.length > 256) {
+          throw new ExtensionHostError("ARGUMENT_INVALID", "store key is too long");
+        }
+        const value = input.value === undefined ? null : input.value;
+        let serialized: string;
+        try {
+          serialized = JSON.stringify(value);
+        } catch {
+          throw new ExtensionHostError("ARGUMENT_INVALID", "store value must be JSON data");
+        }
+        if (serialized.length > 64 * 1024) {
+          throw new ExtensionHostError("ARGUMENT_INVALID", "store value is too large");
+        }
+        activation.store.set(input.key, JSON.parse(serialized));
+        activation.pendingStoreChanges.push({
+          key: input.key,
+          value: JSON.parse(serialized),
+        });
+        await this.writeStore(sessionId, pluginId, activation);
+        return null;
+      }
+      case "store.delete": {
+        if (typeof input.key !== "string") {
+          throw new ExtensionHostError("ARGUMENT_INVALID", "store.delete needs a string key");
+        }
+        if (activation.store.delete(input.key)) {
+          activation.pendingStoreChanges.push({ key: input.key, value: undefined });
+          await this.writeStore(sessionId, pluginId, activation);
+        }
+        return null;
+      }
+      case "store.keys":
+        return [...activation.store.keys()];
+      case "session.usage": {
+        const handler = this.options.handlers?.sessionUsage;
+        if (!handler) {
+          throw new ExtensionHostError(
+            "ARGUMENT_INVALID",
+            "session.usage is not available on this host.",
+          );
+        }
+        return await handler(sessionId);
+      }
+      case "prompt.fill": {
+        const text = typeof input.text === "string" ? input.text : "";
+        const mode = input.mode === "append" ? "append" : "replace";
+        const handler = this.options.handlers?.promptFill;
+        if (!handler) return { written: false, reason: "no-composer" };
+        return await handler({ sessionId, pluginId, text, mode });
+      }
+      case "prompt.suggest": {
+        const text = typeof input.text === "string" ? input.text : "";
+        const handler = this.options.handlers?.promptSuggest;
+        if (!handler) return { isShown: false, reason: "no-composer" };
+        return await handler({ sessionId, pluginId, text });
+      }
+      case "prompt.read": {
+        const handler = this.options.handlers?.promptRead;
+        if (!handler) {
+          throw new ExtensionHostError(
+            "PROMPT_READ_UNAVAILABLE",
+            "prompt.read is not available without a live composer.",
+          );
+        }
+        return await handler({ sessionId, pluginId });
+      }
+      case "model.complete": {
+        if (typeof input.model !== "string" || input.model.trim() === "") {
+          throw new ExtensionHostError("ARGUMENT_INVALID", "model.complete needs a model");
+        }
+        if (typeof input.prompt !== "string") {
+          throw new ExtensionHostError("ARGUMENT_INVALID", "model.complete needs a prompt");
+        }
+        const handler = this.options.handlers?.modelComplete;
+        if (!handler) return { isAnswered: false, reason: "model-unavailable" };
+        return await handler({ sessionId, pluginId, request: input });
+      }
+      case "mcp.call": {
+        if (typeof input.server !== "string" || typeof input.tool !== "string") {
+          throw new ExtensionHostError("ARGUMENT_INVALID", "mcp.call needs a server and a tool");
+        }
+        const handler = this.options.handlers?.mcpCall;
+        if (!handler) {
+          throw new ExtensionHostError(
+            "ARGUMENT_INVALID",
+            "No MCP servers are bound to this extension activation.",
+          );
+        }
+        return await handler({
+          sessionId,
+          pluginId,
+          server: input.server,
+          tool: input.tool,
+          args: input.args,
+        });
+      }
+      case "agent.list": {
+        const handler = this.options.handlers?.agentList;
+        if (!handler) return [];
+        return await handler({ sessionId, pluginId });
+      }
+      case "agent.spawn": {
+        if (typeof input.prompt !== "string" || input.prompt.trim() === "") {
+          throw new ExtensionHostError("ARGUMENT_INVALID", "agent.spawn needs a prompt");
+        }
+        const handler = this.options.handlers?.agentSpawn;
+        if (!handler) {
+          throw new ExtensionHostError(
+            "AGENT_START_FAILED",
+            "Spawning an extension agent is not available on this host.",
+          );
+        }
+        return await handler({ sessionId, pluginId, spec: input });
+      }
+      default:
+        throw new ExtensionHostError(
+          "EXTENSION_EVENT_UNSUPPORTED",
+          `Unsupported extension host call: ${method}`,
+        );
+    }
+  }
+
   private appendLogs(
     activation: Activation,
     logs: readonly LogEntry[],
@@ -864,19 +1720,28 @@ export class ExtensionService {
     const session = this.sessions.get(sessionId);
     const startDiagnostics = this.sessionDiagnostics.get(sessionId) ?? [];
     if (!session) {
-      return { band: null, panes: [], diagnostics: [...startDiagnostics] };
+      return {
+        band: null,
+        panes: [],
+        commands: this.commandList(sessionId),
+        diagnostics: [...startDiagnostics],
+      };
     }
-    const rows: ExtensionBandRowView[] = [];
+    for (const activation of session.values()) activation.handleSeqs.clear();
+    let rows: ExtensionBandRowView[] = [];
     const panes: ExtensionPaneView[] = [];
     for (const activation of session.values()) {
       if (activation.broken) continue;
-      const bandHook = activation.hooks.find((hook) => hook.site === EXTENSION_BAND_SITE);
+      const bandHook = activation.hooks.find(
+        (hook) => hook.kind === "render" && hook.site === EXTENSION_BAND_SITE,
+      );
       const targets: Array<{ readonly site: "above-prompt" } | { readonly site: "pane"; readonly id: string }> = [];
       if (bandHook) targets.push({ site: EXTENSION_BAND_SITE });
       const paneEntries = [...activation.panes.entries()];
       for (const [paneId] of paneEntries) {
         const hook = activation.hooks.find(
           (entry) =>
+            entry.kind === "render" &&
             entry.site === EXTENSION_PANE_SITE &&
             (entry.id === undefined || entry.id === paneId),
         );
@@ -927,7 +1792,17 @@ export class ExtensionService {
               elements: EXTENSION_BAND_ELEMENTS,
             });
             if (validated.ok) {
-              rows.push({ pluginId: activation.pluginId, title: activation.title, tree: validated.tree });
+              const renderSeq = this.assignRenderSeq(
+                activation,
+                "band",
+                validated.tree,
+              );
+              rows.push({
+                pluginId: activation.pluginId,
+                title: activation.title,
+                tree: validated.tree,
+                renderSeq,
+              });
             } else {
               activation.diagnostics.push(
                 diagnostic(
@@ -942,15 +1817,26 @@ export class ExtensionService {
       for (const [paneId, pane] of paneEntries) {
         const hook = activation.hooks.find(
           (entry) =>
+            entry.kind === "render" &&
             entry.site === EXTENSION_PANE_SITE &&
             (entry.id === undefined || entry.id === paneId),
         );
         if (!hook) {
+          const fallbackTree: ExtensionTree = {
+            type: "Text",
+            props: { tone: "muted" },
+            children: ["这个扩展还没有渲染该侧栏内容。"],
+          };
           panes.push({
             pluginId: activation.pluginId,
             paneId,
             title: pane.title,
-            tree: { type: "Text", props: { tone: "muted" }, children: ["这个扩展还没有渲染该侧栏内容。"] },
+            tree: fallbackTree,
+            renderSeq: this.assignRenderSeq(
+              activation,
+              `pane:${paneId}`,
+              fallbackTree,
+            ),
           });
           continue;
         }
@@ -973,6 +1859,11 @@ export class ExtensionService {
             paneId,
             title: pane.title,
             tree: validated.tree,
+            renderSeq: this.assignRenderSeq(
+              activation,
+              `pane:${paneId}`,
+              validated.tree,
+            ),
           });
         } else {
           activation.diagnostics.push(
@@ -984,15 +1875,206 @@ export class ExtensionService {
         }
       }
     }
+    rows = await this.applyBandListLayers(sessionId, session, rows);
     const diagnostics = [
       ...startDiagnostics,
       ...[...session.values()].flatMap((activation) => activation.diagnostics),
     ].slice(-100);
+    for (const row of rows) {
+      const activation = session.get(row.pluginId);
+      if (activation) this.collectHandleSeqs(activation, row.tree, row.renderSeq);
+    }
+    for (const pane of panes) {
+      const activation = session.get(pane.pluginId);
+      if (activation) this.collectHandleSeqs(activation, pane.tree, pane.renderSeq);
+    }
     return {
       band: rows.length > 0 ? { rows } : null,
       panes,
+      commands: this.commandList(sessionId),
       diagnostics,
     };
+  }
+
+  private assignRenderSeq(
+    activation: Activation,
+    key: string,
+    tree: ExtensionTree,
+  ): number {
+    const signature = JSON.stringify(tree);
+    const prior = activation.renderTargets.get(key);
+    if (prior && prior.signature === signature) return prior.seq;
+    const seq = this.nextRenderSeq++;
+    activation.renderTargets.set(key, { seq, signature });
+    return seq;
+  }
+
+  private collectHandleSeqs(
+    activation: Activation,
+    tree: ExtensionTree,
+    seq: number,
+  ): void {
+    const visit = (node: ExtensionTree): void => {
+      if (typeof node === "string") return;
+      for (const value of Object.values(node.props ?? {})) {
+        if (
+          value &&
+          typeof value === "object" &&
+          !Array.isArray(value) &&
+          typeof (value as { plugin?: unknown }).plugin === "string" &&
+          typeof (value as { handle?: unknown }).handle === "number"
+        ) {
+          activation.handleSeqs.set(
+            (value as { handle: number }).handle,
+            seq,
+          );
+        }
+      }
+      for (const child of node.children ?? []) visit(child);
+    };
+    visit(tree);
+  }
+
+  private async applyBandListLayers(
+    sessionId: string,
+    session: Map<string, Activation>,
+    initialRows: readonly ExtensionBandRowView[],
+  ): Promise<ExtensionBandRowView[]> {
+    let rows: ExtensionBandRowView[] = [...initialRows];
+    for (const activation of session.values()) {
+      if (activation.broken) continue;
+      const hook = activation.hooks.find(
+        (entry) =>
+          entry.kind === "render" && entry.site === EXTENSION_BAND_LIST_SITE,
+      );
+      if (!hook) continue;
+      const response = await this.invokeWorker(activation, {
+        action: "render-batch",
+        targets: [
+          {
+            site: EXTENSION_BAND_LIST_SITE,
+            rows: rows.map((row) => ({ plugin: row.pluginId, tree: row.tree })),
+          },
+        ],
+      });
+      if (!response.ok) {
+        const code = response.error?.code ?? "EXTENSION_RUNTIME_ERROR";
+        const failure = diagnostic(
+          code === "EXTENSION_TIMEOUT"
+            ? "EXTENSION_TIMEOUT"
+            : "EXTENSION_RENDER_FAILED",
+          response.error?.message ?? "Extension band list layer failed.",
+        );
+        activation.diagnostics.push(failure);
+        if (code === "EXTENSION_TIMEOUT" || code === "EXTENSION_WORKER_CRASHED") {
+          activation.broken = failure;
+          activation.worker.kill("Extension band list layer failed.");
+        }
+        continue;
+      }
+      const value = (response.value ?? {}) as {
+        results?: RenderTargetResult[];
+        effects?: ExtensionEffect[];
+        logs?: LogEntry[];
+      };
+      this.appendLogs(activation, value.logs ?? []);
+      if (this.applyEffects(activation, value.effects ?? [])) {
+        await this.saveRecord(sessionId);
+      }
+      const result = value.results?.[0];
+      if (!result || result.matched === false) continue;
+      if (result.error) {
+        activation.diagnostics.push(
+          diagnostic("EXTENSION_RENDER_FAILED", result.error.message),
+        );
+        continue;
+      }
+      if (result.shadowed === true) {
+        activation.diagnostics.push(
+          warning(
+            "EXTENSION_SHADOWING",
+            "An above-prompt-list layer returned without calling next(e), hiding the rows below it.",
+          ),
+        );
+      }
+      if (Array.isArray(result.rows)) {
+        const nextRows: ExtensionBandRowView[] = [];
+        let invalid: string | undefined;
+        for (const candidate of result.rows) {
+          if (
+            !candidate ||
+            typeof candidate !== "object" ||
+            typeof (candidate as { plugin?: unknown }).plugin !== "string" ||
+            !(candidate as { plugin: string }).plugin.trim()
+          ) {
+            invalid = "above-prompt-list row must have a plugin id";
+            break;
+          }
+          const pluginId = (candidate as { plugin: string }).plugin;
+          const validated = validateExtensionTree(
+            (candidate as { tree?: unknown }).tree,
+            { elements: EXTENSION_BAND_ELEMENTS },
+          );
+          if (!validated.ok) {
+            invalid = `${validated.path.join(".")}: ${validated.message}`;
+            break;
+          }
+          const signature = JSON.stringify(validated.tree);
+          const prior = rows.find(
+            (row) => row.pluginId === pluginId && JSON.stringify(row.tree) === signature,
+          );
+          const owner = session.get(pluginId);
+          const renderSeq =
+            prior?.renderSeq ??
+            (owner
+              ? this.assignRenderSeq(owner, "band", validated.tree)
+              : this.assignRenderSeq(activation, "band-list", validated.tree));
+          nextRows.push({
+            pluginId,
+            title:
+              prior?.title ??
+              owner?.title ??
+              pluginId,
+            tree: validated.tree,
+            renderSeq,
+          });
+        }
+        if (invalid) {
+          activation.diagnostics.push(
+            diagnostic("EXTENSION_ROWS_INVALID", invalid),
+          );
+          continue;
+        }
+        rows = nextRows;
+      } else if (result.tree !== null && result.tree !== undefined) {
+        const validated = validateExtensionTree(result.tree, {
+          elements: EXTENSION_BAND_ELEMENTS,
+        });
+        if (!validated.ok) {
+          activation.diagnostics.push(
+            diagnostic(
+              "EXTENSION_TREE_INVALID",
+              `${validated.path.join(".")}: ${validated.message}`,
+            ),
+          );
+          continue;
+        }
+        const renderSeq = this.assignRenderSeq(
+          activation,
+          "band-list",
+          validated.tree,
+        );
+        rows = [
+          {
+            pluginId: activation.pluginId,
+            title: activation.title,
+            tree: validated.tree,
+            renderSeq,
+          },
+        ];
+      }
+    }
+    return rows;
   }
 
   private async runTestFile(input: {
@@ -1128,6 +2210,7 @@ export class ExtensionService {
 
   private async ensureRestored(sessionId: string): Promise<void> {
     if (this.restored.has(sessionId)) return;
+    const generation = this.generation(sessionId);
     this.restored.add(sessionId);
     let records: PreviewRecord[];
     try {
@@ -1137,6 +2220,7 @@ export class ExtensionService {
       records = [];
     }
     for (const record of records) {
+      if (this.generation(sessionId) !== generation) return;
       if (
         !record ||
         typeof record.pluginId !== "string" ||
@@ -1159,6 +2243,14 @@ export class ExtensionService {
         }
       }
       const outcome = await this.activate(sessionId, record.pluginId, record.sourceDir, { panes });
+      if (this.generation(sessionId) !== generation) {
+        const restored = this.activation(sessionId, record.pluginId);
+        if (restored) {
+          this.retireActivation(sessionId, restored, "Session changed during restore.");
+          this.sessions.get(sessionId)?.delete(record.pluginId);
+        }
+        return;
+      }
       if (!outcome.ok) {
         const list = this.sessionDiagnostics.get(sessionId) ?? [];
         list.push(...outcome.errors);
@@ -1235,6 +2327,9 @@ interface LogEntry {
 interface RenderTargetResult {
   readonly matched?: boolean;
   readonly tree?: unknown;
+  readonly rows?: readonly unknown[];
+  readonly passedNext?: boolean;
+  readonly shadowed?: boolean;
   readonly error?: { readonly message: string };
 }
 

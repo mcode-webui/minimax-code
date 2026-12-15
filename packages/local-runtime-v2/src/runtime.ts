@@ -154,7 +154,12 @@ async function createLocalRuntimeHostV2Internal(
       ),
   );
   const agentTelemetry = createDeferredAgentRuntimeTelemetry();
-  const extensionService = createExtensionService({ dataDir: options.dataDir });
+  const extensionService = createExtensionService({
+    dataDir: options.dataDir,
+    onLifecycleError: (error) => {
+      logger.warn({ err: error }, "plugin extension lifecycle event failed");
+    },
+  });
   const spaceService = createSpaceService({
     ...(options.authContextGetter
       ? { authContextGetter: options.authContextGetter }
@@ -322,6 +327,14 @@ async function createLocalRuntimeHostV2Internal(
           overrides,
         }),
       );
+      const resolvedOwnerRuntime = ownerRuntime;
+      if (resolvedOwnerRuntime) {
+        extensionService.observeRuntimeEvents((listener) =>
+          resolvedOwnerRuntime.services.globalEvents.subscribe({
+            next: (event) => listener(event),
+          }),
+        );
+      }
       ptcWebuiDefaultSurface = ownerRuntime.services.ptcWebuiDefault;
       ownerRuntime.background.registerMaintenance(
         "migration-backup-retention",

@@ -12,11 +12,13 @@
  * process with the Node permission model enabled (no filesystem read/write,
  * no child_process, no worker_threads), inside a vm context with string and
  * wasm code generation disabled, and with no host objects or host functions
- * injected into that context. The supervisor kills it on timeout/crash. This
- * is much narrower than the previous in-process node:vm call, but it is NOT a
- * complete security sandbox: Node permission model/VM escapes, kernel bugs,
- * memory/cpu exhaustion inside limits and any capability the host deliberately
- * exposes remain residual risks.
+ * injected into that context. Host services are reached only through JSON
+ * host-call messages the supervisor answers; those capabilities are narrow,
+ * validated by the host, and recorded as effects. The supervisor kills the
+ * worker on timeout/crash. This is NOT a complete security sandbox: Node
+ * permission model/VM escapes, kernel bugs, memory/cpu exhaustion inside
+ * limits and any capability the host deliberately exposes remain residual
+ * risks.
  */
 export function extensionWorkerMain() {
   const vm = process.getBuiltinModule("node:vm");
@@ -54,11 +56,100 @@ export function extensionWorkerMain() {
     });
     const MAX_LOGS = 200;
     const MAX_TEXT = 2000;
-    let runtime = {
-      pluginId: "", sessionId: "", sourceDir: "", mode: "module",
-      state: new Map(), callbacks: new Map(), nextHandle: 1,
-      hooks: [], effects: [], logs: [], collecting: false,
-    };
+    const OBSERVE_EVENTS = [
+      { event: "session.start", fields: [] },
+      { event: "turn.start", fields: [] },
+      { event: "turn.complete", fields: [] },
+      { event: "tool.call", fields: ["tool", "server"] },
+      { event: "tool.result", fields: ["tool", "server"] },
+      { event: "session.measure", fields: [] },
+      { event: "ui.close", fields: ["id"] },
+      { event: "command.run", fields: ["command"] },
+    ];
+    const COMMAND_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+    const RESERVED_COMMANDS = new Set([
+      "advisor", "btw", "clear", "cloud", "compact", "fork", "goal", "mcp",
+      "memory", "new", "new-bunny", "plan", "review", "sidechat", "turn-to-session",
+    ]);
+    const COMMAND_LIMIT_PER_SESSION = 32;
+    const COMMAND_REGISTER_CALLS = 64;
+    const COMMAND_TEXT_MAX = 500;
+    const COMMAND_ARGS_MAX = 4096;
+    const ICON_NAMES = [
+      "plus", "minus", "check", "close", "search", "refresh", "settings", "edit",
+      "trash", "copy", "link", "external-link", "file", "folder", "code", "terminal",
+      "play", "stop", "kanban", "list", "info", "warning", "error", "star", "user",
+      "clock", "calendar", "bug", "branch", "plugin", "chevron-right", "chevron-down", "more",
+    ];
+    const Icon = Object.freeze(Object.fromEntries(ICON_NAMES.map((name) => [name, name])));
+
+    const hostCallState = { nextId: 1, pending: new Map(), outbox: [] };
+
+    function hostCall(method, args, testRuntime) {
+      if (testRuntime && testRuntime.testing) {
+        try {
+          return Promise.resolve(testRuntime.testing(method, args === undefined ? null : args));
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      }
+      return new Promise((resolve, reject) => {
+        const callId = hostCallState.nextId;
+        hostCallState.nextId += 1;
+        hostCallState.pending.set(callId, { resolve, reject });
+        hostCallState.outbox.push({
+          callId,
+          method,
+          args: args === undefined ? null : args,
+        });
+      });
+    }
+
+    function hostReply(json) {
+      const reply = JSON.parse(json);
+      const entry = hostCallState.pending.get(reply.callId);
+      if (!entry) return;
+      hostCallState.pending.delete(reply.callId);
+      if (reply.ok) {
+        entry.resolve(reply.value === undefined ? null : reply.value);
+      } else {
+        const error = new Error(
+          reply.error && typeof reply.error.message === "string"
+            ? reply.error.message
+            : "Extension host call failed.",
+        );
+        error.code =
+          reply.error && typeof reply.error.code === "string"
+            ? reply.error.code
+            : "EXTENSION_RUNTIME_ERROR";
+        entry.reject(error);
+      }
+    }
+
+    function failPendingHostCalls() {
+      for (const [id, entry] of hostCallState.pending) {
+        const error = new Error("The extension activation is no longer active.");
+        error.code = "ACTIVATION_RETIRED";
+        entry.reject(error);
+        hostCallState.pending.delete(id);
+      }
+      hostCallState.outbox.length = 0;
+      hostCallState.nextId = 1;
+    }
+
+    function createRuntimeState(initial) {
+      return Object.assign({
+        pluginId: "", sessionId: "", sourceDir: "", mode: "module",
+        version: "0.0.0",
+        state: new Map(), callbacks: new Map(), nextHandle: 1,
+        hooks: [], observeHooks: [], effects: [], logs: [], collecting: false,
+        commands: new Map(), registerCalls: 0,
+        storeData: new Map(), storeListeners: [],
+        testing: null,
+      }, initial || {});
+    }
+
+    let runtime = createRuntimeState();
     let tests = [];
     let sites = new Set();
     let runToken = 0;
@@ -164,6 +255,15 @@ export function extensionWorkerMain() {
             }
             return { value: option.value, label: option.label };
           });
+        } else if (prop === "hover" && type === "Box") {
+          if (value && typeof value === "object" && !Array.isArray(value)) {
+            const hover = {};
+            if (value.background !== undefined) hover.background = String(value.background);
+            if (value.display !== undefined) hover.display = String(value.display);
+            wireProps.hover = hover;
+          } else {
+            throw new TypeError("<Box> hover must be an object");
+          }
         } else {
           wireProps[prop] = value;
         }
@@ -270,6 +370,11 @@ export function extensionWorkerMain() {
             }
             return { value: option.value, label: option.label };
           });
+        } else if (prop === "hover" && type === "Box" && propValue && typeof propValue === "object" && !Array.isArray(propValue)) {
+          const hover = {};
+          if (propValue.background !== undefined) hover.background = String(propValue.background);
+          if (propValue.display !== undefined) hover.display = String(propValue.display);
+          props[prop] = hover;
         } else if (typeof propValue === "string" || typeof propValue === "number" || typeof propValue === "boolean") {
           props[prop] = propValue;
         } else if (propValue && typeof propValue === "object" && typeof propValue.plugin === "string" && typeof propValue.handle === "number") {
@@ -294,38 +399,79 @@ export function extensionWorkerMain() {
       return node;
     }
 
+    function observeSpec(event) {
+      return OBSERVE_EVENTS.find((entry) => entry.event === event);
+    }
+
     function normalizeMatcher(event, matcher, hook) {
       if (typeof matcher === "function" && hook === undefined) {
         hook = matcher;
         matcher = undefined;
       }
-      if (event !== "ui.render") {
+      if (event === "ui.render") {
+        if (typeof hook !== "function") {
+          throw codedError("EXTENSION_CALL_SHAPE_INVALID", "ui.render hook must be a function.");
+        }
+        if (!matcher || typeof matcher !== "object") {
+          throw codedError("EXTENSION_MATCHER_INVALID", "ui.render matcher must be an object.");
+        }
+        const site = matcher.site;
+        if (site !== "above-prompt" && site !== "above-prompt-list" && site !== "pane") {
+          throw codedError("EXTENSION_MATCHER_INVALID", "Unsupported ui.render site: " + String(site));
+        }
+        const id = matcher.id;
+        if (site === "pane" && id !== undefined && typeof id !== "string") {
+          throw codedError("EXTENSION_MATCHER_INVALID", "pane id must be a string.");
+        }
+        const paneId = site === "pane" && typeof id === "string" ? id : undefined;
+        const existing = runtime.hooks.find((entry) => entry.kind === "render" && entry.site === site && entry.id === paneId);
+        if (existing) {
+          throw codedError("EXTENSION_DUPLICATE_ENTRY", "Only one ui.render hook may target " + site + (paneId ? ":" + paneId : "") + ".");
+        }
+        runtime.hooks.push({
+          kind: "render",
+          site,
+          id: paneId,
+          run: hook,
+          label: site === "pane" ? site + (paneId ? ":" + paneId : "") : site,
+        });
+        return;
+      }
+      const spec = observeSpec(event);
+      if (!spec) {
         throw codedError("EXTENSION_EVENT_UNSUPPORTED", "Unsupported extension event: " + String(event));
       }
       if (typeof hook !== "function") {
-        throw codedError("EXTENSION_CALL_SHAPE_INVALID", "ui.render hook must be a function.");
+        throw codedError("EXTENSION_CALL_SHAPE_INVALID", String(event) + " hook must be a function.");
       }
-      if (!matcher || typeof matcher !== "object") {
-        throw codedError("EXTENSION_MATCHER_INVALID", "ui.render matcher must be an object.");
+      const normalized = {};
+      const input = matcher === undefined || matcher === null ? {} : matcher;
+      if (typeof input !== "object" || Array.isArray(input)) {
+        throw codedError("EXTENSION_MATCHER_INVALID", String(event) + " matcher must be an object.");
       }
-      const site = matcher.site;
-      if (site !== "above-prompt" && site !== "pane") {
-        throw codedError("EXTENSION_MATCHER_INVALID", "Unsupported ui.render site: " + String(site));
+      const keys = Object.keys(input);
+      for (const key of keys) {
+        if (spec.fields.indexOf(key) === -1) {
+          throw codedError("EXTENSION_MATCHER_INVALID", "Unsupported " + event + " matcher field: " + key);
+        }
+        if (typeof input[key] !== "string") {
+          throw codedError("EXTENSION_MATCHER_INVALID", event + " matcher " + key + " must be a string.");
+        }
+        normalized[key] = input[key];
       }
-      const id = matcher.id;
-      if (site === "pane" && id !== undefined && typeof id !== "string") {
-        throw codedError("EXTENSION_MATCHER_INVALID", "pane id must be a string.");
+      if (event === "command.run") {
+        if (typeof normalized.command !== "string" || !COMMAND_NAME.test(normalized.command)) {
+          throw codedError("EXTENSION_MATCHER_INVALID", "command.run requires a matcher { command } with a valid command name.");
+        }
       }
-      const paneId = typeof id === "string" ? id : undefined;
-      const existing = runtime.hooks.some((entry) => entry.site === site && entry.id === paneId);
-      if (existing) {
-        throw codedError("EXTENSION_DUPLICATE_ENTRY", "Only one ui.render hook may target " + site + (paneId ? ":" + paneId : "") + ".");
+      if (spec.fields.length === 0 && keys.length > 0) {
+        throw codedError("EXTENSION_MATCHER_INVALID", event + " takes no matcher.");
       }
-      runtime.hooks.push({
-        site,
-        id: paneId,
+      runtime.observeHooks.push({
+        event,
+        matcher: normalized,
         run: hook,
-        label: site === "pane" ? site + (paneId ? ":" + paneId : "") : site,
+        label: event + (normalized.command ? ":" + normalized.command : ""),
       });
     }
 
@@ -338,70 +484,149 @@ export function extensionWorkerMain() {
       };
     }
 
-    function makeCtx() {
+    function makeEvent(rt, extra) {
+      const event = { session: { id: rt.sessionId }, cwd: rt.sourceDir };
+      return Object.assign(event, extra || {});
+    }
+
+    function registerCommandsFromState(rt) {
+      // ctx.command.register is validated by the host (or the local test host);
+      // the worker only enforces the shape and the author-literal rule.
+    }
+
+    function makeCtx(rt) {
       return {
         state: {
           get: (key) => {
             if (typeof key !== "string") throw argError("state.get needs a string key");
-            return runtime.state.get(key);
+            return rt.state.get(key);
           },
           set: (key, value) => {
             if (typeof key !== "string") throw argError("state.set needs a string key");
-            runtime.state.set(key, copyJson(value));
-            return undefined;
+            rt.state.set(key, copyJson(value));
+            return Promise.resolve();
           },
           update: (key, fn) => {
             if (typeof key !== "string" || typeof fn !== "function") throw argError("state.update needs a key and a function");
-            const next = fn(runtime.state.get(key));
-            runtime.state.set(key, copyJson(next));
-            return next;
+            const next = fn(rt.state.get(key));
+            rt.state.set(key, copyJson(next));
+            return Promise.resolve(next);
           },
         },
         session: {
-          get id() { return runtime.sessionId; },
+          get id() { return rt.sessionId; },
+          get cwd() { return rt.sourceDir; },
+          get root() { return rt.sourceDir; },
+          get model() { return rt.model || ""; },
+          usage: () => hostCall("session.usage", {}, rt),
+        },
+        plugin: {
+          get id() { return rt.pluginId; },
+          get version() { return rt.version || "0.0.0"; },
         },
         config: {
-          get pluginId() { return runtime.pluginId; },
+          get pluginId() { return rt.pluginId; },
+        },
+        store: {
+          get: (key) => {
+            if (typeof key !== "string") throw argError("store.get needs a string key");
+            return hostCall("store.get", { key }, rt);
+          },
+          set: (key, value) => {
+            if (typeof key !== "string") throw argError("store.set needs a string key");
+            let safe;
+            try { safe = copyJson(value); } catch (error) { throw argError("store.set value must be JSON data"); }
+            return hostCall("store.set", { key, value: safe }, rt);
+          },
+          delete: (key) => {
+            if (typeof key !== "string") throw argError("store.delete needs a string key");
+            return hostCall("store.delete", { key }, rt);
+          },
+          keys: () => hostCall("store.keys", {}, rt),
+          onDidChange: (listener) => {
+            if (typeof listener !== "function") throw argError("store.onDidChange needs a function");
+            rt.storeListeners.push(listener);
+            return Object.freeze({
+              dispose: () => {
+                const index = rt.storeListeners.indexOf(listener);
+                if (index !== -1) rt.storeListeners.splice(index, 1);
+              },
+            });
+          },
+        },
+        command: {
+          register: (spec) => hostCall("command.register", spec, rt),
+          list: () => hostCall("command.list", {}, rt),
+        },
+        prompt: {
+          fill: (args) => hostCall("prompt.fill", args, rt),
+          suggest: (args) => hostCall("prompt.suggest", args, rt),
+          read: () => hostCall("prompt.read", {}, rt),
+        },
+        model: {
+          complete: (request) => hostCall("model.complete", request, rt),
+        },
+        agent: {
+          list: () => hostCall("agent.list", {}, rt),
+          spawn: (spec) => hostCall("agent.spawn", spec, rt),
+        },
+        mcp: {
+          call: (server, tool, args) => hostCall("mcp.call", { server, tool, args }, rt),
+        },
+        clock: {
+          now: () => Date.now(),
+          after: () => {
+            throw codedError("EXTENSION_EVENT_UNSUPPORTED", "ctx.clock.after is not available in this host yet.");
+          },
+          every: () => {
+            throw codedError("EXTENSION_EVENT_UNSUPPORTED", "ctx.clock.every is not available in this host yet.");
+          },
         },
         ui: {
           open: (options) => {
             if (!options || typeof options.id !== "string" || !options.id.trim()) {
               throw argError("ui.open needs a pane id");
             }
-            runtime.effects.push({
+            rt.effects.push({
               type: "ui.open",
               id: options.id,
               title: typeof options.title === "string" && options.title.trim() ? options.title : options.id,
+              ...(options.focus === true ? { focus: true } : {}),
             });
             return Promise.resolve();
           },
           close: (id) => {
             if (typeof id !== "string" || !id.trim()) throw argError("ui.close needs a pane id");
-            runtime.effects.push({ type: "ui.close", id });
+            rt.effects.push({ type: "ui.close", id });
             return Promise.resolve();
           },
           invalidate: () => {
-            runtime.effects.push({ type: "ui.invalidate" });
+            rt.effects.push({ type: "ui.invalidate" });
             return Promise.resolve();
           },
-          toast: (text) => {
-            runtime.effects.push({ type: "ui.toast", text: String(text === undefined ? "" : text).slice(0, MAX_TEXT) });
+          toast: (text, opts) => {
+            rt.effects.push({
+              type: "ui.toast",
+              text: String(text === undefined ? "" : text).slice(0, MAX_TEXT),
+              ...(opts && typeof opts === "object" && typeof opts.tone === "string"
+                ? { tone: opts.tone }
+                : {}),
+            });
             return Promise.resolve();
           },
         },
       };
     }
 
-    function makeEvent() {
-      return { session: { id: runtime.sessionId }, cwd: runtime.sourceDir };
-    }
-
     function hookFor(target) {
       if (target.site === "above-prompt") {
-        return runtime.hooks.find((entry) => entry.site === "above-prompt");
+        return runtime.hooks.find((entry) => entry.kind === "render" && entry.site === "above-prompt");
+      }
+      if (target.site === "above-prompt-list") {
+        return runtime.hooks.find((entry) => entry.kind === "render" && entry.site === "above-prompt-list");
       }
       if (target.site === "pane") {
-        return runtime.hooks.find((entry) => entry.site === "pane" && (entry.id === target.id || entry.id === undefined));
+        return runtime.hooks.find((entry) => entry.kind === "render" && entry.site === "pane" && (entry.id === target.id || entry.id === undefined));
       }
       return undefined;
     }
@@ -420,6 +645,7 @@ export function extensionWorkerMain() {
         throw codedError("HOOK_MODULE_EXPORT_INVALID", "register.tsx must export a register(on) function.");
       }
       runtime.hooks = [];
+      runtime.observeHooks = [];
       runtime.collecting = true;
       try {
         exportsObject.register(makeOn());
@@ -427,11 +653,74 @@ export function extensionWorkerMain() {
         runtime.collecting = false;
       }
       return {
-        hooks: runtime.hooks.map((entry) => ({
-          site: entry.site,
-          ...(entry.id === undefined ? {} : { id: entry.id }),
-          label: entry.label,
-        })),
+        hooks: [
+          ...runtime.hooks.map((entry) => ({
+            kind: "render",
+            site: entry.site,
+            ...(entry.id === undefined ? {} : { id: entry.id }),
+            label: entry.label,
+          })),
+          ...runtime.observeHooks.map((entry) => ({
+            kind: "observe",
+            event: entry.event,
+            ...(Object.keys(entry.matcher).length > 0 ? { matcher: entry.matcher } : {}),
+            label: entry.label,
+          })),
+        ],
+        logs: runtime.logs.splice(0),
+      };
+    }
+
+    function eventMatches(hook, event, match) {
+      if (hook.event !== event) return false;
+      const actual = match || {};
+      for (const key of Object.keys(hook.matcher || {})) {
+        let wanted = hook.matcher[key];
+        let value = actual[key];
+        if (event === "command.run" && key === "command") {
+          wanted = String(wanted).slice(String(wanted).lastIndexOf(":") + 1).toLowerCase();
+          value = value === undefined ? undefined : String(value).slice(String(value).lastIndexOf(":") + 1).toLowerCase();
+        }
+        if (value !== wanted) return false;
+      }
+      return true;
+    }
+
+    function matchOf(event, payload) {
+      if (event === "tool.call" || event === "tool.result") {
+        const match = {};
+        if (typeof payload.toolName === "string") match.tool = payload.toolName;
+        if (typeof payload.server === "string") match.server = payload.server;
+        return match;
+      }
+      if (event === "ui.close") {
+        return typeof payload.id === "string" ? { id: payload.id } : {};
+      }
+      if (event === "command.run") {
+        return typeof payload.command === "string" ? { command: payload.command } : {};
+      }
+      return {};
+    }
+
+    async function observeEvent(event, payload) {
+      runtime.effects = [];
+      runtime.logs = [];
+      const match = matchOf(event, payload || {});
+      const hooks = runtime.observeHooks.filter((hook) => eventMatches(hook, event, match));
+      const results = [];
+      const failures = [];
+      for (const hook of hooks) {
+        try {
+          const result = await Promise.resolve(hook.run(makeCtx(runtime), payload || {}));
+          results.push(result === undefined ? null : copyJson(result));
+        } catch (error) {
+          failures.push(describeError(error));
+        }
+      }
+      return {
+        results,
+        failures,
+        effects: runtime.effects.splice(0),
         logs: runtime.logs.splice(0),
       };
     }
@@ -441,14 +730,50 @@ export function extensionWorkerMain() {
       runtime.nextHandle = 1;
       runtime.effects = [];
       runtime.logs = [];
-      const ctx = makeCtx();
       const results = [];
       for (const target of targets) {
         const hook = hookFor(target);
         if (!hook) { results.push({ matched: false }); continue; }
         try {
-          const tree = await Promise.resolve(hook.run(ctx, makeEvent()));
-          results.push({ matched: true, tree: normalizeTree(tree) });
+          const ctx = makeCtx(runtime);
+          let nextRows;
+          let calledNext = false;
+          const next = (nextEvent) => {
+            calledNext = true;
+            if (nextEvent && nextEvent.props && Array.isArray(nextEvent.props.rows)) {
+              nextRows = nextEvent.props.rows;
+            } else if (target.rows) {
+              nextRows = target.rows;
+            }
+            return { type: "__extensionNextRows", rows: nextRows };
+          };
+          const event =
+            target.site === "above-prompt"
+              ? { site: "above-prompt", props: {} }
+              : target.site === "above-prompt-list"
+                ? { site: "above-prompt-list", props: { rows: target.rows || [] } }
+                : { site: "pane", id: target.id };
+          const tree = await Promise.resolve(hook.run(ctx, event, next));
+          if (
+            target.site === "above-prompt-list" &&
+            tree &&
+            typeof tree === "object" &&
+            tree.type === "__extensionNextRows"
+          ) {
+            results.push({
+              matched: true,
+              rows: Array.isArray(tree.rows) ? tree.rows : [],
+              passedNext: calledNext,
+            });
+          } else if (target.site === "above-prompt-list" && calledNext && tree === undefined) {
+            results.push({ matched: true, rows: nextRows || [], passedNext: true });
+          } else {
+            results.push({
+              matched: true,
+              tree: normalizeTree(tree),
+              ...(target.site === "above-prompt-list" && !calledNext ? { shadowed: true } : {}),
+            });
+          }
         } catch (error) {
           results.push({ matched: true, error: describeError(error) });
         }
@@ -475,6 +800,24 @@ export function extensionWorkerMain() {
       };
     }
 
+    async function storeChange(change) {
+      runtime.effects = [];
+      runtime.logs = [];
+      const failures = [];
+      for (const listener of runtime.storeListeners.slice()) {
+        try {
+          await Promise.resolve(listener(change));
+        } catch (error) {
+          failures.push(describeError(error));
+        }
+      }
+      return {
+        failures,
+        effects: runtime.effects.splice(0),
+        logs: runtime.logs.splice(0),
+      };
+    }
+
     function describeError(error) {
       if (error && typeof error === "object") {
         return {
@@ -491,6 +834,8 @@ export function extensionWorkerMain() {
         defineState,
         ELEMENT_NAMES: Object.freeze(ELEMENTS.slice()),
         TREE_LIMITS,
+        ICON_NAMES: Object.freeze(ICON_NAMES.slice()),
+        Icon,
       });
     }
 
@@ -587,20 +932,167 @@ export function extensionWorkerMain() {
       return found;
     }
 
+    function testHostCall(rt, method, args) {
+      const input = args && typeof args === "object" ? args : {};
+      switch (method) {
+        case "session.usage": {
+          return rt.testUsage || {
+            startedAt: 0,
+            context: { window: 0 },
+            rateLimits: [],
+          };
+        }
+        case "command.register": {
+          if (!input || typeof input !== "object") throw argError("command.register takes an object");
+          if (typeof input.name !== "string" || !COMMAND_NAME.test(input.name)) {
+            throw codedError("EXTENSION_COMMAND_NAME_INVALID", "command name must match " + COMMAND_NAME.source);
+          }
+          if (typeof input.description !== "string" || input.description.length < 1 || input.description.length > 200) {
+            throw argError("command.register description must be 1-200 characters");
+          }
+          if (input.argumentHint !== undefined && (typeof input.argumentHint !== "string" || input.argumentHint.length < 1 || input.argumentHint.length > 64)) {
+            throw argError("command.register argumentHint must be 1-64 characters");
+          }
+          const key = input.name.slice(input.name.lastIndexOf(":") + 1).toLowerCase();
+          if (RESERVED_COMMANDS.has(key)) {
+            throw codedError("EXTENSION_COMMAND_NAME_INVALID", "command name \"" + input.name + "\" is reserved");
+          }
+          const held = rt.commands.get(key);
+          if (held) {
+            if (held.name === input.name && held.description === input.description && held.argumentHint === input.argumentHint) {
+              return { command: input.name };
+            }
+            throw codedError("COMMAND_NAME_TAKEN", "command name \"" + input.name + "\" is already taken");
+          }
+          if (rt.commands.size >= COMMAND_LIMIT_PER_SESSION) {
+            throw codedError("COMMAND_LIMIT_REACHED", "the session already holds " + COMMAND_LIMIT_PER_SESSION + " plugin commands");
+          }
+          if (rt.registerCalls >= COMMAND_REGISTER_CALLS) {
+            throw codedError("COMMAND_LIMIT_REACHED", "at most " + COMMAND_REGISTER_CALLS + " command.register calls per activation");
+          }
+          rt.registerCalls += 1;
+          rt.commands.set(key, {
+            pluginId: rt.pluginId,
+            name: input.name,
+            description: input.description,
+            ...(input.argumentHint === undefined ? {} : { argumentHint: input.argumentHint }),
+          });
+          return { command: input.name };
+        }
+        case "command.list":
+          return Array.from(rt.commands.values()).map((entry) => Object.assign({}, entry));
+        case "store.get":
+          return rt.storeData.get(input.key);
+        case "store.set": {
+          const previous = rt.storeData.get(input.key);
+          rt.storeData.set(input.key, copyJson(input.value));
+          const change = { key: input.key, value: copyJson(input.value) };
+          rt.pendingStoreChanges = (rt.pendingStoreChanges || []);
+          rt.pendingStoreChanges.push(change);
+          void previous;
+          return null;
+        }
+        case "store.delete": {
+          const existed = rt.storeData.delete(input.key);
+          if (existed) {
+            rt.pendingStoreChanges = (rt.pendingStoreChanges || []);
+            rt.pendingStoreChanges.push({ key: input.key, value: undefined });
+          }
+          return null;
+        }
+        case "store.keys":
+          return Array.from(rt.storeData.keys());
+        case "prompt.fill": {
+          const text = input && typeof input.text === "string" ? input.text : "";
+          const mode = input && input.mode === "append" ? "append" : "replace";
+          const composer = rt.testComposer;
+          rt.effects.push({ type: "prompt.fill", text, mode });
+          if (!composer) return { written: false, reason: "no-composer" };
+          const draft = typeof composer.draft === "string" ? composer.draft : "";
+          if (mode === "replace" && draft.length > 0) return { written: false, reason: "draft" };
+          const next = mode === "append" ? draft + text : text;
+          if (typeof composer.write === "function") composer.write(next);
+          else composer.draft = next;
+          return { written: true };
+        }
+        case "prompt.suggest": {
+          const text = input && typeof input.text === "string" ? input.text : "";
+          const composer = rt.testComposer;
+          if (!composer) return { isShown: false, reason: "no-composer" };
+          if (typeof composer.suggest !== "function") return { isShown: false, reason: "no-composer" };
+          return composer.suggest(text);
+        }
+        case "prompt.read": {
+          const composer = rt.testComposer;
+          if (!composer) throw codedError("PROMPT_READ_UNAVAILABLE", "no composer is attached");
+          return { text: typeof composer.draft === "string" ? composer.draft : "" };
+        }
+        case "model.complete": {
+          if (typeof rt.testModel !== "function") {
+            return { isAnswered: false, reason: "model-unavailable" };
+          }
+          return rt.testModel(input);
+        }
+        case "mcp.call": {
+          if (typeof rt.testMcp !== "function") {
+            throw codedError("ARGUMENT_INVALID", "No MCP servers are bound to this extension activation.");
+          }
+          return rt.testMcp(input.server, input.tool, input.args);
+        }
+        case "agent.list": {
+          if (rt.testAgent && typeof rt.testAgent.list === "function") return rt.testAgent.list();
+          return [];
+        }
+        case "agent.spawn": {
+          if (rt.testAgent && typeof rt.testAgent.spawn === "function") return rt.testAgent.spawn(input);
+          throw codedError("AGENT_START_FAILED", "Spawning an extension agent is not available in this host.");
+        }
+        default:
+          throw codedError("EXTENSION_EVENT_UNSUPPORTED", "Unsupported test host call: " + String(method));
+      }
+    }
+
+    async function flushTestStoreChanges(rt) {
+      const changes = rt.pendingStoreChanges || [];
+      rt.pendingStoreChanges = [];
+      for (const change of changes) {
+        for (const listener of rt.storeListeners.slice()) {
+          await Promise.resolve(listener(change));
+        }
+      }
+    }
+
     async function createSite(spec) {
       if (!spec || typeof spec !== "object") throw new TypeError("mount needs a spec object");
       if (typeof spec.register !== "function") throw new TypeError("mount needs { register }");
       const siteName = spec.site || spec.slot || "above-prompt";
       const siteId = spec.id;
-      const siteRuntime = {
-        pluginId: runtime.pluginId, sessionId: runtime.sessionId, sourceDir: runtime.sourceDir,
-        mode: "module", state: new Map(), callbacks: new Map(), nextHandle: 1,
-        hooks: [], effects: [], logs: [], collecting: true,
-      };
+      const siteRuntime = createRuntimeState({
+        pluginId: runtime.pluginId,
+        sessionId: "test-session",
+        sourceDir: "/test/workspace",
+        version: "0.0.0",
+        collecting: true,
+        model: spec.modelName || "test-model",
+      });
+      siteRuntime.testing = (method, args) => testHostCall(siteRuntime, method, args);
+      siteRuntime.testMcp = typeof spec.mcp === "function" ? spec.mcp : undefined;
+      siteRuntime.testModel = typeof spec.model === "function" ? spec.model : undefined;
+      siteRuntime.testComposer = spec.composer;
+      siteRuntime.testUsage = spec.usage;
+      siteRuntime.testAgent = spec.agent;
+      if (spec.state && typeof spec.state === "object") {
+        for (const key of Object.keys(spec.state)) {
+          siteRuntime.state.set(key, copyJson(spec.state[key]));
+        }
+      }
       const previous = runtime;
       runtime = siteRuntime;
       try {
         spec.register(makeOn());
+        for (const extra of Array.isArray(spec.mods) ? spec.mods : []) {
+          if (typeof extra === "function") extra(makeOn());
+        }
         runtime.collecting = false;
       } catch (error) {
         runtime.collecting = false;
@@ -611,6 +1103,7 @@ export function extensionWorkerMain() {
         rt: siteRuntime,
         site: siteName,
         id: siteId,
+        props: spec.props,
         tree: null,
         unmounted: false,
       };
@@ -621,8 +1114,9 @@ export function extensionWorkerMain() {
     }
 
     function findSiteHook(site) {
-      if (site.site === "above-prompt") return site.rt.hooks.find((entry) => entry.site === "above-prompt");
-      if (site.site === "pane") return site.rt.hooks.find((entry) => entry.site === "pane" && (entry.id === site.id || entry.id === undefined));
+      if (site.site === "above-prompt") return site.rt.hooks.find((entry) => entry.kind === "render" && entry.site === "above-prompt");
+      if (site.site === "above-prompt-list") return site.rt.hooks.find((entry) => entry.kind === "render" && entry.site === "above-prompt-list");
+      if (site.site === "pane") return site.rt.hooks.find((entry) => entry.kind === "render" && entry.site === "pane" && (entry.id === site.id || entry.id === undefined));
       return undefined;
     }
 
@@ -634,8 +1128,32 @@ export function extensionWorkerMain() {
         runtime.nextHandle = 1;
         const hook = findSiteHook(site);
         if (!hook) { site.tree = null; return; }
-        const result = await Promise.resolve(hook.run(makeCtx(), makeEvent()));
-        site.tree = normalizeTree(result);
+        let nextCalled = false;
+        const next = (event) => {
+          nextCalled = true;
+          if (site.site === "above-prompt-list") {
+            const rows = event && event.props && Array.isArray(event.props.rows)
+              ? event.props.rows
+              : (site.props && Array.isArray(site.props.rows) ? site.props.rows : []);
+            return { type: "__extensionNextRows", rows };
+          }
+          return undefined;
+        };
+        const baseEvent =
+          site.site === "above-prompt"
+            ? { site: "above-prompt", props: {} }
+            : site.site === "above-prompt-list"
+              ? { site: "above-prompt-list", props: site.props || { rows: [] } }
+              : { site: "pane", id: site.id };
+        const result = await Promise.resolve(hook.run(makeCtx(site.rt), baseEvent, next));
+        if (site.site === "above-prompt-list" && result && typeof result === "object" && result.type === "__extensionNextRows") {
+          site.tree = { type: "Box", props: { direction: "column", gap: "s" }, children: [] };
+          site.lastRows = result.rows || [];
+          site.passedNext = nextCalled;
+        } else {
+          site.tree = normalizeTree(result);
+          if (site.site === "above-prompt-list" && !nextCalled) site.shadowed = true;
+        }
       } finally {
         runtime = previous;
       }
@@ -651,7 +1169,10 @@ export function extensionWorkerMain() {
         },
         get diagnostics() { return []; },
         get effects() { return site.rt.effects.slice(); },
-        advance: async () => undefined,
+        advance: async () => {
+          await flushTestStoreChanges(site.rt);
+          await renderSite(site);
+        },
         __site: site,
       };
     }
@@ -713,10 +1234,41 @@ export function extensionWorkerMain() {
           const result = gesture.value === undefined ? callback() : callback(gesture.value);
           await Promise.resolve(result);
         }
+        await flushTestStoreChanges(site.rt);
       } finally {
         runtime = previous;
       }
       await renderSite(site);
+    }
+
+    async function runCommandInSite(siteValue, name, args) {
+      const site = unwrapSite(siteValue);
+      const previous = runtime;
+      runtime = site.rt;
+      try {
+        const key = String(name).slice(String(name).lastIndexOf(":") + 1).toLowerCase();
+        const held = site.rt.commands.get(key);
+        if (!held) throw codedError("COMMAND_UNKNOWN", "no plugin registered /" + String(name));
+        if (typeof args === "string" && args.trim().length > COMMAND_ARGS_MAX) {
+          throw codedError("COMMAND_ARGS_TOO_LARGE", "/" + held.name + " takes at most " + COMMAND_ARGS_MAX + " characters of arguments");
+        }
+        const payload = { sessionId: site.rt.sessionId, command: held.name, args: typeof args === "string" ? args.trim() : "" };
+        const hooks = site.rt.observeHooks.filter((hook) => eventMatches(hook, "command.run", { command: held.name }));
+        if (hooks.length === 0) {
+          throw codedError("COMMAND_UNHANDLED", "/" + held.name + " was not answered");
+        }
+        let answer;
+        for (const hook of hooks) {
+          const result = await Promise.resolve(hook.run(makeCtx(site.rt), payload));
+          if (result && typeof result === "object" && typeof result.text === "string") {
+            answer = { text: result.text.slice(0, COMMAND_TEXT_MAX) };
+            break;
+          }
+        }
+        return answer || {};
+      } finally {
+        runtime = previous;
+      }
     }
 
     const testingApi = Object.freeze({
@@ -748,6 +1300,31 @@ export function extensionWorkerMain() {
         for (const site of sites) site.unmounted = true;
         sites = new Set();
       },
+      listCommands: async (site) => {
+        const inner = unwrapSite(site);
+        return Array.from(inner.rt.commands.values()).map((entry) => Object.assign({}, entry));
+      },
+      runCommand: (site, name, args) => runCommandInSite(site, name, args),
+      completeAgent: async (siteValue, completion) => {
+        const site = unwrapSite(siteValue);
+        const payload = {
+          sessionId: site.rt.sessionId,
+          turnId: completion.agentId,
+          agentId: completion.agentId,
+          status: completion.reason === "error" ? "error" : completion.reason === "aborted" ? "aborted" : "completed",
+          durationMs: 0,
+          answer: completion.answer,
+          reason: completion.reason || "answer",
+        };
+        const previous = runtime;
+        runtime = site.rt;
+        try {
+          await observeEvent("turn.complete", payload);
+        } finally {
+          runtime = previous;
+        }
+        await renderSite(site);
+      },
     });
 
     async function runTest(index) {
@@ -768,6 +1345,8 @@ export function extensionWorkerMain() {
       switch (request.action) {
         case "render-batch": return renderBatch(request.targets || []);
         case "press": return press(request);
+        case "observe": return observeEvent(request.event, request.payload || {});
+        case "store-change": return storeChange(request.change || {});
         case "test-list": return { names: tests.map((entry) => entry.name) };
         case "test-run": return runTest(request.index);
         default: throw codedError("ARGUMENT_INVALID", "Unknown extension worker action: " + String(request.action));
@@ -797,17 +1376,14 @@ export function extensionWorkerMain() {
 
     function configure(json) {
       const config = JSON.parse(json);
-      runtime.pluginId = String(config.pluginId || "");
-      runtime.sessionId = String(config.sessionId || "");
-      runtime.sourceDir = String(config.sourceDir || "");
-      runtime.mode = config.mode === "test" ? "test" : "module";
-      runtime.state = new Map();
-      runtime.callbacks = new Map();
-      runtime.nextHandle = 1;
-      runtime.hooks = [];
-      runtime.effects = [];
-      runtime.logs = [];
-      runtime.collecting = false;
+      runtime = createRuntimeState({
+        pluginId: String(config.pluginId || ""),
+        sessionId: String(config.sessionId || ""),
+        sourceDir: String(config.sourceDir || ""),
+        mode: config.mode === "test" ? "test" : "module",
+        version: String(config.version || "0.0.0"),
+      });
+      failPendingHostCalls();
       tests = [];
       sites = new Set();
       return "ok";
@@ -821,6 +1397,8 @@ export function extensionWorkerMain() {
       require: sdkRequire,
       h,
       run,
+      reply: (json) => hostReply(String(json)),
+      drain: () => JSON.stringify(hostCallState.outbox.splice(0)),
     };
   }
 
@@ -841,6 +1419,7 @@ export function extensionWorkerMain() {
             sessionId: loadRequest.sessionId,
             sourceDir: loadRequest.sourceDir,
             mode: loadRequest.mode === "test" ? "test" : "module",
+            version: loadRequest.version || "0.0.0",
           }),
         ) +
         ");",
@@ -866,7 +1445,25 @@ export function extensionWorkerMain() {
       timeout: Number(loadRequest.loadTimeoutMs) > 0 ? Number(loadRequest.loadTimeoutMs) : 2_000,
     });
     const installed = JSON.parse(String(raw));
-    return { context, hooks: installed.hooks || [], logs: installed.logs || [] };
+    return {
+      context,
+      hooks: installed.hooks || [],
+      logs: installed.logs || [],
+      reply(json) {
+        try {
+          context.__mcode.reply(json);
+        } catch {
+          // The realm is gone.
+        }
+      },
+      drain() {
+        try {
+          return String(context.__mcode.drain() || "");
+        } catch {
+          return "";
+        }
+      },
+    };
   }
 
   function pickHostError(error) {
@@ -909,6 +1506,22 @@ export function extensionWorkerMain() {
     }
     const deadline = Date.now() + asyncTimeout;
     for (;;) {
+      const drained = realm.drain();
+      if (drained && drained !== "[]") {
+        try {
+          const calls = JSON.parse(drained);
+          for (const call of calls) {
+            write({
+              op: "host-call",
+              callId: call.callId,
+              method: call.method,
+              args: call.args,
+            });
+          }
+        } catch {
+          // A malformed host call is dropped; the caller times out.
+        }
+      }
       const output = context.__mcodeOutput;
       if (typeof output === "string") {
         context.__mcodeOutput = undefined;
@@ -963,6 +1576,12 @@ export function extensionWorkerMain() {
       try {
         message = JSON.parse(line);
       } catch (_) {
+        continue;
+      }
+      if (message && message.op === "host-reply") {
+        if (realm && typeof realm.reply === "function") {
+          realm.reply(JSON.stringify(message));
+        }
         continue;
       }
       queue = queue.then(

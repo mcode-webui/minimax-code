@@ -11,10 +11,12 @@ function view(label: string): WebuiExtensionResponse {
           pluginId: "sprint-board",
           title: "Sprint Board",
           tree: { type: "Text", props: {}, children: [label] },
+          renderSeq: 1,
         },
       ],
     },
     panes: [],
+    commands: [],
     diagnostics: [],
   };
 }
@@ -80,8 +82,15 @@ describe("WebUI extension owner", () => {
           return {
             band: null,
             panes: request.action === "closePane" ? [] : [
-              { pluginId: "sprint-board", paneId: "board", title: "Board", tree: "hello" },
+              {
+                pluginId: "sprint-board",
+                paneId: "board",
+                title: "Board",
+                tree: "hello",
+                renderSeq: 1,
+              },
             ],
+            commands: [],
             diagnostics: [],
           };
         },

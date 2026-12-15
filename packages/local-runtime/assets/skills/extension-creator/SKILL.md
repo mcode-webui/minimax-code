@@ -25,7 +25,7 @@ you do not add `package.json` or install dependencies. The entry module is the o
 paths (`./components/board`, `../ui/counter`). The only other imports allowed are the extension
 SDK specifiers:
 
-- `@minimax/mcode-plugin-extension` — `defineState`, `ELEMENT_NAMES`, `TREE_LIMITS`
+- `@minimax/mcode-plugin-extension` — `defineState`, `ELEMENT_NAMES`, `TREE_LIMITS`, `ICON_NAMES`, `Icon`
 - `@minimax/mcode-plugin-extension/ui` — `Box`, `Text`, `Markdown`, `Code`, `Tag`, `Button`,
   `Input`, `Select`, `Switch`, `Spinner`, `Progress`, `Link`, `Svg`
 - `@minimax/mcode-plugin-extension/jsx-runtime` — injected by the automatic JSX transform
@@ -69,7 +69,8 @@ export const register = (on: any) => {
 
 `h(type, props?, children?)` is also supported for code without JSX; it builds the same tree.
 `export const register` (or `export function register`) is required. `on()` calls must run during
-`register`; register at most one `ui.render` hook per site (one `above-prompt`, one per pane id).
+`register`; register at most one `ui.render` hook per site (one `above-prompt`, one
+`above-prompt-list`, one per pane id).
 
 WHAT IT CAN DRAW.
 
@@ -77,16 +78,22 @@ WHAT IT CAN DRAW.
 - Pane site (`pane`): all band elements plus `Markdown`, `Code`, `Input`, `Select`, `Switch`.
 - Interactive props: `Button.onPress`, `Input.onInput` / `onSubmit` (string value), `Select.onSelect`
   (selected option value), `Switch.onChange` (boolean checked). Callbacks receive that value; a
-  button press passes no value. `Link.href` only follows `http(s)` URLs; other values render text.
+  button press passes no value. `Button.icon` takes an `Icon`/icon name from the closed set;
+  `Box.hover` supports `{ background?: tone, display?: "show" | "hide" }` with `Box.scope`, and
+  `Text.maxLines` clamps lines. `Link.href` follows only `https:` URLs or `http://localhost` with
+  no credentials; other values render as plain text.
 - `Svg.source` must start with `<svg>` and is limited to 131,072 characters, 4,096 px width/height,
   and no active markup (`<script>`, `<foreignObject>`, event handler attributes, `javascript:`,
-  external `<link>`/`<object>`). It is drawn as an `<img>` data URL, never inline HTML.
+  external `<link>`/`<object>`, or external `href`/`src`/CSS `url()` references). It is drawn as an
+  `<img>` data URL, never inline HTML.
 - Layout props on `Box`: `padding`, `paddingX`, `paddingY`, `gap` (`none|xs|s|m|l|xl` or px),
   `direction`, `align`, `justify`, `wrap`, `grow`, `shrink`, `border`, `radius`, `background`,
   `width`, `scrollX`. Text props: `text`/children, `size`, `weight`, `tone`, `background`,
-  `truncate`, `mono`, `tabular`. Button props: `label`/children, `tone`, `size`, `disabled`,
-  `variant`, `role` (`dismiss` draws a close control). Tree limits: 1,000 nodes, depth 24,
-  200 KiB, 10,000 characters per text value.
+  `truncate`, `mono`, `tabular`, `maxLines`. Button props: `label`/children, `tone`, `size`,
+  `disabled`, `icon`, `variant`, `role` (`dismiss` draws a close control). `Markdown` renders a
+  bounded subset (no raw HTML, no images, safe links only); `Code` highlights common languages and
+  toggles wrapping when `wrap` is omitted. Tree limits: 1,000 nodes, depth 24, 200 KiB, 10,000
+  characters per text value.
 
 SITES AND WORKSPACE PANES. `on("ui.render", { site: "above-prompt" }, async (ctx) => tree)` draws a
 row above the message box; return `undefined`/`null` to hide it. `on("ui.render", { site: "pane",
@@ -94,19 +101,44 @@ id: "board" }, async (ctx) => tree)` renders a pane opened with
 `await ctx.ui.open({ id: "board", title: "Board" })`. Open panes appear as tabs in the workspace
 panel (the same right-side panel as files/terminal); `ctx.ui.close(id)` or closing the workspace
 tab removes the pane. `ctx.ui.toast(text)` records a toast entry and `ctx.ui.invalidate()` asks for
-a redraw.
+a redraw. `on("ui.render", { site: "above-prompt-list" }, (ctx, e, next) => ...)` receives
+`e.props.rows` (`{ plugin, tree }[]`) after each plugin's own band row settles and may return
+`next({ props: { rows } })` to filter or reorder them (a layer that does not call `next` emits
+`EXTENSION_SHADOWING`).
 
 CONTEXT AND STATE. `ctx.state.get(key)` / `ctx.state.set(key, value)` keep in-memory state for
 the active preview; `state = defineState({ key: { default: value } })` declares initial values.
 `ctx.session.id` and `ctx.config.pluginId` identify the conversation and package. Values stored in
 state must be plain JSON data. Console output is captured (bounded) and shown by `inspect`.
 
+OBSERVE EVENTS, COMMANDS AND HOST SERVICES. `on("session.start" | "turn.start" | "turn.complete" |
+"session.measure" | "ui.close" { id? } | "tool.call" | "tool.result" | "command.run" { command }, ...)`
+subscribes observe hooks. `session.start` fires once per activation (including restore/reload);
+turn start/complete and pane close are dispatched from the runtime lifecycle and UI events. The host
+accepts `tool.call`, `tool.result` and `session.measure` registrations and validates their
+matchers, but the runtime does not feed those signals yet.
+
+`ctx.command.register({ name, description, argumentHint? })` registers a `/` command for the
+conversation (reserved built-in names, another plugin's name, or the 32-command session limit are
+refused); `on("command.run", { command }, (ctx, e) => ({ text }))` answers it with `e.args`. A
+registered command appears in the composer `/` palette and runs without sending a model turn; its
+`text` is shown as a toast. `ctx.command.list()` returns the session's plugin commands.
+
+`ctx.store` (`get / set / delete / keys / onDidChange`) keeps JSON data in a per-session,
+per-plugin store persisted under the runtime data directory. `ctx.session.usage()`,
+`ctx.prompt.fill/suggest/read`, `ctx.model.complete`, `ctx.mcp.call` and `ctx.agent.list/spawn` cross
+a JSON host-call bridge; each capability is answered only when this host wires it, otherwise the
+call returns an explicit unavailable result or coded error (it never fakes success). `ctx.clock`
+currently exposes `now()` only; `after`/`every` are refused.
+
 PREVIEW, INSPECT, TEST, WITHDRAW.
 
 - `preview` validates, compiles and activates the package for the conversation. The active preview
   is persisted for the session (including open panes) and restored when the runtime restarts;
-  a new `preview` replaces it, and an invalid reload keeps the previous valid activation.
-  Preview requires user approval per the `extension` permission rule.
+  a new `preview` replaces it, and an invalid reload keeps the previous valid activation. When the
+  runtime reports that a turn ended, previews whose source changed reload automatically; `inspect`
+  still reports `stale`. Preview requires user approval per the `extension` permission rule
+  (resolved by the normal permission prompt); a denied preview does not activate.
 - `inspect` returns `source` diagnostics/entries and digest, `preview` metadata (`stale` when
   source changed since activation, open panes) and `runtime` diagnostics, captured console and the
   isolation description. Use it after edits.
@@ -128,6 +160,9 @@ PREVIEW, INSPECT, TEST, WITHDRAW.
   `mount({ register, site: "pane", id: "board" })` returns a site with `tree()`, `state()`,
   `effects`, `diagnostics` and `advance()`. `find`/`findAll` match `{ type, label, text, key }`;
   `press(site, queryOrResult, value?)` dispatches Button/Switch/Select/Input gestures and re-renders.
+  `listCommands(site)` and `runCommand(site, name, args)` exercise `/` commands; `mcp`, `model`,
+  `composer`, `usage`, `agent` mount fakes cover the SDK host calls. Rendered rows carry a
+  `renderSeq`; a press from an outdated drawing is refused as `EXTENSION_HANDLE_UNKNOWN`.
   `expect(value)` supports `toBe`, `toEqual`, `toBeTruthy`, `toBeDefined`, `toContain`, `toMatch`
   and `.not`. Each test has a deadline; a hung test fails and later tests still run. The report has
   `passed`, `failed`, per-file tests and errors; a failing test makes the tool call an error.
@@ -144,12 +179,13 @@ and is much narrower, but it is **not** a complete security sandbox; do not desc
 and do not treat untrusted third-party code as OS-isolated. Sessions and packages still need
 normal review.
 
-WHAT THIS HOST DOES NOT DO YET. No bundled MCP servers, no `/` commands, no `session.start` or
-turn-end hooks, no `above-prompt-list`, backdrop or appearance/theme sites (appearance extensions
-are out of this round), no installed tier, no full Desktop SDK services (model/prompt/agent
-requests, commands, persistent store services, theme tokens), no generated editor types, and no
-full Desktop authoring trace UI. A preview reload after source changes is explicit (`preview`
-again); `inspect` reports `stale`. Read diagnostics and apply their `fix`.
+WHAT THIS HOST DOES NOT DO YET. No installed tier (installed plugins are not yet activated by the
+extension host), no backdrop/appearance/theme sites or `ctx.theme` (appearance extensions are out of
+this round), no `ctx.clock` timers, no `tool.call`/`tool.result`/`session.measure` deliveries, no
+plugin MCP server binding or `ctx.query` service, no generated editor types/tsconfig, and no full
+Desktop authoring trace UI. `ctx.mcp.call`, `ctx.model.complete`, `ctx.prompt.*` and `ctx.agent.*`
+answer only when the runtime host wires that capability and otherwise report an explicit
+unavailable result/error. Read diagnostics and apply their `fix`.
 
 CHECKLIST. 1. `init` created the package; edit only under `packagePath`. 2. One entry module with
 `register`; relative imports stay inside the package; no bare imports or dynamic imports.

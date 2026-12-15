@@ -10,6 +10,7 @@ test("extension band renders above the composer and responds to a button", async
             {
               pluginId: "sprint-board",
               title: "Sprint Board",
+              renderSeq: 7,
               tree: {
                 type: "Box",
                 props: { direction: "row", gap: "s", align: "center" },
@@ -37,6 +38,7 @@ test("extension band renders above the composer and responds to a button", async
             {
               pluginId: "sprint-board",
               title: "Sprint Board",
+              renderSeq: 8,
               tree: {
                 type: "Box",
                 props: { direction: "row", gap: "s", align: "center" },
@@ -77,7 +79,84 @@ test("extension band renders above the composer and responds to a button", async
     pluginId: "sprint-board",
     handle: 1,
     gesture: "press",
+    renderSeq: 7,
   });
+});
+
+test("extension hover scope shows and hides boxes on hover", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setExtensionState({
+      band: {
+        rows: [
+          {
+            pluginId: "sprint-board",
+            title: "Sprint Board",
+            renderSeq: 1,
+            tree: {
+              type: "Box",
+              props: { scope: "row", hover: { background: "accent" }, direction: "row", gap: "s" },
+              children: [
+                { type: "Text", props: {}, children: ["Scope"] },
+                {
+                  type: "Box",
+                  props: { scope: "row", hover: { display: "show" } },
+                  children: [{ type: "Text", props: {}, children: ["Shown on hover"] }],
+                },
+                {
+                  type: "Box",
+                  props: { scope: "row", hover: { display: "hide" } },
+                  children: [{ type: "Text", props: {}, children: ["Hidden on hover"] }],
+                },
+              ],
+            },
+          },
+        ],
+      },
+      panes: [],
+      commands: [],
+      diagnostics: [],
+    });
+  });
+  await openApp(page, "#session=A");
+  const band = page.getByTestId("extension-above-prompt-band");
+  const scope = band.locator('[data-extension-scope="row"]').first();
+  await expect(scope).toBeVisible();
+  await expect(band.getByText("Shown on hover")).toBeHidden();
+  await expect(band.getByText("Hidden on hover")).toBeVisible();
+  await scope.hover();
+  await expect(band.getByText("Shown on hover")).toBeVisible();
+  await expect(band.getByText("Hidden on hover")).toBeHidden();
+});
+
+test("extension slash commands run through the composer", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setExtensionState({
+      band: null,
+      panes: [],
+      commands: [
+        {
+          pluginId: "sprint-board",
+          name: "tick",
+          description: "Increment the counter",
+          argumentHint: "[label]",
+        },
+      ],
+      diagnostics: [],
+    });
+  });
+  await openApp(page, "#session=A");
+  const input = page.getByRole("textbox", { name: "Message" });
+  await input.fill("/tick now");
+  await input.press("Enter");
+  await expect(page.getByText("ran tick now")).toBeVisible();
+  const commands = await page.evaluate(() =>
+    window.__fixture.requests
+      .filter((entry) => entry.operation === "extension" && entry.body?.action === "command")
+      .map((entry) => entry.body),
+  );
+  expect(commands).toEqual([
+    expect.objectContaining({ sessionId: "A", name: "tick", args: "now" }),
+  ]);
 });
 
 test("extension panes open as workspace panel tabs, switch, and close back to the host", async ({ page }) => {

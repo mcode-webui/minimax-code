@@ -175,7 +175,8 @@
     {"path":"features/plugins/ui/McpAuthDialog.public.tsx","label":"McpAuthDialog","kind":"surface","families":["overlays","controls-and-form-composition"],"disposition":"newly-adopted-contract"},
     {"path":"features/plugins/ui/McpAuthNotice.public.tsx","label":"McpAuthNotice","kind":"surface","families":["feedback-and-recovery","surfaces-and-content"],"disposition":"newly-adopted-contract"},
     {"path":"features/space/ui/SpacePage.public.tsx","label":"SpacePage","kind":"surface","families":["structure","overlays","surfaces-and-content"],"disposition":"newly-adopted-contract"},
-    {"path":"features/extension/ui/ExtensionHost.public.tsx","label":"ExtensionHost","kind":"surface","families":["structure","surfaces-and-content","feedback-and-recovery"],"disposition":"newly-adopted-contract"}
+    {"path":"features/extension/ui/ExtensionHost.public.tsx","label":"ExtensionHost","kind":"surface","families":["structure","surfaces-and-content","feedback-and-recovery"],"disposition":"newly-adopted-contract"},
+    {"path":"features/extension/ui/extension-markdown.tsx","label":"ExtensionMarkdown","kind":"surface","families":["surfaces-and-content"],"disposition":"business-exception","reason":"the extension Markdown and Code renderers need a bounded image-free Markdown subset, highlighted code and a per-block wrap toggle the shared transcript markdown does not expose","revisit":"the shared markdown surface gains a bounded extension mode or a second extension surface needs the same renderer"}
   ],
   "reviewed": {
     "features/account/ui/AccountLoginPage.tsx": "37ae4e50a0f4dedb",
@@ -211,7 +212,8 @@
     "features/design/ui/DesignTaskPanel.tsx": "864b97bd314e992a",
     "features/design/ui/DesignTextTemplate.tsx": "73034cbf5d86a435",
     "features/design/ui/DesignToolPanel.tsx": "7cfc0bbb7ca15f40",
-    "features/extension/ui/ExtensionHost.public.tsx": "c79f5f00cb7a0763",
+    "features/extension/ui/ExtensionHost.public.tsx": "9b715b2348bfe0e6",
+    "features/extension/ui/extension-markdown.tsx": "3b238de270307cfe",
     "features/goal/ui/GoalBanner.public.tsx": "28cc4f8e15675ec7",
     "features/interactions/ui/InteractionPanel.public.tsx": "5b678bcfaf3465da",
     "features/interactions/ui/PlanModeCards.public.tsx": "8471880bc02a4a0a",

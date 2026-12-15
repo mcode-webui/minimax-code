@@ -4,11 +4,24 @@ import { extensionWorkerSource } from "./extension-worker.js";
 
 export interface WorkerResponse {
   readonly ok: boolean;
-  readonly hooks?: readonly { readonly site: string; readonly id?: string; readonly label: string }[];
+  readonly hooks?: readonly {
+    readonly kind?: string;
+    readonly site?: string;
+    readonly id?: string;
+    readonly event?: string;
+    readonly matcher?: Readonly<Record<string, unknown>>;
+    readonly label: string;
+  }[];
   readonly logs?: readonly { readonly level: string; readonly text: string }[];
   readonly value?: unknown;
   readonly error?: { readonly code: string; readonly message: string };
 }
+
+/** Host-side implementation of one `ctx.*` call made by extension code. */
+export type ExtensionHostCallHandler = (
+  method: string,
+  args: unknown,
+) => Promise<unknown> | unknown;
 
 interface PendingRequest {
   readonly resolve: (response: WorkerResponse) => void;
@@ -37,7 +50,7 @@ export class ExtensionWorkerClient {
   private dead = false;
   private deadReason = "Worker is not running.";
 
-  constructor() {
+  constructor(private readonly hostCall?: ExtensionHostCallHandler) {
     this.spawn();
   }
 
@@ -79,10 +92,25 @@ export class ExtensionWorkerClient {
         const line = this.buffer.slice(0, newline);
         this.buffer = this.buffer.slice(newline + 1);
         if (line.length === 0 || line.length > MAX_STDOUT_LINE) continue;
-        let message: { id?: unknown; ok?: unknown; error?: unknown; hooks?: unknown; logs?: unknown; value?: unknown };
+        let message: {
+          id?: unknown;
+          ok?: unknown;
+          error?: unknown;
+          hooks?: unknown;
+          logs?: unknown;
+          value?: unknown;
+          op?: unknown;
+          callId?: unknown;
+          method?: unknown;
+          args?: unknown;
+        };
         try {
           message = JSON.parse(line) as typeof message;
         } catch {
+          continue;
+        }
+        if (message.op === "host-call") {
+          this.handleHostCall(message).catch(() => undefined);
           continue;
         }
         if (typeof message.id !== "number") continue;
@@ -93,6 +121,55 @@ export class ExtensionWorkerClient {
         pending.resolve(normalizeResponse(message));
       }
     });
+  }
+
+  private async handleHostCall(message: {
+    readonly callId?: unknown;
+    readonly method?: unknown;
+    readonly args?: unknown;
+  }): Promise<void> {
+    if (typeof message.callId !== "number") return;
+    const reply = (payload: Record<string, unknown>): void => {
+      try {
+        this.child?.stdin.write(
+          `${JSON.stringify({ op: "host-reply", callId: message.callId, ...payload })}\n`,
+        );
+      } catch {
+        // The worker is gone; its pending request resolves through retire().
+      }
+    };
+    if (typeof message.method !== "string" || !this.hostCall) {
+      reply({
+        ok: false,
+        error: {
+          code: "ARGUMENT_INVALID",
+          message: `Extension host call is not available: ${String(message.method)}`,
+        },
+      });
+      return;
+    }
+    try {
+      const value = await this.hostCall(message.method, message.args);
+      reply({ ok: true, value: value === undefined ? null : value });
+    } catch (error) {
+      const record =
+        typeof error === "object" && error !== null
+          ? (error as { code?: unknown; message?: unknown })
+          : undefined;
+      reply({
+        ok: false,
+        error: {
+          code:
+            typeof record?.code === "string"
+              ? record.code
+              : "EXTENSION_RUNTIME_ERROR",
+          message:
+            typeof record?.message === "string"
+              ? record.message.slice(0, 2_000)
+              : String(error).slice(0, 2_000),
+        },
+      });
+    }
   }
 
   private retire(reason: string, code: string): void {

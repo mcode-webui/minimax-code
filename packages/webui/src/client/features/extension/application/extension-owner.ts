@@ -15,6 +15,7 @@ export interface WebuiExtensionState {
   readonly sessionId?: string;
   readonly band: WebuiExtensionView["band"];
   readonly panes: WebuiExtensionView["panes"];
+  readonly commands: WebuiExtensionView["commands"];
   readonly error?: WebuiExtensionFailure;
 }
 
@@ -22,6 +23,7 @@ const EMPTY: WebuiExtensionState = {
   status: "idle",
   band: null,
   panes: [],
+  commands: [],
 };
 
 function failure(error: unknown): WebuiExtensionFailure {
@@ -83,6 +85,7 @@ export function createWebuiExtensionOwner(deps: {
       sessionId,
       band: response.band,
       panes: response.panes,
+      commands: response.commands ?? [],
     });
   };
 
@@ -102,7 +105,7 @@ export function createWebuiExtensionOwner(deps: {
       }
       const current = ++sequence;
       if (state.sessionId !== sessionId) {
-        publish({ status: "loading", sessionId, band: null, panes: [] });
+        publish({ status: "loading", sessionId, band: null, panes: [], commands: [] });
       }
       try {
         const response = await call({ action: "read", sessionId });
@@ -115,6 +118,7 @@ export function createWebuiExtensionOwner(deps: {
           sessionId,
           band: null,
           panes: [],
+          commands: [],
           error: failure(error),
         });
       }
@@ -124,6 +128,7 @@ export function createWebuiExtensionOwner(deps: {
       pluginId: string,
       handle: number,
       options?: {
+        readonly renderSeq?: number;
         readonly value?: string | boolean;
         readonly gesture?: "press" | "input" | "select" | "change";
       },
@@ -134,12 +139,32 @@ export function createWebuiExtensionOwner(deps: {
           sessionId,
           pluginId,
           handle,
+          ...(options?.renderSeq === undefined ? {} : { renderSeq: options.renderSeq }),
           ...(options?.value === undefined ? {} : { value: options.value }),
           ...(options?.gesture === undefined ? {} : { gesture: options.gesture }),
         });
         apply(sessionId, response);
       } catch (error) {
         publish({ ...state, error: failure(error) });
+      }
+    },
+    async runCommand(
+      sessionId: string,
+      name: string,
+      args?: string,
+    ): Promise<string | undefined> {
+      try {
+        const response = await call({
+          action: "command",
+          sessionId,
+          name,
+          ...(args === undefined ? {} : { args }),
+        });
+        apply(sessionId, response);
+        return response.commandText;
+      } catch (error) {
+        publish({ ...state, error: failure(error) });
+        throw error;
       }
     },
     async closePane(sessionId: string, pluginId: string, paneId: string): Promise<void> {

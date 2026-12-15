@@ -7,6 +7,7 @@ const EXTENSION_UI_ACTIONS = new Set<WebuiExtensionRequest["action"]>([
   "read",
   "press",
   "closePane",
+  "command",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -35,6 +36,10 @@ export const extensionOperation: WebuiOperation<WebuiExtensionRequest, unknown> 
       allowed.add("handle");
       allowed.add("value");
       allowed.add("gesture");
+      allowed.add("renderSeq");
+    } else if (action === "command") {
+      allowed.add("name");
+      allowed.add("args");
     } else if (action === "closePane") {
       allowed.add("pluginId");
       allowed.add("paneId");
@@ -44,6 +49,21 @@ export const extensionOperation: WebuiOperation<WebuiExtensionRequest, unknown> 
     if (!nonEmpty(body.sessionId)) return invalid("extension sessionId must be a non-empty string");
     if (action === "read") {
       return { ok: true, body: { action: "read", sessionId: body.sessionId as string } };
+    }
+    if (action === "command") {
+      if (!nonEmpty(body.name)) return invalid("extension command name must be a non-empty string");
+      if (body.args !== undefined && typeof body.args !== "string") {
+        return invalid("extension command args must be a string");
+      }
+      return {
+        ok: true,
+        body: {
+          action: "command",
+          sessionId: body.sessionId as string,
+          name: body.name as string,
+          ...(body.args === undefined ? {} : { args: body.args as string }),
+        },
+      };
     }
     if (!nonEmpty(body.pluginId)) return invalid("extension pluginId must be a non-empty string");
     if (action === "press") {
@@ -64,6 +84,14 @@ export const extensionOperation: WebuiOperation<WebuiExtensionRequest, unknown> 
       ) {
         return invalid("extension gesture is invalid");
       }
+      if (
+        body.renderSeq !== undefined &&
+        (typeof body.renderSeq !== "number" ||
+          !Number.isInteger(body.renderSeq) ||
+          body.renderSeq < 0)
+      ) {
+        return invalid("extension renderSeq must be a non-negative integer");
+      }
       return {
         ok: true,
         body: {
@@ -71,6 +99,9 @@ export const extensionOperation: WebuiOperation<WebuiExtensionRequest, unknown> 
           sessionId: body.sessionId as string,
           pluginId: body.pluginId as string,
           handle: body.handle,
+          ...(body.renderSeq === undefined
+            ? {}
+            : { renderSeq: body.renderSeq as number }),
           ...(body.value === undefined ? {} : { value: body.value }),
           ...(body.gesture === undefined
             ? {}

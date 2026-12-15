@@ -776,7 +776,8 @@
       "packages/webui/test/unit/space-harness-adapter.test.ts",
       "packages/local-runtime-v2/src/service/plugin-extension/extension.service.test.ts",
       "packages/local-runtime-v2/src/service/plugin-extension/extension-tool-adapter.test.ts",
-      "packages/webui/test/unit/extension-owner.test.ts"
+      "packages/webui/test/unit/extension-owner.test.ts",
+      "packages/webui/test/unit/extension-render.test.tsx"
     ],
     "code-sdk": [
       "packages/code-sdk/test/args.test.ts",

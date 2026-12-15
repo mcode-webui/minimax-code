@@ -17,11 +17,27 @@ boundary for Agent-written or third-party code.
   context `codeGeneration: { strings: false, wasm: false }` is set, no host objects or host
   functions are injected, and all requests/results cross as JSON strings. The worker exposes only
   the extension SDK (`@minimax/mcode-plugin-extension`, `/ui`, `/jsx-runtime`, and `/testing` for
-  test files), `h()`, a captured console and the `ctx` facade.
+  test files), `h()`, a captured console and the `ctx` facade. SDK host services (`command.register`,
+  `store.*`, `session.usage`, `prompt.*`, `model.complete`, `mcp.call`, `agent.*`) cross as
+  JSON host-call messages answered by the supervisor; the worker never receives a host function.
 - **Supervisor (host)**: serializes requests, enforces synchronous and async deadlines, kills the
   child on timeout/crash, and reports `EXTENSION_TIMEOUT`/`EXTENSION_HANDLER_FAILED` diagnostics
   instead of hanging the runtime. A killed activation is retired; preview remains inspectable
   and withdrawable.
+- **Lifecycle**: the runtime global event stream drives `session.deleted` (reclaim previews,
+  dev directories, preview records, store overlays and commands), terminal turn events
+  (`session.finish`/`session.error`/`session.abort` dispatch `turn.complete` and reload changed
+  sources) and `session.start` with a turn id (`turn.start`). Lifecycle work is serialized per
+  session with a generation guard so a queued reload cannot resurrect a deleted session; `dispose`
+  unsubscribes and kills every worker. `session.start` observe hooks fire once per activation,
+  including restored previews.
+- **Commands and renders**: preview activations register `/` commands through `ctx.command.register`
+  (validated against reserved names, other plugins and session/activation quotas); `command.run`
+  answers a text shown as a toast, and the composer `/` palette lists the session's commands.
+  Each rendered row/pane carries a `renderSeq` that stays stable while the drawing is unchanged;
+  a press from an outdated drawing is refused with `EXTENSION_HANDLE_UNKNOWN`. Box `hover`/`scope`,
+  Markdown without HTML/images, syntax-highlighted Code and safe `https`/`localhost` links are
+  rendered client-side.
 
 ## Permission model and approval
 
@@ -47,6 +63,19 @@ boundary for Agent-written or third-party code.
 - Bare builtin imports (including unused ones), escaping relative imports, dynamic imports,
   packages importing `/testing`, JSX pragmas and symlinks are refused with diagnostics.
 - `extension test` runs `hooks/*.test.tsx` in a separate worker and reports pass/fail/timeout.
+- Lifecycle/reclamation (`extension.service.test.ts`, `real-host-extension-flow.test.ts`): a
+  source edit is reloaded by a real turn-end event without calling `preview`; session deletion
+  removes the dev package, preview record and store and a late terminal event does not resurrect
+  it; restored previews receive `session.start`; `dispose` unsubscribes.
+- Observe events and commands (`extension.service.test.ts`, `extension-host.spec.mjs`): turn
+  start/complete observations, `ctx.command.register`/`command.run` with reserved/duplicate/unknown
+  errors, persisted `ctx.store`, `above-prompt-list` row reordering, and the real `/` command entry
+  through the composer palette; `real-host-extension-flow.test.ts` also proves the default-mode
+  permission prompt asks for extension `preview` and activates after `allowOnce`.
+- SDK host-call bridge and renderer (`extension.service.test.ts`, `extension-render.test.tsx`):
+  injected `session.usage`/`prompt.fill`/`model.complete`/`mcp.call`/`agent.*` handlers, explicit
+  unavailability otherwise; renderSeq stability and stale-gesture refusal; hover scope, icons,
+  tone colors, `maxLines`, highlighted Code, image-free Markdown and SVG external-reference refusal.
 
 ## Residual risks (not a complete sandbox)
 
@@ -59,9 +88,12 @@ boundary for Agent-written or third-party code.
 - The supervisor bounds wall-clock time and heap (`--max-old-space-size`), not CPU affinity or
   process count; one worker per activation/test file is intentional and capped by the number of
   previews/tests.
-- Trusted SDK host services beyond the minimal extension surface (MCP servers, commands,
-  appearance/theme sites, model/prompt requests, persistent store) are not implemented in this
-  round and are out of scope.
+- Not implemented in this round: installed tier (plugin-system installed packages are not yet
+  activated by the extension host), appearance/theme/backdrop sites, `ctx.clock` timers,
+  `tool.call`/`tool.result`/`session.measure` deliveries, plugin MCP server binding, `ctx.query`,
+  generated editor types and the Desktop authoring trace UI. `session.usage`, prompt, model, MCP
+  and agent SDK calls are served only when the runtime wires a host handler; otherwise they return
+  an explicit unavailable result or coded error. These are not claimed as Desktop parity.
 
 ## Related
 

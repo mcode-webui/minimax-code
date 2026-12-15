@@ -8,8 +8,71 @@
  */
 
 export const EXTENSION_BAND_SITE = "above-prompt" as const;
+export const EXTENSION_BAND_LIST_SITE = "above-prompt-list" as const;
 export const EXTENSION_PANE_SITE = "pane" as const;
 export const EXTENSION_RENDER_EVENT = "ui.render" as const;
+
+/**
+ * Observe events an extension may subscribe to with `on(event, matcher?, hook)`.
+ * The names and matcher fields follow the Desktop author contract
+ * (`sdk/contracts/events.ts`); `tool.call`, `tool.result` and `session.measure`
+ * are accepted at registration but only delivered once the runtime feeds those
+ * signals.
+ */
+export const EXTENSION_OBSERVE_EVENT_TABLE = Object.freeze([
+  { event: "session.start", matcherFields: [] as const },
+  { event: "turn.start", matcherFields: [] as const },
+  { event: "turn.complete", matcherFields: [] as const },
+  { event: "tool.call", matcherFields: ["tool", "server"] as const },
+  { event: "tool.result", matcherFields: ["tool", "server"] as const },
+  { event: "session.measure", matcherFields: [] as const },
+  { event: "ui.close", matcherFields: ["id"] as const },
+  { event: "command.run", matcherFields: ["command"] as const },
+]);
+export type ExtensionObserveEventName =
+  (typeof EXTENSION_OBSERVE_EVENT_TABLE)[number]["event"];
+
+export function isExtensionObserveEvent(
+  name: unknown,
+): name is ExtensionObserveEventName {
+  return EXTENSION_OBSERVE_EVENT_TABLE.some((entry) => entry.event === name);
+}
+
+/** Desktop's slash-command name rule and reserved built-in names. */
+export const EXTENSION_COMMAND_NAME_MAX = 64;
+export const EXTENSION_COMMAND_NAME_PATTERN = new RegExp(
+  `^[A-Za-z0-9_-]{1,${EXTENSION_COMMAND_NAME_MAX}}$`,
+  "u",
+);
+export const EXTENSION_COMMAND_DESCRIPTION_MAX = 200;
+export const EXTENSION_COMMAND_ARGUMENT_HINT_MAX = 64;
+export const EXTENSION_COMMAND_TEXT_MAX = 500;
+export const EXTENSION_COMMAND_ARGS_MAX = 4096;
+export const EXTENSION_COMMAND_DEADLINE_MS = 15_000;
+export const EXTENSION_COMMAND_LIMIT_PER_SESSION = 32;
+export const EXTENSION_COMMAND_REGISTER_CALLS_PER_ACTIVATION = 64;
+export const EXTENSION_RESERVED_COMMAND_NAMES = new Set<string>([
+  "advisor",
+  "btw",
+  "clear",
+  "cloud",
+  "compact",
+  "fork",
+  "goal",
+  "mcp",
+  "memory",
+  "new",
+  "new-bunny",
+  "plan",
+  "review",
+  "sidechat",
+  "turn-to-session",
+]);
+
+/** Case-folded command identity without a plugin/skill prefix, as Desktop matches it. */
+export function extensionCommandNameKey(name: string): string {
+  return name.slice(name.lastIndexOf(":") + 1).toLowerCase();
+}
 
 export const EXTENSION_BAND_ELEMENTS = [
   "Box",
@@ -90,6 +153,8 @@ const PROP_KEYS: Readonly<Record<ExtensionElementName, readonly string[]>> = {
     "border",
     "radius",
     "background",
+    "hover",
+    "scope",
     "width",
     "shrink",
     "scrollX",
@@ -147,6 +212,9 @@ const CALLBACK_KEYS = new Set([
 
 const SCRIPT_OR_EVENT_MARKUP =
   /<\s*\/?\s*(?:script|foreignObject|iframe|object|embed|link|meta)\b|<!doctype|<!entity|\son[a-z]+\s*=|javascript:/iu;
+const EXTERNAL_REFERENCE_MARKUP =
+  /(?:href|xlink:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)')/giu;
+const EXTERNAL_CSS_REFERENCE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/giu;
 
 /**
  * A conservative gate in front of SVG rendering. The WebUI draws the markup
@@ -163,6 +231,21 @@ export function extensionSvgSourceProblem(source: string): string | undefined {
   }
   if (SCRIPT_OR_EVENT_MARKUP.test(source)) {
     return "SVG source contains active markup (script, foreignObject, event handler or external reference).";
+  }
+  for (const match of source.matchAll(EXTERNAL_REFERENCE_MARKUP)) {
+    const target = (match[1] ?? match[2] ?? "").trim();
+    if (
+      target.startsWith("#") ||
+      /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,/iu.test(target)
+    ) {
+      continue;
+    }
+    return "SVG source references a resource outside the drawing.";
+  }
+  for (const match of source.matchAll(EXTERNAL_CSS_REFERENCE)) {
+    const target = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+    if (target.startsWith("#") || /^data:image\//iu.test(target)) continue;
+    return "SVG source embeds a CSS resource outside the drawing.";
   }
   return undefined;
 }
@@ -276,6 +359,54 @@ export function validateExtensionTree(
           if (prop.length > 500) {
             return fail([...path, "props", key], "options has too many entries.");
           }
+        } else if (key === "hover" && elementType === "Box") {
+          if (
+            typeof prop !== "object" ||
+            prop === null ||
+            Array.isArray(prop)
+          ) {
+            return fail([...path, "props", key], "hover must be an object.");
+          }
+          const hover = prop as Record<string, unknown>;
+          const keys = Object.keys(hover);
+          const unknownHoverKey = keys.find(
+            (entry) => entry !== "background" && entry !== "display",
+          );
+          if (unknownHoverKey) {
+            return fail(
+              [...path, "props", key, unknownHoverKey],
+              `Unknown hover field: ${unknownHoverKey}`,
+            );
+          }
+          const tones = new Set([
+            "primary",
+            "secondary",
+            "tertiary",
+            "accent",
+            "danger",
+            "success",
+            "warning",
+          ]);
+          if (
+            hover.background !== undefined &&
+            (typeof hover.background !== "string" ||
+              !tones.has(hover.background))
+          ) {
+            return fail(
+              [...path, "props", key, "background"],
+              "hover.background must be a tone token.",
+            );
+          }
+          if (
+            hover.display !== undefined &&
+            hover.display !== "show" &&
+            hover.display !== "hide"
+          ) {
+            return fail(
+              [...path, "props", key, "display"],
+              "hover.display must be show or hide.",
+            );
+          }
         } else if (key === "source" && elementType === "Svg") {
           if (typeof prop !== "string") {
             return fail([...path, "props", key], "Svg source must be a string.");
@@ -318,9 +449,7 @@ export function validateExtensionTree(
         const child = record.children[index];
         const validated = walk(child, [...path, "children", index], depth + 1);
         if (!validated.ok) return validated;
-        if (typeof validated.tree === "string" || validated.tree) {
-          bytes += 16;
-        }
+        bytes += 16;
       }
     }
     return { ok: true, tree: record as unknown as ExtensionElement };

@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useEffect,
   useId,
   useState,
@@ -7,6 +9,41 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import {
+  IconAlertCircle,
+  IconAlertTriangle,
+  IconBug,
+  IconCalendarEvent,
+  IconCheck,
+  IconChevronDown,
+  IconChevronRight,
+  IconClock,
+  IconCode,
+  IconCopy,
+  IconDots,
+  IconEdit,
+  IconExternalLink,
+  IconFile,
+  IconFolder,
+  IconGitBranch,
+  IconInfoCircle,
+  IconLayoutKanban,
+  IconLink,
+  IconList,
+  IconMinus,
+  IconPlayerPlay,
+  IconPlayerStop,
+  IconPlug,
+  IconPlus,
+  IconRefresh,
+  IconSearch,
+  IconSettings,
+  IconStar,
+  IconTerminal2,
+  IconTrash,
+  IconUser,
+  IconX,
+} from "@tabler/icons-react";
 
 import type { ExtensionHandle, ExtensionTree } from "@mavis/shared/plugin-extension";
 import { WebuiButton } from "../../../ui/button.js";
@@ -16,6 +53,7 @@ import { ToggleSwitch } from "../../../ui/ToggleSwitch.js";
 import type { WebuiExtensionBandRowView } from "../../../../shared/contracts/extension.js";
 import type { createWebuiExtensionOwner } from "../application/extension-owner.js";
 import { webuiExtensionErrorText } from "../application/extension-owner.js";
+import { ExtensionCodeBlock, ExtensionMarkdownBody, isSafeExtensionHref } from "./extension-markdown.js";
 
 type ExtensionOwner = ReturnType<typeof createWebuiExtensionOwner>;
 type GestureKind = "press" | "input" | "select" | "change";
@@ -24,6 +62,7 @@ type GestureHandler = (
   handle: number,
   gesture: GestureKind,
   value?: string | boolean,
+  renderSeq?: number,
 ) => void;
 
 const SPACING: Record<string, string> = {
@@ -36,6 +75,15 @@ const SPACING: Record<string, string> = {
 };
 
 const SAFE_COLOR = /^(?:#[0-9a-f]{3,8}|var\(--[a-z0-9_-]+\))$/iu;
+const TONE_COLORS: Record<string, string> = {
+  primary: "var(--text_default_primary, inherit)",
+  secondary: "var(--text_default_secondary, rgba(127,127,127,.95))",
+  tertiary: "var(--text_default_tertiary, rgba(127,127,127,.9))",
+  accent: "var(--accent, #4f7cff)",
+  danger: "#e5484d",
+  success: "#30a46c",
+  warning: "#f5a524",
+};
 
 function spacing(value: unknown): string | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return `${value}px`;
@@ -45,6 +93,57 @@ function spacing(value: unknown): string | undefined {
 function safeColor(value: unknown): string | undefined {
   return typeof value === "string" && SAFE_COLOR.test(value) ? value : undefined;
 }
+
+function colorValue(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  return TONE_COLORS[value] ?? safeColor(value);
+}
+
+const EXTENSION_ICONS: Record<string, (props: { readonly size?: number }) => ReactNode> = {
+  plus: (props) => <IconPlus size={props.size ?? 14} />,
+  minus: (props) => <IconMinus size={props.size ?? 14} />,
+  check: (props) => <IconCheck size={props.size ?? 14} />,
+  close: (props) => <IconX size={props.size ?? 14} />,
+  search: (props) => <IconSearch size={props.size ?? 14} />,
+  refresh: (props) => <IconRefresh size={props.size ?? 14} />,
+  settings: (props) => <IconSettings size={props.size ?? 14} />,
+  edit: (props) => <IconEdit size={props.size ?? 14} />,
+  trash: (props) => <IconTrash size={props.size ?? 14} />,
+  copy: (props) => <IconCopy size={props.size ?? 14} />,
+  link: (props) => <IconLink size={props.size ?? 14} />,
+  "external-link": (props) => <IconExternalLink size={props.size ?? 14} />,
+  file: (props) => <IconFile size={props.size ?? 14} />,
+  folder: (props) => <IconFolder size={props.size ?? 14} />,
+  code: (props) => <IconCode size={props.size ?? 14} />,
+  terminal: (props) => <IconTerminal2 size={props.size ?? 14} />,
+  play: (props) => <IconPlayerPlay size={props.size ?? 14} />,
+  stop: (props) => <IconPlayerStop size={props.size ?? 14} />,
+  kanban: (props) => <IconLayoutKanban size={props.size ?? 14} />,
+  list: (props) => <IconList size={props.size ?? 14} />,
+  info: (props) => <IconInfoCircle size={props.size ?? 14} />,
+  warning: (props) => <IconAlertTriangle size={props.size ?? 14} />,
+  error: (props) => <IconAlertCircle size={props.size ?? 14} />,
+  star: (props) => <IconStar size={props.size ?? 14} />,
+  user: (props) => <IconUser size={props.size ?? 14} />,
+  clock: (props) => <IconClock size={props.size ?? 14} />,
+  calendar: (props) => <IconCalendarEvent size={props.size ?? 14} />,
+  bug: (props) => <IconBug size={props.size ?? 14} />,
+  branch: (props) => <IconGitBranch size={props.size ?? 14} />,
+  plugin: (props) => <IconPlug size={props.size ?? 14} />,
+  "chevron-right": (props) => <IconChevronRight size={props.size ?? 14} />,
+  "chevron-down": (props) => <IconChevronDown size={props.size ?? 14} />,
+  more: (props) => <IconDots size={props.size ?? 14} />,
+};
+
+interface ExtensionHoverState {
+  readonly hoveredScope: string | undefined;
+  readonly setHoveredScope: (scope: string | undefined) => void;
+}
+
+const ExtensionHoverContext = createContext<ExtensionHoverState>({
+  hoveredScope: undefined,
+  setHoveredScope: () => undefined,
+});
 
 function boxStyle(props: Record<string, unknown>): CSSProperties {
   const style: CSSProperties = {};
@@ -116,7 +215,11 @@ function textSpan(
   text: ReactNode,
 ): ReactNode {
   const tone = typeof propsRecord.tone === "string" ? propsRecord.tone : "primary";
-  const color = safeColor(propsRecord.tone);
+  const color = colorValue(propsRecord.tone);
+  const maxLines =
+    typeof propsRecord.maxLines === "number" && Number.isFinite(propsRecord.maxLines)
+      ? Math.max(1, Math.min(100, Math.floor(propsRecord.maxLines)))
+      : undefined;
   return (
     <span
       className="webui-extension-text"
@@ -125,7 +228,9 @@ function textSpan(
         fontSize:
           propsRecord.size === "lg"
             ? "15px"
-            : propsRecord.size === "sm" || propsRecord.size === "s"
+            : propsRecord.size === "xs"
+              ? "11px"
+              : propsRecord.size === "sm" || propsRecord.size === "s"
               ? "12px"
               : "13px",
         fontWeight:
@@ -137,12 +242,24 @@ function textSpan(
             : undefined,
         fontFamily: propsRecord.mono === true ? "ui-monospace, SFMono-Regular, Menlo, monospace" : undefined,
         fontVariantNumeric: propsRecord.tabular === true ? "tabular-nums" : undefined,
-        whiteSpace: propsRecord.truncate === true ? "nowrap" : "pre-wrap",
-        overflow: propsRecord.truncate === true ? "hidden" : undefined,
+        whiteSpace:
+          maxLines !== undefined
+            ? undefined
+            : propsRecord.truncate === true
+              ? "nowrap"
+              : "pre-wrap",
+        overflow: propsRecord.truncate === true || maxLines !== undefined ? "hidden" : undefined,
         textOverflow: propsRecord.truncate === true ? "ellipsis" : undefined,
+        ...(maxLines !== undefined
+          ? {
+              display: "-webkit-box",
+              WebkitLineClamp: maxLines,
+              WebkitBoxOrient: "vertical" as const,
+            }
+          : {}),
         ...(color ? { color } : {}),
-        ...(safeColor(propsRecord.background)
-          ? { background: safeColor(propsRecord.background) }
+        ...(colorValue(propsRecord.background)
+          ? { background: colorValue(propsRecord.background) }
           : {}),
       }}
     >
@@ -302,12 +419,73 @@ function ExtensionSwitch(props: {
   );
 }
 
+function ExtensionBoxNode(props: {
+  readonly propsRecord: Record<string, unknown>;
+  readonly children: ReactNode;
+}): ReactNode {
+  const { propsRecord, children } = props;
+  const [hovering, setHovering] = useState(false);
+  const hoverState = useContext(ExtensionHoverContext);
+  const scope = typeof propsRecord.scope === "string" ? propsRecord.scope : undefined;
+  const hover =
+    propsRecord.hover &&
+    typeof propsRecord.hover === "object" &&
+    !Array.isArray(propsRecord.hover)
+      ? (propsRecord.hover as Record<string, unknown>)
+      : undefined;
+  const display = hover?.display;
+  const visible =
+    display === "show"
+      ? scope !== undefined && hoverState.hoveredScope === scope
+      : display === "hide"
+        ? !(scope !== undefined && hoverState.hoveredScope === scope)
+        : true;
+  const style = boxStyle(propsRecord);
+  const hoverBackground =
+    hovering && hover ? colorValue(hover.background) : undefined;
+  if (hoverBackground) style.background = hoverBackground;
+  if (!visible) style.display = "none";
+  const scopeProps = scope
+    ? {
+        "data-extension-scope": scope,
+        onMouseEnter: () => {
+          setHovering(true);
+          hoverState.setHoveredScope(scope);
+        },
+        onMouseLeave: () => {
+          setHovering(false);
+          if (hoverState.hoveredScope === scope) hoverState.setHoveredScope(undefined);
+        },
+      }
+    : {
+        ...(hover
+          ? {
+              onMouseEnter: () => setHovering(true),
+              onMouseLeave: () => setHovering(false),
+            }
+          : {}),
+      };
+  return (
+    <div
+      className="webui-extension-box"
+      data-extension-hover={
+        display === "show" || display === "hide" ? display : undefined
+      }
+      {...scopeProps}
+      style={style}
+    >
+      {children}
+    </div>
+  );
+}
+
 function TreeNode(props: {
   readonly node: ExtensionTree;
   readonly pluginId: string;
   readonly onGesture: GestureHandler;
+  readonly renderSeq: number;
 }): ReactNode {
-  const { node, pluginId, onGesture } = props;
+  const { node, pluginId, onGesture, renderSeq } = props;
   if (typeof node === "string") return node;
   const element = node;
   const propsRecord = (element.props ?? {}) as Record<string, unknown>;
@@ -317,6 +495,7 @@ function TreeNode(props: {
       node={child}
       pluginId={pluginId}
       onGesture={onGesture}
+      renderSeq={renderSeq}
     />
   ));
   const gestureFor = (
@@ -326,15 +505,11 @@ function TreeNode(props: {
   ): void => {
     const handle = handleOf(value);
     if (!handle) return;
-    onGesture(handle.plugin || pluginId, handle.handle, gesture, payload);
+    onGesture(handle.plugin || pluginId, handle.handle, gesture, payload, renderSeq);
   };
   switch (element.type) {
     case "Box":
-      return (
-        <div className="webui-extension-box" style={boxStyle(propsRecord)}>
-          {children}
-        </div>
-      );
+      return <ExtensionBoxNode propsRecord={propsRecord}>{children}</ExtensionBoxNode>;
     case "Text": {
       const text =
         typeof propsRecord.text === "string"
@@ -346,14 +521,25 @@ function TreeNode(props: {
     }
     case "Markdown": {
       const text = typeof propsRecord.text === "string" ? propsRecord.text : children;
-      return <div className="webui-extension-markdown">{text}</div>;
+      return (
+        <ExtensionMarkdownBody
+          text={typeof text === "string" ? text : String(text)}
+          dim={propsRecord.dim === true}
+        />
+      );
     }
     case "Code": {
       const source = typeof propsRecord.source === "string" ? propsRecord.source : children;
       return (
-        <pre className="webui-extension-code">
-          <code>{source}</code>
-        </pre>
+        <ExtensionCodeBlock
+          source={typeof source === "string" ? source : String(source)}
+          {...(typeof propsRecord.language === "string"
+            ? { language: propsRecord.language }
+            : {})}
+          {...(typeof propsRecord.wrap === "boolean"
+            ? { wrap: propsRecord.wrap }
+            : {})}
+        />
       );
     }
     case "Tag":
@@ -361,6 +547,17 @@ function TreeNode(props: {
         <span
           className="webui-extension-tag"
           data-tone={typeof propsRecord.tone === "string" ? propsRecord.tone : undefined}
+          style={
+            typeof propsRecord.tone === "string" && TONE_COLORS[propsRecord.tone]
+              ? {
+                  color:
+                    propsRecord.tone === "accent" ||
+                    propsRecord.tone === "primary"
+                      ? undefined
+                      : TONE_COLORS[propsRecord.tone],
+                }
+              : undefined
+          }
         >
           {typeof propsRecord.label === "string" ? propsRecord.label : children}
         </span>
@@ -368,6 +565,21 @@ function TreeNode(props: {
     case "Button": {
       const handle = handleOf(propsRecord.onPress);
       const label = typeof propsRecord.label === "string" ? propsRecord.label : children;
+      const icon =
+        typeof propsRecord.icon === "string"
+          ? EXTENSION_ICONS[propsRecord.icon]
+          : undefined;
+      const buttonLabel =
+        icon !== undefined ? (
+          <>
+            <span className="webui-extension-button-icon" aria-hidden="true">
+              {icon({ size: 14 })}
+            </span>
+            {label}
+          </>
+        ) : (
+          label
+        );
       if (propsRecord.role === "dismiss") {
         return (
           <WebuiButton
@@ -390,7 +602,7 @@ function TreeNode(props: {
           disabled={propsRecord.disabled === true || !handle}
           onClick={() => gestureFor(propsRecord.onPress, "press")}
         >
-          {label}
+          {buttonLabel}
         </WebuiButton>
       );
     }
@@ -414,7 +626,13 @@ function TreeNode(props: {
             max={rawMax}
             className="webui-extension-progress-track"
           />
-          <span>
+          <span
+            style={
+              typeof propsRecord.tone === "string" && TONE_COLORS[propsRecord.tone]
+                ? { color: TONE_COLORS[propsRecord.tone] }
+                : undefined
+            }
+          >
             {typeof propsRecord.valueText === "string"
               ? propsRecord.valueText
               : `${Math.round(percent)}%`}
@@ -424,15 +642,34 @@ function TreeNode(props: {
     }
     case "Link": {
       const href = typeof propsRecord.href === "string" ? propsRecord.href : "";
-      const safe = /^https?:\/\//iu.test(href) ? href : undefined;
+      const safe = isSafeExtensionHref(href) ? href : undefined;
       const label =
         typeof propsRecord.label === "string" ? propsRecord.label : children;
+      const fontSize =
+        propsRecord.size === "xs"
+          ? "11px"
+          : propsRecord.size === "sm"
+            ? "12px"
+            : propsRecord.size === "lg"
+              ? "15px"
+              : undefined;
       return safe ? (
-        <a className="webui-extension-link" href={safe} target="_blank" rel="noreferrer noopener">
+        <a
+          className="webui-extension-link"
+          href={safe}
+          target="_blank"
+          rel="noreferrer noopener"
+          style={fontSize === undefined ? undefined : { fontSize }}
+        >
           {label}
         </a>
       ) : (
-        <span className="webui-extension-text">{label}</span>
+        <span
+          className="webui-extension-text"
+          style={fontSize === undefined ? undefined : { fontSize }}
+        >
+          {label}
+        </span>
       );
     }
     case "Svg": {
@@ -456,11 +693,32 @@ function TreeNode(props: {
       );
     }
     case "Input":
-      return <ExtensionInput propsRecord={propsRecord} onGesture={onGesture} />;
+      return (
+        <ExtensionInput
+          propsRecord={propsRecord}
+          onGesture={(plugin, handle, gesture, value) =>
+            onGesture(plugin, handle, gesture, value, renderSeq)
+          }
+        />
+      );
     case "Select":
-      return <ExtensionSelect propsRecord={propsRecord} onGesture={onGesture} />;
+      return (
+        <ExtensionSelect
+          propsRecord={propsRecord}
+          onGesture={(plugin, handle, gesture, value) =>
+            onGesture(plugin, handle, gesture, value, renderSeq)
+          }
+        />
+      );
     case "Switch":
-      return <ExtensionSwitch propsRecord={propsRecord} onGesture={onGesture} />;
+      return (
+        <ExtensionSwitch
+          propsRecord={propsRecord}
+          onGesture={(plugin, handle, gesture, value) =>
+            onGesture(plugin, handle, gesture, value, renderSeq)
+          }
+        />
+      );
     default:
       return (
         <span className="webui-extension-fallback" data-extension-fallback="true">
@@ -490,11 +748,13 @@ export function ExtensionBand(props: {
   readonly sessionId?: string;
 }) {
   const snapshot = useExtensionOwner(props.owner, props.sessionId, true);
+  const [hoveredScope, setHoveredScope] = useState<string | undefined>();
   const rows: readonly WebuiExtensionBandRowView[] =
     snapshot.sessionId === props.sessionId && snapshot.band ? snapshot.band.rows : [];
   if (!props.sessionId || (rows.length === 0 && !snapshot.error)) return null;
-  const onGesture: GestureHandler = (pluginId, handle, gesture, value) => {
+  const onGesture: GestureHandler = (pluginId, handle, gesture, value, renderSeq) => {
     void props.owner.press(props.sessionId!, pluginId, handle, {
+      ...(renderSeq === undefined ? {} : { renderSeq }),
       ...(value === undefined ? {} : { value }),
       gesture,
     });
@@ -514,16 +774,23 @@ export function ExtensionBand(props: {
           dataAttributes={{ "data-webui-extension-error": "true" }}
         />
       ) : null}
-      {rows.map((row) => (
-        <div
-          className="webui-extension-band-row"
-          key={row.pluginId}
-          data-extension-plugin={row.pluginId}
-          title={row.title}
-        >
-          <TreeNode node={row.tree} pluginId={row.pluginId} onGesture={onGesture} />
-        </div>
-      ))}
+      <ExtensionHoverContext.Provider value={{ hoveredScope, setHoveredScope }}>
+        {rows.map((row) => (
+          <div
+            className="webui-extension-band-row"
+            key={row.pluginId}
+            data-extension-plugin={row.pluginId}
+            title={row.title}
+          >
+            <TreeNode
+              node={row.tree}
+              pluginId={row.pluginId}
+              onGesture={onGesture}
+              renderSeq={row.renderSeq}
+            />
+          </div>
+        ))}
+      </ExtensionHoverContext.Provider>
     </section>
   );
 }
@@ -536,6 +803,7 @@ export function ExtensionPaneView(props: {
   readonly paneId: string;
 }) {
   const snapshot = useExtensionOwner(props.owner, props.sessionId, false);
+  const [hoveredScope, setHoveredScope] = useState<string | undefined>();
   const pane =
     snapshot.sessionId === props.sessionId
       ? snapshot.panes.find(
@@ -543,8 +811,9 @@ export function ExtensionPaneView(props: {
             candidate.pluginId === props.pluginId && candidate.paneId === props.paneId,
         )
       : undefined;
-  const onGesture: GestureHandler = (pluginId, handle, gesture, value) => {
+  const onGesture: GestureHandler = (pluginId, handle, gesture, value, renderSeq) => {
     void props.owner.press(props.sessionId, pluginId, handle, {
+      ...(renderSeq === undefined ? {} : { renderSeq }),
       ...(value === undefined ? {} : { value }),
       gesture,
     });
@@ -573,7 +842,14 @@ export function ExtensionPaneView(props: {
           dataAttributes={{ "data-webui-extension-error": "true" }}
         />
       ) : null}
-      <TreeNode node={pane.tree} pluginId={pane.pluginId} onGesture={onGesture} />
+      <ExtensionHoverContext.Provider value={{ hoveredScope, setHoveredScope }}>
+        <TreeNode
+          node={pane.tree}
+          pluginId={pane.pluginId}
+          onGesture={onGesture}
+          renderSeq={pane.renderSeq}
+        />
+      </ExtensionHoverContext.Provider>
     </div>
   );
 }

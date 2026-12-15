@@ -14,8 +14,16 @@ async function tempDataDir(): Promise<string> {
   return dir;
 }
 
-function serviceFor(dataDir: string, timeouts?: Parameters<typeof createExtensionService>[0]["timeouts"]): ExtensionService {
-  const service = createExtensionService({ dataDir, ...(timeouts ? { timeouts } : {}) });
+function serviceFor(
+  dataDir: string,
+  timeouts?: Parameters<typeof createExtensionService>[0]["timeouts"],
+  handlers?: Parameters<typeof createExtensionService>[0]["handlers"],
+): ExtensionService {
+  const service = createExtensionService({
+    dataDir,
+    ...(timeouts ? { timeouts } : {}),
+    ...(handlers ? { handlers } : {}),
+  });
   services.push(service);
   return service;
 }
@@ -522,5 +530,303 @@ test("after hang", () => {});
     expect(await third.preview("session-delete", { pluginId: "sprint-board" })).toMatchObject({ status: "activated" });
     await third.deleteSession("session-delete");
     await expect(readFile(path.join(removablePath, "hooks", "register.tsx"), "utf8")).rejects.toThrow();
+  });
+
+  it("observes session/turn lifecycle events, reloads on turn end and reclaims on session deletion", async () => {
+    const dataDir = await tempDataDir();
+    const service = serviceFor(dataDir);
+    const root = path.join(dataDir, "lifecycle");
+    await writePackage(
+      root,
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ started: { default: "no" }, lastTurn: { default: "none" } });
+export const register = (on: any) => {
+  on("session.start", (ctx: any) => { ctx.state.set("started", "yes"); });
+  on("turn.start", (ctx: any, e: any) => { ctx.state.set("lastTurn", "start:" + e.turnId); });
+  on("turn.complete", (ctx: any, e: any) => { ctx.state.set("lastTurn", "complete:" + e.status); });
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Text", {}, ctx.state.get("started") + "/" + ctx.state.get("lastTurn") + "/v1"));
+};\n`,
+    );
+    expect(await service.preview("session-1", { pluginId: "sprint-board", sourcePath: root })).toMatchObject({
+      status: "activated",
+    });
+    expect(JSON.stringify((await service.ui({ action: "read", sessionId: "session-1" })).band)).toContain(
+      "yes/none/v1",
+    );
+
+    let subscribed: ((event: unknown) => void) | undefined;
+    let unsubscribed = false;
+    const stop = service.observeRuntimeEvents((listener) => {
+      subscribed = listener;
+      return () => {
+        unsubscribed = true;
+      };
+    });
+    expect(subscribed).toBeDefined();
+    subscribed!({ type: "session.start", payload: { sessionId: "session-1", turnId: "turn-1" } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(JSON.stringify((await service.ui({ action: "read", sessionId: "session-1" })).band)).toContain(
+      "start:turn-1",
+    );
+
+    await service.handleRuntimeEvent({
+      type: "session.error",
+      payload: { sessionId: "session-1", turnId: "turn-1" },
+    });
+    expect(JSON.stringify((await service.ui({ action: "read", sessionId: "session-1" })).band)).toContain(
+      "yes/complete:error/v1",
+    );
+    await writeFile(
+      path.join(root, "hooks", "register.tsx"),
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ started: { default: "no" }, lastTurn: { default: "none" } });
+export const register = (on: any) => {
+  on("turn.complete", (ctx: any, e: any) => { ctx.state.set("lastTurn", "complete:" + e.status); });
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Text", {}, "reloaded:" + ctx.state.get("lastTurn")));
+};\n`,
+    );
+    await service.handleRuntimeEvent({
+      type: "session.abort",
+      payload: { sessionId: "session-1", turnId: "turn-1" },
+    });
+    expect(JSON.stringify((await service.ui({ action: "read", sessionId: "session-1" })).band)).toContain(
+      "reloaded:none",
+    );
+
+    await service.handleRuntimeEvent({
+      type: "session.deleted",
+      payload: { sessionId: "session-1" },
+    });
+    await expect(
+      readFile(path.join(dataDir, "plugin-extension-previews", "session-1.json"), "utf8"),
+    ).rejects.toThrow();
+    expect((await service.ui({ action: "read", sessionId: "session-1" })).band).toBeNull();
+    // A late terminal event after deletion must not resurrect the preview.
+    await service.handleRuntimeEvent({
+      type: "session.finish",
+      payload: { sessionId: "session-1", turnId: "turn-2" },
+    });
+    expect((await service.ui({ action: "read", sessionId: "session-1" })).band).toBeNull();
+
+    stop();
+    expect(unsubscribed).toBe(true);
+  });
+
+  it("supports slash commands, persistent store, above-prompt-list chaining and SDK host calls", async () => {
+    const dataDir = await tempDataDir();
+    const handlers = {
+      sessionUsage: () => ({ startedAt: 10, context: { window: 100, tokens: 25, percent: 25 }, rateLimits: [] }),
+      promptFill: (input: { readonly text: string; readonly mode: string }) => ({
+        written: true,
+        echoed: input.text,
+        mode: input.mode,
+      }),
+      modelComplete: () => ({ isAnswered: true, text: "model answer" }),
+      mcpCall: (input: { readonly server: string; readonly tool: string }) => ({
+        content: [{ type: "text", text: `${input.server}:${input.tool}` }],
+      }),
+      agentSpawn: () => ({ agentId: "agent-1", model: "test-model" }),
+      agentList: () => [{ id: "agent-1", description: "d", type: "worker", status: "running" }],
+    };
+    const service = serviceFor(dataDir, undefined, handlers);
+    const root = path.join(dataDir, "sdk");
+    await writePackage(
+      root,
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ sdk: { default: "" } });
+export const register = (on: any) => {
+  on("session.start", async (ctx: any) => {
+    const prior = Number((await ctx.store.get("count")) ?? 0);
+    await ctx.store.set("count", prior + 1);
+    const registered = await ctx.command.register({
+      name: "tick",
+      description: "Increment the counter",
+      argumentHint: "[label]",
+    });
+    ctx.state.set("sdk", "registered:" + registered.command);
+  });
+  on("command.run", { command: "tick" }, async (ctx: any, e: any) => {
+    const next = Number((await ctx.store.get("count")) ?? 0) + 1;
+    await ctx.store.set("count", next);
+    return { text: "tick " + next + " " + e.args };
+  });
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Text", {}, ctx.state.get("sdk") + "/" + ctx.state.get("calls")));
+};\n`,
+    );
+    expect(await service.preview("session-1", { pluginId: "sprint-board", sourcePath: root })).toMatchObject({
+      status: "activated",
+    });
+    const view = await service.ui({ action: "read", sessionId: "session-1" });
+    expect(view.commands).toEqual([
+      {
+        pluginId: "sprint-board",
+        name: "tick",
+        description: "Increment the counter",
+        argumentHint: "[label]",
+      },
+    ]);
+    expect(JSON.stringify(view.band)).toContain("registered:tick");
+    const answered = await service.ui({
+      action: "command",
+      sessionId: "session-1",
+      name: "tick",
+      args: "now",
+    });
+    expect(answered.commandText).toBe("tick 2 now");
+    await expect(
+      service.ui({ action: "command", sessionId: "session-1", name: "missing" }),
+    ).rejects.toMatchObject({ code: "COMMAND_UNKNOWN" });
+    const stored = JSON.parse(
+      await readFile(path.join(dataDir, "plugin-extension-stores", "session-1", "sprint-board.json"), "utf8"),
+    ) as Record<string, number>;
+    expect(stored.count).toBe(2);
+
+    // A second package registers an above-prompt-list layer that reorders rows.
+    const listRoot = path.join(dataDir, "list-layer");
+    await writePackage(
+      listRoot,
+      `export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, () => h("Text", {}, "List Layer"));
+  on("ui.render", { site: "above-prompt-list" }, (ctx: any, e: any, next: any) =>
+    next({ props: { rows: [...e.props.rows].reverse() } }));
+};\n`,
+    );
+    await mkdir(path.join(listRoot, ".minimax-plugin"), { recursive: true });
+    await writeFile(
+      path.join(listRoot, ".minimax-plugin", "plugin.json"),
+      JSON.stringify({ name: "list-layer", title: "List Layer", hooks: ["hooks/hooks.json"] }),
+    );
+    expect(await service.preview("session-1", { pluginId: "list-layer", sourcePath: listRoot })).toMatchObject({
+      status: "activated",
+    });
+    const chained = await service.ui({ action: "read", sessionId: "session-1" });
+    expect(chained.band?.rows.map((row) => row.pluginId)).toEqual(["list-layer", "sprint-board"]);
+    expect(JSON.stringify(chained.band?.rows[1]!.tree)).toContain("registered:tick");
+
+    // SDK host calls fan out through the validated host bridge.
+    const callRoot = path.join(dataDir, "host-calls");
+    await writePackage(
+      callRoot,
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ calls: { default: "" } });
+export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Box", { direction: "row" }, [
+      h("Text", {}, ctx.state.get("calls") || "idle"),
+      h("Button", {
+        label: "Call host",
+        onPress: async () => {
+          const usage = await ctx.session.usage();
+          const fill = await ctx.prompt.fill({ text: "draft" });
+          const model = await ctx.model.complete({ model: "m", prompt: "p" });
+          const mcp = await ctx.mcp.call("notes", "sync", { a: 1 });
+          const spawned = await ctx.agent.spawn({ prompt: "work" });
+          const agents = await ctx.agent.list();
+          ctx.state.set("calls", [
+            usage.context.percent,
+            fill.written,
+            model.text,
+            mcp.content[0].text,
+            spawned.agentId,
+            agents.length,
+          ].join(","));
+        },
+      }),
+    ]));
+};\n`,
+    );
+    await mkdir(path.join(callRoot, ".minimax-plugin"), { recursive: true });
+    await writeFile(
+      path.join(callRoot, ".minimax-plugin", "plugin.json"),
+      JSON.stringify({ name: "host-calls", title: "Host Calls", hooks: ["hooks/hooks.json"] }),
+    );
+    expect(await service.preview("session-1", { pluginId: "host-calls", sourcePath: callRoot })).toMatchObject({
+      status: "activated",
+    });
+    const before = await service.ui({ action: "read", sessionId: "session-1" });
+    const callRow = before.band?.rows.find((row) => row.pluginId === "host-calls");
+    const callButton = findNode(callRow?.tree, "Button", "Call host");
+    expect(callButton).toBeDefined();
+    const callHandle = (callButton!.props as { onPress: { handle: number } }).onPress;
+    const after = await service.ui({
+      action: "press",
+      sessionId: "session-1",
+      pluginId: "host-calls",
+      handle: callHandle.handle,
+      renderSeq: callRow!.renderSeq,
+    });
+    const updatedRow = after.band?.rows.find((row) => row.pluginId === "host-calls");
+    expect(JSON.stringify(updatedRow?.tree)).toContain("25,true,model answer,notes:sync,agent-1,1");
+  });
+
+  it("keeps renderSeq stable for unchanged drawings and rejects stale gestures", async () => {
+    const dataDir = await tempDataDir();
+    const service = serviceFor(dataDir);
+    const root = path.join(dataDir, "gestures");
+    await writePackage(
+      root,
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ count: { default: 0 } });
+export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, (ctx: any) => {
+    const count = Number(ctx.state.get("count") ?? 0);
+    return h("Box", {}, [
+      h("Text", {}, "Count " + count),
+      h("Button", { label: "Inc", onPress: () => ctx.state.set("count", count + 1) }),
+    ]);
+  });
+};\n`,
+    );
+    expect(await service.preview("session-1", { pluginId: "sprint-board", sourcePath: root })).toMatchObject({
+      status: "activated",
+    });
+    const first = await service.ui({ action: "read", sessionId: "session-1" });
+    const firstRow = first.band!.rows[0]!;
+    expect(typeof firstRow.renderSeq).toBe("number");
+    const second = await service.ui({ action: "read", sessionId: "session-1" });
+    expect(second.band!.rows[0]!.renderSeq).toBe(firstRow.renderSeq);
+    const button = findNode(firstRow.tree, "Button", "Inc");
+    const handle = (button!.props as { onPress: { handle: number } }).onPress;
+    const pressed = await service.ui({
+      action: "press",
+      sessionId: "session-1",
+      pluginId: "sprint-board",
+      handle: handle.handle,
+      renderSeq: firstRow.renderSeq,
+    });
+    const changedRow = pressed.band!.rows[0]!;
+    expect(changedRow.renderSeq).not.toBe(firstRow.renderSeq);
+    expect(JSON.stringify(changedRow.tree)).toContain("Count 1");
+    await expect(
+      service.ui({
+        action: "press",
+        sessionId: "session-1",
+        pluginId: "sprint-board",
+        handle: handle.handle,
+        renderSeq: firstRow.renderSeq,
+      }),
+    ).rejects.toMatchObject({ code: "EXTENSION_HANDLE_UNKNOWN" });
+  });
+
+  it("refuses SVG drawings that reference external resources", async () => {
+    const dataDir = await tempDataDir();
+    const service = serviceFor(dataDir);
+    const root = path.join(dataDir, "svg");
+    await writePackage(
+      root,
+      `export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, () =>
+    h("Svg", { source: '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.com/x.png" /></svg>', alt: "x" }));
+};\n`,
+    );
+    expect(await service.preview("session-1", { pluginId: "sprint-board", sourcePath: root })).toMatchObject({
+      status: "activated",
+    });
+    const view = await service.ui({ action: "read", sessionId: "session-1" });
+    expect(view.band?.rows ?? []).toHaveLength(0);
+    expect(JSON.stringify(view.diagnostics)).toContain("resource outside the drawing");
   });
 });

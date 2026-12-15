@@ -65,8 +65,9 @@ if (!Number.isInteger(tcpPort) || tcpPort < 1 || tcpPort > 65535) {
 // The port every Mini App is published on.
 //
 // One port for all of them: a Mini App that arrives in the store does not ask
-// the deployment for another firewall rule and another port forward. The Mini
-// Apps are told apart by the path they are served under.
+// the deployment for another firewall rule and another port forward. On a
+// loopback bind each Mini App gets its own `.localhost` hostname origin on this
+// port; a published bind falls back to the shared path layout.
 const miniappPortValue = process.env.WEBUI_MINIAPP_PORT?.trim() || "49152";
 const miniappPort = Number(miniappPortValue);
 if (!Number.isInteger(miniappPort) || miniappPort < 1 || miniappPort > 65535) {
@@ -227,11 +228,23 @@ const miniAppPresenter = createMiniAppPresenter({});
 // service, which issues it, and the Mini App proxies, which ask for it when
 // they are bound beyond loopback (ADR 0031).
 const credential = createWebuiCredential();
+const miniappOriginIsolation = process.env.WEBUI_MINIAPP_ORIGIN_ISOLATION?.trim();
+if (
+  miniappOriginIsolation !== undefined &&
+  miniappOriginIsolation !== "" &&
+  miniappOriginIsolation !== "per-app" &&
+  miniappOriginIsolation !== "shared"
+) {
+  throw new Error("WEBUI_MINIAPP_ORIGIN_ISOLATION must be per-app or shared");
+}
 const miniappProxies = createMiniAppProxyRegistry({
   host: bindHost,
   port: miniappPort,
   credential,
   fullAccess: args["full-access"],
+  ...(miniappOriginIsolation === "per-app" || miniappOriginIsolation === "shared"
+    ? { originIsolation: miniappOriginIsolation }
+    : {}),
 });
 const assembled = await createWebuiRuntimeHost({
   dataDir,

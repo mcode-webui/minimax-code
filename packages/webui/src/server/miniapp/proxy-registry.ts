@@ -25,6 +25,7 @@ import {
   type MiniAppProxyStarter,
 } from "./proxy.js";
 import type { WebuiCredential } from "../credentials.js";
+import { isLoopbackHost } from "../access-policy.js";
 
 export interface MiniAppProxyRegistry {
   /** The Mini Apps that are registered, in registration order. */
@@ -44,6 +45,8 @@ export interface MiniAppProxyRegistry {
   readonly prepare: () => Promise<void>;
   /** The port the listener answers on, once it is bound. */
   readonly boundPort: () => number | undefined;
+  /** The separation mode the listener uses. */
+  readonly originIsolation: () => "per-app" | "shared";
 }
 
 export function createMiniAppProxyRegistry(
@@ -70,11 +73,27 @@ export function createMiniAppProxyRegistry(
     readonly credential?: WebuiCredential;
     /** Explicitly omit the published listener's WebUI token gate. */
     readonly fullAccess?: boolean;
+    /**
+     * How Mini Apps are separated on the listener.
+     *
+     * `auto` chooses per-app hostname origins on a loopback bind (each app gets
+     * its own browser origin on the one port) and the shared path layout on a
+     * published bind, where `.localhost` would resolve to the reader's machine
+     * instead of the server.
+     */
+    readonly originIsolation?: "auto" | "per-app" | "shared";
   } = {},
 ): MiniAppProxyRegistry {
   const proxies = new Map<string, MiniAppProxy>();
   let listener: Promise<MiniAppProxyHost> | undefined;
   let port: number | undefined;
+  const requestedOriginIsolation = deps.originIsolation ?? "auto";
+  const perAppOrigin =
+    requestedOriginIsolation === "per-app"
+      ? true
+      : requestedOriginIsolation === "shared"
+        ? false
+        : isLoopbackHost(deps.host ?? "127.0.0.1");
 
   const ensureListener = async (): Promise<MiniAppProxyHost> => {
     if (!listener) {
@@ -83,6 +102,7 @@ export function createMiniAppProxyRegistry(
         ...(deps.port !== undefined ? { port: deps.port } : {}),
         ...(deps.credential !== undefined ? { credential: deps.credential } : {}),
         ...(deps.fullAccess !== undefined ? { fullAccess: deps.fullAccess } : {}),
+        originMode: perAppOrigin ? "host" : "path",
       }).catch((error: unknown) => {
         // A listener that could not bind is tried again on the next Mini App:
         // the port may have been freed since.
@@ -163,5 +183,6 @@ export function createMiniAppProxyRegistry(
       }
     },
     boundPort: () => port,
+    originIsolation: () => (perAppOrigin ? "per-app" : "shared"),
   };
 }

@@ -1,5 +1,6 @@
 import http from 'node:http';
 import net from 'node:net';
+import { createHash } from 'node:crypto';
 import { type Readable } from 'node:stream';
 
 import { isWebuiMiniAppOpenPath } from "../../shared/contracts/miniapp.js";
@@ -61,6 +62,15 @@ export interface MiniAppPageBridge {
   /** Absolute path on the proxy origin that serves the script, e.g. `/__miniapp/<plugin>/bridge.js`. */
   readonly path: string;
   readonly script: string;
+  /**
+   * The script served when this Mini App owns a hostname origin of its own.
+   *
+   * On a per-app origin the browser's own origin boundary provides storage,
+   * cookie and request isolation, so the route/storage shim is not injected;
+   * the page bridge (and its title reporter) is the same. Absent on a
+   * path-mode listener or on a test bridge that only supplies `script`.
+   */
+  readonly perAppOriginScript?: string;
 }
 
 /**
@@ -104,6 +114,25 @@ export interface MiniAppProxyRegistration {
 export const DEFAULT_MINIAPP_PROXY_PORT = 49_152;
 
 /**
+ * The hostname a Mini App owns on a per-origin loopback listener.
+ *
+ * A subdomain of `localhost` is reserved as loopback by browsers (RFC 6761),
+ * so one listener can serve every Mini App on its own origin without asking
+ * the deployment for another port. The digest keeps ids that sanitise to the
+ * same slug apart, and the label stays a single valid DNS label.
+ */
+export function miniAppOriginHostname(pluginId: string): string {
+  const slug =
+    pluginId
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/gu, '-')
+      .replace(/^-+|-+$/gu, '')
+      .slice(0, 32) || 'app';
+  const digest = createHash('sha256').update(pluginId).digest('hex').slice(0, 12);
+  return `${slug}-${digest}.localhost`;
+}
+
+/**
  * The query parameter and cookie name the proxy's gate reads.
  *
  * The name is namespaced so it cannot collide with a parameter the Mini App
@@ -136,6 +165,8 @@ interface MiniAppRoute {
   readonly credentialHeader: string;
   readonly bridge?: MiniAppPageBridge;
   readonly speech?: MiniAppSpeechHandler;
+  /** Present only on a host-origin listener. */
+  readonly originHostname?: string;
 }
 
 /**
@@ -195,6 +226,16 @@ export interface MiniAppProxyHostOptions {
   readonly credential?: WebuiCredential;
   /** Explicitly omit the WebUI token gate; upstream Mini App credentials stay internal. */
   readonly fullAccess?: boolean;
+  /**
+   * How Mini Apps are separated on the one listener.
+   *
+   * `path` is the legacy shared-origin layout (`/<plugin>/...`), which requires
+   * the page shim and cannot give the browser an origin boundary. `host` gives
+   * each Mini App its own `<name>.localhost` hostname on the same port, so the
+   * browser's same-origin policy is the boundary. Defaults to `path` for direct
+   * callers; the registry selects `host` for a loopback bind.
+   */
+  readonly originMode?: 'path' | 'host';
 }
 
 /**
@@ -208,6 +249,7 @@ export async function startMiniAppProxyHost(
   options: MiniAppProxyHostOptions = {},
 ): Promise<MiniAppProxyHost> {
   const bindHost = options.host ?? '127.0.0.1';
+  const originMode = options.originMode ?? 'path';
   // A listener on the loopback interface is reachable only from this
   // machine. One bound beyond it is published, so it asks for the credential
   // the WebUI service asks for: the framed URL carries it once, and the
@@ -219,6 +261,8 @@ export async function startMiniAppProxyHost(
   const bySegment = new Map<string, MiniAppRoute>();
   /** The routes, by plugin id: the bridge stamps the raw id on its requests. */
   const byPlugin = new Map<string, MiniAppRoute>();
+  /** The routes, by the per-app hostname that is their browser origin. */
+  const byHostname = new Map<string, MiniAppRoute>();
   // Anything this listener owns that can be torn down: inbound sockets, forwarded requests, upgrade pairs.
   const sockets = new Set<{ destroy(): void }>();
 
@@ -252,40 +296,72 @@ export async function startMiniAppProxyHost(
         return;
       }
     }
-    const url = new URL(request.url ?? '/', 'http://miniapp.invalid');
+    let url: URL;
+    try {
+      url = new URL(request.url ?? '/', 'http://miniapp.invalid');
+    } catch {
+      response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+      response.end('Bad Mini App request path');
+      return;
+    }
     const segments = url.pathname.split('/').filter((segment) => segment.length > 0);
-    const bridge = bridgeRequest(segments, bySegment);
-    if (bridge) {
-      response
-        .writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' })
-        .end(bridge.script);
-      return;
-    }
-    const speech = speechRequest(segments, bySegment);
-    if (speech) {
-      void handleSpeechRequest(request, response, speech, sockets);
-      return;
-    }
-    const resolved = resolveRoute(request, url, segments, bySegment, byPlugin);
-    if (!resolved.route) {
-      if (resolved.conflict) {
-        response.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
-        response.end('Mini App route conflict');
+    let route: MiniAppRoute | undefined;
+    let prefixed = false;
+    if (originMode === 'host') {
+      // Each Mini App is its own browser origin (a loopback hostname on this
+      // shared port). The Host header is the whole route: there is no shared
+      // origin and no path-prefix or shim fallback to cross an app boundary.
+      route = byHostname.get(hostnameOfHostHeader(request.headers.host));
+      if (!route) {
+        response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        response.end('No Mini App owns this origin');
         return;
       }
-      // A request that names no Mini App and reaches no route is a page asking
-      // for something the shared port cannot answer. Saying so is better than
-      // forwarding it to a Mini App that did not ask for it.
-      console.warn('[webui] miniapp proxy could not route a request', {
-        path: request.url,
-        host: request.headers.host,
-        referer: request.headers.referer,
-      });
-      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-      response.end('No Mini App owns this request');
-      return;
+      if (route.bridge && url.pathname === route.bridge.path) {
+        response
+          .writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' })
+          .end(route.bridge.perAppOriginScript ?? route.bridge.script);
+        return;
+      }
+      if (route.speech && url.pathname === miniAppSpeechPath(route.pluginId)) {
+        void handleSpeechRequest(request, response, route, sockets);
+        return;
+      }
+    } else {
+      const bridge = bridgeRequest(segments, bySegment);
+      if (bridge) {
+        response
+          .writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' })
+          .end(bridge.script);
+        return;
+      }
+      const speech = speechRequest(segments, bySegment);
+      if (speech) {
+        void handleSpeechRequest(request, response, speech, sockets);
+        return;
+      }
+      const resolved = resolveRoute(request, url, segments, bySegment, byPlugin);
+      if (!resolved.route) {
+        if (resolved.conflict) {
+          response.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+          response.end('Mini App route conflict');
+          return;
+        }
+        // A request that names no Mini App and reaches no route is a page asking
+        // for something the shared port cannot answer. Saying so is better than
+        // forwarding it to a Mini App that did not ask for it.
+        console.warn('[webui] miniapp proxy could not route a request', {
+          path: request.url,
+          host: request.headers.host,
+          referer: request.headers.referer,
+        });
+        response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        response.end('No Mini App owns this request');
+        return;
+      }
+      route = resolved.route;
+      prefixed = resolved.prefixed;
     }
-    const route = resolved.route;
     const forwarded = http.request(
       {
         host: route.upstream.hostname,
@@ -294,20 +370,22 @@ export async function startMiniAppProxyHost(
         // The gate's parameter is consumed here and never reaches the Mini
         // App: a plugin that read it off its own address would learn a
         // credential that authorises the proxy.
-        path: forwardedPath(url, resolved, published),
-        headers: forwardedHeaders(request, route, published),
+        path: forwardedPath(url, { prefixed }, published),
+        headers: forwardedHeaders(request, route, published, originMode),
         agent: false,
       },
       (upstreamResponse) => {
         const headers = frameableHeaders(upstreamResponse.headers);
-        // A Mini App's own cookies belong to that Mini App: they are renamed on
-        // the way out and renamed back on the way in, so two Mini Apps sharing
-        // this origin do not share a session.
-        const scoped = scopedCookies(upstreamResponse.headers['set-cookie'], route);
-        if (scoped) headers['set-cookie'] = scoped;
-        else delete headers['set-cookie'];
-        const location = headers.location;
-        if (typeof location === 'string') headers.location = scopedLocation(location, route);
+        if (originMode === 'path') {
+          // A Mini App's own cookies belong to that Mini App: they are renamed on
+          // the way out and renamed back on the way in, so two Mini Apps sharing
+          // this origin do not share a session.
+          const scoped = scopedCookies(upstreamResponse.headers['set-cookie'], route);
+          if (scoped) headers['set-cookie'] = scoped;
+          else delete headers['set-cookie'];
+          const location = headers.location;
+          if (typeof location === 'string') headers.location = scopedLocation(location, route);
+        }
         if (!isHtml(upstreamResponse.headers) || !route.bridge) {
           response.writeHead(upstreamResponse.statusCode ?? 502, headers);
           upstreamResponse.pipe(response);
@@ -331,7 +409,9 @@ export async function startMiniAppProxyHost(
         html.on('end', () => {
           const body = Buffer.from(
             injectBridge(
-              prefixDocumentUrls(Buffer.concat(chunks).toString('utf8'), route.segment),
+              originMode === 'path'
+                ? prefixDocumentUrls(Buffer.concat(chunks).toString('utf8'), route.segment)
+                : Buffer.concat(chunks).toString('utf8'),
               route.bridge as MiniAppPageBridge,
             ),
             'utf8',
@@ -371,28 +451,52 @@ export async function startMiniAppProxyHost(
       clientSocket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       return;
     }
-    const url = new URL(request.url ?? '/', 'http://miniapp.invalid');
-    const segments = url.pathname.split('/').filter((segment) => segment.length > 0);
-    const resolved = resolveRoute(request, url, segments, bySegment, byPlugin);
-    if (!resolved.route) {
-      clientSocket.end(
-        resolved.conflict
-          ? 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'
-          : 'HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n',
-      );
+    let url: URL;
+    try {
+      url = new URL(request.url ?? '/', 'http://miniapp.invalid');
+    } catch {
+      clientSocket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
       return;
     }
-    const route = resolved.route;
+    const segments = url.pathname.split('/').filter((segment) => segment.length > 0);
+    let route: MiniAppRoute | undefined;
+    let prefixed = false;
+    if (originMode === 'host') {
+      route = byHostname.get(hostnameOfHostHeader(request.headers.host));
+      if (!route) {
+        clientSocket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+        return;
+      }
+    } else {
+      const resolved = resolveRoute(request, url, segments, bySegment, byPlugin);
+      if (!resolved.route) {
+        clientSocket.end(
+          resolved.conflict
+            ? 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'
+            : 'HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n',
+        );
+        return;
+      }
+      route = resolved.route;
+      prefixed = resolved.prefixed;
+    }
     const upstreamSocket = net.connect(
       { host: route.upstream.hostname, port: Number(route.upstream.port || 80) },
       () => {
-        const headers = Object.entries(request.headers)
-          .filter(([name, value]) => value !== undefined && name.toLowerCase() !== 'host')
-          .map(([name, value]) => `${name}: ${Array.isArray(value) ? value.join(', ') : value}`);
-        headers.push(`host: ${route.upstream.host}`);
-        headers.push(`${route.credentialHeader}: ${route.credential}`);
+        const headers =
+          originMode === 'host'
+            ? Object.entries(forwardedHeaders(request, route, published, originMode))
+                .filter(([, value]) => value !== undefined)
+                .map(([name, value]) => `${name}: ${Array.isArray(value) ? value.join(', ') : value}`)
+            : [
+                ...Object.entries(request.headers)
+                  .filter(([name, value]) => value !== undefined && name.toLowerCase() !== 'host')
+                  .map(([name, value]) => `${name}: ${Array.isArray(value) ? value.join(', ') : value}`),
+                `host: ${route.upstream.host}`,
+                `${route.credentialHeader}: ${route.credential}`,
+              ];
         upstreamSocket.write(
-          `${request.method} ${forwardedPath(url, resolved, published)} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`,
+          `${request.method} ${forwardedPath(url, { prefixed }, published)} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`,
         );
         if (head.length > 0) upstreamSocket.write(head);
         upstreamSocket.pipe(clientSocket);
@@ -445,6 +549,13 @@ export async function startMiniAppProxyHost(
         throw new TypeError('A Mini App open path must be an origin-relative path');
       }
       const segment = miniAppRouteSegment(target.pluginId);
+      const originHostname = originMode === 'host' ? miniAppOriginHostname(target.pluginId) : undefined;
+      if (originHostname) {
+        const existing = byHostname.get(originHostname);
+        if (existing && existing.pluginId !== target.pluginId) {
+          throw new TypeError("A Mini App origin hostname collided with another Mini App");
+        }
+      }
       const route: MiniAppRoute = {
         pluginId: target.pluginId,
         segment,
@@ -453,14 +564,20 @@ export async function startMiniAppProxyHost(
         credentialHeader: target.credentialHeader,
         ...(registration.bridge ? { bridge: registration.bridge } : {}),
         ...(registration.speech ? { speech: registration.speech } : {}),
+        ...(originHostname ? { originHostname } : {}),
       };
-      bySegment.set(segment, route);
-      byPlugin.set(target.pluginId, route);
+      if (originHostname) byHostname.set(originHostname, route);
+      else {
+        bySegment.set(segment, route);
+        byPlugin.set(target.pluginId, route);
+      }
       // The client is handed the address the listener answers at. A wildcard
       // bind has no address of its own, so the client replaces the host with the
       // one the page itself was reached at; the port stays the proxy's, which is
       // what keeps the Mini App on an origin of its own (ADR 0020).
-      const viewUrl = new URL(`http://${urlHost(bindHost)}:${boundPort}/${segment}${framed.pathname}`);
+      const viewUrl = originHostname
+        ? new URL(`http://${originHostname}:${boundPort}${framed.pathname}`)
+        : new URL(`http://${urlHost(bindHost)}:${boundPort}/${segment}${framed.pathname}`);
       if (framed.search) viewUrl.search = framed.search;
       if (requireCredential && credential) viewUrl.searchParams.set(PROXY_CREDENTIAL_PARAM, credential.token);
       if (framed.hash) viewUrl.hash = framed.hash;
@@ -471,7 +588,9 @@ export async function startMiniAppProxyHost(
           // Only this registration is dropped. A later registration for the
           // same plugin has already replaced the route, and closing the old
           // handle must not take the live one with it.
-          if (byPlugin.get(target.pluginId) === route) {
+          if (originHostname) {
+            if (byHostname.get(originHostname) === route) byHostname.delete(originHostname);
+          } else if (byPlugin.get(target.pluginId) === route) {
             byPlugin.delete(target.pluginId);
             bySegment.delete(segment);
           }
@@ -481,6 +600,7 @@ export async function startMiniAppProxyHost(
     async close() {
       for (const socket of sockets) socket.destroy();
       sockets.clear();
+      byHostname.clear();
       bySegment.clear();
       byPlugin.clear();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -725,6 +845,7 @@ function forwardedHeaders(
   request: http.IncomingMessage,
   route: MiniAppRoute,
   published: boolean,
+  originMode: 'path' | 'host' = 'path',
 ): http.OutgoingHttpHeaders {
   const headers: http.OutgoingHttpHeaders = { ...request.headers };
   delete headers[ROUTE_HEADER];
@@ -737,7 +858,10 @@ function forwardedHeaders(
   // proxy claiming a request it did not make.
   if (request.headers.origin !== undefined) headers.origin = `http://${route.upstream.host}`;
   headers[route.credentialHeader] = route.credential;
-  const cookie = forwardedCookie(request.headers.cookie, route, published);
+  const cookie =
+    originMode === 'host'
+      ? forwardedCookieForHostOrigin(request.headers.cookie, published)
+      : forwardedCookie(request.headers.cookie, route, published);
   if (cookie === undefined) delete headers.cookie;
   else headers.cookie = cookie;
   return headers;
@@ -768,6 +892,45 @@ function forwardedCookie(
     parts.push(`${name.slice(prefix.length)}=${value}`);
   }
   return parts.length > 0 ? parts.join('; ') : undefined;
+}
+
+/**
+ * On a per-app origin the browser's cookie jar is already per-app: the Mini
+ * App's cookies travel with their own names, and only the WebUI credential
+ * cookie is dropped so it never reaches the Mini App's server.
+ */
+function forwardedCookieForHostOrigin(
+  header: string | undefined,
+  published: boolean,
+): string | undefined {
+  if (!header) return undefined;
+  if (!published) return header;
+  const parts: string[] = [];
+  for (const part of header.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator < 0) continue;
+    const name = part.slice(0, separator).trim();
+    if (name === PROXY_CREDENTIAL_PARAM) continue;
+    parts.push(part.trim());
+  }
+  return parts.length > 0 ? parts.join('; ') : undefined;
+}
+
+/** The host's origin hostname without its port, for host-based routing. */
+function hostnameOfHostHeader(value: string | undefined): string {
+  const raw = (value ?? '').trim().toLowerCase();
+  if (!raw) return '';
+  if (raw.startsWith('[')) {
+    const end = raw.indexOf(']');
+    return end > 0 ? raw.slice(1, end) : raw;
+  }
+  const colon = raw.indexOf(':');
+  return colon >= 0 ? raw.slice(0, colon) : raw;
+}
+
+/** The speech route path this Mini App owns on either origin mode. */
+function miniAppSpeechPath(pluginId: string): string {
+  return `/${BRIDGE_SEGMENT}/${encodeURIComponent(pluginId)}/speech/transcribe`;
 }
 
 /**

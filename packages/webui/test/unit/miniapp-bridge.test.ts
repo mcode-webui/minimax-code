@@ -263,6 +263,46 @@ describe("the Mini App route shim", () => {
     origin: "http://127.0.0.1:49152",
   };
 
+  it("leaves native-origin APIs alone on a per-app hostname origin and still reports the title", () => {
+    const posted: unknown[] = [];
+    const fetch = () => Promise.resolve({});
+    const localStorage = { getItem: () => "native" };
+    const window = {
+      location: {
+        href: "http://fixture-miniapp-abc123.localhost:49152/page",
+        host: "fixture-miniapp-abc123.localhost:49152",
+        origin: "http://fixture-miniapp-abc123.localhost:49152",
+      },
+      parent: { postMessage: (data: unknown) => posted.push(data) },
+      fetch,
+      localStorage,
+    };
+    const document = { title: "Native Origin", readyState: "complete", documentElement: null };
+    const context = {
+      window,
+      document,
+      MutationObserver: class {
+        observe() {}
+      },
+    };
+    runInNewContext(miniAppRouteShim("fixture.miniapp", { perAppOrigin: true }), context);
+
+    expect(
+      (window as unknown as { __mcodeMiniAppPlugin?: unknown }).__mcodeMiniAppPlugin,
+    ).toBe("fixture.miniapp");
+    expect(window.fetch).toBe(fetch);
+    expect(window.localStorage).toBe(localStorage);
+    expect(posted).toContainEqual({
+      type: WEBUI_MINIAPP_BRIDGE_TITLE_EVENT,
+      title: "Native Origin",
+    });
+    const bridged = miniAppPageBridge("fixture.miniapp");
+    expect(bridged.perAppOriginScript).toBeDefined();
+    expect(bridged.perAppOriginScript).not.toContain("XMLHttpRequest");
+    expect(bridged.perAppOriginScript).not.toContain("localStorage");
+    expect(bridged.script).toContain("XMLHttpRequest");
+  });
+
   it("names the Mini App on the requests its own page makes", async () => {
     const stamped: (string | null)[] = [];
     const window = {

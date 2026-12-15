@@ -303,8 +303,8 @@ window.miniapp.window.update({ mode: "window", clickThrough: true, alwaysOnTop: 
   }, 180_000);
 });
 
-describe("P6 shared-port isolation in real Chromium", () => {
-  it("keeps ordinary shim surfaces scoped, refuses cross-app routed requests, and records the residual same-origin bypasses", async () => {
+describe("P6 per-app origin isolation in real Chromium", () => {
+  it("gives each Mini App its own browser origin, isolates storage/cookies/DOM and refuses the old shared path", async () => {
     const host = await bootRealHost({ dev: true, serveBuiltClient: true });
     const client = await connect(host.url);
     const pluginA = "origin.a";
@@ -333,7 +333,11 @@ describe("P6 shared-port isolation in real Chromium", () => {
     );
     const viewA = await launchApp(host, pluginA);
     const viewB = await launchApp(host, pluginB);
-    expect(new URL(viewA).origin).toBe(new URL(viewB).origin);
+    const originA = new URL(viewA).origin;
+    const originB = new URL(viewB).origin;
+    expect(new URL(viewA).port).toBe(new URL(viewB).port);
+    expect(originA).not.toBe(originB);
+    expect(new URL(viewA).hostname).toMatch(/\.localhost$/u);
 
     const browser = await chromium.launch({ headless: true });
     try {
@@ -345,22 +349,25 @@ describe("P6 shared-port isolation in real Chromium", () => {
         browserExpect(pageA.getByText("origin-a-page")).toBeVisible(),
         browserExpect(pageB.getByText("origin-b-page")).toBeVisible(),
       ]);
+      expect(await pageA.evaluate(() => location.origin)).toBe(originA);
+      expect(await pageB.evaluate(() => location.origin)).toBe(originB);
 
-      // Covered by the shim: localStorage and document.cookie are namespaced.
+      // Storage is natively partitioned by the browser origin: keys are not
+      // prefixed by a shim and the other app's values are unreachable.
       expect(
         await pageA.evaluate(() => {
           localStorage.clear();
           localStorage.setItem("k", "A");
-          return localStorage.getItem("k");
+          return { value: localStorage.getItem("k"), keys: Object.keys(localStorage) };
         }),
-      ).toBe("A");
+      ).toEqual({ value: "A", keys: ["k"] });
       expect(
         await pageB.evaluate(() => {
           localStorage.clear();
           localStorage.setItem("k", "B");
-          return localStorage.getItem("k");
+          return { value: localStorage.getItem("k"), keys: Object.keys(localStorage) };
         }),
-      ).toBe("B");
+      ).toEqual({ value: "B", keys: ["k"] });
       expect(await pageA.evaluate(() => localStorage.getItem("k"))).toBe("A");
 
       await pageA.evaluate(() => {
@@ -371,27 +378,22 @@ describe("P6 shared-port isolation in real Chromium", () => {
       });
       expect(await pageA.evaluate(() => document.cookie)).toBe("sid=A");
       expect(await pageB.evaluate(() => document.cookie)).toBe("sid=B");
-
-      // Residual same-origin risk: the raw cookie getter sees both namespaced
-      // cookies, and the shared jar is not an origin boundary.
-      const rawCookies = await pageA.evaluate(() =>
+      const rawCookiesA = await pageA.evaluate(() =>
         Object.getOwnPropertyDescriptor(Document.prototype, "cookie")?.get?.call(document),
       );
-      expect(rawCookies).toContain("mcode.origin.a.sid=A");
-      expect(rawCookies).toContain("mcode.origin.b.sid=B");
+      expect(rawCookiesA).toContain("sid=A");
+      expect(rawCookiesA).not.toContain("sid=B");
 
-      // Covered by the shim: CacheStorage, IndexedDB and BroadcastChannel.
-      const cacheA = await pageA.evaluate(async () => {
-        const cache = await caches.open("probe");
-        await cache.put("/x", new Response("A"));
-        return caches.keys();
-      });
-      expect(cacheA).toEqual(["probe"]);
+      expect(
+        await pageA.evaluate(async () => {
+          const cache = await caches.open("probe");
+          await cache.put("/x", new Response("A"));
+          return caches.keys();
+        }),
+      ).toEqual(["probe"]);
       expect(await pageB.evaluate(() => caches.keys())).toEqual([]);
-      await pageB.evaluate(() => caches.delete("probe"));
-      expect(await pageA.evaluate(() => caches.keys())).toEqual(["probe"]);
 
-      const dbA = await pageA.evaluate(async () => {
+      const databasesA = await pageA.evaluate(async () => {
         await new Promise<void>((resolve, reject) => {
           const request = indexedDB.open("probe");
           request.onupgradeneeded = () => request.result.createObjectStore("s");
@@ -403,14 +405,14 @@ describe("P6 shared-port isolation in real Chromium", () => {
         });
         return (await indexedDB.databases()).map((entry) => entry.name);
       });
-      expect(dbA).toEqual(["probe"]);
+      expect(databasesA).toEqual(["probe"]);
       expect(
         await pageB.evaluate(async () => (await indexedDB.databases()).map((entry) => entry.name)),
       ).toEqual([]);
 
       await pageA.evaluate(() => {
-        (window as unknown as { __bc?: BroadcastChannel; __bcGot?: boolean }).__bc = new BroadcastChannel("probe");
         const state = window as unknown as { __bc: BroadcastChannel; __bcGot: boolean };
+        state.__bc = new BroadcastChannel("probe");
         state.__bcGot = false;
         state.__bc.onmessage = () => {
           state.__bcGot = true;
@@ -427,66 +429,55 @@ describe("P6 shared-port isolation in real Chromium", () => {
       ).toBe(false);
       await pageA.evaluate(() => (window as unknown as { __bc?: BroadcastChannel }).__bc?.close());
 
-      // Service Worker registration is refused on the shared origin.
-      const serviceWorker = await pageA.evaluate(async () => {
-        let registerError: string | undefined;
-        try {
-          await navigator.serviceWorker.register("/sw.js");
-        } catch (error) {
-          registerError = error instanceof Error ? error.message : String(error);
-        }
-        return {
-          registerError,
-          registrations: (await navigator.serviceWorker.getRegistrations()).length,
-        };
-      });
-      expect(serviceWorker).toEqual({ registerError: "service_worker_unavailable", registrations: 0 });
-
-      // Covered by the shim: same-origin fetch routes to the page's own app,
-      // and a page-supplied route header cannot redirect it to the other app.
-      expect(await pageA.evaluate(async () => (await fetch("/api/echo")).text())).toContain(
-        "origin-a-page",
-      );
-      expect(await pageB.evaluate(async () => (await fetch("/api/echo")).text())).toContain(
-        "origin-b-page",
-      );
-      expect(
-        await pageA.evaluate(async () =>
-          (
-            await fetch("/api/echo", {
-              headers: { "x-mcode-miniapp-route": "origin.b" },
-            })
-          ).text(),
-        ),
-      ).toContain("origin-a-page");
-
-      // The proxy refuses a wrapped request that tries to cross the path prefix.
-      const crossRoute = await pageA.evaluate(async () => {
-        const response = await fetch("/origin.b/api/echo");
-        return { status: response.status, body: await response.text() };
-      });
-      expect(crossRoute.status).toBe(403);
-      expect(crossRoute.body).toContain("Mini App route conflict");
-
-      // Residual same-origin risk: a same-origin frame still exposes the other
-      // Mini App's document to the page. This is why the shim is not reported
-      // as a security boundary.
-      const framed = await pageA.evaluate(async () => {
+      // The browser origin boundary blocks the two residual bypasses the old
+      // shim could not close: cross-origin DOM reads and cross-origin fetch.
+      const framed = await pageA.evaluate(async (url) => {
         const iframe = document.createElement("iframe");
-        iframe.src = "/origin.b/";
+        iframe.src = url;
         document.body.appendChild(iframe);
-        await new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error("frame load timed out")), 5000);
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 3000);
           iframe.onload = () => {
             clearTimeout(timer);
             resolve();
           };
         });
-        const text = iframe.contentDocument?.body?.textContent ?? "";
+        let read: string | null = null;
+        let errorName: string | null = null;
+        try {
+          read = iframe.contentDocument?.body?.textContent ?? null;
+        } catch (error) {
+          errorName = error instanceof Error ? error.name : String(error);
+        }
+        if (read === null && errorName === null) {
+          try {
+            read = iframe.contentWindow?.document?.body?.textContent ?? null;
+          } catch (error) {
+            errorName = error instanceof Error ? error.name : String(error);
+          }
+        }
         iframe.remove();
-        return text;
-      });
-      expect(framed).toContain("origin-b-page");
+        return { read, errorName };
+      }, viewB);
+      expect(framed.read ?? "").not.toContain("origin-b-page");
+
+      const crossFetch = await pageA.evaluate(async (url) => {
+        try {
+          const response = await fetch(url);
+          return { ok: true, status: response.status, text: await response.text() };
+        } catch (error) {
+          return { ok: false, errorName: error instanceof Error ? error.name : String(error) };
+        }
+      }, viewB);
+      expect(crossFetch.ok).toBe(false);
+
+      // The legacy shared origin/path route is not served in per-app mode.
+      const proxyPort = new URL(viewA).port;
+      const shared = await fetch(
+        `http://127.0.0.1:${proxyPort}/${encodeURIComponent(pluginB)}/`,
+      );
+      expect(shared.status).toBe(404);
+      expect(await shared.text()).toContain("No Mini App owns this origin");
       await context.close();
     } finally {
       await browser.close();

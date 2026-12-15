@@ -54,7 +54,52 @@ export function miniAppRouteSegment(pluginId: string): string {
  * bundler that resolved it as a module would give it a module's scope instead
  * of the page's.
  */
-export function miniAppRouteShim(pluginId: string): string {
+export function miniAppRouteShim(
+  pluginId: string,
+  options: { readonly perAppOrigin?: boolean } = {},
+): string {
+  if (options.perAppOrigin) {
+    // On a per-app hostname origin the browser itself isolates storage,
+    // cookies, workers and DOM. Wrapping those APIs would only make the page
+    // see a false shared-origin model (and would hide its own real origin).
+    // Keep the page identity and title reporting the host reads.
+    return `(function () {
+  "use strict";
+  var PLUGIN = ${JSON.stringify(pluginId)};
+  var TITLE_EVENT = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_TITLE_EVENT)};
+  window.__mcodeMiniAppPlugin = PLUGIN;
+  var lastTitle = "";
+  function reportTitle() {
+    try {
+      if (typeof window.parent === "undefined" || window.parent === window) return;
+      var raw = typeof document.title === "string" ? document.title.trim().slice(0, 256) : "";
+      if (raw === lastTitle) return;
+      lastTitle = raw;
+      window.parent.postMessage({ type: TITLE_EVENT, title: raw }, "*");
+    } catch (error) {
+      // A page that cannot reach its host keeps its own title.
+    }
+  }
+  try {
+    if (typeof document !== "undefined") {
+      if (document.readyState !== "loading") reportTitle();
+      if (document.documentElement && typeof MutationObserver === "function") {
+        new MutationObserver(reportTitle).observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        });
+        reportTitle();
+      } else if (typeof document.addEventListener === "function") {
+        document.addEventListener("DOMContentLoaded", reportTitle, { once: true });
+      }
+    }
+  } catch (error) {
+    // A page whose document cannot be observed keeps its own title.
+  }
+})();
+`;
+  }
   return `(function () {
   "use strict";
   var PLUGIN = ${JSON.stringify(pluginId)};

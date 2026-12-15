@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_MINIAPP_PROXY_PORT,
+  miniAppOriginHostname,
   startMiniAppProxyHost,
   type MiniAppProxyHost,
 } from '../../src/server/miniapp/proxy.js';
@@ -336,6 +337,93 @@ describe('the shared Mini App port', () => {
       expect(seen.at(-1)?.url).toBe('/echo');
     } finally {
       await solo.close();
+    }
+  });
+});
+
+describe('a per-app origin Mini App proxy', () => {
+  it('gives each Mini App its own hostname origin on the one port and refuses the shared path', async () => {
+    const perApp = await startMiniAppProxyHost({ port: 0, originMode: 'host' });
+    try {
+      const alpha = await perApp.register({
+        target: {
+          pluginId: 'alpha.miniapp',
+          upstreamOrigin: `http://127.0.0.1:${upstreamPort}`,
+          surfacePath: '/page?mode=dashboard',
+          credential: CREDENTIAL,
+          credentialHeader: CREDENTIAL_HEADER,
+        },
+        bridge: {
+          path: '/__miniapp/alpha.miniapp/bridge.js',
+          script: 'SHARED_SHIM',
+          perAppOriginScript: 'ORIGIN_ONLY_BRIDGE',
+        },
+      });
+      const beta = await perApp.register({
+        target: {
+          pluginId: 'beta.miniapp',
+          upstreamOrigin: `http://127.0.0.1:${secondUpstreamPort}`,
+          surfacePath: '/page',
+          credential: SECOND_CREDENTIAL,
+          credentialHeader: CREDENTIAL_HEADER,
+        },
+      });
+
+      const alphaHost = miniAppOriginHostname('alpha.miniapp');
+      const betaHost = miniAppOriginHostname('beta.miniapp');
+      expect(alphaHost).not.toBe(betaHost);
+      expect(alpha.viewUrl).toBe(
+        `http://${alphaHost}:${alpha.port}/page?mode=dashboard`,
+      );
+      expect(beta.viewUrl).toBe(`http://${betaHost}:${beta.port}/page`);
+      expect(alpha.port).toBe(beta.port);
+      expect(new URL(alpha.viewUrl).origin).not.toBe(new URL(beta.viewUrl).origin);
+
+      // Routing is by Host only: the old shared host/path route is gone.
+      const onHost = await get(alpha.port, '/page?mode=dashboard', {
+        host: `${alphaHost}:${alpha.port}`,
+      });
+      expect(onHost.status).toBe(200);
+      expect(seen.at(-1)?.url).toBe('/page?mode=dashboard');
+      expect(seen.at(-1)?.headers[CREDENTIAL_HEADER]).toBe(CREDENTIAL);
+      const sharedHost = await get(alpha.port, '/alpha.miniapp/page');
+      expect(sharedHost.status).toBe(404);
+      expect(sharedHost.body).toContain('No Mini App owns this origin');
+
+      // A per-app hostname origin uses the native-origin bridge script, and
+      // document URLs stay root-relative (the host already names the app).
+      const bridge = await get(alpha.port, '/__miniapp/alpha.miniapp/bridge.js', {
+        host: `${alphaHost}:${alpha.port}`,
+      });
+      expect(bridge.status).toBe(200);
+      expect(bridge.body).toBe('ORIGIN_ONLY_BRIDGE');
+      const page = await get(alpha.port, '/assets', { host: `${alphaHost}:${alpha.port}` });
+      expect(page.body).toContain('<script src="/__miniapp/alpha.miniapp/bridge.js"></script>');
+      expect(page.body).toContain('href="/styles.css"');
+      expect(page.body).not.toContain('/alpha.miniapp/styles.css');
+
+      // A forged route header cannot move a request to another app's host.
+      const forged = await get(alpha.port, '/page', {
+        host: `${alphaHost}:${alpha.port}`,
+        'x-mcode-miniapp-route': 'beta.miniapp',
+      });
+      expect(forged.status).toBe(200);
+      expect(seen.at(-1)?.headers[CREDENTIAL_HEADER]).toBe(CREDENTIAL);
+      expect(seen.at(-1)?.url).toBe('/page');
+
+      // Cookies are native to the per-app origin: no prefix is added or
+      // stripped, so the browser's own cookie jar isolates them.
+      const session = await get(alpha.port, '/session', {
+        host: `${alphaHost}:${alpha.port}`,
+      });
+      expect(session.headers['set-cookie']).toEqual(['sid=abc; Path=/']);
+      await get(alpha.port, '/echo', {
+        host: `${alphaHost}:${alpha.port}`,
+        cookie: 'sid=abc',
+      });
+      expect(seen.at(-1)?.headers.cookie).toBe('sid=abc');
+    } finally {
+      await perApp.close();
     }
   });
 });

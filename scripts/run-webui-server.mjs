@@ -163,10 +163,26 @@ if (!process.env.WEBUI_SERVER_TSX) {
   // service, which issues it, and the Mini App proxies, which ask for it when
   // they are bound beyond loopback (ADR 0031).
   const credential = createWebuiCredential();
+  // `auto` gives each Mini App its own `.localhost` hostname origin on a
+  // loopback bind, and keeps the shared path layout on a published bind.
+  // `shared` is the compatibility fallback for a browser that does not resolve
+  // loopback subdomains; it keeps the old shared-origin isolation risks.
+  const miniappOriginIsolation = process.env.WEBUI_MINIAPP_ORIGIN_ISOLATION?.trim();
+  if (
+    miniappOriginIsolation !== undefined &&
+    miniappOriginIsolation !== "" &&
+    miniappOriginIsolation !== "per-app" &&
+    miniappOriginIsolation !== "shared"
+  ) {
+    throw new Error("WEBUI_MINIAPP_ORIGIN_ISOLATION must be per-app or shared");
+  }
   const miniappProxies = createMiniAppProxyRegistry({
     host: bindHost,
     port: miniappPort,
     credential,
+    ...(miniappOriginIsolation === "per-app" || miniappOriginIsolation === "shared"
+      ? { originIsolation: miniappOriginIsolation }
+      : {}),
   });
   startupStage("starting-runtime-host");
   const assembled = await createWebuiRuntimeHost({

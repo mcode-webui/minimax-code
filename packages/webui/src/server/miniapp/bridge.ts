@@ -1167,8 +1167,13 @@ const SCRIPT = `(function () {
  */
 export function miniAppPageBridge(pluginId: string): MiniAppPageBridge {
   const speechPath = `/__miniapp/${encodeURIComponent(pluginId)}/speech/transcribe`;
+  const bridgeScript = SCRIPT.replace("__WEBUI_SPEECH_PATH__", speechPath);
   return {
     path: webuiMiniAppBridgePath(pluginId),
-    script: `${miniAppRouteShim(pluginId)}\n${SCRIPT.replace("__WEBUI_SPEECH_PATH__", speechPath)}`,
+    script: `${miniAppRouteShim(pluginId)}\n${bridgeScript}`,
+    // A per-app hostname origin already has the browser's origin boundary; the
+    // page still needs the bridge and the title reporter, not the shared-origin
+    // route/storage shim.
+    perAppOriginScript: `${miniAppRouteShim(pluginId, { perAppOrigin: true })}\n${bridgeScript}`,
   };
 }

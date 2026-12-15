@@ -5335,6 +5335,7 @@ describe("the service shutdown", () => {
         },
         prepare: async () => undefined,
         boundPort: () => undefined,
+        originIsolation: () => "shared",
       },
       tcpPort: 0,
     });

@@ -731,7 +731,7 @@ describe("the proxy registry", () => {
     expect(registry.running()).toHaveLength(1);
 
     const body = await new Promise<string>((resolve, reject) => {
-      http.get(`${proxy.viewUrl}/`, (response) => {
+      http.get(proxy.viewUrl, (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
         response.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
@@ -755,6 +755,39 @@ describe("the proxy registry", () => {
     });
     await new Promise<void>((resolve) => rebound.close(() => resolve()));
     await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  });
+  it("keeps the shared path layout when per-app origin isolation is disabled", async () => {
+    const upstream = http.createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end("<html><head></head><body>shared fallback</body></html>");
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", () => resolve()));
+    const address = upstream.address();
+    const upstreamPort = typeof address === "object" && address ? address.port : 0;
+    const registry = createMiniAppProxyRegistry({ port: 0, originIsolation: "shared" });
+    try {
+      expect(registry.originIsolation()).toBe("shared");
+      const proxy = await registry.start({
+        target: {
+          pluginId: "shared.fallback",
+          upstreamOrigin: `http://127.0.0.1:${upstreamPort}`,
+          surfacePath: "/page",
+          credential: "credential-value",
+          credentialHeader: "x-mavis-miniapp-token",
+        },
+        bridge: miniAppPageBridge("shared.fallback"),
+      });
+      expect(new URL(proxy.viewUrl).hostname).toBe("127.0.0.1");
+      expect(new URL(proxy.viewUrl).pathname).toBe("/shared.fallback/page");
+      const response = await fetch(proxy.viewUrl);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("shared fallback");
+      // The shared layout keeps the shim for storage/route compatibility.
+      expect(proxy.viewUrl).not.toContain(".localhost");
+    } finally {
+      await registry.closeAll();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
   });
 });
 

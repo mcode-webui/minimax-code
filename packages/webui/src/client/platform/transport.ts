@@ -136,6 +136,10 @@ import {
   GET_SIDEBAR_STATE_OPERATION_NAME,
   PIN_SIDEBAR_ITEM_OPERATION_NAME,
   UPDATE_SIDEBAR_SECTION_OPERATION_NAME,
+  CREATE_SIDEBAR_SECTION_OPERATION_NAME,
+  DELETE_SIDEBAR_SECTION_OPERATION_NAME,
+  MOVE_SIDEBAR_ITEM_OPERATION_NAME,
+  RENAME_PROJECT_OPERATION_NAME,
   LIST_WORKSPACE_FILE_TREE_OPERATION_NAME,
   LIST_WORKSPACE_REVIEW_FILE_DIFFS_OPERATION_NAME,
   MUTATE_WORKSPACE_GIT_OPERATION_NAME,
@@ -282,6 +286,13 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     pinSidebarItem: (body) => request(PIN_SIDEBAR_ITEM_OPERATION_NAME, body),
     updateSidebarSection: (body) =>
       request(UPDATE_SIDEBAR_SECTION_OPERATION_NAME, body),
+    createSidebarSection: (body) =>
+      request(CREATE_SIDEBAR_SECTION_OPERATION_NAME, body),
+    deleteSidebarSection: (body) =>
+      request(DELETE_SIDEBAR_SECTION_OPERATION_NAME, body),
+    moveSidebarItem: (body) =>
+      request(MOVE_SIDEBAR_ITEM_OPERATION_NAME, body),
+    renameProject: (body) => request(RENAME_PROJECT_OPERATION_NAME, body),
     loadSessions: (cursor) =>
       request(LIST_SESSIONS_OPERATION_NAME, {
         name: "main",

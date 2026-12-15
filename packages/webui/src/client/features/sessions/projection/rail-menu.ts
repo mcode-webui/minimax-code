@@ -8,7 +8,12 @@
 // which is what keeps this module free of JSX.
 
 /** Which subject a menu is opened for. */
-export type WebuiRailMenuSubject = "session" | "child-session" | "project";
+export type WebuiRailMenuSubject =
+  | "session"
+  | "child-session"
+  | "project"
+  | "section"
+  | "section-move";
 
 /** The state a label may depend on. */
 export interface WebuiRailMenuState {
@@ -49,6 +54,7 @@ export const WEBUI_RAIL_MENU: Readonly<Record<WebuiRailMenuSubject, readonly Web
   session: [
     { kind: "item", key: "rename", label: "重命名" },
     { kind: "item", key: "archive", label: (state) => (state.archived ? "取消归档" : "归档") },
+    { kind: "item", key: "move-to-section", label: "移动到分区" },
     { kind: "divider", key: "fork-divider" },
     { kind: "item", key: "fork-current", label: "复制为新会话" },
     { kind: "item", key: "fork-worktree", label: "复制到新工作树" },
@@ -75,9 +81,19 @@ export const WEBUI_RAIL_MENU: Readonly<Record<WebuiRailMenuSubject, readonly Web
       key: "toggle-pin-project",
       label: (state) => (state.pinned ? "取消置顶项目" : "置顶项目"),
     },
+    { kind: "item", key: "move-to-section", label: "移动到分区" },
     { kind: "item", key: "show-project-in-folder", label: "在文件夹中显示", unwired: true },
     { kind: "item", key: "archive-project-sessions", label: "归档对话" },
     { kind: "item", key: "remove-project", label: "移除", danger: true, unwired: true },
+  ],
+  section: [
+    { kind: "item", key: "create-section", label: "新建分区" },
+    { kind: "item", key: "rename-section", label: "重命名分区" },
+    { kind: "item", key: "delete-section", label: "移除分区", danger: true },
+  ],
+  "section-move": [
+    { kind: "item", key: "new-section", label: "新建分区" },
+    { kind: "item", key: "remove-from-section", label: "移出此分区" },
   ],
 };
 

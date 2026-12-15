@@ -147,13 +147,64 @@ export interface WebuiSidebarPinResult {
 
 export interface WebuiSidebarSectionUpdateRequest {
   readonly section: string;
-  readonly collapsed: boolean;
+  readonly name?: string;
+  readonly collapsed?: boolean;
 }
 
 export interface WebuiSidebarSectionUpdateResult {
   readonly section_id: string;
   readonly name: string;
   readonly collapsed: boolean;
+}
+
+export interface WebuiSidebarSectionCreateRequest {
+  readonly name: string;
+  readonly target?:
+    | { readonly sessionId: string }
+    | { readonly projectKey: string };
+}
+
+export interface WebuiSidebarSectionCreateResult {
+  readonly section: { readonly section_id: string; readonly name: string };
+  readonly created: boolean;
+}
+
+export interface WebuiSidebarSectionDeleteRequest {
+  readonly section: string;
+}
+
+export interface WebuiSidebarSectionDeleteResult {
+  readonly section_id: string;
+  readonly name: string;
+  readonly released_sessions: number;
+  readonly released_projects: number;
+}
+
+export interface WebuiSidebarItemMoveRequest {
+  readonly item_type: "session" | "project";
+  readonly id: string;
+  readonly section: string | null;
+  readonly position?: number;
+}
+
+export interface WebuiSidebarItemMoveResult {
+  readonly item_type: "session" | "project";
+  readonly id: string;
+  readonly section_id: string | null;
+  readonly section_name: string | null;
+  readonly unpinned: boolean;
+}
+
+export interface WebuiProjectRenameRequest {
+  readonly name: string;
+  readonly workspace_dir?: string;
+  readonly project_id?: number;
+}
+
+export interface WebuiProjectRenameResult {
+  readonly project_id: string;
+  readonly name: string;
+  readonly workspace_dir?: string;
 }
 
 export interface WebuiSessionTreeRequest {

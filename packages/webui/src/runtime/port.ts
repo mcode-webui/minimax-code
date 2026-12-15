@@ -254,6 +254,18 @@ export interface WebuiHarnessPort {
   updateSidebarSection?(
     request: import("../shared/contracts/session.js").WebuiSidebarSectionUpdateRequest,
   ): Promise<import("../shared/contracts/session.js").WebuiSidebarSectionUpdateResult>;
+  createSidebarSection?(
+    request: import("../shared/contracts/session.js").WebuiSidebarSectionCreateRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarSectionCreateResult>;
+  deleteSidebarSection?(
+    request: import("../shared/contracts/session.js").WebuiSidebarSectionDeleteRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarSectionDeleteResult>;
+  moveSidebarItem?(
+    request: import("../shared/contracts/session.js").WebuiSidebarItemMoveRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarItemMoveResult>;
+  renameProject?(
+    request: import("../shared/contracts/session.js").WebuiProjectRenameRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiProjectRenameResult>;
   listSessions(request: WebuiSessionListRequest): Promise<WebuiSessionPage>;
   getSessionTree(
     request: WebuiSessionTreeRequest,

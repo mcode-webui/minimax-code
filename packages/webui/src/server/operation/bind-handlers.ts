@@ -28,6 +28,10 @@ import {
   getSidebarStateOperation,
   pinSidebarItemOperation,
   updateSidebarSectionOperation,
+  createSidebarSectionOperation,
+  deleteSidebarSectionOperation,
+  moveSidebarItemOperation,
+  renameProjectOperation,
   getSessionTreeOperation,
   createSessionOperation,
   getSessionOperation,
@@ -249,6 +253,42 @@ export const WEBUI_OPERATION_BINDINGS = {
     missing: optionalPolicy(
       "updateSidebarSection",
       "runtime host does not expose sidebar sections",
+    ),
+  }),
+  createSidebarSection: bind("sessions")("createSidebarSection")("createSidebarSection")({
+    operation: createSidebarSectionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "createSidebarSection",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  deleteSidebarSection: bind("sessions")("deleteSidebarSection")("deleteSidebarSection")({
+    operation: deleteSidebarSectionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "deleteSidebarSection",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  moveSidebarItem: bind("sessions")("moveSidebarItem")("moveSidebarItem")({
+    operation: moveSidebarItemOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "moveSidebarItem",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  renameProject: bind("sessions")("renameProject")("renameProject")({
+    operation: renameProjectOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "renameProject",
+      "runtime host does not expose project renaming",
     ),
   }),
   getSessionTree: bind("sessions")("getSessionTree")("getSessionTree")({

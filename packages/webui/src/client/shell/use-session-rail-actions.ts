@@ -15,7 +15,10 @@
  */
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import type { WebuiProjectGroup } from "../features/sessions/projection/rail-groups.js";
+import type {
+  WebuiProjectGroup,
+  WebuiRailSectionGroup,
+} from "../features/sessions/projection/rail-groups.js";
 import {
   filterWebuiSessionsByQuery,
   sessionLabel,
@@ -98,6 +101,19 @@ export interface SessionRailActions {
   readonly projectNames: Record<string, string>;
   readonly sidebarSections?: WebuiSidebarSectionsState;
   readonly onToggleSectionCollapsed: (sectionId: string, collapsed: boolean) => void;
+  readonly onCreateSection: () => void;
+  readonly onRenameSection: (section: WebuiRailSectionGroup) => void;
+  readonly onDeleteSection: (section: WebuiRailSectionGroup) => void;
+  readonly onMoveSessionToSection: (
+    session: WebuiClientSession,
+    sectionId: string | null,
+  ) => void;
+  readonly onMoveSessionToNewSection: (session: WebuiClientSession) => void;
+  readonly onMoveProjectToSection: (
+    project: WebuiProjectGroup,
+    sectionId: string | null,
+  ) => void;
+  readonly onMoveProjectToNewSection: (project: WebuiProjectGroup) => void;
   readonly onRenameProject: (project: WebuiProjectGroup) => void;
   readonly onToggleProjectPin: (project: WebuiProjectGroup) => void;
   readonly onArchiveProject: (project: WebuiProjectGroup) => void;
@@ -130,7 +146,13 @@ export function useSessionRailActions({
     ...(sidebarRefreshToken !== undefined ? { refreshToken: sidebarRefreshToken } : {}),
     ...(onSidebarChanged ? { onChanged: onSidebarChanged } : {}),
   });
-  const { pinnedSessions, pinnedProjects, projectNames, sidebarSections } = overlays;
+  const {
+    pinnedSessions,
+    pinnedProjects,
+    projectNames,
+    sidebarSections,
+    sidebarRuntimeAvailable,
+  } = overlays;
   const [railCollapsed, setRailCollapsed] = useState(false);
   // Rail session search. `railSearchOpen` mirrors whether the input is
   // showing; `railSearchQuery` is the live filter. The query filters only the
@@ -179,10 +201,84 @@ export function useSessionRailActions({
   };
   const fail = (reason: unknown) =>
     setPageError(reason instanceof Error ? reason.message : String(reason));
+  const refreshSidebarAfterWrite = () => {
+    if (onSidebarChanged) onSidebarChanged();
+    else void refreshRail().catch(fail);
+  };
   const handleRenameProject = (project: WebuiProjectGroup) => {
     if (typeof window === "undefined") return;
     const next = window.prompt("重命名项目", projectNames[project.key] ?? project.name)?.trim();
-    if (next) overlays.renameProject(project.key, next);
+    if (!next || next === (projectNames[project.key] ?? project.name)) return;
+    if (sidebarRuntimeAvailable && sidebarRuntime?.renameProject && project.workspaceDir) {
+      void sidebarRuntime
+        .renameProject({ workspace_dir: project.workspaceDir, name: next })
+        .then(() => refreshSidebarAfterWrite())
+        .catch(fail);
+      return;
+    }
+    overlays.renameProject(project.key, next);
+  };
+  const createSection = (
+    target?: { readonly sessionId: string } | { readonly projectKey: string },
+  ) => {
+    if (!sidebarRuntimeAvailable || !sidebarRuntime?.createSidebarSection || typeof window === "undefined") return;
+    const name = window.prompt("新建分区", "")?.trim();
+    if (!name) return;
+    void sidebarRuntime
+      .createSidebarSection({ name, ...(target ? { target } : {}) })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
+  };
+  const handleCreateSection = () => {
+    createSection();
+  };
+  const handleRenameSection = (section: WebuiRailSectionGroup) => {
+    if (!sidebarRuntimeAvailable || !sidebarRuntime?.updateSidebarSection || typeof window === "undefined") return;
+    const next = window.prompt("重命名分区", section.name)?.trim();
+    if (!next || next === section.name) return;
+    void sidebarRuntime
+      .updateSidebarSection({ section: section.sectionId, name: next })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
+  };
+  const handleDeleteSection = (section: WebuiRailSectionGroup) => {
+    if (!sidebarRuntimeAvailable || !sidebarRuntime?.deleteSidebarSection || typeof window === "undefined") return;
+    if (!window.confirm(`移除分区「${section.name}」？`)) return;
+    void sidebarRuntime
+      .deleteSidebarSection({ section: section.sectionId })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
+  };
+  const handleMoveSessionToSection = (
+    session: WebuiClientSession,
+    sectionId: string | null,
+  ) => {
+    if (!sidebarRuntimeAvailable || !sidebarRuntime?.moveSidebarItem) return;
+    void sidebarRuntime
+      .moveSidebarItem({ item_type: "session", id: session.sessionId, section: sectionId })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
+  };
+  const handleMoveSessionToNewSection = (session: WebuiClientSession) => {
+    createSection({ sessionId: session.sessionId });
+  };
+  const handleMoveProjectToSection = (
+    project: WebuiProjectGroup,
+    sectionId: string | null,
+  ) => {
+    if (!sidebarRuntimeAvailable || !sidebarRuntime?.moveSidebarItem || !project.workspaceDir) return;
+    void sidebarRuntime
+      .moveSidebarItem({
+        item_type: "project",
+        id: project.workspaceDir,
+        section: sectionId,
+      })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
+  };
+  const handleMoveProjectToNewSection = (project: WebuiProjectGroup) => {
+    if (!project.workspaceDir) return;
+    createSection({ projectKey: project.workspaceDir });
   };
   const handleToggleProjectPin = (project: WebuiProjectGroup) => {
     overlays.toggleProjectPin(project.key);
@@ -293,6 +389,13 @@ export function useSessionRailActions({
     projectNames,
     ...(sidebarSections ? { sidebarSections } : {}),
     onToggleSectionCollapsed: overlays.toggleSectionCollapsed,
+    onCreateSection: handleCreateSection,
+    onRenameSection: handleRenameSection,
+    onDeleteSection: handleDeleteSection,
+    onMoveSessionToSection: handleMoveSessionToSection,
+    onMoveSessionToNewSection: handleMoveSessionToNewSection,
+    onMoveProjectToSection: handleMoveProjectToSection,
+    onMoveProjectToNewSection: handleMoveProjectToNewSection,
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,
     onArchiveProject: handleArchiveProject,

@@ -42,6 +42,21 @@ describe("runtime sidebar state over the real host", () => {
     const config = await import("@mavis/config");
     config.resetConfig();
     expect(config.getConfig().dataDir).toBe(dataDir);
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (/\/mavis\/api\/v[12]\/content/u.test(url)) {
+        return new Response(
+          JSON.stringify({ pass: true, safe: true, action: 1, errorCode: 0 }),
+          {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          },
+        );
+      }
+      return realFetch(input, init);
+    });
+    disposers.push(() => fetchSpy.mockRestore());
 
     const audit: OpenExternalAuditEntry[] = [];
     const assembled = await createWebuiRuntimeHost({ dataDir, appVersion: "sidebar-state" });
@@ -86,6 +101,7 @@ describe("runtime sidebar state over the real host", () => {
     })) as { session?: { sessionId?: string } };
     const sessionId = created.session?.sessionId;
     expect(typeof sessionId).toBe("string");
+    if (typeof sessionId !== "string") throw new Error("session was not created");
 
     const pinned = await call("pinSidebarItem", {
       item_type: "session",
@@ -107,6 +123,87 @@ describe("runtime sidebar state over the real host", () => {
       pins: readonly { item_type: string; id: string }[];
     };
     expect(afterUnpin.pins).toEqual([]);
+
+    const createdSection = (await call("createSidebarSection", {
+      name: "工作",
+    })) as { section: { section_id: string; name: string }; created: boolean };
+    expect(createdSection.created).toBe(true);
+    expect(createdSection.section.name).toBe("工作");
+    const sectionId = createdSection.section.section_id;
+
+    const targetedSection = (await call("createSidebarSection", {
+      name: "学习",
+      target: { sessionId },
+    })) as { section: { section_id: string }; created: boolean };
+    const targetedId = targetedSection.section.section_id;
+    await call("moveSidebarItem", {
+      item_type: "session",
+      id: sessionId,
+      section: sectionId,
+    });
+    const afterMove = (await call("getSidebarState", undefined)) as {
+      sections: { assignments: Record<string, string> };
+    };
+    expect(afterMove.sections.assignments[sessionId]).toBe(sectionId);
+
+    await call("moveSidebarItem", {
+      item_type: "project",
+      id: workspaceDir,
+      section: targetedId,
+    });
+    const afterProjectMove = (await call("getSidebarState", undefined)) as {
+      sections: { projectAssignments: Record<string, string> };
+    };
+    expect(Object.values(afterProjectMove.sections.projectAssignments)).toContain(
+      targetedId,
+    );
+
+    const renamed = (await call("updateSidebarSection", {
+      section: sectionId,
+      name: "工作区",
+      collapsed: true,
+    })) as { section_id: string; name: string; collapsed: boolean };
+    expect(renamed).toMatchObject({
+      section_id: sectionId,
+      name: "工作区",
+      collapsed: true,
+    });
+
+    const released = (await call("deleteSidebarSection", {
+      section: targetedId,
+    })) as {
+      section_id: string;
+      released_sessions: number;
+      released_projects: number;
+    };
+    expect(released.section_id).toBe(targetedId);
+    expect(released.released_projects).toBeGreaterThanOrEqual(1);
+    const afterSectionDelete = (await call("getSidebarState", undefined)) as {
+      sections: { sections: readonly { id: string }[]; projectAssignments: Record<string, string> };
+    };
+    expect(afterSectionDelete.sections.sections.map((s) => s.id)).not.toContain(targetedId);
+    expect(Object.values(afterSectionDelete.sections.projectAssignments)).not.toContain(
+      targetedId,
+    );
+
+    const renamedProject = (await call("renameProject", {
+      workspace_dir: workspaceDir,
+      name: "项目改名",
+    })) as { project_id: string; name: string; workspace_dir?: string };
+    expect(renamedProject).toMatchObject({
+      name: "项目改名",
+      workspace_dir: workspaceDir,
+    });
+    const projects = (await call("listVisibleProjects", { limit: 100 })) as readonly {
+      workspaceDir: string | null;
+      displayName?: string | null;
+      projectId: number;
+    }[];
+    expect(
+      projects.find((project) => project.workspaceDir === workspaceDir)?.displayName,
+    ).toBe("项目改名");
+    expect(String(projects.find((project) => project.workspaceDir === workspaceDir)?.projectId))
+      .toBe(renamedProject.project_id);
 
     const opened = await call("openExternal", {
       workspaceDir,

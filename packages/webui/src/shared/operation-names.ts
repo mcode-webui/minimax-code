@@ -15,6 +15,10 @@ export const LIST_VISIBLE_PROJECTS_OPERATION_NAME = "listVisibleProjects" as con
 export const GET_SIDEBAR_STATE_OPERATION_NAME = "getSidebarState" as const;
 export const PIN_SIDEBAR_ITEM_OPERATION_NAME = "pinSidebarItem" as const;
 export const UPDATE_SIDEBAR_SECTION_OPERATION_NAME = "updateSidebarSection" as const;
+export const CREATE_SIDEBAR_SECTION_OPERATION_NAME = "createSidebarSection" as const;
+export const DELETE_SIDEBAR_SECTION_OPERATION_NAME = "deleteSidebarSection" as const;
+export const MOVE_SIDEBAR_ITEM_OPERATION_NAME = "moveSidebarItem" as const;
+export const RENAME_PROJECT_OPERATION_NAME = "renameProject" as const;
 export const GET_SESSION_TREE_OPERATION_NAME = "getSessionTree" as const;
 export const CREATE_SESSION_OPERATION_NAME = "createSession" as const;
 export const GET_SESSION_OPERATION_NAME = "getSession" as const;
@@ -331,6 +335,14 @@ import type {
   WebuiSidebarPinResult,
   WebuiSidebarSectionUpdateRequest,
   WebuiSidebarSectionUpdateResult,
+  WebuiSidebarSectionCreateRequest,
+  WebuiSidebarSectionCreateResult,
+  WebuiSidebarSectionDeleteRequest,
+  WebuiSidebarSectionDeleteResult,
+  WebuiSidebarItemMoveRequest,
+  WebuiSidebarItemMoveResult,
+  WebuiProjectRenameRequest,
+  WebuiProjectRenameResult,
 } from "./contracts/session.js";
 import type {
   WebuiMessagesRequest,
@@ -544,6 +556,22 @@ export interface OperationSpec {
   updateSidebarSection: {
     request: WebuiSidebarSectionUpdateRequest;
     response: WebuiSidebarSectionUpdateResult;
+  };
+  createSidebarSection: {
+    request: WebuiSidebarSectionCreateRequest;
+    response: WebuiSidebarSectionCreateResult;
+  };
+  deleteSidebarSection: {
+    request: WebuiSidebarSectionDeleteRequest;
+    response: WebuiSidebarSectionDeleteResult;
+  };
+  moveSidebarItem: {
+    request: WebuiSidebarItemMoveRequest;
+    response: WebuiSidebarItemMoveResult;
+  };
+  renameProject: {
+    request: WebuiProjectRenameRequest;
+    response: WebuiProjectRenameResult;
   };
   getSessionTree: {
     request: WebuiSessionTreeRequest;

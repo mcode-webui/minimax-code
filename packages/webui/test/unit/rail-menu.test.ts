@@ -87,6 +87,7 @@ describe("the rail menu is declared once", () => {
     expect(webuiRailMenuFor("session", state()).map((entry) => entry.key)).toEqual([
       "rename",
       "archive",
+      "move-to-section",
       "fork-divider",
       "fork-current",
       "fork-worktree",
@@ -107,6 +108,7 @@ describe("the rail menu is declared once", () => {
     expect(webuiRailMenuFor("project", state()).map((entry) => entry.key)).toEqual([
       "rename-project",
       "toggle-pin-project",
+      "move-to-section",
       "show-project-in-folder",
       "archive-project-sessions",
       "remove-project",

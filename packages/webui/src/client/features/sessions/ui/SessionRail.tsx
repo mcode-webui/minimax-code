@@ -47,6 +47,7 @@ import {
   buildWebuiRailSections,
   resolveDefaultExpandedProjectKey,
   type WebuiProjectGroup,
+  type WebuiRailSectionGroup,
 } from "../projection/rail-groups.js";
 import type { WebuiSidebarSectionsState } from "../../../../shared/contracts/session.js";
 import {
@@ -66,9 +67,11 @@ import { useRailContextMenu } from "../bindings/use-rail-context-menu.js";
 interface RailMenuHandlers {
   readonly session?: WebuiClientSession;
   readonly project?: WebuiProjectGroup;
+  readonly section?: WebuiRailSectionGroup;
   readonly pinned: boolean;
   readonly archived: boolean;
   readonly hasWorkspaceDir: boolean;
+  readonly currentSectionId?: string;
   readonly onToggleSessionPin?: (session: WebuiClientSession) => void;
   readonly onRenameSession?: (session: WebuiClientSession) => void;
   readonly onArchiveSession?: (session: WebuiClientSession) => void;
@@ -84,6 +87,12 @@ interface RailMenuHandlers {
   readonly onDeleteSession?: (session: WebuiClientSession) => void;
   readonly onRenameProject?: (project: WebuiProjectGroup) => void;
   readonly onToggleProjectPin?: (project: WebuiProjectGroup) => void;
+  readonly onMoveToSection?: (sectionId: string) => void;
+  readonly onMoveToNewSection?: () => void;
+  readonly onMoveOutOfSection?: () => void;
+  readonly onCreateSection?: () => void;
+  readonly onRenameSection?: (section: WebuiRailSectionGroup) => void;
+  readonly onDeleteSection?: (section: WebuiRailSectionGroup) => void;
   readonly onArchiveProject?: (project: WebuiProjectGroup) => void;
 }
 
@@ -107,6 +116,13 @@ function WebuiProjectListView({
   onRenameProject,
   onToggleProjectPin,
   onToggleSectionCollapsed,
+  onCreateSection,
+  onRenameSection,
+  onDeleteSection,
+  onMoveSessionToSection,
+  onMoveSessionToNewSection,
+  onMoveProjectToSection,
+  onMoveProjectToNewSection,
   onArchiveProject,
   onRenameSession,
   onToggleSessionPin,
@@ -136,6 +152,19 @@ function WebuiProjectListView({
   readonly onRenameProject?: (project: WebuiProjectGroup) => void;
   readonly onToggleProjectPin?: (project: WebuiProjectGroup) => void;
   readonly onToggleSectionCollapsed?: (sectionId: string, collapsed: boolean) => void;
+  readonly onCreateSection?: () => void;
+  readonly onRenameSection?: (section: WebuiRailSectionGroup) => void;
+  readonly onDeleteSection?: (section: WebuiRailSectionGroup) => void;
+  readonly onMoveSessionToSection?: (
+    session: WebuiClientSession,
+    sectionId: string | null,
+  ) => void;
+  readonly onMoveSessionToNewSection?: (session: WebuiClientSession) => void;
+  readonly onMoveProjectToSection?: (
+    project: WebuiProjectGroup,
+    sectionId: string | null,
+  ) => void;
+  readonly onMoveProjectToNewSection?: (project: WebuiProjectGroup) => void;
   readonly onArchiveProject?: (project: WebuiProjectGroup) => void;
   readonly onRenameSession?: (session: WebuiClientSession) => void;
   readonly onToggleSessionPin?: (session: WebuiClientSession) => void;
@@ -386,6 +415,35 @@ function WebuiProjectListView({
       icon: () => <WebuiIconContextTrash />,
       enabled: () => false,
     },
+    "move-to-section": {
+      icon: () => <WebuiIconFolder />,
+      enabled: (h) => Boolean(h.onMoveToSection || h.onMoveToNewSection),
+    },
+    "create-section": {
+      icon: () => <WebuiIconFolder />,
+      enabled: (h) => Boolean(h.onCreateSection),
+      select: (h) => () => h.onCreateSection?.(),
+    },
+    "rename-section": {
+      icon: () => <WebuiIconContextRename />,
+      enabled: (h) => Boolean(h.onRenameSection && h.section),
+      select: (h) => () => h.section && h.onRenameSection?.(h.section),
+    },
+    "delete-section": {
+      icon: () => <WebuiIconContextTrash />,
+      enabled: (h) => Boolean(h.onDeleteSection && h.section),
+      select: (h) => () => h.section && h.onDeleteSection?.(h.section),
+    },
+    "new-section": {
+      icon: () => <WebuiIconFolder />,
+      enabled: (h) => Boolean(h.onMoveToNewSection),
+      select: (h) => () => h.onMoveToNewSection?.(),
+    },
+    "remove-from-section": {
+      icon: () => <WebuiIconFolder />,
+      enabled: (h) => Boolean(h.currentSectionId && h.onMoveOutOfSection),
+      select: (h) => () => h.onMoveOutOfSection?.(),
+    },
   };
 
   const buildRailMenu = (
@@ -399,6 +457,39 @@ function WebuiProjectListView({
         entry.unwired !== true &&
         wiring !== undefined &&
         wiring.enabled(handlers);
+      if (entry.key === "move-to-section") {
+        const sectionItems: WebuiContextMenuItem[] = (sidebarSections?.sections ?? []).map(
+          (section) => ({
+            kind: "item",
+            key: `move-to-section:${section.id}`,
+            label: section.name,
+            icon: <WebuiIconFolder />,
+            ...(handlers.currentSectionId === section.id
+              ? { disabled: true }
+              : handlers.onMoveToSection
+                ? { onSelect: () => handlers.onMoveToSection?.(section.id) }
+                : { disabled: true }),
+          }),
+        );
+        const staticItems = webuiRailMenuFor("section-move", {
+          pinned: handlers.pinned,
+          archived: handlers.archived,
+        }).map(render);
+        return {
+          kind: "item",
+          key: entry.key,
+          label:
+            typeof entry.label === "string"
+              ? entry.label
+              : (entry.label?.({
+                  pinned: handlers.pinned,
+                  archived: handlers.archived,
+                }) ?? entry.key),
+          ...(wiring ? { icon: wiring.icon(handlers) } : {}),
+          disabled: !enabled || sectionItems.length + staticItems.length === 0,
+          submenu: [...sectionItems, ...staticItems],
+        };
+      }
       return {
         kind: "item",
         key: entry.key,
@@ -429,12 +520,30 @@ function WebuiProjectListView({
     onToggleSessionPin, onRenameSession, onArchiveSession, onForkSession,
     onCopySession, onExportSession, onDeleteSession, onRenameProject,
     onToggleProjectPin, onArchiveProject,
+    onCreateSection, onRenameSection, onDeleteSection,
+    onMoveSessionToSection, onMoveSessionToNewSection,
+    onMoveProjectToSection, onMoveProjectToNewSection,
   });
   railMenuContext.current = {
     menuAttachment, buildRailMenu, pinnedSessions, pinnedProjects,
     onToggleSessionPin, onRenameSession, onArchiveSession, onForkSession,
     onCopySession, onExportSession, onDeleteSession, onRenameProject,
     onToggleProjectPin, onArchiveProject,
+    onCreateSection, onRenameSection, onDeleteSection,
+    onMoveSessionToSection, onMoveSessionToNewSection,
+    onMoveProjectToSection, onMoveProjectToNewSection,
+  };
+  const sectionIdForProject = (
+    project: WebuiProjectGroup,
+  ): string | undefined => {
+    const target = project.workspaceDir?.trim().replace(/\/+$/u, "");
+    if (!target || !sidebarSections) return undefined;
+    for (const [key, sectionId] of Object.entries(
+      sidebarSections.projectAssignments,
+    )) {
+      if (key.trim().replace(/\/+$/u, "") === target) return sectionId;
+    }
+    return undefined;
   };
   const openSessionMenu = useCallback((
     event: MouseEvent<HTMLElement>,
@@ -449,6 +558,18 @@ function WebuiProjectListView({
         pinned: Boolean(context.pinnedSessions?.[session.sessionId]),
         archived: Boolean(session.archived),
         hasWorkspaceDir: Boolean(session.workspaceDir),
+        ...(sidebarSections?.assignments[session.sessionId]
+          ? { currentSectionId: sidebarSections.assignments[session.sessionId] }
+          : {}),
+        ...(sidebarSections && context.onMoveSessionToSection
+          ? { onMoveToSection: (sectionId: string) => context.onMoveSessionToSection?.(session, sectionId) }
+          : {}),
+        ...(sidebarSections && context.onMoveSessionToNewSection
+          ? { onMoveToNewSection: () => context.onMoveSessionToNewSection?.(session) }
+          : {}),
+        ...(sidebarSections && context.onMoveSessionToSection
+          ? { onMoveOutOfSection: () => context.onMoveSessionToSection?.(session, null) }
+          : {}),
         onToggleSessionPin: context.onToggleSessionPin,
         onRenameSession: context.onRenameSession,
         onArchiveSession: context.onArchiveSession,
@@ -458,7 +579,7 @@ function WebuiProjectListView({
         onDeleteSession: context.onDeleteSession,
       }),
     );
-  }, []);
+  }, [sidebarSections]);
   const openProjectMenu = useCallback((
     event: MouseEvent<HTMLElement>,
     project: WebuiProjectGroup,
@@ -472,9 +593,39 @@ function WebuiProjectListView({
         pinned: Boolean(context.pinnedProjects?.[project.key]),
         archived: false,
         hasWorkspaceDir: true,
+        ...(sectionIdForProject(project)
+          ? { currentSectionId: sectionIdForProject(project) }
+          : {}),
+        ...(sidebarSections && context.onMoveProjectToSection
+          ? { onMoveToSection: (sectionId: string) => context.onMoveProjectToSection?.(project, sectionId) }
+          : {}),
+        ...(sidebarSections && context.onMoveProjectToNewSection
+          ? { onMoveToNewSection: () => context.onMoveProjectToNewSection?.(project) }
+          : {}),
+        ...(sidebarSections && context.onMoveProjectToSection
+          ? { onMoveOutOfSection: () => context.onMoveProjectToSection?.(project, null) }
+          : {}),
         onRenameProject: context.onRenameProject,
         onToggleProjectPin: context.onToggleProjectPin,
         onArchiveProject: context.onArchiveProject,
+      }),
+    );
+  }, [sidebarSections]);
+  const openSectionMenu = useCallback((
+    event: MouseEvent<HTMLElement>,
+    section: WebuiRailSectionGroup,
+  ) => {
+    const context = railMenuContext.current;
+    context.menuAttachment.open(
+      event,
+      context.buildRailMenu("section", {
+        section,
+        pinned: false,
+        archived: false,
+        hasWorkspaceDir: true,
+        onCreateSection: context.onCreateSection,
+        onRenameSection: context.onRenameSection,
+        onDeleteSection: context.onDeleteSection,
       }),
     );
   }, []);
@@ -584,6 +735,7 @@ function WebuiProjectListView({
         onTogglePinnedSection={() => setPinnedSectionExpanded((expanded) => !expanded)}
         onToggleProjectSection={() => setProjectSectionExpanded((expanded) => !expanded)}
         onToggleSectionCollapsed={onToggleSectionCollapsed}
+        onOpenSectionMenu={openSectionMenu}
         onShowMoreProjects={() => {
           setVisibleProjectCount((current) => current + PROJECT_GROUP_BATCH_SIZE);
           if (page.hasMore) onLoadMore?.();

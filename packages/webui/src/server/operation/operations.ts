@@ -2,7 +2,7 @@
 // entry point. Nothing below references them by name: the registry is keyed by
 // the operation's string name and the handler maps are built in
 // `bind-handlers.ts` and `handlers/`.
-export { versionOperation, listSessionsOperation, listVisibleProjectsOperation, getSidebarStateOperation, pinSidebarItemOperation, updateSidebarSectionOperation, getSessionTreeOperation, createSessionOperation, getSessionOperation, getActiveTurnOperation, archiveSessionOperation, deleteSessionOperation, updateSessionOperation, getSessionForkOptionsOperation, forkSessionOperation } from "./session.js";
+export { versionOperation, listSessionsOperation, listVisibleProjectsOperation, getSidebarStateOperation, pinSidebarItemOperation, updateSidebarSectionOperation, createSidebarSectionOperation, deleteSidebarSectionOperation, moveSidebarItemOperation, renameProjectOperation, getSessionTreeOperation, createSessionOperation, getSessionOperation, getActiveTurnOperation, archiveSessionOperation, deleteSessionOperation, updateSessionOperation, getSessionForkOptionsOperation, forkSessionOperation } from "./session.js";
 export { getDesignStateOperation, applyDesignActionOperation } from "./design.js";
 export { listWorkspaceFileTreeOperation, browseWorkspaceDirsOperation, readWorkspaceFileOperation, openExternalOperation, getWorkspaceEnvironmentOperation, mutateWorkspaceGitOperation, getWorkspaceReviewSummaryOperation, listWorkspaceReviewFileDiffsOperation, getWorkspaceReviewFileContentOperation, searchWorkspaceReviewDiffsOperation, readCanvasOperation, applyCanvasOperation, readWorkspaceArchiveOperation, extractWorkspaceArchiveOperation, createTerminalOperation, listTerminalsOperation, writeTerminalOperation, resizeTerminalOperation, disposeTerminalOperation, watchTerminalOperation } from "./workspace.js";
 export { getMessagesOperation, getSessionDiffOperation, getTurnDiffOperation, revertTurnDiffOperation, reapplyTurnDiffOperation, getSessionRewindPreviewOperation, rewindSessionOperation, editSessionMessageOperation } from "./messages.js";
@@ -442,6 +442,10 @@ export function createOperationRegistry(
   registerOperation(registry, entry("getSidebarState"));
   registerOperation(registry, entry("pinSidebarItem"));
   registerOperation(registry, entry("updateSidebarSection"));
+  registerOperation(registry, entry("createSidebarSection"));
+  registerOperation(registry, entry("deleteSidebarSection"));
+  registerOperation(registry, entry("moveSidebarItem"));
+  registerOperation(registry, entry("renameProject"));
   return registry;
 }
 

@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { CliService } from "../../../local-runtime-v2/src/local/cli-service.js";
 
 import {
+  createSidebarSectionOperation,
+  deleteSidebarSectionOperation,
   getSidebarStateOperation,
+  moveSidebarItemOperation,
   pinSidebarItemOperation,
+  renameProjectOperation,
   updateSidebarSectionOperation,
 } from "../../src/server/operation/session.js";
 import { openExternalOperation } from "../../src/server/operation/workspace.js";
@@ -50,6 +55,91 @@ describe("sidebar operation descriptors", () => {
     );
     assert.equal(
       updateSidebarSectionOperation.validate({ section: "", collapsed: true }).ok,
+      false,
+    );
+    assert.deepEqual(
+      updateSidebarSectionOperation.validate({ section: "sec_1", name: " 学习 " }),
+      { ok: true, body: { section: "sec_1", name: "学习" } },
+    );
+    assert.equal(
+      updateSidebarSectionOperation.validate({ section: "sec_1" }).ok,
+      false,
+    );
+    assert.equal(
+      updateSidebarSectionOperation.validate({ section: "sec_1", name: " " }).ok,
+      false,
+    );
+  });
+
+  it("validates section create/delete, item move and project rename bodies", () => {
+    assert.deepEqual(
+      createSidebarSectionOperation.validate({ name: " 学习" }),
+      { ok: true, body: { name: "学习" } },
+    );
+    assert.deepEqual(
+      createSidebarSectionOperation.validate({
+        name: "学习",
+        target: { sessionId: "s1" },
+      }),
+      { ok: true, body: { name: "学习", target: { sessionId: "s1" } } },
+    );
+    assert.equal(
+      createSidebarSectionOperation.validate({
+        name: "学习",
+        target: { sessionId: "s1", projectKey: "/w" },
+      }).ok,
+      false,
+    );
+    assert.equal(
+      createSidebarSectionOperation.validate({ name: " " }).ok,
+      false,
+    );
+    assert.deepEqual(
+      deleteSidebarSectionOperation.validate({ section: " sec_1 " }),
+      { ok: true, body: { section: "sec_1" } },
+    );
+    assert.equal(deleteSidebarSectionOperation.validate({ section: "" }).ok, false);
+    assert.deepEqual(
+      moveSidebarItemOperation.validate({
+        item_type: "session",
+        id: "s1",
+        section: "sec_1",
+        position: 0,
+      }),
+      {
+        ok: true,
+        body: { item_type: "session", id: "s1", section: "sec_1", position: 0 },
+      },
+    );
+    assert.deepEqual(
+      moveSidebarItemOperation.validate({
+        item_type: "project",
+        id: "/w",
+        section: null,
+      }),
+      { ok: true, body: { item_type: "project", id: "/w", section: null } },
+    );
+    assert.equal(
+      moveSidebarItemOperation.validate({
+        item_type: "project",
+        id: "/w",
+        section: "",
+      }).ok,
+      false,
+    );
+    assert.deepEqual(
+      renameProjectOperation.validate({
+        name: " 我的项目 ",
+        workspace_dir: " /w ",
+      }),
+      { ok: true, body: { name: "我的项目", workspace_dir: "/w" } },
+    );
+    assert.equal(
+      renameProjectOperation.validate({ name: "项目" }).ok,
+      false,
+    );
+    assert.equal(
+      renameProjectOperation.validate({ name: " ", workspace_dir: "/w" }).ok,
       false,
     );
   });
@@ -141,5 +231,83 @@ describe("openExternal handler", () => {
     assert.equal(audit.length, 1);
     assert.equal(openExternalOperation.validate({ workspaceDir: "", path: "a" }).ok, false);
     assert.equal(openExternalOperation.validate({ workspaceDir: "/w", path: "a" }).ok, true);
+  });
+});
+
+describe("CliService.renameProject", () => {
+  function makeService(input: {
+    readonly projectKind?: "workspace" | "default";
+    readonly verdict?: { readonly pass: boolean; readonly errorKind?: string };
+  } = {}) {
+    const publish = vi.fn();
+    const updateDisplayName = vi.fn(async (_reference: unknown, name: string) => ({
+      projectId: 7,
+      projectKind: "workspace",
+      workspaceDir: "/w/one",
+      displayName: name,
+    }));
+    const cli = new CliService({
+      projectService: {
+        resolve: vi.fn(async () => ({
+          projectId: 7,
+          projectKind: input.projectKind ?? "workspace",
+          workspaceDir: "/w/one",
+          displayName: null,
+        })),
+        updateDisplayName,
+      },
+      safety: {
+        review: vi.fn(async () => input.verdict ?? { pass: true }),
+      },
+      publishGlobalEvent: publish,
+    } as never);
+    return { cli, updateDisplayName, publish };
+  }
+
+  it("persists an allowed name and publishes sidebar.changed", async () => {
+    const { cli, updateDisplayName, publish } = makeService();
+    await expect(
+      cli.renameProject({ workspace_dir: "/w/one", name: "新名字" }),
+    ).resolves.toEqual({
+      project_id: "7",
+      name: "新名字",
+      workspace_dir: "/w/one",
+    });
+    expect(updateDisplayName).toHaveBeenCalledWith(
+      { workspaceDir: "/w/one" },
+      "新名字",
+    );
+    expect(publish).toHaveBeenCalledWith({
+      type: "sidebar.changed",
+      payload: { scope: "projects" },
+    });
+  });
+
+  it("refuses a blocked name without writing", async () => {
+    const { cli, updateDisplayName } = makeService({
+      verdict: { pass: false, errorKind: "rejected" },
+    });
+    await expect(
+      cli.renameProject({ workspace_dir: "/w/one", name: "坏名字" }),
+    ).rejects.toMatchObject({ code: "CONTENT_BLOCKED" });
+    expect(updateDisplayName).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unavailable review without writing", async () => {
+    const { cli, updateDisplayName } = makeService({
+      verdict: { pass: false, errorKind: "local_error" },
+    });
+    await expect(
+      cli.renameProject({ workspace_dir: "/w/one", name: "新名字" }),
+    ).rejects.toMatchObject({ code: "CONTENT_REVIEW_UNAVAILABLE" });
+    expect(updateDisplayName).not.toHaveBeenCalled();
+  });
+
+  it("refuses renaming the default bucket", async () => {
+    const { cli, updateDisplayName } = makeService({ projectKind: "default" });
+    await expect(
+      cli.renameProject({ workspace_dir: "/w/one", name: "新名字" }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    expect(updateDisplayName).not.toHaveBeenCalled();
   });
 });

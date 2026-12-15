@@ -156,6 +156,18 @@ export interface WebuiRuntimeCliService {
   updateSidebarSection(
     request: WebuiHostRequest<"updateSidebarSection">,
   ): Promise<HostResult<"updateSidebarSection">>;
+  createSidebarSection(
+    request: WebuiHostRequest<"createSidebarSection">,
+  ): Promise<HostResult<"createSidebarSection">>;
+  deleteSidebarSection(
+    request: WebuiHostRequest<"deleteSidebarSection">,
+  ): Promise<HostResult<"deleteSidebarSection">>;
+  moveSidebarItem(
+    request: WebuiHostRequest<"moveSidebarItem">,
+  ): Promise<HostResult<"moveSidebarItem">>;
+  renameProject(
+    request: WebuiHostRequest<"renameProject">,
+  ): Promise<HostResult<"renameProject">>;
   /**
    * The projects together with the sessions under them.
    *

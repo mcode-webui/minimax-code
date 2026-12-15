@@ -346,6 +346,10 @@ async function createLocalRuntimeHostV2Internal(
       ? createCliService({
           ...ownerRuntime.services,
           ...(sidebarSections ? { sidebarSections } : {}),
+          projectService: ownerRuntime.services.sessionSystem.projects.service,
+          safety: ownerRuntime.services.safety,
+          publishGlobalEvent: (event) =>
+            resolvedV1.apiHost.publishGlobalEvent(event),
           management: createCliManagementApplication({
             application: ownerRuntime.services.application,
             canvas: ownerRuntime.services.canvas,
@@ -493,6 +497,10 @@ function createStartedHost(
     ? createCliService({
         ...ownerRuntime.services,
         ...(sidebarSections ? { sidebarSections } : {}),
+        projectService: ownerRuntime.services.sessionSystem.projects.service,
+        safety: ownerRuntime.services.safety,
+        publishGlobalEvent: (event) =>
+          v1.apiHost.publishGlobalEvent(event),
         management: createCliManagementApplication({
           application: ownerRuntime.services.application,
           canvas: ownerRuntime.services.canvas,

@@ -139,6 +139,8 @@ describe("WebuiProjectList runtime sections", () => {
     );
     expect(html).toContain('data-webui-runtime-section="sec_a"');
     expect(html).toContain('data-webui-rail-section-id="sec_a"');
+    expect(html).toContain('aria-label="工作 分区操作"');
+    expect(html).toContain('title="分区操作"');
     expect(html).toContain('data-webui-section-sessions="sec_a"');
     expect(html).toContain('data-webui-session-link="s2"');
     expect(html).toContain("工作");

@@ -7,7 +7,10 @@ import type {
   SessionPage as ListSessionsResp,
   SearchSessionsInput,
 } from "../application/session/query-contract.js";
+import { basename } from "node:path";
+import type { GlobalEventInput } from "@mavis/shared/global-events";
 import type { ProjectListInput } from "../service/session-system/projects/contracts.js";
+import type { ProjectService } from "../service/session-system/projects/service.js";
 import type { MiniAppToolApprovalPending } from "../service/miniapp/tool-approvals.js";
 import type { MiniAppToolAnswer } from "../service/miniapp/tool-sessions.js";
 import type { SessionQueryApplication } from "../application/session/query-application.js";
@@ -147,6 +150,10 @@ import type { SessionCreateOptions } from "../application/session/lifecycle-appl
 import type { PinService } from "../service/pin/index.js";
 import type { SidebarSectionsService } from "../service/sidebar-sections/index.js";
 import { projectKey } from "../service/sidebar-sections/index.js";
+import {
+  reviewProjectName,
+  type ContentSafetyChecker,
+} from "../service/content-safety/index.js";
 import type {
   McpAuthStartResult,
   McpAuthStateView,
@@ -192,6 +199,11 @@ export interface CliServiceOptions {
   readonly sidebarSections?: SidebarSectionsService;
   /** Project pin owner used by the WebUI sidebar; absent on hosts without it. */
   readonly pinService?: Pick<PinService, "pinProject">;
+  /** Project naming owner used by the WebUI rail rename entry. */
+  readonly projectService?: Pick<ProjectService, "resolve" | "updateDisplayName">;
+  readonly safety?: { readonly review: ContentSafetyChecker };
+  /** Publishes `sidebar.changed` so other connected clients refresh. */
+  readonly publishGlobalEvent?: (event: GlobalEventInput) => void;
 }
 
 export type CliSendMessageReq = ConversationSendMessageRequest;
@@ -229,6 +241,21 @@ export class CliService {
 
   pinSession(input: { readonly sessionId: string; readonly pinned: boolean; readonly insertIndex?: number }) {
     return this.options.applications.session.pin.pinSession(input);
+  }
+
+  private publishSidebar(
+    scopes: readonly ("projects" | "pins" | "sections" | "sessions")[],
+  ): void {
+    for (const scope of scopes) {
+      try {
+        this.options.publishGlobalEvent?.({
+          type: "sidebar.changed",
+          payload: { scope },
+        });
+      } catch {
+        // A publish failure must not undo a committed sidebar write.
+      }
+    }
   }
 
   /**
@@ -281,6 +308,7 @@ export class CliService {
         pinned: input.pinned,
         section_before: before ?? null,
       });
+      this.publishSidebar(["pins", "sections"]);
       return {
         success: true as const,
         item_type: "session" as const,
@@ -302,6 +330,7 @@ export class CliService {
       pinned: input.pinned,
       section_before: before ?? null,
     });
+    this.publishSidebar(["pins", "projects", "sections"]);
     return {
       success: true as const,
       item_type: "project" as const,
@@ -312,14 +341,127 @@ export class CliService {
 
   updateSidebarSection(input: {
     readonly section: string;
-    readonly collapsed: boolean;
+    readonly name?: string;
+    readonly collapsed?: boolean;
   }) {
     const sections = this.options.sidebarSections;
     if (!sections) throw new Error("sidebar sections are unavailable on this host");
     return sections.update({
       section: input.section,
-      collapsed: input.collapsed,
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.collapsed !== undefined ? { collapsed: input.collapsed } : {}),
     });
+  }
+
+  /** Create one sidebar section, optionally assigning an item to it at once. */
+  async createSidebarSection(input: {
+    readonly name: string;
+    readonly target?:
+      | { readonly sessionId: string }
+      | { readonly projectKey: string };
+  }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const result = await sections.create({
+      name: input.name,
+      ...(input.target ? { target: input.target } : {}),
+    });
+    this.publishSidebar(input.target ? ["sections", "pins"] : ["sections"]);
+    return result;
+  }
+
+  /** Remove one sidebar section, returning its chats and projects to their original places. */
+  async deleteSidebarSection(input: { readonly section: string }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const result = await sections.remove({ section: input.section });
+    this.publishSidebar(["sections"]);
+    return {
+      section_id: result.section.section_id,
+      name: result.section.name,
+      released_sessions: result.released_sessions,
+      released_projects: result.released_projects,
+    };
+  }
+
+  /** Move one chat or project into a section, or out of every section with `null`. */
+  async moveSidebarItem(input: {
+    readonly item_type: "session" | "project";
+    readonly id: string;
+    readonly section: string | null;
+    readonly position?: number;
+  }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const result = await sections.move({
+      item_type: input.item_type,
+      id: input.id,
+      section: input.section,
+      ...(input.position !== undefined ? { position: input.position } : {}),
+    });
+    this.publishSidebar(result.unpinned ? ["sections", "pins"] : ["sections"]);
+    return {
+      item_type: result.item_type,
+      id: result.id,
+      section_id: result.section?.section_id ?? null,
+      section_name: result.section?.name ?? null,
+      unpinned: result.unpinned,
+    };
+  }
+
+  /** Rename one project in the runtime store, honoring the rail's content review. */
+  async renameProject(input: {
+    readonly name: string;
+    readonly workspace_dir?: string;
+    readonly project_id?: number;
+  }) {
+    const projects = this.options.projectService;
+    if (!projects) throw new Error("project renaming is unavailable on this host");
+    const reference = input.workspace_dir?.trim()
+      ? { workspaceDir: input.workspace_dir.trim() }
+      : input.project_id !== undefined
+        ? { projectId: input.project_id }
+        : undefined;
+    if (!reference) throw new Error("A project workspace_dir or project_id is required.");
+    const record = await projects.resolve(reference, false);
+    if (record.projectKind === "default") {
+      throw Object.assign(
+        new Error(
+          "That row is the bucket of chats which are in no project, not a project the user created, so it cannot be renamed.",
+        ),
+        { code: "INVALID_ARGUMENT" },
+      );
+    }
+    const verdict = await reviewProjectName(
+      this.options.safety?.review,
+      input.name,
+    );
+    if (verdict !== "allow") {
+      throw Object.assign(
+        new Error(
+          verdict === "blocked"
+            ? `The name "${input.name}" did not pass the content review, so nothing was written.`
+            : "The content review service is unavailable right now, so nothing was written.",
+        ),
+        {
+          code:
+            verdict === "blocked"
+              ? "CONTENT_BLOCKED"
+              : "CONTENT_REVIEW_UNAVAILABLE",
+        },
+      );
+    }
+    const updated = await projects.updateDisplayName(reference, input.name);
+    this.publishSidebar(["projects"]);
+    const workspaceDir = updated.workspaceDir ?? undefined;
+    const name =
+      updated.displayName?.trim() ||
+      (workspaceDir ? basename(workspaceDir) || workspaceDir : "No project selected");
+    return {
+      project_id: String(updated.projectId),
+      name,
+      ...(workspaceDir ? { workspace_dir: workspaceDir } : {}),
+    };
   }
 
   listVisibleProjects(limit = 100) {

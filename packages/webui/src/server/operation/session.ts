@@ -13,6 +13,14 @@ import type {
   WebuiSidebarPinResult,
   WebuiSidebarSectionUpdateRequest,
   WebuiSidebarSectionUpdateResult,
+  WebuiSidebarSectionCreateRequest,
+  WebuiSidebarSectionCreateResult,
+  WebuiSidebarSectionDeleteRequest,
+  WebuiSidebarSectionDeleteResult,
+  WebuiSidebarItemMoveRequest,
+  WebuiSidebarItemMoveResult,
+  WebuiProjectRenameRequest,
+  WebuiProjectRenameResult,
   WebuiSidebarState,
   WebuiSessionListRequest,
   WebuiSessionLookupRequest,
@@ -21,7 +29,7 @@ import type {
   WebuiSessionTreePage,
 } from "../../shared/contracts/session.js";
 import { validateAbsoluteDirectory, validateSessionIdBody } from "./common.js";
-import { VERSION_OPERATION_NAME, LIST_SESSIONS_OPERATION_NAME, LIST_VISIBLE_PROJECTS_OPERATION_NAME, GET_SIDEBAR_STATE_OPERATION_NAME, PIN_SIDEBAR_ITEM_OPERATION_NAME, UPDATE_SIDEBAR_SECTION_OPERATION_NAME, GET_SESSION_TREE_OPERATION_NAME, CREATE_SESSION_OPERATION_NAME, GET_SESSION_OPERATION_NAME, GET_ACTIVE_TURN_OPERATION_NAME, ARCHIVE_SESSION_OPERATION_NAME, DELETE_SESSION_OPERATION_NAME, UPDATE_SESSION_OPERATION_NAME, GET_SESSION_FORK_OPTIONS_OPERATION_NAME, FORK_SESSION_OPERATION_NAME } from "../../shared/operation-names.js";
+import { VERSION_OPERATION_NAME, LIST_SESSIONS_OPERATION_NAME, LIST_VISIBLE_PROJECTS_OPERATION_NAME, GET_SIDEBAR_STATE_OPERATION_NAME, PIN_SIDEBAR_ITEM_OPERATION_NAME, UPDATE_SIDEBAR_SECTION_OPERATION_NAME, CREATE_SIDEBAR_SECTION_OPERATION_NAME, DELETE_SIDEBAR_SECTION_OPERATION_NAME, MOVE_SIDEBAR_ITEM_OPERATION_NAME, RENAME_PROJECT_OPERATION_NAME, GET_SESSION_TREE_OPERATION_NAME, CREATE_SESSION_OPERATION_NAME, GET_SESSION_OPERATION_NAME, GET_ACTIVE_TURN_OPERATION_NAME, ARCHIVE_SESSION_OPERATION_NAME, DELETE_SESSION_OPERATION_NAME, UPDATE_SESSION_OPERATION_NAME, GET_SESSION_FORK_OPTIONS_OPERATION_NAME, FORK_SESSION_OPERATION_NAME } from "../../shared/operation-names.js";
 type VersionRequestBody = undefined;
 
 function validateVersionRequestBody(
@@ -199,12 +207,139 @@ export const updateSidebarSectionOperation: WebuiOperation<
     if (!record.ok) return record;
     const section = typeof record.body.section === "string" ? record.body.section.trim() : "";
     if (!section) return invalidBody("updateSidebarSection requires a non-empty section");
-    if (typeof record.body.collapsed !== "boolean") {
+    const name = record.body.name === undefined
+      ? undefined
+      : typeof record.body.name === "string"
+        ? record.body.name.trim()
+        : "";
+    if (record.body.name !== undefined && !name) {
+      return invalidBody("updateSidebarSection name must be a non-empty string");
+    }
+    const collapsed = record.body.collapsed;
+    if (collapsed !== undefined && typeof collapsed !== "boolean") {
       return invalidBody("updateSidebarSection collapsed must be a boolean");
+    }
+    if (name === undefined && collapsed === undefined) {
+      return invalidBody("updateSidebarSection requires name or collapsed");
     }
     return {
       ok: true,
-      body: { section, collapsed: record.body.collapsed },
+      body: {
+        section,
+        ...(name !== undefined ? { name } : {}),
+        ...(collapsed !== undefined ? { collapsed } : {}),
+      },
+    };
+  },
+};
+
+export const createSidebarSectionOperation: WebuiOperation<
+  WebuiSidebarSectionCreateRequest,
+  WebuiSidebarSectionCreateResult
+> = {
+  name: CREATE_SIDEBAR_SECTION_OPERATION_NAME,
+  validate: (body) => {
+    const record = requireRecord("createSidebarSection", body);
+    if (!record.ok) return record;
+    const name = typeof record.body.name === "string" ? record.body.name.trim() : "";
+    if (!name) return invalidBody("createSidebarSection requires a non-empty name");
+    const rawTarget = record.body.target;
+    let target: WebuiSidebarSectionCreateRequest["target"];
+    if (rawTarget !== undefined) {
+      if (rawTarget === null || typeof rawTarget !== "object" || Array.isArray(rawTarget)) {
+        return invalidBody("createSidebarSection target must be an object");
+      }
+      const candidate = rawTarget as Record<string, unknown>;
+      const sessionId = typeof candidate.sessionId === "string" ? candidate.sessionId.trim() : "";
+      const projectKey = typeof candidate.projectKey === "string" ? candidate.projectKey.trim() : "";
+      if (Boolean(sessionId) === Boolean(projectKey)) {
+        return invalidBody("createSidebarSection target needs exactly one of sessionId or projectKey");
+      }
+      target = sessionId ? { sessionId } : { projectKey };
+    }
+    return { ok: true, body: { name, ...(target ? { target } : {}) } };
+  },
+};
+
+export const deleteSidebarSectionOperation: WebuiOperation<
+  WebuiSidebarSectionDeleteRequest,
+  WebuiSidebarSectionDeleteResult
+> = {
+  name: DELETE_SIDEBAR_SECTION_OPERATION_NAME,
+  validate: (body) => {
+    const record = requireRecord("deleteSidebarSection", body);
+    if (!record.ok) return record;
+    const section = typeof record.body.section === "string" ? record.body.section.trim() : "";
+    if (!section) return invalidBody("deleteSidebarSection requires a non-empty section");
+    return { ok: true, body: { section } };
+  },
+};
+
+export const moveSidebarItemOperation: WebuiOperation<
+  WebuiSidebarItemMoveRequest,
+  WebuiSidebarItemMoveResult
+> = {
+  name: MOVE_SIDEBAR_ITEM_OPERATION_NAME,
+  validate: (body) => {
+    const record = requireRecord("moveSidebarItem", body);
+    if (!record.ok) return record;
+    const itemType = record.body.item_type;
+    const id = typeof record.body.id === "string" ? record.body.id.trim() : "";
+    if (itemType !== "session" && itemType !== "project") {
+      return invalidBody("moveSidebarItem item_type must be session or project");
+    }
+    if (!id) return invalidBody("moveSidebarItem requires a non-empty id");
+    const rawSection = record.body.section;
+    const section =
+      rawSection === null
+        ? null
+        : typeof rawSection === "string" && rawSection.trim()
+          ? rawSection.trim()
+          : undefined;
+    if (section === undefined) {
+      return invalidBody("moveSidebarItem section must be a section id or null");
+    }
+    const position = record.body.position;
+    if (position !== undefined && (!Number.isInteger(position) || (position as number) < 0)) {
+      return invalidBody("moveSidebarItem position must be a non-negative integer");
+    }
+    return {
+      ok: true,
+      body: {
+        item_type: itemType,
+        id,
+        section,
+        ...(position !== undefined ? { position: position as number } : {}),
+      },
+    };
+  },
+};
+
+export const renameProjectOperation: WebuiOperation<
+  WebuiProjectRenameRequest,
+  WebuiProjectRenameResult
+> = {
+  name: RENAME_PROJECT_OPERATION_NAME,
+  validate: (body) => {
+    const record = requireRecord("renameProject", body);
+    if (!record.ok) return record;
+    const name = typeof record.body.name === "string" ? record.body.name.trim() : "";
+    if (!name) return invalidBody("renameProject requires a non-empty name");
+    const workspaceDir = typeof record.body.workspace_dir === "string" ? record.body.workspace_dir.trim() : "";
+    const projectId = record.body.project_id;
+    if (projectId !== undefined && (!Number.isInteger(projectId) || (projectId as number) < 0)) {
+      return invalidBody("renameProject project_id must be a non-negative integer");
+    }
+    if (!workspaceDir && projectId === undefined) {
+      return invalidBody("renameProject requires workspace_dir or project_id");
+    }
+    return {
+      ok: true,
+      body: {
+        name,
+        ...(workspaceDir ? { workspace_dir: workspaceDir } : {}),
+        ...(projectId !== undefined ? { project_id: projectId as number } : {}),
+      },
     };
   },
 };

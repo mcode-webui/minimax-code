@@ -64,6 +64,10 @@ export function createSessionsAdapter(
   | "getSidebarState"
   | "pinSidebarItem"
   | "updateSidebarSection"
+  | "createSidebarSection"
+  | "deleteSidebarSection"
+  | "moveSidebarItem"
+  | "renameProject"
   | "getSessionTree"
   | "archiveSession"
   | "deleteSession"
@@ -118,6 +122,22 @@ export function createSessionsAdapter(
 
     async updateSidebarSection(request) {
       return requireCliService(host).updateSidebarSection(request);
+    },
+
+    async createSidebarSection(request) {
+      return requireCliService(host).createSidebarSection(request);
+    },
+
+    async deleteSidebarSection(request) {
+      return requireCliService(host).deleteSidebarSection(request);
+    },
+
+    async moveSidebarItem(request) {
+      return requireCliService(host).moveSidebarItem(request);
+    },
+
+    async renameProject(request) {
+      return requireCliService(host).renameProject(request);
     },
 
     async getSessionTree(request) {

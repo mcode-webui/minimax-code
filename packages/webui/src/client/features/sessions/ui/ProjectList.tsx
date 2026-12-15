@@ -55,6 +55,7 @@ export function ProjectList({
   onTogglePinnedSection,
   onToggleProjectSection,
   onToggleSectionCollapsed,
+  onOpenSectionMenu,
   onShowMoreProjects,
   page,
   sessionsById,
@@ -96,6 +97,10 @@ export function ProjectList({
   readonly onTogglePinnedSection: () => void;
   readonly onToggleProjectSection: () => void;
   readonly onToggleSectionCollapsed?: (sectionId: string, collapsed: boolean) => void;
+  readonly onOpenSectionMenu?: (
+    event: MouseEvent<HTMLElement>,
+    section: WebuiRailSectionGroup,
+  ) => void;
   readonly onShowMoreProjects: () => void;
   readonly page: WebuiClientSessionPage;
   readonly sessionsById: ReadonlyMap<string, WebuiClientSession>;
@@ -275,6 +280,12 @@ export function ProjectList({
               onToggleSectionCollapsed?.(section.sectionId, !section.collapsed)
             }
             testId={section.sectionId}
+            {...(onOpenSectionMenu
+              ? {
+                  onMore: (event: MouseEvent<HTMLElement>) =>
+                    onOpenSectionMenu(event, section),
+                }
+              : {})}
           />
           <WebuiDisclosure
             as="div"
@@ -516,13 +527,15 @@ function RailSectionHeader({
   expanded,
   onToggle,
   testId,
+  onMore,
 }: {
   readonly label: string;
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly testId: string;
+  readonly onMore?: (event: MouseEvent<HTMLElement>) => void;
 }): ReactElement {
-  return (
+  const header = (
     <WebuiButton
       variant="quiet-subtle"
       size="rail"
@@ -537,5 +550,24 @@ function RailSectionHeader({
         <WebuiIconSessionDisclosure />
       </WebuiMotionSlot>
     </WebuiButton>
+  );
+  if (!onMore) return header;
+  return (
+    <div className="flex items-center">
+      {header}
+      <WebuiIconButton
+        tone="bare"
+        size="rail"
+        label={`${label} 分区操作`}
+        title="分区操作"
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onMore(event);
+        }}
+      >
+        <WebuiIconMore />
+      </WebuiIconButton>
+    </div>
   );
 }

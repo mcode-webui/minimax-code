@@ -11,6 +11,7 @@
       "packages/local-runtime-v2/test/integration/cron-claim-recovery.integration.test.ts",
       "packages/local-runtime-v2/test/integration/database-startup-compatibility.integration.test.ts",
       "packages/local-runtime/test/unit/seed-builtin-shared-dir.test.ts",
+      "packages/local-runtime/test/unit/feature-owned-skills.test.ts",
       "packages/local-runtime/test/unit/skill-directory-symlinks.test.ts",
       "packages/agent-core/test/unit/bash-subprocess-env.test.ts",
       "packages/agent-modules/permission/test/unit/permission/bash-policy-regressions.test.ts",

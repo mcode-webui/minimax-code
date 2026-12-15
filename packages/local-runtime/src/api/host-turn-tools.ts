@@ -38,6 +38,8 @@ export type BuildOwnerTurnToolSourcesInput = {
   cuModeActive: boolean;
   /** Host-owned Mini App Tool is present for this exact execution surface. */
   miniappAvailable?: boolean;
+  /** Plugin discovery tools are exposed for this local conversation surface. */
+  pluginRecommendationAvailable?: boolean;
   memoryEnabled?: boolean;
   memoryReadEnabled?: boolean;
   memoryWriteEnabled?: boolean;
@@ -143,6 +145,9 @@ export async function buildLocalTurnToolSourcesForHost(
     mavisSessionAdapter: input.mavisSessionAdapter,
     cuModeActive: input.cuModeActive,
     ...(input.miniappAvailable === true ? { miniappAvailable: true } : {}),
+    ...(input.pluginRecommendationAvailable === true
+      ? { pluginRecommendationAvailable: true }
+      : {}),
     ...(input.desktopCapabilities ? { desktopCapabilities: input.desktopCapabilities } : {}),
     ...(input.builtinCapabilities ? { builtinCapabilities: input.builtinCapabilities } : {}),
     ...(input.disabledBuiltinSkillNames

@@ -73,6 +73,8 @@ export interface LocalTurnToolSourcesInput {
   cuModeActive?: boolean;
   /** Host-owned Mini App Tool is present for this exact execution surface. */
   miniappAvailable?: boolean;
+  /** Plugin discovery tools are exposed for this local conversation surface. */
+  pluginRecommendationAvailable?: boolean;
   desktopCapabilities?: DesktopTurnCapabilityView;
   /** Per-Agent Builtin admission resolved from agents.default + builtin agent.md. */
   builtinCapabilities?: ResolvedAgentCapabilities;

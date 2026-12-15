@@ -45,6 +45,11 @@
  *   - `cu-desktop` — needs the Computer Use mode.
  *   - `control-in-app-browser` — needs the browser-use tooling.
  *   - `resume-codex` — offered to the `cli` capability profile only.
+ *
+ * Namespace-owned skills follow the tools the WebUI host actually registers:
+ * the mavis-backed agent/session/mcp namespaces, the Cron namespace and the
+ * plugin discovery tools are present here; desktop-only namespaces (sidebar,
+ * panel, app management) stay absent until their adapters are registered.
  */
 export interface CapabilitySurfaceBaseline {
   /** The skill ids the rendered `<available_skills>` catalog must carry. */
@@ -55,8 +60,10 @@ export interface CapabilitySurfaceBaseline {
 
 export const CAPABILITY_SURFACE_BASELINE: CapabilitySurfaceBaseline = {
   skills: [
+    "agent-manage",
     "code-review",
     "create-agent",
+    "cron-manage",
     "deep-research",
     "deploy-website",
     "docx",
@@ -67,14 +74,20 @@ export const CAPABILITY_SURFACE_BASELINE: CapabilitySurfaceBaseline = {
     "mavis",
     "mavis-doctor",
     "mcode-tools-master",
+    "mcp-manage",
     "miniapp-creator",
     "minimax-code-product",
     "pdf",
     "plugin-creator",
+    "plugin-management",
     "pptx",
+    "session-dispatch",
+    "session-manage",
     "skill-creator",
+    "skill-management",
     "skill-refiner",
     "visual-page",
+    "windows-tool-bootstrap",
     "x-link-reader",
     "xlsx",
   ],
@@ -91,6 +104,8 @@ export const CAPABILITY_SURFACE_BASELINE: CapabilitySurfaceBaseline = {
     "miniapp",
     "read",
     "request_feature_enable",
+    "request_plugin",
+    "search_plugins",
     "self_reminder",
     "skill",
     "task",

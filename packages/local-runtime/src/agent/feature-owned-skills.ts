@@ -4,30 +4,56 @@ import {
   type AgentBuiltinSkillId,
   type ResolvedAgentCapabilities,
 } from '@mavis/config';
+import {
+  availableBuiltinToolNamespaces,
+  coordinatorHiddenNamespaces,
+  skillForNamespace,
+} from '@mavis/agent-tools';
 import { isCanonicalSubagentRole } from '@mavis/agent-tools/desktop/subagent-roles';
 
 import { CU_DESKTOP_SKILL_NAME } from '../cu/gate.js';
 
+export interface FeatureOwnedSkillGates {
+  cuModeActive: boolean;
+  resumeCodexAvailable?: boolean;
+  miniappAvailable?: boolean;
+  pluginRecommendationAvailable?: boolean;
+  desktopManageAvailable?: boolean;
+  cronToolsAvailable?: boolean;
+  memoryToolsAvailable?: boolean;
+  canonicalRole?: string;
+  builtinAgent?: boolean;
+  coordinator?: boolean;
+  disabledSkillNames?: readonly AgentBuiltinSkillId[];
+}
+
+/**
+ * Namespaces a trusted coordinator owns no tool of: its Skill would only teach
+ * tools the model cannot call. Read from the same rule the tool filter reads.
+ */
+const COORDINATOR_HIDDEN_NAMESPACES = new Set(coordinatorHiddenNamespaces());
+
 export function resolveFeatureAwareBuiltinSkillNames(
   capabilities: ResolvedAgentCapabilities,
-  gates: {
-    cuModeActive: boolean;
-    resumeCodexAvailable?: boolean;
-    miniappAvailable?: boolean;
-    canonicalRole?: string;
-    builtinAgent?: boolean;
-    disabledSkillNames?: readonly AgentBuiltinSkillId[];
-  },
+  gates: FeatureOwnedSkillGates,
 ): string[] {
   const configuredSkills = capabilities.skills ?? AGENT_BUILTIN_SKILL_IDS;
   const selected = new Set<string>(
     configuredSkills.filter((skillName) => isStandaloneSkillUsable(skillName, capabilities)),
   );
 
+  // Product knowledge has no Tool or feature owner, so every surface and
+  // Agent keeps it.
+  selected.add('minimax-code-product');
   if (capabilities.features.mavis) {
     selected.add('mavis');
     selected.add('create-agent');
-    selected.add('minimax-code-product');
+    selected.add('im-routing');
+    selected.add('skill-management');
+    selected.add('windows-tool-bootstrap');
+  }
+  if (gates.pluginRecommendationAvailable === true) {
+    selected.add('plugin-management');
   }
   if (
     gates.miniappAvailable === true &&
@@ -35,6 +61,7 @@ export function resolveFeatureAwareBuiltinSkillNames(
   ) {
     selected.add('miniapp-creator');
   }
+  addNamespaceSkills(selected, capabilities, gates);
   const canonicalBuiltinReadonly =
     gates.builtinAgent === true &&
     gates.canonicalRole !== undefined &&
@@ -46,6 +73,34 @@ export function resolveFeatureAwareBuiltinSkillNames(
   }
   for (const skillName of gates.disabledSkillNames ?? []) selected.delete(skillName);
   return [...selected];
+}
+
+/**
+ * One entry per namespace Skill: a Skill appears exactly while its namespace
+ * has a tool this Turn can run, so the catalog, the `skill` tool and the tool
+ * gate cannot drift apart.
+ */
+function addNamespaceSkills(
+  selected: Set<string>,
+  capabilities: ResolvedAgentCapabilities,
+  gates: FeatureOwnedSkillGates,
+): void {
+  for (const namespace of availableBuiltinToolNamespaces({
+    mavisEnabled: capabilities.features.mavis,
+    desktopToolsAvailable: gates.desktopManageAvailable === true,
+    cronToolsAvailable: gates.cronToolsAvailable === true,
+    memoryToolsAvailable: gates.memoryToolsAvailable === true,
+    coordinator: gates.coordinator === true,
+    ...(gates.disabledSkillNames
+      ? { disabledSkillNames: gates.disabledSkillNames }
+      : {}),
+  })) {
+    if (COORDINATOR_HIDDEN_NAMESPACES.has(namespace) && gates.coordinator === true) {
+      continue;
+    }
+    const skill = skillForNamespace(namespace);
+    if (skill !== undefined) selected.add(skill);
+  }
 }
 
 function isStandaloneSkillUsable(

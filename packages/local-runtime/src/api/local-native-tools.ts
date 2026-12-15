@@ -105,6 +105,8 @@ export function buildLocalNativeRuntimeTools(input: {
   cuModeActive?: boolean;
   /** Host-owned Mini App Tool is present for this exact execution surface. */
   miniappAvailable?: boolean;
+  /** Plugin discovery tools are exposed for this local conversation surface. */
+  pluginRecommendationAvailable?: boolean;
   codeReviewAdapter?: LocalCodeReviewAdapter;
   desktopCapabilities?: DesktopTurnCapabilityView;
   builtinCapabilities?: ResolvedAgentCapabilities;
@@ -130,9 +132,23 @@ export function buildLocalNativeRuntimeTools(input: {
     input.webSearchEnabled === true
       ? (input.webSearchAdapter ?? createManagedLocalWebSearchClient(input))
       : undefined;
+  const memoryToolsAvailable = Boolean(
+    input.memoryFacade &&
+      input.memoryEnabled !== false &&
+      !input.excludeAgentResources &&
+      input.memoryAgentScopeEnabled === true &&
+      (input.memoryReadEnabled !== false || input.memoryWriteEnabled !== false),
+  );
   const builtinSkillNames = resolveFeatureAwareBuiltinSkillNames(capabilities, {
     cuModeActive: input.cuModeActive === true,
     ...(input.miniappAvailable === true ? { miniappAvailable: true } : {}),
+    ...(input.pluginRecommendationAvailable === true
+      ? { pluginRecommendationAvailable: true }
+      : {}),
+    cronToolsAvailable: input.mavisCronAdapter !== undefined,
+    memoryToolsAvailable,
+    desktopManageAvailable: false,
+    coordinator: input.agentName === 'bunny',
     disabledSkillNames: input.disabledBuiltinSkillNames,
     resumeCodexAvailable: input.resumeCodexAvailable === true,
   });
@@ -218,12 +234,7 @@ export function buildLocalNativeRuntimeTools(input: {
       taskAppendAdapter: input.taskAppendAdapter,
       taskControlAdapter: input.taskControlAdapter,
       memoryAdapter:
-        input.memoryFacade &&
-        input.memoryEnabled !== false &&
-        !input.excludeAgentResources &&
-        input.memoryAgentScopeEnabled === true &&
-        (input.memoryReadEnabled !== false ||
-          input.memoryWriteEnabled !== false)
+        memoryToolsAvailable && input.memoryFacade
           ? {
               execute: (ctx, toolInput) =>
                 executeLocalMemoryTool(
@@ -338,6 +349,9 @@ export async function buildLocalTurnToolSources(
     metrics: input.metrics,
     cuModeActive: cuRuntimeAvailable,
     ...(input.miniappAvailable === true ? { miniappAvailable: true } : {}),
+    ...(input.pluginRecommendationAvailable === true
+      ? { pluginRecommendationAvailable: true }
+      : {}),
     desktopCapabilities: input.desktopCapabilities,
     builtinCapabilities,
     memoryEnabled: input.memoryEnabled,

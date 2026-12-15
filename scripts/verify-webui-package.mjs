@@ -137,6 +137,11 @@ await withCleanup(async () => {
       WEBUI_SERVER_PORT: String(port),
       WEBUI_MINIAPP_PORT: String(miniappPort),
       WEBUI_HOST: "0.0.0.0",
+      // This smoke test publishes the Mini App listener on 0.0.0.0 only to
+      // exercise LAN credential admission; it is not a security-boundary test.
+      // Published binds now fail closed unless an origin mode is named
+      // explicitly, and per-app domains are covered by the proxy unit tests.
+      WEBUI_MINIAPP_ORIGIN_ISOLATION: "shared",
       // The packaged host is configured with both allowlists, on purpose: the
       // store identity has to be admitted and the development identity has to
       // be refused, and the only way to show that is to have both present.

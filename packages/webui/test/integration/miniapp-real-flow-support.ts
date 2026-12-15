@@ -50,6 +50,26 @@ export interface Booted {
 
 const booted: Booted[] = [];
 const previousDataDir = process.env.MINIMAX_DATA_DIR;
+const dataDirLeases = new Map<string, { count: number; remove: boolean }>();
+
+function acquireDataDirLease(dataDir: string, remove: boolean): void {
+  const current = dataDirLeases.get(dataDir);
+  if (current) {
+    current.count += 1;
+    current.remove ||= remove;
+    return;
+  }
+  dataDirLeases.set(dataDir, { count: 1, remove });
+}
+
+async function releaseDataDirLease(dataDir: string): Promise<void> {
+  const current = dataDirLeases.get(dataDir);
+  if (!current) return;
+  current.count -= 1;
+  if (current.count > 0) return;
+  dataDirLeases.delete(dataDir);
+  if (current.remove) await removeRealHostDataDir(dataDir);
+}
 
 /** Releases every host this module booted. */
 export async function closeAllBootedHosts(): Promise<void> {
@@ -65,16 +85,27 @@ export async function closeAllBootedHosts(): Promise<void> {
  * the host, not part of the request path under test.
  */
 export async function bootRealHost(
-  options: { readonly dev?: boolean; readonly serveBuiltClient?: boolean; readonly fullAccess?: boolean } = {},
+  options: {
+    readonly dev?: boolean;
+    readonly serveBuiltClient?: boolean;
+    readonly fullAccess?: boolean;
+    /** Reuse a data directory, e.g. to run two runtimes over the same shared records. */
+    readonly dataDir?: string;
+    /** Replace the isolated placeholder config with a test provider configuration. */
+    readonly configYaml?: string;
+    /** Remove a caller-supplied data directory when the last host on it closes. */
+    readonly removeDataDirOnClose?: boolean;
+  } = {},
 ): Promise<Booted> {
-  const dataDir = await mkdtemp(join(tmpdir(), "webui-miniapp-flow-"));
+  const dataDir = options.dataDir ?? (await mkdtemp(join(tmpdir(), "webui-miniapp-flow-")));
+  acquireDataDirLease(dataDir, options.removeDataDirOnClose ?? options.dataDir === undefined);
   const workspaceDir = join(dataDir, "workspace");
   await mkdir(workspaceDir, { recursive: true });
   // A config file that already exists stops `ensureConfigFile()` from copying the
   // operator's own config — and therefore their provider entries — into this run.
   await writeFile(
     join(dataDir, "config.yaml"),
-    "# webui miniapp-real-flow fixture — no provider entry, no credential.\n",
+    options.configYaml ?? "# webui miniapp-real-flow fixture — no provider entry, no credential.\n",
     { mode: 0o600 },
   );
   process.env.MINIMAX_DATA_DIR = dataDir;
@@ -118,7 +149,7 @@ export async function bootRealHost(
       await service.close().catch(() => undefined);
       await proxies.closeAll().catch(() => undefined);
       await assembled.host.apiHost.close().catch(() => undefined);
-      await removeRealHostDataDir(dataDir);
+      await releaseDataDirLease(dataDir);
     },
   };
   booted.push(entry);

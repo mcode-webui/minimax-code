@@ -2,7 +2,7 @@
 // state. Plugin metadata owns identity and icon projection; Mini App workflows
 // own lifecycle state and actions, the same runtime rows the launcher reads.
 
-import { useState, type ReactElement } from "react";
+import { Fragment, useState, type ReactElement } from "react";
 import { MiniAppLaunchpadSection } from "./MiniAppLaunchpad.public.js";
 import {
   IconDots,
@@ -22,6 +22,7 @@ import {
 } from "../bindings/use-miniapp-workflows.js";
 import {
   webuiMiniAppFailureCodeText,
+  webuiMiniAppPermissionNote,
   webuiMiniAppRefusalText,
   webuiMiniAppWindowName,
   type WebuiMiniAppRow,
@@ -401,18 +402,30 @@ export function MiniAppAppsList({
               的权限
             </h3>
             {permissionSlice.items.length > 0 ? (
-              permissionSlice.items.map((permission) => (
-                <ToggleSwitch
-                  key={permission.id}
-                  checked={permission.enabled}
-                  label={permission.id}
-                  testId={`miniapp-permission-${permission.id}`}
-                  loading={permissionSlice.saving === permission.id}
-                  onChange={(next) => {
-                    void workflows?.setPermission(permissionsPluginId, permission.id, next);
-                  }}
-                />
-              ))
+              permissionSlice.items.map((permission) => {
+                const note = webuiMiniAppPermissionNote(permission.id);
+                return (
+                  <Fragment key={permission.id}>
+                    <ToggleSwitch
+                      checked={permission.enabled}
+                      label={permission.id}
+                      testId={`miniapp-permission-${permission.id}`}
+                      loading={permissionSlice.saving === permission.id}
+                      onChange={(next) => {
+                        void workflows?.setPermission(permissionsPluginId, permission.id, next);
+                      }}
+                    />
+                    {note ? (
+                      <p
+                        className="webui-miniapp-permission-note"
+                        data-testid={`miniapp-permission-note-${permission.id}`}
+                      >
+                        {note}
+                      </p>
+                    ) : null}
+                  </Fragment>
+                );
+              })
             ) : permissionSlice.loading ? (
               <FeedbackBusy label="加载中…" />
             ) : (

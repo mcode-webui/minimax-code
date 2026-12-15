@@ -43,6 +43,7 @@ import {
   createMiniAppPermissionSwitches,
   findMiniAppPermissionTarget,
   miniAppPermissionList,
+  type MiniAppPermissionDenial,
   type MiniAppPermissionListResult,
   type MiniAppPermissionSwitches,
   type MiniAppPermissionTarget,
@@ -101,6 +102,8 @@ export class PluginMiniAppPublicationController {
           pluginId: string,
           source: MiniAppPermissionSource,
         ): ReadonlySet<string>;
+        /** Present on the SQLite store: another runtime's writes become visible through it. */
+        listMiniAppPermissionDenials?(): readonly MiniAppPermissionDenial[];
         setMiniAppPermissionEnabled(
           pluginId: string,
           source: MiniAppPermissionSource,
@@ -120,10 +123,17 @@ export class PluginMiniAppPublicationController {
       store: options.miniAppPermissions,
       snapshots: () => [options.host.currentSnapshot],
     });
+    if (typeof options.miniAppPermissions.listMiniAppPermissionDenials === 'function') {
+      this.permissionDenials = this.readPermissionDenials();
+      this.permissionPoll = setInterval(() => this.pollPermissionChanges(), 250);
+      this.permissionPoll.unref?.();
+    }
   }
 
   private readonly nameReservation: PluginNameReservation;
   private readonly permissionSwitchesValue: MiniAppPermissionSwitches;
+  private permissionDenials: Map<string, MiniAppPermissionDenial> | undefined;
+  private permissionPoll: ReturnType<typeof setInterval> | undefined;
 
   /** The switches every gateway reads; a change published here reaches them all. */
   get permissionSwitches(): MiniAppPermissionSwitches {
@@ -240,6 +250,14 @@ export class PluginMiniAppPublicationController {
         input.permission,
         input.enabled,
       );
+      this.recordPermissionDenial(
+        {
+          pluginId: target.pluginId,
+          source: target.source,
+          permission: input.permission,
+        },
+        input.enabled,
+      );
       this.permissionSwitchesValue.publish({
         pluginId: target.pluginId,
         permission: input.permission,
@@ -252,6 +270,67 @@ export class PluginMiniAppPublicationController {
   /** Called after an explicit uninstall: a reinstalled package starts with every item enabled. */
   forgetPermissions(pluginId: string, source: MiniAppPermissionSource): void {
     this.options.miniAppPermissions.deleteMiniAppPermissions(pluginId, source);
+    if (this.permissionDenials) {
+      for (const [key, entry] of this.permissionDenials) {
+        if (entry.pluginId === pluginId && entry.source === source) {
+          this.permissionDenials.delete(key);
+        }
+      }
+    }
+  }
+
+  private readPermissionDenials(): Map<string, MiniAppPermissionDenial> | undefined {
+    const list = this.options.miniAppPermissions.listMiniAppPermissionDenials;
+    if (typeof list !== 'function') return undefined;
+    try {
+      return new Map(
+        list
+          .call(this.options.miniAppPermissions)
+          .map((entry) => [permissionDenialKey(entry), entry]),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Publishes permission decisions another runtime committed to the shared database.
+   *
+   * The in-process `publish` is synchronous; only a database reader sees a second runtime's write.
+   * Comparing the whole denial set avoids replaying a decision this runtime already published
+   * itself and emits one enable/disable change for each switch that actually moved.
+   */
+  private pollPermissionChanges(): void {
+    if (this.permissionDenials === undefined) return;
+    const next = this.readPermissionDenials();
+    if (!next) return;
+    const previous = this.permissionDenials;
+    this.permissionDenials = next;
+    const changes: MiniAppPermissionDenial[] = [];
+    for (const [key, entry] of next) {
+      if (!previous.has(key)) changes.push(entry);
+    }
+    for (const [key, entry] of previous) {
+      if (!next.has(key)) changes.push(entry);
+    }
+    for (const entry of changes) {
+      const denied = next.has(permissionDenialKey(entry));
+      this.permissionSwitchesValue.publish({
+        pluginId: entry.pluginId,
+        permission: entry.permission,
+        enabled: !denied,
+      });
+    }
+  }
+
+  private recordPermissionDenial(
+    entry: MiniAppPermissionDenial,
+    enabled: boolean,
+  ): void {
+    if (!this.permissionDenials) return;
+    const key = permissionDenialKey(entry);
+    if (enabled) this.permissionDenials.delete(key);
+    else this.permissionDenials.set(key, entry);
   }
 
   private permissionListFor(target: MiniAppPermissionTarget): MiniAppPermissionListResult {
@@ -614,8 +693,21 @@ export class PluginMiniAppPublicationController {
   }
 
   async close(): Promise<void> {
+    if (this.permissionPoll !== undefined) {
+      clearInterval(this.permissionPoll);
+      this.permissionPoll = undefined;
+    }
+    this.permissionDenials = undefined;
     await this.participantValue?.close();
   }
+}
+
+function permissionDenialKey(entry: {
+  readonly pluginId: string;
+  readonly source: MiniAppPermissionSource;
+  readonly permission: string;
+}): string {
+  return `${entry.source}\0${entry.pluginId}\0${entry.permission}`;
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {

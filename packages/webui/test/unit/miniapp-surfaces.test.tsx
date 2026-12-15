@@ -32,6 +32,7 @@ import {
   type WebuiMiniAppPortSlice,
 } from "../../src/client/features/miniapp/application/miniapp-workflows.js";
 import { MiniAppAppsList } from "../../src/client/features/miniapp/ui/MiniAppAppsList.public.js";
+import { webuiMiniAppPermissionNote } from "../../src/client/features/miniapp/projection/miniapp-view.js";
 import { MiniAppPicker } from "../../src/client/features/miniapp/ui/MiniAppPicker.public.js";
 import { MiniAppView } from "../../src/client/features/miniapp/ui/MiniAppView.public.js";
 import { MiniAppStandalone } from "../../src/client/features/miniapp/ui/MiniAppStandalone.public.js";
@@ -98,6 +99,15 @@ function render(element: ReactElement, workflows: ReturnType<typeof createWebuiM
 }
 
 describe("the plugin catalogue's apps area", () => {
+  it("explains that the notification switch cannot deliver native browser notifications", () => {
+    const note = webuiMiniAppPermissionNote("device:notifications");
+    expect(note).toContain("浏览器");
+    expect(note).toContain("系统原生通知");
+    expect(note).toContain("不会触发系统通知");
+    expect(webuiMiniAppPermissionNote("host:navigation.read")).toBeUndefined();
+    expect(webuiMiniAppPermissionNote("device:microphone")).toBeUndefined();
+  });
+
   it("shows an opening state while the runtime starts a Mini App", async () => {
     let finishOpen!: (value: { pluginId: string; viewUrl: string }) => void;
     const workflows = createWebuiMiniAppWorkflows({

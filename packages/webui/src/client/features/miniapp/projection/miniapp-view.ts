@@ -159,6 +159,20 @@ export function webuiMiniAppWindowName(pluginId: string): string {
   return `webui-miniapp:${pluginId}`;
 }
 
+/**
+ * What a permission switch says about this browser when declaring it is not enough.
+ *
+ * `device:notifications` has a runtime switch and a manifest declaration, but a cross-origin Mini
+ * App page cannot obtain the browser's Notification permission and WebUI has no host notification
+ * channel yet. The panel says so instead of implying the switch produces system notifications.
+ */
+export function webuiMiniAppPermissionNote(permissionId: string): string | undefined {
+  if (permissionId === "device:notifications") {
+    return "浏览器 WebUI 当前无法为 Mini App 提供系统原生通知；此开关仅保留声明状态，不会触发系统通知。";
+  }
+  return undefined;
+}
+
 /** The rows that are up, in catalogue order. */
 export function webuiMiniAppRunningRows(
   rows: readonly WebuiMiniAppRow[],

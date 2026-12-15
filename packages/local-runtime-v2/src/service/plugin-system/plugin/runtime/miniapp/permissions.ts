@@ -41,6 +41,13 @@ export interface MiniAppPermissionChange {
   readonly enabled: boolean;
 }
 
+/** One stored denial, with the package half it belongs to. */
+export interface MiniAppPermissionDenial {
+  readonly pluginId: string;
+  readonly source: MiniAppPermissionSource;
+  readonly permission: string;
+}
+
 /** The half of the repository the switches read; the controller owns the writes. */
 export interface MiniAppPermissionStore {
   listDisabledMiniAppPermissions(

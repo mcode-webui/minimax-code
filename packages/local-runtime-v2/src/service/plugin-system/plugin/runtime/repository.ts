@@ -269,6 +269,39 @@ export class SqlitePluginRepository {
   }
 
   /**
+   * Every stored Mini App permission denial, across packages.
+   *
+   * Another runtime sharing this data directory can change the same rows; reading them all lets
+   * a running Host notice a revocation made elsewhere and publish it to its own gateways.
+   */
+  listMiniAppPermissionDenials(): readonly {
+    readonly pluginId: string;
+    readonly source: MiniAppPermissionSource;
+    readonly permission: string;
+  }[] {
+    const rows = this.db
+      .select({
+        pluginId: pluginMiniAppPermissions.pluginId,
+        pluginSource: pluginMiniAppPermissions.pluginSource,
+        permission: pluginMiniAppPermissions.permission,
+      })
+      .from(pluginMiniAppPermissions)
+      .where(eq(pluginMiniAppPermissions.enabled, 0))
+      .all();
+    return rows.map((row) => {
+      if (typeof row.permission !== 'string') {
+        fail('STATE_CORRUPT', 'Mini App permission row has an invalid permission id');
+      }
+      assertMiniAppPermissionSource(row.pluginSource);
+      return {
+        pluginId: row.pluginId,
+        source: row.pluginSource,
+        permission: currentMiniAppPermissionId(row.permission),
+      };
+    });
+  }
+
+  /**
    * Stores one decision.
    *
    * A row is kept even when the item is turned back on: `enabled = 1` is the explicit "this was

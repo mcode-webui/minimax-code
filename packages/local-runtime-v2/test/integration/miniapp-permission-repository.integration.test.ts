@@ -79,6 +79,33 @@ describe("the stored Mini App permission switches", () => {
     ]);
   });
 
+  it("lists every stored denial across packages with its current public id", async () => {
+    const { repository, db } = await setupWithDatabase();
+    repository.setMiniAppPermissionEnabled("minimax-pet", "official", "device:microphone", false);
+    repository.setMiniAppPermissionEnabled("other-app", "local", "agent:run", false);
+    // One row stored under the old key still reads as its current public id.
+    db.insert(pluginMiniAppPermissions)
+      .values({
+        pluginId: "legacy-app",
+        pluginSource: "official",
+        permission: "agent:session.read",
+        enabled: 0,
+        updatedAtMs: 2,
+      })
+      .run();
+
+    expect(
+      repository
+        .listMiniAppPermissionDenials()
+        .map(({ pluginId, source, permission }) => ({ pluginId, source, permission }))
+        .sort((left, right) => left.pluginId.localeCompare(right.pluginId)),
+    ).toEqual([
+      { pluginId: "legacy-app", source: "official", permission: "session:read" },
+      { pluginId: "minimax-pet", source: "official", permission: "device:microphone" },
+      { pluginId: "other-app", source: "local", permission: "agent:run" },
+    ]);
+  });
+
   it("keeps a decision with the half of the inventory it was made for", async () => {
     const repository = await setup();
 

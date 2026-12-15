@@ -215,7 +215,7 @@
     "features/interactions/ui/InteractionPanel.public.tsx": "d1f3c6e10380e0ca",
     "features/interactions/ui/PlanModeCards.public.tsx": "8471880bc02a4a0a",
     "features/interactions/ui/PlanModeCards.tsx": "6b13f5bd21a42923",
-    "features/miniapp/ui/MiniAppAppsList.public.tsx": "57a34b8bb1817bfa",
+    "features/miniapp/ui/MiniAppAppsList.public.tsx": "20944e7d9706695b",
     "features/miniapp/ui/MiniAppLaunchpad.public.tsx": "f1caa64468a2b486",
     "features/miniapp/ui/MiniAppLaunchpadPage.public.tsx": "998dac0d040b7444",
     "features/miniapp/ui/MiniAppPicker.public.tsx": "7b631ebd095435d5",

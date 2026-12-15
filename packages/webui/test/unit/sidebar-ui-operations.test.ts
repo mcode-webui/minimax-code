@@ -9,6 +9,8 @@ import {
   moveSidebarItemOperation,
   pinSidebarItemOperation,
   renameProjectOperation,
+  setSidebarBlockOrderOperation,
+  setSidebarSessionOrderOperation,
   updateSidebarSectionOperation,
 } from "../../src/server/operation/session.js";
 import { openExternalOperation } from "../../src/server/operation/workspace.js";
@@ -140,6 +142,28 @@ describe("sidebar operation descriptors", () => {
     );
     assert.equal(
       renameProjectOperation.validate({ name: " ", workspace_dir: "/w" }).ok,
+      false,
+    );
+    assert.deepEqual(
+      setSidebarBlockOrderOperation.validate({ order: [" pinned ", "sec_1"] }),
+      { ok: true, body: { order: ["pinned", "sec_1"] } },
+    );
+    assert.equal(
+      setSidebarBlockOrderOperation.validate({ order: [""] }).ok,
+      false,
+    );
+    assert.deepEqual(
+      setSidebarSessionOrderOperation.validate({
+        section: " sec_1 ",
+        session_ids: [" s2 ", "s1"],
+      }),
+      { ok: true, body: { section: "sec_1", session_ids: ["s2", "s1"] } },
+    );
+    assert.equal(
+      setSidebarSessionOrderOperation.validate({
+        section: "sec_1",
+        session_ids: [1],
+      }).ok,
       false,
     );
   });

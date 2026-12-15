@@ -195,6 +195,24 @@ export interface WebuiSidebarItemMoveResult {
   readonly unpinned: boolean;
 }
 
+export interface WebuiSidebarBlockOrderRequest {
+  readonly order: readonly string[];
+}
+
+export interface WebuiSidebarBlockOrderResult {
+  readonly order: readonly string[];
+}
+
+export interface WebuiSidebarSessionOrderRequest {
+  readonly section: string;
+  readonly session_ids: readonly string[];
+}
+
+export interface WebuiSidebarSessionOrderResult {
+  readonly section_id: string;
+  readonly session_ids: readonly string[];
+}
+
 export interface WebuiProjectRenameRequest {
   readonly name: string;
   readonly workspace_dir?: string;

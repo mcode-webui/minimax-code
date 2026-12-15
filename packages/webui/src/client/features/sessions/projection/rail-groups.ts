@@ -136,6 +136,241 @@ export interface WebuiRailSectionPartition {
   readonly projects: readonly WebuiProjectGroup[];
 }
 
+export const WEBUI_RAIL_PINNED_BLOCK_ID = "pinned";
+
+/**
+ * The rail's block order: `pinned` plus every runtime section, honoring the
+ * runtime `blockOrder` while keeping unknown/omitted blocks visible.
+ */
+export function orderWebuiRailBlockIds(
+  sectionIds: readonly string[],
+  blockOrder?: readonly string[],
+): string[] {
+  const known = new Set([WEBUI_RAIL_PINNED_BLOCK_ID, ...sectionIds]);
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  for (const id of blockOrder ?? []) {
+    if (!known.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    ordered.push(id);
+  }
+  if (!seen.has(WEBUI_RAIL_PINNED_BLOCK_ID)) {
+    ordered.unshift(WEBUI_RAIL_PINNED_BLOCK_ID);
+  }
+  for (const id of sectionIds) {
+    if (!seen.has(id)) ordered.push(id);
+  }
+  return ordered;
+}
+
+function clampIndex(index: number, length: number): number {
+  if (!Number.isFinite(index)) return length;
+  return Math.max(0, Math.min(Math.trunc(index), length));
+}
+
+function movedOrder(
+  order: readonly string[],
+  activeId: string,
+  targetId: string,
+  after: boolean,
+): string[] | undefined {
+  if (activeId === targetId) return undefined;
+  if (!order.includes(activeId) || !order.includes(targetId)) return undefined;
+  const rest = order.filter((id) => id !== activeId);
+  const targetIndex = rest.indexOf(targetId);
+  if (targetIndex < 0) return undefined;
+  const insertAt = after ? targetIndex + 1 : targetIndex;
+  const next = [...rest.slice(0, insertAt), activeId, ...rest.slice(insertAt)];
+  return next.every((id, index) => id === order[index]) ? undefined : next;
+}
+
+/**
+ * Plan a drag reorder of two rail blocks (`pinned` or section ids). Returns
+ * the complete new block order, or undefined when the drop changes nothing.
+ */
+export function planWebuiRailBlockReorder(input: {
+  readonly sectionIds: readonly string[];
+  readonly blockOrder?: readonly string[];
+  readonly activeId: string;
+  readonly targetId: string;
+  readonly after: boolean;
+}): string[] | undefined {
+  const order = orderWebuiRailBlockIds(input.sectionIds, input.blockOrder);
+  return movedOrder(order, input.activeId, input.targetId, input.after);
+}
+
+/** Plan an accessible one-step move of a rail block (up is -1). */
+export function planWebuiRailBlockStep(input: {
+  readonly sectionIds: readonly string[];
+  readonly blockOrder?: readonly string[];
+  readonly id: string;
+  readonly direction: -1 | 1;
+}): string[] | undefined {
+  const order = orderWebuiRailBlockIds(input.sectionIds, input.blockOrder);
+  const index = order.indexOf(input.id);
+  if (index < 0) return undefined;
+  const nextIndex = index + input.direction;
+  if (nextIndex < 0 || nextIndex >= order.length) return undefined;
+  const next = [...order];
+  const [moved] = next.splice(index, 1);
+  if (moved === undefined) return undefined;
+  next.splice(nextIndex, 0, moved);
+  return next;
+}
+
+export function webuiBlockMoveAvailability(input: {
+  readonly sectionIds: readonly string[];
+  readonly blockOrder?: readonly string[];
+  readonly id: string;
+}): { readonly canMoveUp: boolean; readonly canMoveDown: boolean } {
+  const order = orderWebuiRailBlockIds(input.sectionIds, input.blockOrder);
+  const index = order.indexOf(input.id);
+  return {
+    canMoveUp: index > 0,
+    canMoveDown: index >= 0 && index < order.length - 1,
+  };
+}
+
+export interface WebuiRailDragItem {
+  readonly kind: "session" | "project";
+  readonly id: string;
+  readonly sectionId?: string;
+  readonly pinned: boolean;
+}
+
+export type WebuiRailDropTarget =
+  | { readonly kind: "pinned" }
+  | { readonly kind: "section"; readonly sectionId: string; readonly index: number }
+  | { readonly kind: "unsectioned" };
+
+export type WebuiRailOrderPlan =
+  | {
+      readonly action: "pin";
+      readonly itemType: "session" | "project";
+      readonly id: string;
+      readonly pinned: boolean;
+    }
+  | {
+      readonly action: "move";
+      readonly itemType: "session" | "project";
+      readonly id: string;
+      readonly sectionId: string | null;
+      readonly position?: number;
+      readonly sessionOrder?: readonly string[];
+    }
+  | {
+      readonly action: "order-session";
+      readonly sectionId: string;
+      readonly sessionIds: readonly string[];
+    };
+
+function insertSession(
+  current: readonly string[],
+  sessionId: string,
+  index: number,
+): string[] {
+  const rest = current.filter((id) => id !== sessionId);
+  const at = clampIndex(index, rest.length);
+  return [...rest.slice(0, at), sessionId, ...rest.slice(at)];
+}
+
+/**
+ * Plan what a dropped chat/project does in the rail:
+ * - onto 置顶 -> pin it (or unpin when dropped out of 置顶 to the project list);
+ * - into a section -> move (unpinning a pinned item) and, for chats, persist
+ *   the section's manual order so the drop position sticks;
+ * - within the same section -> only rewrite that section's chat order.
+ */
+export function planWebuiRailItemDrop(input: {
+  readonly sections: readonly WebuiRailSectionGroup[];
+  readonly item: WebuiRailDragItem;
+  readonly target: WebuiRailDropTarget;
+}): WebuiRailOrderPlan | undefined {
+  const { item, target } = input;
+  if (target.kind === "pinned") {
+    if (item.pinned) return undefined;
+    return { action: "pin", itemType: item.kind, id: item.id, pinned: true };
+  }
+  if (target.kind === "unsectioned") {
+    if (item.sectionId && !item.pinned) {
+      return { action: "move", itemType: item.kind, id: item.id, sectionId: null };
+    }
+    if (item.pinned && !item.sectionId) {
+      return { action: "pin", itemType: item.kind, id: item.id, pinned: false };
+    }
+    return undefined;
+  }
+  const section = input.sections.find((entry) => entry.sectionId === target.sectionId);
+  if (!section) return undefined;
+  const currentIds = section.sessions.map((session) => session.sessionId);
+  if (item.kind === "project") {
+    if (item.sectionId === target.sectionId && !item.pinned) return undefined;
+    return {
+      action: "move",
+      itemType: "project",
+      id: item.id,
+      sectionId: target.sectionId,
+    };
+  }
+  if (item.sectionId === target.sectionId && !item.pinned) {
+    const next = insertSession(currentIds, item.id, target.index);
+    if (next.every((id, index) => id === currentIds[index])) return undefined;
+    return {
+      action: "order-session",
+      sectionId: target.sectionId,
+      sessionIds: next,
+    };
+  }
+  const next = insertSession(currentIds, item.id, target.index);
+  const at = clampIndex(target.index, currentIds.filter((id) => id !== item.id).length);
+  return {
+    action: "move",
+    itemType: "session",
+    id: item.id,
+    sectionId: target.sectionId,
+    position: at,
+    sessionOrder: next,
+  };
+}
+
+/** Plan an accessible one-step move of a chat inside its section. */
+export function planWebuiRailSessionStep(input: {
+  readonly sections: readonly WebuiRailSectionGroup[];
+  readonly sessionId: string;
+  readonly direction: -1 | 1;
+}): { readonly sectionId: string; readonly sessionIds: readonly string[] } | undefined {
+  for (const section of input.sections) {
+    const ids = section.sessions.map((session) => session.sessionId);
+    const index = ids.indexOf(input.sessionId);
+    if (index < 0) continue;
+    const nextIndex = index + input.direction;
+    if (nextIndex < 0 || nextIndex >= ids.length) return undefined;
+    const next = [...ids];
+    const [moved] = next.splice(index, 1);
+    if (moved === undefined) return undefined;
+    next.splice(nextIndex, 0, moved);
+    return { sectionId: section.sectionId, sessionIds: next };
+  }
+  return undefined;
+}
+
+export function webuiSessionStepAvailability(
+  sections: readonly WebuiRailSectionGroup[],
+  sessionId: string,
+): { readonly canMoveUp: boolean; readonly canMoveDown: boolean } {
+  for (const section of sections) {
+    const index = section.sessions.findIndex(
+      (session) => session.sessionId === sessionId,
+    );
+    if (index < 0) continue;
+    return {
+      canMoveUp: index > 0,
+      canMoveDown: index < section.sessions.length - 1,
+    };
+  }
+  return { canMoveUp: false, canMoveDown: false };
+}
+
 function normalizedWorkspaceKey(value: string): string {
   const trimmed = value.trim();
   return trimmed.length > 1 ? trimmed.replace(/\/+$/u, "") : trimmed;

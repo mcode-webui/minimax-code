@@ -253,7 +253,7 @@
     "features/sessions/ui/LeftRail.tsx": "8e4c7409afe527f9",
     "features/sessions/ui/ProjectList.tsx": "634a9b14600d54ce",
     "features/sessions/ui/RailRow.tsx": "f08f294e403b0bae",
-    "features/sessions/ui/SessionRail.tsx": "cad00cf0045d4bf4",
+    "features/sessions/ui/SessionRail.tsx": "74919d289b5cc2af",
     "features/sessions/ui/SessionRailRegion.tsx": "6a93ac88dd22f10d",
     "features/sessions/ui/project-expansion.tsx": "90b6ed0931f72a45",
     "features/sessions/ui/rail-context-menu.tsx": "54fb305466b77042",

@@ -19,6 +19,10 @@ import type {
   WebuiSidebarSectionDeleteResult,
   WebuiSidebarItemMoveRequest,
   WebuiSidebarItemMoveResult,
+  WebuiSidebarBlockOrderRequest,
+  WebuiSidebarBlockOrderResult,
+  WebuiSidebarSessionOrderRequest,
+  WebuiSidebarSessionOrderResult,
   WebuiProjectRenameRequest,
   WebuiProjectRenameResult,
   WebuiSidebarState,
@@ -29,7 +33,7 @@ import type {
   WebuiSessionTreePage,
 } from "../../shared/contracts/session.js";
 import { validateAbsoluteDirectory, validateSessionIdBody } from "./common.js";
-import { VERSION_OPERATION_NAME, LIST_SESSIONS_OPERATION_NAME, LIST_VISIBLE_PROJECTS_OPERATION_NAME, GET_SIDEBAR_STATE_OPERATION_NAME, PIN_SIDEBAR_ITEM_OPERATION_NAME, UPDATE_SIDEBAR_SECTION_OPERATION_NAME, CREATE_SIDEBAR_SECTION_OPERATION_NAME, DELETE_SIDEBAR_SECTION_OPERATION_NAME, MOVE_SIDEBAR_ITEM_OPERATION_NAME, RENAME_PROJECT_OPERATION_NAME, GET_SESSION_TREE_OPERATION_NAME, CREATE_SESSION_OPERATION_NAME, GET_SESSION_OPERATION_NAME, GET_ACTIVE_TURN_OPERATION_NAME, ARCHIVE_SESSION_OPERATION_NAME, DELETE_SESSION_OPERATION_NAME, UPDATE_SESSION_OPERATION_NAME, GET_SESSION_FORK_OPTIONS_OPERATION_NAME, FORK_SESSION_OPERATION_NAME } from "../../shared/operation-names.js";
+import { VERSION_OPERATION_NAME, LIST_SESSIONS_OPERATION_NAME, LIST_VISIBLE_PROJECTS_OPERATION_NAME, GET_SIDEBAR_STATE_OPERATION_NAME, PIN_SIDEBAR_ITEM_OPERATION_NAME, UPDATE_SIDEBAR_SECTION_OPERATION_NAME, CREATE_SIDEBAR_SECTION_OPERATION_NAME, DELETE_SIDEBAR_SECTION_OPERATION_NAME, MOVE_SIDEBAR_ITEM_OPERATION_NAME, SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME, SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME, RENAME_PROJECT_OPERATION_NAME, GET_SESSION_TREE_OPERATION_NAME, CREATE_SESSION_OPERATION_NAME, GET_SESSION_OPERATION_NAME, GET_ACTIVE_TURN_OPERATION_NAME, ARCHIVE_SESSION_OPERATION_NAME, DELETE_SESSION_OPERATION_NAME, UPDATE_SESSION_OPERATION_NAME, GET_SESSION_FORK_OPTIONS_OPERATION_NAME, FORK_SESSION_OPERATION_NAME } from "../../shared/operation-names.js";
 type VersionRequestBody = undefined;
 
 function validateVersionRequestBody(
@@ -341,6 +345,52 @@ export const renameProjectOperation: WebuiOperation<
         ...(projectId !== undefined ? { project_id: projectId as number } : {}),
       },
     };
+  },
+};
+
+export const setSidebarBlockOrderOperation: WebuiOperation<
+  WebuiSidebarBlockOrderRequest,
+  WebuiSidebarBlockOrderResult
+> = {
+  name: SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME,
+  validate: (body) => {
+    const record = requireRecord("setSidebarBlockOrder", body);
+    if (!record.ok) return record;
+    if (!Array.isArray(record.body.order)) {
+      return invalidBody("setSidebarBlockOrder order must be an array");
+    }
+    const order: string[] = [];
+    for (const entry of record.body.order) {
+      const id = typeof entry === "string" ? entry.trim() : "";
+      if (!id) return invalidBody("setSidebarBlockOrder order entries must be non-empty strings");
+      order.push(id);
+    }
+    return { ok: true, body: { order } };
+  },
+};
+
+export const setSidebarSessionOrderOperation: WebuiOperation<
+  WebuiSidebarSessionOrderRequest,
+  WebuiSidebarSessionOrderResult
+> = {
+  name: SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME,
+  validate: (body) => {
+    const record = requireRecord("setSidebarSessionOrder", body);
+    if (!record.ok) return record;
+    const section = typeof record.body.section === "string" ? record.body.section.trim() : "";
+    if (!section) return invalidBody("setSidebarSessionOrder requires a non-empty section");
+    if (!Array.isArray(record.body.session_ids)) {
+      return invalidBody("setSidebarSessionOrder session_ids must be an array");
+    }
+    const sessionIds: string[] = [];
+    for (const entry of record.body.session_ids) {
+      const id = typeof entry === "string" ? entry.trim() : "";
+      if (!id) {
+        return invalidBody("setSidebarSessionOrder session_ids entries must be non-empty strings");
+      }
+      sessionIds.push(id);
+    }
+    return { ok: true, body: { section, session_ids: sessionIds } };
   },
 };
 

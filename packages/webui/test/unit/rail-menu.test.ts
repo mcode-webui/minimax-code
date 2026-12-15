@@ -88,6 +88,8 @@ describe("the rail menu is declared once", () => {
       "rename",
       "archive",
       "move-to-section",
+      "move-session-up",
+      "move-session-down",
       "fork-divider",
       "fork-current",
       "fork-worktree",

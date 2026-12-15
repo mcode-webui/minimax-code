@@ -102,6 +102,13 @@ describe("runtime sidebar state over the real host", () => {
     const sessionId = created.session?.sessionId;
     expect(typeof sessionId).toBe("string");
     if (typeof sessionId !== "string") throw new Error("session was not created");
+    const createdSecond = (await call("createSession", {
+      name: "main",
+      workspaceDir,
+    })) as { session?: { sessionId?: string } };
+    const sessionId2 = createdSecond.session?.sessionId;
+    expect(typeof sessionId2).toBe("string");
+    if (typeof sessionId2 !== "string") throw new Error("second session was not created");
 
     const pinned = await call("pinSidebarItem", {
       item_type: "session",
@@ -145,6 +152,38 @@ describe("runtime sidebar state over the real host", () => {
       sections: { assignments: Record<string, string> };
     };
     expect(afterMove.sections.assignments[sessionId]).toBe(sectionId);
+    await call("moveSidebarItem", {
+      item_type: "session",
+      id: sessionId2,
+      section: sectionId,
+    });
+    const orderedSessions = (await call("setSidebarSessionOrder", {
+      section: sectionId,
+      session_ids: [sessionId2, sessionId],
+    })) as { section_id: string; session_ids: readonly string[] };
+    expect(orderedSessions).toEqual({
+      section_id: sectionId,
+      session_ids: [sessionId2, sessionId],
+    });
+    const orderedBlocks = (await call("setSidebarBlockOrder", {
+      order: ["pinned", targetedId, sectionId],
+    })) as { order: readonly string[] };
+    expect(orderedBlocks.order).toEqual(["pinned", targetedId, sectionId]);
+    const afterOrdering = (await call("getSidebarState", undefined)) as {
+      sections: {
+        blockOrder: readonly string[];
+        sessionOrder: Record<string, readonly string[]>;
+      };
+    };
+    expect(afterOrdering.sections.blockOrder).toEqual([
+      "pinned",
+      targetedId,
+      sectionId,
+    ]);
+    expect(afterOrdering.sections.sessionOrder[sectionId]).toEqual([
+      sessionId2,
+      sessionId,
+    ]);
 
     await call("moveSidebarItem", {
       item_type: "project",

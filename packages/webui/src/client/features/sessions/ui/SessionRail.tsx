@@ -45,8 +45,18 @@ import {
   filterWebuiProjectsByQuery,
   groupWebuiSessionsByWorkspace,
   buildWebuiRailSections,
+  orderWebuiRailBlockIds,
+  planWebuiRailBlockReorder,
+  planWebuiRailBlockStep,
+  webuiBlockMoveAvailability,
+  planWebuiRailItemDrop,
+  planWebuiRailSessionStep,
+  webuiSessionStepAvailability,
   resolveDefaultExpandedProjectKey,
   type WebuiProjectGroup,
+  type WebuiRailDragItem,
+  type WebuiRailDropTarget,
+  type WebuiRailOrderPlan,
   type WebuiRailSectionGroup,
 } from "../projection/rail-groups.js";
 import type { WebuiSidebarSectionsState } from "../../../../shared/contracts/session.js";
@@ -93,6 +103,14 @@ interface RailMenuHandlers {
   readonly onCreateSection?: () => void;
   readonly onRenameSection?: (section: WebuiRailSectionGroup) => void;
   readonly onDeleteSection?: (section: WebuiRailSectionGroup) => void;
+  readonly canMoveBlockUp?: boolean;
+  readonly canMoveBlockDown?: boolean;
+  readonly onMoveBlockUp?: () => void;
+  readonly onMoveBlockDown?: () => void;
+  readonly canMoveSessionUp?: boolean;
+  readonly canMoveSessionDown?: boolean;
+  readonly onMoveSessionUp?: () => void;
+  readonly onMoveSessionDown?: () => void;
   readonly onArchiveProject?: (project: WebuiProjectGroup) => void;
 }
 
@@ -123,6 +141,8 @@ function WebuiProjectListView({
   onMoveSessionToNewSection,
   onMoveProjectToSection,
   onMoveProjectToNewSection,
+  onApplyRailDropPlan,
+  onSetRailBlockOrder,
   onArchiveProject,
   onRenameSession,
   onToggleSessionPin,
@@ -165,6 +185,8 @@ function WebuiProjectListView({
     sectionId: string | null,
   ) => void;
   readonly onMoveProjectToNewSection?: (project: WebuiProjectGroup) => void;
+  readonly onApplyRailDropPlan?: (plan: WebuiRailOrderPlan) => void;
+  readonly onSetRailBlockOrder?: (order: readonly string[]) => void;
   readonly onArchiveProject?: (project: WebuiProjectGroup) => void;
   readonly onRenameSession?: (session: WebuiClientSession) => void;
   readonly onToggleSessionPin?: (session: WebuiClientSession) => void;
@@ -444,6 +466,26 @@ function WebuiProjectListView({
       enabled: (h) => Boolean(h.currentSectionId && h.onMoveOutOfSection),
       select: (h) => () => h.onMoveOutOfSection?.(),
     },
+    "move-session-up": {
+      icon: () => <span aria-hidden="true">↑</span>,
+      enabled: (h) => Boolean(h.canMoveSessionUp && h.onMoveSessionUp),
+      select: (h) => () => h.onMoveSessionUp?.(),
+    },
+    "move-session-down": {
+      icon: () => <span aria-hidden="true">↓</span>,
+      enabled: (h) => Boolean(h.canMoveSessionDown && h.onMoveSessionDown),
+      select: (h) => () => h.onMoveSessionDown?.(),
+    },
+    "move-block-up": {
+      icon: () => <span aria-hidden="true">↑</span>,
+      enabled: (h) => Boolean(h.canMoveBlockUp && h.onMoveBlockUp),
+      select: (h) => () => h.onMoveBlockUp?.(),
+    },
+    "move-block-down": {
+      icon: () => <span aria-hidden="true">↓</span>,
+      enabled: (h) => Boolean(h.canMoveBlockDown && h.onMoveBlockDown),
+      select: (h) => () => h.onMoveBlockDown?.(),
+    },
   };
 
   const buildRailMenu = (
@@ -523,6 +565,7 @@ function WebuiProjectListView({
     onCreateSection, onRenameSection, onDeleteSection,
     onMoveSessionToSection, onMoveSessionToNewSection,
     onMoveProjectToSection, onMoveProjectToNewSection,
+    onApplyRailDropPlan, onSetRailBlockOrder,
   });
   railMenuContext.current = {
     menuAttachment, buildRailMenu, pinnedSessions, pinnedProjects,
@@ -532,6 +575,31 @@ function WebuiProjectListView({
     onCreateSection, onRenameSection, onDeleteSection,
     onMoveSessionToSection, onMoveSessionToNewSection,
     onMoveProjectToSection, onMoveProjectToNewSection,
+    onApplyRailDropPlan, onSetRailBlockOrder,
+  };
+  const railSectionIds = () => railSections.map((section) => section.sectionId);
+  const moveRailBlockStep = (blockId: string, direction: -1 | 1) => {
+    const next = planWebuiRailBlockStep({
+      sectionIds: railSectionIds(),
+      ...(sidebarSections?.blockOrder ? { blockOrder: sidebarSections.blockOrder } : {}),
+      id: blockId,
+      direction,
+    });
+    if (next) onSetRailBlockOrder?.(next);
+  };
+  const dropRailBlock = (activeId: string, targetId: string, after: boolean) => {
+    const next = planWebuiRailBlockReorder({
+      sectionIds: railSectionIds(),
+      ...(sidebarSections?.blockOrder ? { blockOrder: sidebarSections.blockOrder } : {}),
+      activeId,
+      targetId,
+      after,
+    });
+    if (next) onSetRailBlockOrder?.(next);
+  };
+  const dropRailItem = (item: WebuiRailDragItem, target: WebuiRailDropTarget) => {
+    const plan = planWebuiRailItemDrop({ sections: railSections, item, target });
+    if (plan) onApplyRailDropPlan?.(plan);
   };
   const sectionIdForProject = (
     project: WebuiProjectGroup,
@@ -551,6 +619,10 @@ function WebuiProjectListView({
     isChild = false,
   ) => {
     const context = railMenuContext.current;
+    const currentSectionId = sidebarSections?.assignments[session.sessionId];
+    const sessionStep = currentSectionId
+      ? webuiSessionStepAvailability(railSections, session.sessionId)
+      : { canMoveUp: false, canMoveDown: false };
     context.menuAttachment.open(
       event,
       context.buildRailMenu(isChild ? "child-session" : "session", {
@@ -558,8 +630,44 @@ function WebuiProjectListView({
         pinned: Boolean(context.pinnedSessions?.[session.sessionId]),
         archived: Boolean(session.archived),
         hasWorkspaceDir: Boolean(session.workspaceDir),
-        ...(sidebarSections?.assignments[session.sessionId]
-          ? { currentSectionId: sidebarSections.assignments[session.sessionId] }
+        ...(currentSectionId
+          ? {
+              currentSectionId,
+              canMoveSessionUp: sessionStep.canMoveUp,
+              canMoveSessionDown: sessionStep.canMoveDown,
+              ...(context.onApplyRailDropPlan
+                ? {
+                    onMoveSessionUp: () => {
+                      const plan = planWebuiRailSessionStep({
+                        sections: railSections,
+                        sessionId: session.sessionId,
+                        direction: -1,
+                      });
+                      if (plan) {
+                        context.onApplyRailDropPlan?.({
+                          action: "order-session",
+                          sectionId: plan.sectionId,
+                          sessionIds: plan.sessionIds,
+                        });
+                      }
+                    },
+                    onMoveSessionDown: () => {
+                      const plan = planWebuiRailSessionStep({
+                        sections: railSections,
+                        sessionId: session.sessionId,
+                        direction: 1,
+                      });
+                      if (plan) {
+                        context.onApplyRailDropPlan?.({
+                          action: "order-session",
+                          sectionId: plan.sectionId,
+                          sessionIds: plan.sessionIds,
+                        });
+                      }
+                    },
+                  }
+                : {}),
+            }
           : {}),
         ...(sidebarSections && context.onMoveSessionToSection
           ? { onMoveToSection: (sectionId: string) => context.onMoveSessionToSection?.(session, sectionId) }
@@ -579,7 +687,7 @@ function WebuiProjectListView({
         onDeleteSession: context.onDeleteSession,
       }),
     );
-  }, [sidebarSections]);
+  }, [sidebarSections, railSections]);
   const openProjectMenu = useCallback((
     event: MouseEvent<HTMLElement>,
     project: WebuiProjectGroup,
@@ -616,6 +724,11 @@ function WebuiProjectListView({
     section: WebuiRailSectionGroup,
   ) => {
     const context = railMenuContext.current;
+    const avail = webuiBlockMoveAvailability({
+      sectionIds: railSections.map((entry) => entry.sectionId),
+      ...(sidebarSections?.blockOrder ? { blockOrder: sidebarSections.blockOrder } : {}),
+      id: section.sectionId,
+    });
     context.menuAttachment.open(
       event,
       context.buildRailMenu("section", {
@@ -626,9 +739,41 @@ function WebuiProjectListView({
         onCreateSection: context.onCreateSection,
         onRenameSection: context.onRenameSection,
         onDeleteSection: context.onDeleteSection,
+        canMoveBlockUp: avail.canMoveUp,
+        canMoveBlockDown: avail.canMoveDown,
+        ...(context.onSetRailBlockOrder
+          ? {
+              onMoveBlockUp: () => moveRailBlockStep(section.sectionId, -1),
+              onMoveBlockDown: () => moveRailBlockStep(section.sectionId, 1),
+            }
+          : {}),
       }),
     );
-  }, []);
+  }, [railSections, sidebarSections, onSetRailBlockOrder]);
+  const openPinnedMenu = useCallback((event: MouseEvent<HTMLElement>) => {
+    const context = railMenuContext.current;
+    const avail = webuiBlockMoveAvailability({
+      sectionIds: railSections.map((entry) => entry.sectionId),
+      ...(sidebarSections?.blockOrder ? { blockOrder: sidebarSections.blockOrder } : {}),
+      id: "pinned",
+    });
+    context.menuAttachment.open(
+      event,
+      context.buildRailMenu("block", {
+        pinned: true,
+        archived: false,
+        hasWorkspaceDir: true,
+        canMoveBlockUp: avail.canMoveUp,
+        canMoveBlockDown: avail.canMoveDown,
+        ...(context.onSetRailBlockOrder
+          ? {
+              onMoveBlockUp: () => moveRailBlockStep("pinned", -1),
+              onMoveBlockDown: () => moveRailBlockStep("pinned", 1),
+            }
+          : {}),
+      }),
+    );
+  }, [railSections, sidebarSections, onSetRailBlockOrder]);
 
   useEffect(() => {
     const key = resolveDefaultExpandedProjectKey(
@@ -736,6 +881,11 @@ function WebuiProjectListView({
         onToggleProjectSection={() => setProjectSectionExpanded((expanded) => !expanded)}
         onToggleSectionCollapsed={onToggleSectionCollapsed}
         onOpenSectionMenu={openSectionMenu}
+        onOpenPinnedMenu={openPinnedMenu}
+        sidebarBlockOrder={sidebarSections?.blockOrder}
+        {...(sidebarSections
+          ? { onDropRailItem: dropRailItem, onDropBlock: dropRailBlock }
+          : {})}
         onShowMoreProjects={() => {
           setVisibleProjectCount((current) => current + PROJECT_GROUP_BATCH_SIZE);
           if (page.hasMore) onLoadMore?.();

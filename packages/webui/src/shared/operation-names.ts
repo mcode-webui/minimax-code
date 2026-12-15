@@ -18,6 +18,8 @@ export const UPDATE_SIDEBAR_SECTION_OPERATION_NAME = "updateSidebarSection" as c
 export const CREATE_SIDEBAR_SECTION_OPERATION_NAME = "createSidebarSection" as const;
 export const DELETE_SIDEBAR_SECTION_OPERATION_NAME = "deleteSidebarSection" as const;
 export const MOVE_SIDEBAR_ITEM_OPERATION_NAME = "moveSidebarItem" as const;
+export const SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME = "setSidebarBlockOrder" as const;
+export const SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME = "setSidebarSessionOrder" as const;
 export const RENAME_PROJECT_OPERATION_NAME = "renameProject" as const;
 export const GET_SESSION_TREE_OPERATION_NAME = "getSessionTree" as const;
 export const CREATE_SESSION_OPERATION_NAME = "createSession" as const;
@@ -341,6 +343,10 @@ import type {
   WebuiSidebarSectionDeleteResult,
   WebuiSidebarItemMoveRequest,
   WebuiSidebarItemMoveResult,
+  WebuiSidebarBlockOrderRequest,
+  WebuiSidebarBlockOrderResult,
+  WebuiSidebarSessionOrderRequest,
+  WebuiSidebarSessionOrderResult,
   WebuiProjectRenameRequest,
   WebuiProjectRenameResult,
 } from "./contracts/session.js";
@@ -568,6 +574,14 @@ export interface OperationSpec {
   moveSidebarItem: {
     request: WebuiSidebarItemMoveRequest;
     response: WebuiSidebarItemMoveResult;
+  };
+  setSidebarBlockOrder: {
+    request: WebuiSidebarBlockOrderRequest;
+    response: WebuiSidebarBlockOrderResult;
+  };
+  setSidebarSessionOrder: {
+    request: WebuiSidebarSessionOrderRequest;
+    response: WebuiSidebarSessionOrderResult;
   };
   renameProject: {
     request: WebuiProjectRenameRequest;

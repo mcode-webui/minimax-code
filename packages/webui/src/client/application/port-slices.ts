@@ -107,6 +107,8 @@ const SESSIONS_KEYS = [
   "createSidebarSection",
   "deleteSidebarSection",
   "moveSidebarItem",
+  "setSidebarBlockOrder",
+  "setSidebarSessionOrder",
   "renameProject",
   "listArchivedSessions",
   "loadSessions",

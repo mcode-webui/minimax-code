@@ -1,4 +1,10 @@
-import { useMemo, type MouseEvent, type ReactElement } from "react";
+import {
+  useMemo,
+  useState,
+  type DragEvent,
+  type MouseEvent,
+  type ReactElement,
+} from "react";
 
 import {
   WebuiIconContextArchive,
@@ -17,10 +23,14 @@ import { sessionHash } from "../../../projection/common/router.js";
 import type { WebuiSessionActivityMap } from "../projection/session-activity.js";
 import type {
   WebuiProjectGroup,
+  WebuiRailDragItem,
+  WebuiRailDropTarget,
   WebuiRailSectionGroup,
 } from "../projection/rail-groups.js";
 import {
   PROJECT_SESSION_BATCH_SIZE,
+  WEBUI_RAIL_PINNED_BLOCK_ID,
+  orderWebuiRailBlockIds,
   sortWebuiProjectSessionIds,
   sessionLabel,
 } from "../projection/rail-groups.js";
@@ -56,6 +66,10 @@ export function ProjectList({
   onToggleProjectSection,
   onToggleSectionCollapsed,
   onOpenSectionMenu,
+  onOpenPinnedMenu,
+  sidebarBlockOrder,
+  onDropRailItem,
+  onDropBlock,
   onShowMoreProjects,
   page,
   sessionsById,
@@ -100,6 +114,17 @@ export function ProjectList({
   readonly onOpenSectionMenu?: (
     event: MouseEvent<HTMLElement>,
     section: WebuiRailSectionGroup,
+  ) => void;
+  readonly onOpenPinnedMenu?: (event: MouseEvent<HTMLElement>) => void;
+  readonly sidebarBlockOrder?: readonly string[];
+  readonly onDropRailItem?: (
+    item: WebuiRailDragItem,
+    target: WebuiRailDropTarget,
+  ) => void;
+  readonly onDropBlock?: (
+    activeId: string,
+    targetId: string,
+    after: boolean,
   ) => void;
   readonly onShowMoreProjects: () => void;
   readonly page: WebuiClientSessionPage;
@@ -157,6 +182,118 @@ export function ProjectList({
     }
     return result;
   }, [page.sessions, pinnedProjectGroups, pinnedSessionState, projects, sections, visibleProjectSessionCounts]);
+  const [dragState, setDragState] = useState<
+    | { readonly kind: "block"; readonly id: string }
+    | { readonly kind: "item"; readonly item: WebuiRailDragItem }
+    | undefined
+  >(undefined);
+  const endDrag = () => setDragState(undefined);
+  const startBlockDrag = (event: DragEvent<HTMLElement>, id: string) => {
+    if (!onDropBlock) return;
+    event.stopPropagation();
+    event.dataTransfer.effectAllowed = "move";
+    try {
+      event.dataTransfer.setData("text/plain", `block:${id}`);
+    } catch {
+      // Older browsers may reject setData; the React drag state still drives the drop.
+    }
+    setDragState({ kind: "block", id });
+  };
+  const startItemDrag = (
+    event: DragEvent<HTMLElement>,
+    item: WebuiRailDragItem,
+  ) => {
+    if (!onDropRailItem) return;
+    event.stopPropagation();
+    event.dataTransfer.effectAllowed = "move";
+    try {
+      event.dataTransfer.setData(
+        "text/plain",
+        `${item.kind}:${item.id}`,
+      );
+    } catch {
+      // See startBlockDrag.
+    }
+    setDragState({ kind: "item", item });
+  };
+  const blockDragProps = (id: string) => ({
+    onDragOver: (event: DragEvent<HTMLElement>) => {
+      if (dragState?.kind !== "block") return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+    },
+    onDrop: (event: DragEvent<HTMLElement>) => {
+      if (dragState?.kind !== "block") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (dragState.id !== id) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const after = event.clientY > rect.top + rect.height / 2;
+        onDropBlock?.(dragState.id, id, after);
+      }
+      setDragState(undefined);
+    },
+  });
+  const itemDropProps = (
+    target:
+      | { readonly kind: "pinned" }
+      | { readonly kind: "unsectioned" }
+      | { readonly kind: "section"; readonly sectionId: string },
+  ) => ({
+    onDragOver: (event: DragEvent<HTMLElement>) => {
+      if (dragState?.kind !== "item") return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+    },
+    onDrop: (event: DragEvent<HTMLElement>) => {
+      if (dragState?.kind !== "item") return;
+      event.preventDefault();
+      event.stopPropagation();
+      const item = dragState.item;
+      if (target.kind === "section") {
+        const rows = Array.from(
+          event.currentTarget.querySelectorAll<HTMLElement>(
+            `[data-webui-section-session-row="${CSS.escape(target.sectionId)}"]`,
+          ),
+        );
+        let index = rows.length;
+        for (const [rowIndex, row] of rows.entries()) {
+          const rect = row.getBoundingClientRect();
+          if (event.clientY < rect.top + rect.height / 2) {
+            index = rowIndex;
+            break;
+          }
+        }
+        onDropRailItem?.(item, {
+          kind: "section",
+          sectionId: target.sectionId,
+          index,
+        });
+      } else {
+        onDropRailItem?.(item, target);
+      }
+      setDragState(undefined);
+    },
+  });
+  const blockContainerDropProps = (
+    blockId: string,
+    itemTarget:
+      | { readonly kind: "pinned" }
+      | { readonly kind: "section"; readonly sectionId: string },
+  ) => {
+    const block = blockDragProps(blockId);
+    const item = itemDropProps(itemTarget);
+    return {
+      onDragOver: (event: DragEvent<HTMLElement>) => {
+        if (dragState?.kind === "item") item.onDragOver(event);
+        else block.onDragOver(event);
+      },
+      onDrop: (event: DragEvent<HTMLElement>) => {
+        if (dragState?.kind === "item") item.onDrop(event);
+        else block.onDrop(event);
+      },
+    };
+  };
   // The two load failures are said once each, and they leave the rail's
   // layout alone: the list below is either drawn or empty, and a notice
   // that takes room from it is a state pretending to be a message.
@@ -182,12 +319,34 @@ export function ProjectList({
     );
   }
 
-  const renderProjects = (items: readonly WebuiProjectGroup[]) => (
+  const renderProjects = (
+    items: readonly WebuiProjectGroup[],
+    context?: { readonly sectionId?: string; readonly pinned?: boolean },
+  ) => (
     <WebuiStack as="ul" gap="hairline" data-webui-project-list-items="true">
       {items.map((project) => {
         const expanded = expandedProjects.has(project.key);
         const projectName = projectNames?.[project.key] ?? project.name;
         const visibleSessions = visibleSessionsByProject.get(project.key) ?? { sessionIds: [], hasMore: false };
+        const projectSectionId =
+          context?.sectionId ??
+          sections?.find((section) =>
+            section.projects.some((entry) => entry.key === project.key),
+          )?.sectionId;
+        const projectPinned = Boolean(
+          context?.pinned ??
+            pinnedProjects?.[project.key] ??
+            project.pinned,
+        );
+        const projectDragItem: WebuiRailDragItem | undefined =
+          project.workspaceDir
+            ? {
+                kind: "project",
+                id: project.workspaceDir,
+                pinned: projectPinned,
+                ...(projectSectionId ? { sectionId: projectSectionId } : {}),
+              }
+            : undefined;
         return (
           <li key={project.key}>
             <div className="webui-project-row group/project">
@@ -200,6 +359,14 @@ export function ProjectList({
                   onToggleProject(project.key);
                 }}
                 onContextMenu={(event) => onOpenProjectMenu(event, project)}
+                {...(onDropRailItem && projectDragItem
+                  ? {
+                      draggable: true,
+                      onDragStart: (event: DragEvent<HTMLElement>) =>
+                        startItemDrag(event, projectDragItem),
+                      onDragEnd: endDrag,
+                    }
+                  : {})}
                 data-webui-project-link={project.key}
                 title={project.workspaceDir}
                 className="webui-project-card"
@@ -258,6 +425,20 @@ export function ProjectList({
               onToggleSessionPin={onToggleSessionPin}
               onArchiveSession={onArchiveSession}
               onSessionContextMenu={onSessionContextMenu}
+              {...(onDropRailItem
+                ? {
+                    onSessionDragStart: (
+                      event: DragEvent<HTMLElement>,
+                      session: WebuiClientSession,
+                    ) =>
+                      startItemDrag(event, {
+                        kind: "session",
+                        id: session.sessionId,
+                        pinned: false,
+                      }),
+                    onSessionDragEnd: endDrag,
+                  }
+                : {})}
             />
           </li>
         );
@@ -265,156 +446,202 @@ export function ProjectList({
     </WebuiStack>
   );
 
-  return (
-    <>
-      {(sections ?? []).map((section) => (
-        <div
-          key={section.sectionId}
-          className="webui-project-section"
-          data-webui-runtime-section={section.sectionId}
-        >
-          <RailSectionHeader
-            label={section.name}
-            expanded={!section.collapsed}
-            onToggle={() =>
-              onToggleSectionCollapsed?.(section.sectionId, !section.collapsed)
+  const runtimeSections = sections ?? [];
+  const hasRuntimeSections = runtimeSections.length > 0;
+  const orderedBlockIds = orderWebuiRailBlockIds(
+    runtimeSections.map((section) => section.sectionId),
+    sidebarBlockOrder,
+  );
+  const sectionById = new Map(
+    runtimeSections.map((section) => [section.sectionId, section]),
+  );
+
+  const renderSectionBlock = (section: WebuiRailSectionGroup) => (
+    <div
+      key={section.sectionId}
+      className="webui-project-section"
+      data-webui-runtime-section={section.sectionId}
+      {...blockContainerDropProps(section.sectionId, {
+        kind: "section",
+        sectionId: section.sectionId,
+      })}
+    >
+      <RailSectionHeader
+        label={section.name}
+        expanded={!section.collapsed}
+        onToggle={() =>
+          onToggleSectionCollapsed?.(section.sectionId, !section.collapsed)
+        }
+        testId={section.sectionId}
+        {...(onDropBlock
+          ? {
+              draggable: true,
+              onDragStart: (event: DragEvent<HTMLElement>) =>
+                startBlockDrag(event, section.sectionId),
+              onDragEnd: endDrag,
             }
-            testId={section.sectionId}
-            {...(onOpenSectionMenu
-              ? {
-                  onMore: (event: MouseEvent<HTMLElement>) =>
-                    onOpenSectionMenu(event, section),
-                }
-              : {})}
-          />
-          <WebuiDisclosure
-            as="div"
-            open={!section.collapsed}
-            className="webui-project-section-content"
-            data-webui-section-expanded={!section.collapsed ? "true" : "false"}
-          >
-            <div
-              className="webui-project-section-content-inner"
-              data-webui-runtime-section-content={section.sectionId}
-            >
-              {section.sessions.length > 0 ? (
-                <WebuiStack
-                  as="ul"
-                  gap="hairline"
-                  data-webui-section-sessions={section.sectionId}
-                >
-                  {section.sessions.map((session) => (
-                    <li key={session.sessionId}>
-                      <div
-                        className="webui-pinned-session-row group/session"
-                        data-webui-session-active={
-                          selectedSessionId === session.sessionId
-                            ? "true"
-                            : "false"
-                        }
-                      >
-                        <a
-                          href={sessionHash(session.sessionId)}
-                          data-webui-session-link={session.sessionId}
-                          data-webui-session-active={
-                            selectedSessionId === session.sessionId
-                              ? "true"
-                              : "false"
-                          }
-                          title={session.workspaceDir ?? undefined}
-                          onContextMenu={(event) =>
-                            onSessionContextMenu(event, session)
-                          }
-                          className="webui-pinned-session-card text-text_default_primary"
-                        >
-                          <WebuiIconSession className="flex-shrink-0" />
-                          <WebuiMotionSlot kind="feedback-padding">
-                            <span className="min-w-0 flex-1 truncate">
-                              {sessionLabel(session)}
-                            </span>
-                          </WebuiMotionSlot>
-                          <SessionActivityMeta
-                            session={session}
-                            activity={activity}
-                            now={now}
-                          />
-                        </a>
-                      </div>
-                    </li>
-                  ))}
-                </WebuiStack>
-              ) : null}
-              {renderProjects(section.projects)}
-              {section.sessions.length === 0 &&
-              section.projects.length === 0 ? (
-                <p className="webui-project-empty">
-                  <span>此分区暂无会话</span>
-                </p>
-              ) : null}
-            </div>
-          </WebuiDisclosure>
-        </div>
-      ))}
-      <div className="webui-project-sections">
-        <RailSectionHeader
-          label="置顶"
-          expanded={pinnedSectionExpanded}
-          onToggle={onTogglePinnedSection}
-          testId="pinned"
-        />
-        <WebuiDisclosure
-          as="div"
-          open={pinnedSectionExpanded}
-          className="webui-project-section-content"
-          data-webui-section-expanded={pinnedSectionExpanded ? "true" : "false"}
+          : {})}
+        {...(onOpenSectionMenu
+          ? {
+              onMore: (event: MouseEvent<HTMLElement>) =>
+                onOpenSectionMenu(event, section),
+            }
+          : {})}
+      />
+      <WebuiDisclosure
+        as="div"
+        open={!section.collapsed}
+        className="webui-project-section-content"
+        data-webui-section-expanded={!section.collapsed ? "true" : "false"}
+      >
+        <div
+          className="webui-project-section-content-inner"
+          data-webui-runtime-section-content={section.sectionId}
+          {...itemDropProps({ kind: "section", sectionId: section.sectionId })}
         >
-          <div
-            className="webui-project-section-content-inner"
-            data-webui-pinned-section="true"
-          >
-            {pinnedSessions.length > 0 ? (
-              <WebuiStack
-                as="ul"
-                gap="hairline"
-                data-webui-pinned-sessions="true"
-              >
-                {pinnedSessions.map((session) => (
-                  <li key={session.sessionId}>
-                    <WebuiMotionSlot kind="feedback">
-                      <div
-                      className="webui-pinned-session-row group/session"
+          {section.sessions.length > 0 ? (
+            <WebuiStack
+              as="ul"
+              gap="hairline"
+              data-webui-section-sessions={section.sectionId}
+            >
+              {section.sessions.map((session) => (
+                <li
+                  key={session.sessionId}
+                  data-webui-section-session-row={section.sectionId}
+                >
+                  <div
+                    className="webui-pinned-session-row group/session"
+                    data-webui-session-active={
+                      selectedSessionId === session.sessionId
+                        ? "true"
+                        : "false"
+                    }
+                    {...(onDropRailItem
+                      ? {
+                          draggable: true,
+                          onDragStart: (event: DragEvent<HTMLElement>) =>
+                            startItemDrag(event, {
+                              kind: "session",
+                              id: session.sessionId,
+                              sectionId: section.sectionId,
+                              pinned: false,
+                            }),
+                          onDragEnd: endDrag,
+                        }
+                      : {})}
+                  >
+                    <a
+                      href={sessionHash(session.sessionId)}
+                      data-webui-session-link={session.sessionId}
                       data-webui-session-active={
                         selectedSessionId === session.sessionId
                           ? "true"
                           : "false"
                       }
+                      title={session.workspaceDir ?? undefined}
+                      onContextMenu={(event) =>
+                        onSessionContextMenu(event, session)
+                      }
+                      className="webui-pinned-session-card text-text_default_primary"
                     >
-                      <a
-                        href={sessionHash(session.sessionId)}
-                        data-webui-session-link={session.sessionId}
-                        data-webui-session-active={
-                          selectedSessionId === session.sessionId
-                            ? "true"
-                            : "false"
+                      <WebuiIconSession className="flex-shrink-0" />
+                      <WebuiMotionSlot kind="feedback-padding">
+                        <span className="min-w-0 flex-1 truncate">
+                          {sessionLabel(session)}
+                        </span>
+                      </WebuiMotionSlot>
+                      <SessionActivityMeta
+                        session={session}
+                        activity={activity}
+                        now={now}
+                      />
+                    </a>
+                  </div>
+                </li>
+              ))}
+            </WebuiStack>
+          ) : null}
+          {renderProjects(section.projects, { sectionId: section.sectionId })}
+          {section.sessions.length === 0 && section.projects.length === 0 ? (
+            <p className="webui-project-empty">
+              <span>此分区暂无会话</span>
+            </p>
+          ) : null}
+        </div>
+      </WebuiDisclosure>
+    </div>
+  );
+
+  const renderPinnedDisclosure = () => (
+    <WebuiDisclosure
+      as="div"
+      open={pinnedSectionExpanded}
+      className="webui-project-section-content"
+      data-webui-section-expanded={pinnedSectionExpanded ? "true" : "false"}
+    >
+      <div
+        className="webui-project-section-content-inner"
+        data-webui-pinned-section="true"
+        {...itemDropProps({ kind: "pinned" })}
+      >
+        {pinnedSessions.length > 0 ? (
+          <WebuiStack
+            as="ul"
+            gap="hairline"
+            data-webui-pinned-sessions="true"
+          >
+            {pinnedSessions.map((session) => (
+              <li key={session.sessionId}>
+                <WebuiMotionSlot kind="feedback">
+                  <div
+                    className="webui-pinned-session-row group/session"
+                    data-webui-session-active={
+                      selectedSessionId === session.sessionId
+                        ? "true"
+                        : "false"
+                    }
+                    {...(onDropRailItem
+                      ? {
+                          draggable: true,
+                          onDragStart: (event: DragEvent<HTMLElement>) =>
+                            startItemDrag(event, {
+                              kind: "session",
+                              id: session.sessionId,
+                              pinned: true,
+                            }),
+                          onDragEnd: endDrag,
                         }
-                        title={session.workspaceDir ?? undefined}
-                        onContextMenu={(event) =>
-                          onSessionContextMenu(event, session)
-                        }
-                        className="webui-pinned-session-card text-text_default_primary"
-                      >
-                        <WebuiIconSession className="flex-shrink-0" />
-                        <WebuiMotionSlot kind="feedback-padding">
-                          <span className="min-w-0 flex-1 truncate">{sessionLabel(session)}</span>
-                        </WebuiMotionSlot>
-                        <SessionActivityMeta
-                          session={session}
-                          activity={activity}
-                          now={now}
-                        />
-                      </a>
-                      <WebuiMotionSlot kind="feedback-opacity">
-                        <div className="webui-session-row-actions">
+                      : {})}
+                  >
+                    <a
+                      href={sessionHash(session.sessionId)}
+                      data-webui-session-link={session.sessionId}
+                      data-webui-session-active={
+                        selectedSessionId === session.sessionId
+                          ? "true"
+                          : "false"
+                      }
+                      title={session.workspaceDir ?? undefined}
+                      onContextMenu={(event) =>
+                        onSessionContextMenu(event, session)
+                      }
+                      className="webui-pinned-session-card text-text_default_primary"
+                    >
+                      <WebuiIconSession className="flex-shrink-0" />
+                      <WebuiMotionSlot kind="feedback-padding">
+                        <span className="min-w-0 flex-1 truncate">
+                          {sessionLabel(session)}
+                        </span>
+                      </WebuiMotionSlot>
+                      <SessionActivityMeta
+                        session={session}
+                        activity={activity}
+                        now={now}
+                      />
+                    </a>
+                    <WebuiMotionSlot kind="feedback-opacity">
+                      <div className="webui-session-row-actions">
                         {onToggleSessionPin ? (
                           <WebuiIconButton
                             tone="bare"
@@ -457,67 +684,120 @@ export function ProjectList({
                         >
                           <WebuiIconMore />
                         </WebuiIconButton>
-                        </div>
-                      </WebuiMotionSlot>
-                    </div>
+                      </div>
                     </WebuiMotionSlot>
-                  </li>
-                ))}
-              </WebuiStack>
-            ) : null}
-            {renderProjects(pinnedProjectGroups)}
-          </div>
-        </WebuiDisclosure>
-
-        <RailSectionHeader
-          label="项目"
-          expanded={projectSectionExpanded}
-          onToggle={onToggleProjectSection}
-          testId="projects"
-        />
-        <WebuiDisclosure
-          as="div"
-          open={projectSectionExpanded}
-          className="webui-project-section-content"
-          data-webui-section-expanded={
-            projectSectionExpanded ? "true" : "false"
-          }
-        >
-          <div
-            className="webui-project-section-content-inner"
-            data-webui-projects-section="true"
-          >
-            {!error && projects.length === 0 ? (
-              <p className="webui-project-empty">
-                <WebuiIconFolder aria-hidden="true" />
-                <span>
-                  {pinnedProjectGroups.length > 0
-                    ? "项目已全部置顶"
-                    : "暂无项目"}
-                </span>
-              </p>
-            ) : (
-              <>
-                {renderProjects(projects.slice(0, visibleProjectCount))}
-                {hasMoreProjects ? (
-                  <div className="px-1 pt-px">
-                    <WebuiButton
-                      variant="selectable-row"
-                      size="compact"
-                      className="webui-project-session-more text-text_default_secondary"
-                      onClick={onShowMoreProjects}
-                      disabled={projectLoading}
-                      aria-label="显示更多项目"
-                    >
-                      {projectLoading ? "加载中…" : "更多"}
-                    </WebuiButton>
                   </div>
-                ) : null}
-              </>
-            )}
-          </div>
-        </WebuiDisclosure>
+                </WebuiMotionSlot>
+              </li>
+            ))}
+          </WebuiStack>
+        ) : null}
+        {renderProjects(pinnedProjectGroups, { pinned: true })}
       </div>
+    </WebuiDisclosure>
+  );
+
+  const renderProjectsDisclosure = () => (
+    <>
+      <RailSectionHeader
+        label="项目"
+        expanded={projectSectionExpanded}
+        onToggle={onToggleProjectSection}
+        testId="projects"
+      />
+      <WebuiDisclosure
+        as="div"
+        open={projectSectionExpanded}
+        className="webui-project-section-content"
+        data-webui-section-expanded={projectSectionExpanded ? "true" : "false"}
+      >
+        <div
+          className="webui-project-section-content-inner"
+          data-webui-projects-section="true"
+          {...itemDropProps({ kind: "unsectioned" })}
+        >
+          {!error && projects.length === 0 ? (
+            <p className="webui-project-empty">
+              <WebuiIconFolder aria-hidden="true" />
+              <span>
+                {pinnedProjectGroups.length > 0
+                  ? "项目已全部置顶"
+                  : "暂无项目"}
+              </span>
+            </p>
+          ) : (
+            <>
+              {renderProjects(projects.slice(0, visibleProjectCount))}
+              {hasMoreProjects ? (
+                <div className="px-1 pt-px">
+                  <WebuiButton
+                    variant="selectable-row"
+                    size="compact"
+                    className="webui-project-session-more text-text_default_secondary"
+                    onClick={onShowMoreProjects}
+                    disabled={projectLoading}
+                    aria-label="显示更多项目"
+                  >
+                    {projectLoading ? "加载中…" : "更多"}
+                  </WebuiButton>
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      </WebuiDisclosure>
+    </>
+  );
+
+  const renderPinnedBlock = () => (
+    <div
+      key="pinned"
+      className="webui-project-sections"
+      data-webui-rail-block={
+        hasRuntimeSections ? WEBUI_RAIL_PINNED_BLOCK_ID : undefined
+      }
+      {...(hasRuntimeSections
+        ? blockContainerDropProps(WEBUI_RAIL_PINNED_BLOCK_ID, {
+            kind: "pinned",
+          })
+        : {})}
+    >
+      <RailSectionHeader
+        label="置顶"
+        expanded={pinnedSectionExpanded}
+        onToggle={onTogglePinnedSection}
+        testId="pinned"
+        {...(hasRuntimeSections && onDropBlock
+          ? {
+              draggable: true,
+              onDragStart: (event: DragEvent<HTMLElement>) =>
+                startBlockDrag(event, WEBUI_RAIL_PINNED_BLOCK_ID),
+              onDragEnd: endDrag,
+            }
+          : {})}
+        {...(hasRuntimeSections && onOpenPinnedMenu
+          ? { onMore: onOpenPinnedMenu }
+          : {})}
+      />
+      {renderPinnedDisclosure()}
+      {!hasRuntimeSections ? renderProjectsDisclosure() : null}
+    </div>
+  );
+
+  return (
+    <>
+      {hasRuntimeSections
+        ? orderedBlockIds.map((blockId) => {
+            if (blockId === WEBUI_RAIL_PINNED_BLOCK_ID) return renderPinnedBlock();
+            const section = sectionById.get(blockId);
+            return section ? renderSectionBlock(section) : null;
+          })
+        : renderPinnedBlock()}
+      {hasRuntimeSections ? (
+        <div key="projects" className="webui-project-sections">
+          {renderProjectsDisclosure()}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -528,12 +808,18 @@ function RailSectionHeader({
   onToggle,
   testId,
   onMore,
+  draggable,
+  onDragStart,
+  onDragEnd,
 }: {
   readonly label: string;
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly testId: string;
   readonly onMore?: (event: MouseEvent<HTMLElement>) => void;
+  readonly draggable?: boolean;
+  readonly onDragStart?: (event: DragEvent<HTMLElement>) => void;
+  readonly onDragEnd?: () => void;
 }): ReactElement {
   const header = (
     <WebuiButton
@@ -551,23 +837,30 @@ function RailSectionHeader({
       </WebuiMotionSlot>
     </WebuiButton>
   );
-  if (!onMore) return header;
+  if (!onMore && !draggable) return header;
   return (
-    <div className="flex items-center">
+    <div
+      className={onMore ? "webui-project-section-header" : undefined}
+      {...(draggable
+        ? { draggable: true, onDragStart, onDragEnd }
+        : {})}
+    >
       {header}
-      <WebuiIconButton
-        tone="bare"
-        size="rail"
-        label={`${label} 分区操作`}
-        title="分区操作"
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          onMore(event);
-        }}
-      >
-        <WebuiIconMore />
-      </WebuiIconButton>
+      {onMore ? (
+        <WebuiIconButton
+          tone="bare"
+          size="rail"
+          label={`${label} 分区操作`}
+          title="分区操作"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onMore(event);
+          }}
+        >
+          <WebuiIconMore />
+        </WebuiIconButton>
+      ) : null}
     </div>
   );
 }

@@ -226,6 +226,17 @@
   .webui-project-section-toggle[data-webui-rail-section-id="projects"] {
     margin-top: var(--spacing_8);
   }
+  .webui-project-section-header {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--spacing_4);
+  }
+  .webui-project-section-header .webui-project-section-toggle {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+  }
   .webui-project-sections {
     margin-top: var(--spacing_4);
     border-top: 1px solid var(--border_light);

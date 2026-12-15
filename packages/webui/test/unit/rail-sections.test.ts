@@ -2,7 +2,18 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { buildWebuiRailSections, type WebuiProjectGroup } from "../../src/client/features/sessions/projection/rail-groups.js";
+import {
+  buildWebuiRailSections,
+  orderWebuiRailBlockIds,
+  planWebuiRailBlockReorder,
+  planWebuiRailBlockStep,
+  planWebuiRailItemDrop,
+  planWebuiRailSessionStep,
+  webuiBlockMoveAvailability,
+  webuiSessionStepAvailability,
+  type WebuiProjectGroup,
+  type WebuiRailSectionGroup,
+} from "../../src/client/features/sessions/projection/rail-groups.js";
 import { WebuiProjectList } from "../../src/client/features/sessions/ui/SessionRail.js";
 import type {
   WebuiClientProject,
@@ -144,5 +155,227 @@ describe("WebuiProjectList runtime sections", () => {
     expect(html).toContain('data-webui-section-sessions="sec_a"');
     expect(html).toContain('data-webui-session-link="s2"');
     expect(html).toContain("工作");
+  });
+
+  it("renders blocks in runtime block order with pinned block controls", () => {
+    const html = renderToStaticMarkup(
+      createElement(WebuiProjectList, {
+        page: PAGE,
+        projectRecords: [],
+        loading: false,
+        now: 1_000_000,
+        sidebarSections: {
+          ...SECTION_STATE,
+          sections: [
+            { id: "sec_a", name: "工作", createdAt: 1 },
+            { id: "sec_b", name: "学习", createdAt: 2 },
+          ],
+          assignments: { s2: "sec_b" },
+          projectAssignments: {},
+          sessionOrder: { sec_b: ["s2"] },
+          blockOrder: ["sec_b", "pinned", "sec_a"],
+        },
+        onToggleSectionCollapsed: () => {},
+      }),
+    );
+    const secB = html.indexOf('data-webui-runtime-section="sec_b"');
+    const pinned = html.indexOf('data-webui-rail-block="pinned"');
+    const secA = html.indexOf('data-webui-runtime-section="sec_a"');
+    expect(secB).toBeGreaterThanOrEqual(0);
+    expect(pinned).toBeGreaterThan(secB);
+    expect(secA).toBeGreaterThan(pinned);
+    expect(html).toContain('aria-label="置顶 分区操作"');
+    expect(html).toContain('draggable="true"');
+  });
+});
+
+describe("rail ordering plans", () => {
+  const groups: readonly WebuiRailSectionGroup[] = [
+    {
+      sectionId: "sec_a",
+      name: "工作",
+      collapsed: false,
+      projects: [],
+      sessions: [session("s1"), session("s2")],
+    },
+    {
+      sectionId: "sec_b",
+      name: "学习",
+      collapsed: false,
+      projects: [],
+      sessions: [session("s3")],
+    },
+  ];
+
+  it("orders blocks, plans drag moves and accessible steps", () => {
+    expect(
+      orderWebuiRailBlockIds(["sec_a", "sec_b"], ["sec_b", "pinned", "sec_a"]),
+    ).toEqual(["sec_b", "pinned", "sec_a"]);
+    expect(
+      orderWebuiRailBlockIds(["sec_a", "sec_b"], []),
+    ).toEqual(["pinned", "sec_a", "sec_b"]);
+    expect(
+      planWebuiRailBlockReorder({
+        sectionIds: ["sec_a", "sec_b"],
+        blockOrder: ["pinned", "sec_a", "sec_b"],
+        activeId: "sec_b",
+        targetId: "pinned",
+        after: false,
+      }),
+    ).toEqual(["sec_b", "pinned", "sec_a"]);
+    expect(
+      planWebuiRailBlockReorder({
+        sectionIds: ["sec_a", "sec_b"],
+        blockOrder: ["pinned", "sec_a", "sec_b"],
+        activeId: "sec_b",
+        targetId: "sec_b",
+        after: false,
+      }),
+    ).toBeUndefined();
+    expect(
+      planWebuiRailBlockStep({
+        sectionIds: ["sec_a", "sec_b"],
+        blockOrder: ["pinned", "sec_a", "sec_b"],
+        id: "sec_b",
+        direction: -1,
+      }),
+    ).toEqual(["pinned", "sec_b", "sec_a"]);
+    expect(
+      planWebuiRailBlockStep({
+        sectionIds: ["sec_a", "sec_b"],
+        blockOrder: ["pinned", "sec_a", "sec_b"],
+        id: "pinned",
+        direction: -1,
+      }),
+    ).toBeUndefined();
+    expect(
+      webuiBlockMoveAvailability({
+        sectionIds: ["sec_a", "sec_b"],
+        blockOrder: ["pinned", "sec_a", "sec_b"],
+        id: "sec_a",
+      }),
+    ).toEqual({ canMoveUp: true, canMoveDown: true });
+  });
+
+  it("plans same-section, cross-section and pinned drops", () => {
+    expect(
+      planWebuiRailItemDrop({
+        sections: groups,
+        item: { kind: "session", id: "s1", sectionId: "sec_a", pinned: false },
+        target: { kind: "section", sectionId: "sec_a", index: 0 },
+      }),
+    ).toBeUndefined();
+    expect(
+      planWebuiRailItemDrop({
+        sections: groups,
+        item: { kind: "session", id: "s1", sectionId: "sec_a", pinned: false },
+        target: { kind: "section", sectionId: "sec_a", index: 2 },
+      }),
+    ).toEqual({
+      action: "order-session",
+      sectionId: "sec_a",
+      sessionIds: ["s2", "s1"],
+    });
+    expect(
+      planWebuiRailItemDrop({
+        sections: groups,
+        item: { kind: "session", id: "s1", sectionId: "sec_a", pinned: false },
+        target: { kind: "section", sectionId: "sec_b", index: 0 },
+      }),
+    ).toEqual({
+      action: "move",
+      itemType: "session",
+      id: "s1",
+      sectionId: "sec_b",
+      position: 0,
+      sessionOrder: ["s1", "s3"],
+    });
+    expect(
+      planWebuiRailItemDrop({
+        sections: groups,
+        item: { kind: "session", id: "s4", pinned: false },
+        target: { kind: "pinned" },
+      }),
+    ).toEqual({
+      action: "pin",
+      itemType: "session",
+      id: "s4",
+      pinned: true,
+    });
+    expect(
+      planWebuiRailItemDrop({
+        sections: groups,
+        item: { kind: "session", id: "s4", pinned: true },
+        target: { kind: "pinned" },
+      }),
+    ).toBeUndefined();
+    expect(
+      planWebuiRailItemDrop({
+        sections: groups,
+        item: { kind: "session", id: "s4", pinned: true, sectionId: "sec_a" },
+        target: { kind: "section", sectionId: "sec_b", index: 1 },
+      }),
+    ).toEqual({
+      action: "move",
+      itemType: "session",
+      id: "s4",
+      sectionId: "sec_b",
+      position: 1,
+      sessionOrder: ["s3", "s4"],
+    });
+    expect(
+      planWebuiRailItemDrop({
+        sections: groups,
+        item: { kind: "session", id: "s1", sectionId: "sec_a", pinned: false },
+        target: { kind: "unsectioned" },
+      }),
+    ).toEqual({
+      action: "move",
+      itemType: "session",
+      id: "s1",
+      sectionId: null,
+    });
+    expect(
+      planWebuiRailItemDrop({
+        sections: groups,
+        item: { kind: "session", id: "s1", pinned: true },
+        target: { kind: "unsectioned" },
+      }),
+    ).toEqual({
+      action: "pin",
+      itemType: "session",
+      id: "s1",
+      pinned: false,
+    });
+    expect(
+      planWebuiRailItemDrop({
+        sections: groups,
+        item: { kind: "project", id: "/w/one", pinned: false },
+        target: { kind: "section", sectionId: "sec_a", index: 0 },
+      }),
+    ).toEqual({
+      action: "move",
+      itemType: "project",
+      id: "/w/one",
+      sectionId: "sec_a",
+    });
+  });
+
+  it("plans accessible chat steps and availability inside a section", () => {
+    expect(
+      planWebuiRailSessionStep({ sections: groups, sessionId: "s1", direction: 1 }),
+    ).toEqual({ sectionId: "sec_a", sessionIds: ["s2", "s1"] });
+    expect(
+      planWebuiRailSessionStep({ sections: groups, sessionId: "s2", direction: 1 }),
+    ).toBeUndefined();
+    expect(
+      webuiSessionStepAvailability(groups, "s1"),
+    ).toEqual({ canMoveUp: false, canMoveDown: true });
+    expect(
+      webuiSessionStepAvailability(groups, "s3"),
+    ).toEqual({ canMoveUp: false, canMoveDown: false });
+    expect(
+      webuiSessionStepAvailability(groups, "missing"),
+    ).toEqual({ canMoveUp: false, canMoveDown: false });
   });
 });

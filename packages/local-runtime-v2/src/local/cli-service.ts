@@ -339,18 +339,20 @@ export class CliService {
     };
   }
 
-  updateSidebarSection(input: {
+  async updateSidebarSection(input: {
     readonly section: string;
     readonly name?: string;
     readonly collapsed?: boolean;
   }) {
     const sections = this.options.sidebarSections;
     if (!sections) throw new Error("sidebar sections are unavailable on this host");
-    return sections.update({
+    const result = await sections.update({
       section: input.section,
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.collapsed !== undefined ? { collapsed: input.collapsed } : {}),
     });
+    this.publishSidebar(["sections"]);
+    return result;
   }
 
   /** Create one sidebar section, optionally assigning an item to it at once. */
@@ -406,6 +408,33 @@ export class CliService {
       section_id: result.section?.section_id ?? null,
       section_name: result.section?.name ?? null,
       unpinned: result.unpinned,
+    };
+  }
+
+  /** Persist the top-to-bottom order of the rail's blocks (pinned + sections). */
+  async setSidebarBlockOrder(input: { readonly order: readonly string[] }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const result = await sections.setBlockOrder({ order: input.order });
+    this.publishSidebar(["sections"]);
+    return { order: result.order };
+  }
+
+  /** Persist one section's manual chat order. */
+  async setSidebarSessionOrder(input: {
+    readonly section: string;
+    readonly session_ids: readonly string[];
+  }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const result = await sections.setSessionOrder({
+      section: input.section,
+      session_ids: input.session_ids,
+    });
+    this.publishSidebar(["sections"]);
+    return {
+      section_id: result.section.section_id,
+      session_ids: result.session_ids,
     };
   }
 

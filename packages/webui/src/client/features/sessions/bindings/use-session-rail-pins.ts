@@ -25,6 +25,10 @@ import type {
   WebuiProjectRenameResult,
   WebuiSidebarItemMoveRequest,
   WebuiSidebarItemMoveResult,
+  WebuiSidebarBlockOrderRequest,
+  WebuiSidebarBlockOrderResult,
+  WebuiSidebarSessionOrderRequest,
+  WebuiSidebarSessionOrderResult,
   WebuiSidebarPinRequest,
   WebuiSidebarPinResult,
   WebuiSidebarSectionCreateRequest,
@@ -76,6 +80,12 @@ export interface WebuiRailSidebarRuntime {
   readonly moveSidebarItem?: (
     request: WebuiSidebarItemMoveRequest,
   ) => Promise<WebuiSidebarItemMoveResult>;
+  readonly setSidebarBlockOrder?: (
+    request: WebuiSidebarBlockOrderRequest,
+  ) => Promise<WebuiSidebarBlockOrderResult>;
+  readonly setSidebarSessionOrder?: (
+    request: WebuiSidebarSessionOrderRequest,
+  ) => Promise<WebuiSidebarSessionOrderResult>;
   readonly renameProject?: (
     request: WebuiProjectRenameRequest,
   ) => Promise<WebuiProjectRenameResult>;

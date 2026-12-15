@@ -31,6 +31,8 @@ import {
   createSidebarSectionOperation,
   deleteSidebarSectionOperation,
   moveSidebarItemOperation,
+  setSidebarBlockOrderOperation,
+  setSidebarSessionOrderOperation,
   renameProjectOperation,
   getSessionTreeOperation,
   createSessionOperation,
@@ -279,6 +281,24 @@ export const WEBUI_OPERATION_BINDINGS = {
     result: identity,
     missing: optionalPolicy(
       "moveSidebarItem",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  setSidebarBlockOrder: bind("sessions")("setSidebarBlockOrder")("setSidebarBlockOrder")({
+    operation: setSidebarBlockOrderOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setSidebarBlockOrder",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  setSidebarSessionOrder: bind("sessions")("setSidebarSessionOrder")("setSidebarSessionOrder")({
+    operation: setSidebarSessionOrderOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setSidebarSessionOrder",
       "runtime host does not expose sidebar sections",
     ),
   }),

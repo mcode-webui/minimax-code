@@ -18,6 +18,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type {
   WebuiProjectGroup,
   WebuiRailSectionGroup,
+  WebuiRailOrderPlan,
 } from "../features/sessions/projection/rail-groups.js";
 import {
   filterWebuiSessionsByQuery,
@@ -114,6 +115,8 @@ export interface SessionRailActions {
     sectionId: string | null,
   ) => void;
   readonly onMoveProjectToNewSection: (project: WebuiProjectGroup) => void;
+  readonly onApplyRailDropPlan: (plan: WebuiRailOrderPlan) => void;
+  readonly onSetRailBlockOrder: (order: readonly string[]) => void;
   readonly onRenameProject: (project: WebuiProjectGroup) => void;
   readonly onToggleProjectPin: (project: WebuiProjectGroup) => void;
   readonly onArchiveProject: (project: WebuiProjectGroup) => void;
@@ -280,6 +283,62 @@ export function useSessionRailActions({
     if (!project.workspaceDir) return;
     createSection({ projectKey: project.workspaceDir });
   };
+  const handleRailDropPlan = (plan: WebuiRailOrderPlan) => {
+    if (!sidebarRuntimeAvailable || !sidebarRuntime) return;
+    const run = async () => {
+      if (plan.action === "pin") {
+        if (!sidebarRuntime.pinSidebarItem) {
+          throw new Error("runtime host does not expose sidebar pinning");
+        }
+        await sidebarRuntime.pinSidebarItem({
+          item_type: plan.itemType,
+          id: plan.id,
+          pinned: plan.pinned,
+        });
+      } else if (plan.action === "order-session") {
+        if (!sidebarRuntime.setSidebarSessionOrder) {
+          throw new Error("runtime host does not expose sidebar session order");
+        }
+        await sidebarRuntime.setSidebarSessionOrder({
+          section: plan.sectionId,
+          session_ids: [...plan.sessionIds],
+        });
+      } else {
+        if (!sidebarRuntime.moveSidebarItem) {
+          throw new Error("runtime host does not expose sidebar moves");
+        }
+        await sidebarRuntime.moveSidebarItem({
+          item_type: plan.itemType,
+          id: plan.id,
+          section: plan.sectionId,
+          ...(plan.position !== undefined ? { position: plan.position } : {}),
+        });
+        if (plan.sessionOrder && plan.sectionId) {
+          if (!sidebarRuntime.setSidebarSessionOrder) {
+            throw new Error("runtime host does not expose sidebar session order");
+          }
+          await sidebarRuntime.setSidebarSessionOrder({
+            section: plan.sectionId,
+            session_ids: [...plan.sessionOrder],
+          });
+        }
+      }
+      refreshSidebarAfterWrite();
+    };
+    void run().catch(fail);
+  };
+  const handleRailBlockOrder = (order: readonly string[]) => {
+    if (
+      !sidebarRuntimeAvailable ||
+      !sidebarRuntime?.setSidebarBlockOrder
+    ) {
+      return;
+    }
+    void sidebarRuntime
+      .setSidebarBlockOrder({ order: [...order] })
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
+  };
   const handleToggleProjectPin = (project: WebuiProjectGroup) => {
     overlays.toggleProjectPin(project.key);
   };
@@ -396,6 +455,8 @@ export function useSessionRailActions({
     onMoveSessionToNewSection: handleMoveSessionToNewSection,
     onMoveProjectToSection: handleMoveProjectToSection,
     onMoveProjectToNewSection: handleMoveProjectToNewSection,
+    onApplyRailDropPlan: handleRailDropPlan,
+    onSetRailBlockOrder: handleRailBlockOrder,
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,
     onArchiveProject: handleArchiveProject,

@@ -18,6 +18,7 @@
 
 import {
   DEFAULT_MINIAPP_PROXY_PORT,
+  normalizeMiniAppOriginDomain,
   startMiniAppProxyHost,
   type MiniAppProxy,
   type MiniAppProxyHost,
@@ -26,6 +27,150 @@ import {
 } from "./proxy.js";
 import type { WebuiCredential } from "../credentials.js";
 import { isLoopbackHost } from "../access-policy.js";
+
+export type MiniAppOriginIsolation = "auto" | "per-app" | "shared";
+export type MiniAppOriginScheme = "http" | "https";
+
+export interface MiniAppOriginOptions {
+  /** How Mini Apps are separated on the listener. Defaults to `auto`. */
+  readonly isolation?: MiniAppOriginIsolation;
+  /** Base DNS domain for per-app hostnames, e.g. `miniapps.example.com`. */
+  readonly domain?: string;
+  /** Browser-facing scheme for per-app origins. */
+  readonly scheme?: MiniAppOriginScheme;
+  /** Browser-facing port for per-app origins when it is not the scheme default. */
+  readonly port?: number;
+}
+
+export interface ResolvedMiniAppOrigin {
+  readonly mode: "per-app" | "shared";
+  /** Absent for `.localhost` loopback origins and for shared mode. */
+  readonly domain?: string;
+  readonly scheme: MiniAppOriginScheme;
+  readonly port?: number;
+  /** Deployment warnings to print at startup; never silent about shared risk. */
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Read the Mini App origin settings from the process environment.
+ *
+ * Validation happens here, before the host or database starts, so a typo in an
+ * origin variable fails with the variable name instead of producing unreachable
+ * page URLs much later.
+ */
+export function parseMiniAppOriginOptions(
+  env: Readonly<Record<string, string | undefined>>,
+): MiniAppOriginOptions {
+  const rawIsolation = env.WEBUI_MINIAPP_ORIGIN_ISOLATION?.trim();
+  if (
+    rawIsolation !== undefined &&
+    rawIsolation !== "" &&
+    rawIsolation !== "auto" &&
+    rawIsolation !== "per-app" &&
+    rawIsolation !== "shared"
+  ) {
+    throw new Error("WEBUI_MINIAPP_ORIGIN_ISOLATION must be auto, per-app or shared");
+  }
+  const rawDomain = env.WEBUI_MINIAPP_ORIGIN_DOMAIN?.trim();
+  let domain: string | undefined;
+  if (rawDomain !== undefined && rawDomain !== "") {
+    try {
+      domain = normalizeMiniAppOriginDomain(rawDomain);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`WEBUI_MINIAPP_ORIGIN_DOMAIN: ${message}`);
+    }
+  }
+  const rawScheme = env.WEBUI_MINIAPP_ORIGIN_SCHEME?.trim().toLowerCase();
+  if (
+    rawScheme !== undefined &&
+    rawScheme !== "" &&
+    rawScheme !== "http" &&
+    rawScheme !== "https"
+  ) {
+    throw new Error("WEBUI_MINIAPP_ORIGIN_SCHEME must be http or https");
+  }
+  const rawPort = env.WEBUI_MINIAPP_ORIGIN_PORT?.trim();
+  let port: number | undefined;
+  if (rawPort !== undefined && rawPort !== "") {
+    const value = Number(rawPort);
+    if (!Number.isInteger(value) || value < 1 || value > 65_535) {
+      throw new Error("WEBUI_MINIAPP_ORIGIN_PORT must be an integer between 1 and 65535");
+    }
+    port = value;
+  }
+  return {
+    ...(rawIsolation === "auto" || rawIsolation === "per-app" || rawIsolation === "shared"
+      ? { isolation: rawIsolation }
+      : {}),
+    ...(domain !== undefined ? { domain } : {}),
+    ...(rawScheme === "http" || rawScheme === "https" ? { scheme: rawScheme } : {}),
+    ...(port !== undefined ? { port } : {}),
+  };
+}
+
+/**
+ * Decide how Mini Apps are separated for a bind address and options.
+ *
+ * A loopback bind defaults to per-app `.localhost` hostnames (RFC 6761), so
+ * no deployment configuration is needed on a developer's machine. A published
+ * bind defaults to per-app hostnames only when a wildcard base domain is
+ * configured; without one it fails here with the two explicit choices:
+ * configure `WEBUI_MINIAPP_ORIGIN_DOMAIN` (with its deployment prerequisites)
+ * or opt into `shared`, which keeps the legacy shared-origin risks.
+ */
+export function resolveMiniAppOrigin(
+  host: string,
+  options: MiniAppOriginOptions = {},
+): ResolvedMiniAppOrigin {
+  const loopback = isLoopbackHost(host);
+  const isolation = options.isolation ?? "auto";
+  const domain = options.domain === undefined
+    ? undefined
+    : normalizeMiniAppOriginDomain(options.domain);
+  const scheme: MiniAppOriginScheme = options.scheme ?? (domain ? "https" : "http");
+  const port = options.port;
+  const warnings: string[] = [];
+  if (isolation === "shared") {
+    if (domain !== undefined) {
+      warnings.push(
+        "WEBUI_MINIAPP_ORIGIN_DOMAIN is ignored because WEBUI_MINIAPP_ORIGIN_ISOLATION=shared",
+      );
+    }
+    warnings.push(
+      "Mini App origin isolation is shared (path layout), which is not a browser security boundary: Mini Apps on the single listener share the same origin, storage, cookies and frames. Configure WEBUI_MINIAPP_ORIGIN_DOMAIN for per-app origins.",
+    );
+    return {
+      mode: "shared",
+      scheme,
+      ...(port !== undefined ? { port } : {}),
+      warnings,
+    };
+  }
+  if (isolation === "auto" && domain === undefined && !loopback) {
+    throw new Error(
+      `Published Mini App origins require per-app origins: set WEBUI_MINIAPP_ORIGIN_DOMAIN to a wildcard base domain (for example miniapps.example.com) with wildcard DNS, a wildcard TLS certificate and a reverse proxy that preserves Host, or explicitly set WEBUI_MINIAPP_ORIGIN_ISOLATION=shared to accept the shared-origin risk (WEBUI_HOST=${host}).`,
+    );
+  }
+  if (isolation === "per-app" && domain === undefined && !loopback) {
+    throw new Error(
+      `WEBUI_MINIAPP_ORIGIN_ISOLATION=per-app needs WEBUI_MINIAPP_ORIGIN_DOMAIN for a published bind (WEBUI_HOST=${host}): .localhost only works in a browser on this machine. Set a wildcard base domain such as miniapps.example.com, or choose WEBUI_MINIAPP_ORIGIN_ISOLATION=shared explicitly.`,
+    );
+  }
+  if (domain !== undefined && scheme === "http") {
+    warnings.push(
+      "Mini App per-app origins use http://; a remote deployment must terminate TLS in front of the listener and use WEBUI_MINIAPP_ORIGIN_SCHEME=https so the credential cookie is Secure and an https page can frame the Mini App.",
+    );
+  }
+  return {
+    mode: "per-app",
+    ...(domain !== undefined ? { domain } : {}),
+    scheme,
+    ...(port !== undefined ? { port } : {}),
+    warnings,
+  };
+}
 
 export interface MiniAppProxyRegistry {
   /** The Mini Apps that are registered, in registration order. */
@@ -77,23 +222,29 @@ export function createMiniAppProxyRegistry(
      * How Mini Apps are separated on the listener.
      *
      * `auto` chooses per-app hostname origins on a loopback bind (each app gets
-     * its own browser origin on the one port) and the shared path layout on a
-     * published bind, where `.localhost` would resolve to the reader's machine
-     * instead of the server.
+     * its own browser origin on the one port) and, for a published bind,
+     * requires either `originDomain` (per-app origins on the configured domain)
+     * or an explicit `shared` choice. It never silently falls back to shared.
      */
-    readonly originIsolation?: "auto" | "per-app" | "shared";
+    readonly originIsolation?: MiniAppOriginIsolation;
+    /** Base domain for per-app origins, e.g. `miniapps.example.com`. */
+    readonly originDomain?: string;
+    /** Browser-facing scheme for per-app origins. */
+    readonly originScheme?: MiniAppOriginScheme;
+    /** Browser-facing port for per-app origins when it is not the scheme default. */
+    readonly originPort?: number;
   } = {},
 ): MiniAppProxyRegistry {
   const proxies = new Map<string, MiniAppProxy>();
   let listener: Promise<MiniAppProxyHost> | undefined;
   let port: number | undefined;
-  const requestedOriginIsolation = deps.originIsolation ?? "auto";
-  const perAppOrigin =
-    requestedOriginIsolation === "per-app"
-      ? true
-      : requestedOriginIsolation === "shared"
-        ? false
-        : isLoopbackHost(deps.host ?? "127.0.0.1");
+  const resolvedOrigin = resolveMiniAppOrigin(deps.host ?? "127.0.0.1", {
+    ...(deps.originIsolation !== undefined ? { isolation: deps.originIsolation } : {}),
+    ...(deps.originDomain !== undefined ? { domain: deps.originDomain } : {}),
+    ...(deps.originScheme !== undefined ? { scheme: deps.originScheme } : {}),
+    ...(deps.originPort !== undefined ? { port: deps.originPort } : {}),
+  });
+  const perAppOrigin = resolvedOrigin.mode === "per-app";
 
   const ensureListener = async (): Promise<MiniAppProxyHost> => {
     if (!listener) {
@@ -103,6 +254,17 @@ export function createMiniAppProxyRegistry(
         ...(deps.credential !== undefined ? { credential: deps.credential } : {}),
         ...(deps.fullAccess !== undefined ? { fullAccess: deps.fullAccess } : {}),
         originMode: perAppOrigin ? "host" : "path",
+        ...(perAppOrigin
+          ? {
+              ...(resolvedOrigin.domain !== undefined
+                ? { originDomain: resolvedOrigin.domain }
+                : {}),
+              originScheme: resolvedOrigin.scheme,
+              ...(resolvedOrigin.port !== undefined
+                ? { originPort: resolvedOrigin.port }
+                : {}),
+            }
+          : {}),
       }).catch((error: unknown) => {
         // A listener that could not bind is tried again on the next Mini App:
         // the port may have been freed since.

@@ -55,6 +55,10 @@ Host, port and data directory are environment variables, rather than `--host`, `
 | `WEBUI_HOST` | `127.0.0.1` | Bind address for the WebUI and shared Mini App listener; `0.0.0.0` binds all IPv4 interfaces, `::` binds IPv6 interfaces |
 | `WEBUI_SERVER_PORT` | `2233` | WebUI HTTP and WebSocket port; integer from `1` to `65535` |
 | `WEBUI_MINIAPP_PORT` | `49152` | Shared Mini App HTTP and WebSocket port; integer from `1` to `65535`, distinct from the WebUI port |
+| `WEBUI_MINIAPP_ORIGIN_ISOLATION` | `auto` | How Mini Apps are separated on the listener: `auto` uses per-app hostnames (`.localhost` on a loopback bind, a configured origin domain otherwise); `per-app` forces per-app origins; `shared` explicitly keeps the legacy shared path layout |
+| `WEBUI_MINIAPP_ORIGIN_DOMAIN` | unset | Wildcard base DNS domain for per-app origins, for example `miniapps.example.com`; each Mini App is served at `<slug>-<digest>.<domain>`. Required for a published bind unless `WEBUI_MINIAPP_ORIGIN_ISOLATION=shared` is explicit |
+| `WEBUI_MINIAPP_ORIGIN_SCHEME` | `https` with a domain, `http` for `.localhost` | Browser-facing scheme for per-app origins: `http` or `https` |
+| `WEBUI_MINIAPP_ORIGIN_PORT` | scheme default | Browser-facing port for per-app origins when the public URL does not use `443`/`80` |
 | `MINIMAX_DATA_DIR` | `~/.minimax` | Runtime data directory; use an absolute path to keep a separate development profile |
 | `WEBUI_OPEN_BROWSER` | Open only when stdout is a terminal | Set `0`, `false`, `no`, `off` or `never` to disable browser opening; `1` forces an attempt even when stdout is redirected |
 | `LOG_LEVEL` | `info` | Shared runtime logger level, for example `debug`, `info`, `warn` or `error`; startup messages are still printed |
@@ -97,6 +101,50 @@ The default policy permits requests arriving over loopback without a token.
 
 Allow or forward both the WebUI port (`2233`) and Mini App port (`49152`) when accessing Mini Apps
 from another machine. Set `WEBUI_MINIAPP_PORT` when a different externally reachable port is needed.
+
+#### Mini App origins on a remote server
+
+On loopback, each Mini App is served on its own `<slug>-<digest>.localhost:<port>` origin
+(RFC 6761), so the browser's same-origin policy separates Mini Apps without extra configuration.
+A `.localhost` hostname only resolves on the machine running the browser, so a published bind
+(`WEBUI_HOST` other than loopback) requires one of:
+
+1. **Per-app origins on a wildcard domain** (default for a published bind). Set
+   `WEBUI_MINIAPP_ORIGIN_DOMAIN` to a base domain the deployment controls, for example:
+
+   ```sh
+   WEBUI_HOST=0.0.0.0 \
+   WEBUI_MINIAPP_ORIGIN_DOMAIN=miniapps.example.com \
+   WEBUI_MINIAPP_ORIGIN_SCHEME=https \
+   WEBUI_MINIAPP_PORT=49152 \
+   mcode-webui
+   ```
+
+   Deployment prerequisites (the process can check the configuration, not the network):
+   - a wildcard DNS record (`*.miniapps.example.com`) pointing at the server or reverse proxy;
+   - a wildcard TLS certificate for `*.miniapps.example.com`, terminated by a reverse proxy in
+     front of the listener (the launcher itself serves plain HTTP);
+   - a reverse proxy rule that forwards every `*.miniapps.example.com` request to the Mini App
+     listener port while **preserving the `Host` header** (do not rewrite it to `127.0.0.1`);
+   - if the public port is not `443`, set `WEBUI_MINIAPP_ORIGIN_PORT` to the public port;
+   - serve the WebUI page over `https://` so an `https://` Mini App frame is not blocked by
+     mixed-content rules.
+
+   Each Mini App then gets a distinct browser origin (`https://<slug>-<digest>.miniapps.example.com`),
+   with its own cookies, `localStorage`, `IndexedDB`, `CacheStorage`, service workers and frames.
+   The proxy routes only by the request `Host` header, refuses requests whose `Origin` does not
+   match that app's configured origin, and adds no CORS response headers.
+   A configured origin domain is treated as remote-facing even when `WEBUI_HOST` binds loopback
+   behind a reverse proxy: it keeps the WebUI credential gate unless `--full-access` is set.
+2. **Shared path layout, explicitly accepted.** Set
+   `WEBUI_MINIAPP_ORIGIN_ISOLATION=shared` to keep the legacy `http://<host>:<port>/<pluginId>/…`
+   layout. This is **not a browser security boundary**: Mini Apps share one origin, so raw DOM,
+   storage, cookie and frame access can cross app boundaries; the injected page shim is defence in
+   depth only. Startup prints a warning naming this residual risk. Use it only when per-app origins
+   are impossible in the deployment and the risk is understood.
+
+Without an origin domain and without the explicit `shared` choice, a published bind fails at
+startup with instructions instead of silently using the shared layout.
 
 ### Access without a WebUI token
 

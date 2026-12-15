@@ -64,6 +64,8 @@ if (!process.env.WEBUI_SERVER_TSX) {
     WebuiService,
     createOperationRegistry,
     createMiniAppProxyRegistry,
+    parseMiniAppOriginOptions,
+    resolveMiniAppOrigin,
     createMiniAppPresenter,
     createWebuiCredential,
   } = await import("../packages/webui/src/server/index.ts");
@@ -164,25 +166,22 @@ if (!process.env.WEBUI_SERVER_TSX) {
   // they are bound beyond loopback (ADR 0031).
   const credential = createWebuiCredential();
   // `auto` gives each Mini App its own `.localhost` hostname origin on a
-  // loopback bind, and keeps the shared path layout on a published bind.
-  // `shared` is the compatibility fallback for a browser that does not resolve
-  // loopback subdomains; it keeps the old shared-origin isolation risks.
-  const miniappOriginIsolation = process.env.WEBUI_MINIAPP_ORIGIN_ISOLATION?.trim();
-  if (
-    miniappOriginIsolation !== undefined &&
-    miniappOriginIsolation !== "" &&
-    miniappOriginIsolation !== "per-app" &&
-    miniappOriginIsolation !== "shared"
-  ) {
-    throw new Error("WEBUI_MINIAPP_ORIGIN_ISOLATION must be per-app or shared");
+  // loopback bind. A published bind requires either a configured wildcard
+  // origin domain (with its DNS/TLS/Host-preserving proxy prerequisites) or an
+  // explicit `shared` opt-in; it never silently keeps the shared layout.
+  const miniappOriginOptions = parseMiniAppOriginOptions(process.env);
+  const miniappOrigin = resolveMiniAppOrigin(bindHost, miniappOriginOptions);
+  for (const warning of miniappOrigin.warnings) {
+    console.warn(`[webui] ${warning}`);
   }
   const miniappProxies = createMiniAppProxyRegistry({
     host: bindHost,
     port: miniappPort,
     credential,
-    ...(miniappOriginIsolation === "per-app" || miniappOriginIsolation === "shared"
-      ? { originIsolation: miniappOriginIsolation }
-      : {}),
+    originIsolation: miniappOrigin.mode,
+    originScheme: miniappOrigin.scheme,
+    ...(miniappOrigin.domain !== undefined ? { originDomain: miniappOrigin.domain } : {}),
+    ...(miniappOrigin.port !== undefined ? { originPort: miniappOrigin.port } : {}),
   });
   startupStage("starting-runtime-host");
   const assembled = await createWebuiRuntimeHost({

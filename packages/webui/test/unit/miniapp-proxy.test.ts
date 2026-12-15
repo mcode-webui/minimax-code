@@ -8,9 +8,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   DEFAULT_MINIAPP_PROXY_PORT,
   miniAppOriginHostname,
+  normalizeMiniAppOriginDomain,
   startMiniAppProxyHost,
   type MiniAppProxyHost,
 } from '../../src/server/miniapp/proxy.js';
+import {
+  createMiniAppProxyRegistry,
+  parseMiniAppOriginOptions,
+  resolveMiniAppOrigin,
+} from '../../src/server/miniapp/proxy-registry.js';
 
 const CREDENTIAL = 'upstream-credential-0123456789';
 const SECOND_CREDENTIAL = 'upstream-credential-9876543210';
@@ -463,6 +469,24 @@ describe('Mini App proxy forwarding', () => {
     expect(seen.at(-1)?.headers['x-mcode-miniapp-route']).toBeUndefined();
   });
 
+  it('drops browser Sec-Fetch-* headers so a Mini App sees its own same-origin requests', async () => {
+    const proxy = await registerFirst();
+
+    const result = await get(proxy.port, '/fixture.miniapp/echo', {
+      'sec-fetch-site': 'cross-site',
+      'sec-fetch-mode': 'navigate',
+      'sec-fetch-dest': 'iframe',
+      'sec-fetch-user': '?1',
+    });
+
+    expect(result.status).toBe(200);
+    const headers = seen.at(-1)?.headers;
+    expect(headers?.['sec-fetch-site']).toBeUndefined();
+    expect(headers?.['sec-fetch-mode']).toBeUndefined();
+    expect(headers?.['sec-fetch-dest']).toBeUndefined();
+    expect(headers?.['sec-fetch-user']).toBeUndefined();
+  });
+
   it('gives each Mini App its own cookies on the shared origin', async () => {
     const proxy = await registerFirst();
 
@@ -642,6 +666,7 @@ describe('a published Mini App proxy', () => {
         if (status === 101) {
           expect(seen.at(-1)?.url).toBe('/socket');
           expect(seen.at(-1)?.headers[CREDENTIAL_HEADER]).toBe(CREDENTIAL);
+          expect(seen.at(-1)?.headers.cookie ?? '').not.toContain('webui_credential');
         }
       } finally {
         await published.close();
@@ -918,5 +943,453 @@ describe('the speech route', () => {
       Buffer.from([1]),
     );
     expect(missing.status).toBe(404);
+  });
+});
+
+describe('Mini App origin configuration', () => {
+  it('parses valid environment options and rejects invalid ones with the variable name', () => {
+    expect(
+      parseMiniAppOriginOptions({
+        WEBUI_MINIAPP_ORIGIN_ISOLATION: 'per-app',
+        WEBUI_MINIAPP_ORIGIN_DOMAIN: 'MiniApps.Example.COM.',
+        WEBUI_MINIAPP_ORIGIN_SCHEME: 'https',
+        WEBUI_MINIAPP_ORIGIN_PORT: '8443',
+      }),
+    ).toEqual({
+      isolation: 'per-app',
+      domain: 'miniapps.example.com',
+      scheme: 'https',
+      port: 8443,
+    });
+    expect(parseMiniAppOriginOptions({})).toEqual({});
+    expect(() =>
+      parseMiniAppOriginOptions({ WEBUI_MINIAPP_ORIGIN_ISOLATION: 'isolated' }),
+    ).toThrow(/WEBUI_MINIAPP_ORIGIN_ISOLATION must be auto, per-app or shared/);
+    expect(() =>
+      parseMiniAppOriginOptions({ WEBUI_MINIAPP_ORIGIN_SCHEME: 'ws' }),
+    ).toThrow(/WEBUI_MINIAPP_ORIGIN_SCHEME must be http or https/);
+    expect(() =>
+      parseMiniAppOriginOptions({ WEBUI_MINIAPP_ORIGIN_PORT: '0' }),
+    ).toThrow(/WEBUI_MINIAPP_ORIGIN_PORT must be an integer between 1 and 65535/);
+    expect(() =>
+      parseMiniAppOriginOptions({ WEBUI_MINIAPP_ORIGIN_DOMAIN: 'localhost' }),
+    ).toThrow(/WEBUI_MINIAPP_ORIGIN_DOMAIN|cannot be localhost/);
+  });
+
+  it('resolves loopback to per-app .localhost origins without configuration', () => {
+    const resolved = resolveMiniAppOrigin('127.0.0.1', {});
+    expect(resolved).toEqual({ mode: 'per-app', scheme: 'http', warnings: [] });
+  });
+
+  it('refuses a published bind with neither an origin domain nor an explicit shared opt-in', () => {
+    for (const host of ['0.0.0.0', '192.168.1.10', '::']) {
+      expect(() => resolveMiniAppOrigin(host, {})).toThrow(
+        /WEBUI_MINIAPP_ORIGIN_DOMAIN[\s\S]*WEBUI_MINIAPP_ORIGIN_ISOLATION=shared/,
+      );
+      expect(() =>
+        resolveMiniAppOrigin(host, { isolation: 'per-app' }),
+      ).toThrow(/WEBUI_MINIAPP_ORIGIN_DOMAIN[\s\S]*shared/);
+    }
+  });
+
+  it('resolves a published bind with a domain to per-app HTTPS origins', () => {
+    const resolved = resolveMiniAppOrigin('0.0.0.0', {
+      domain: 'miniapps.example.com',
+    });
+    expect(resolved).toEqual({
+      mode: 'per-app',
+      domain: 'miniapps.example.com',
+      scheme: 'https',
+      warnings: [],
+    });
+    expect(
+      resolveMiniAppOrigin('127.0.0.1', { domain: 'miniapps.example.com' }).mode,
+    ).toBe('per-app');
+    expect(
+      resolveMiniAppOrigin('0.0.0.0', {
+        domain: 'miniapps.example.com',
+        scheme: 'http',
+      }).warnings.join(' '),
+    ).toMatch(/TLS/);
+  });
+
+  it('never opts into shared silently: explicit shared reports its risk and ignores the domain', () => {
+    const resolved = resolveMiniAppOrigin('0.0.0.0', {
+      isolation: 'shared',
+      domain: 'miniapps.example.com',
+    });
+    expect(resolved.mode).toBe('shared');
+    expect(resolved.domain).toBeUndefined();
+    expect(resolved.warnings.join(' ')).toMatch(/not a browser security boundary/);
+    expect(resolved.warnings.join(' ')).toMatch(/DOMAIN is ignored/);
+  });
+
+  it('accepts only a multi-label DNS base domain, never a scheme, path, wildcard, IP or localhost', () => {
+    expect(normalizeMiniAppOriginDomain(' MiniApps.Example.COM. ')).toBe(
+      'miniapps.example.com',
+    );
+    for (const bad of [
+      '',
+      'https://miniapps.example.com',
+      'miniapps.example.com:443',
+      'miniapps.example.com/sub',
+      '*.example.com',
+      'localhost',
+      'app.localhost',
+      '127.0.0.1',
+      'singlelabel',
+      '-bad.example.com',
+      'bad-.example.com',
+      'bad..example.com',
+    ]) {
+      expect(() => normalizeMiniAppOriginDomain(bad), bad).toThrow(/Mini App origin domain/);
+    }
+  });
+
+  it('refuses per-app origin options on a path-mode listener and an invalid public port', async () => {
+    await expect(
+      startMiniAppProxyHost({ port: 0, originDomain: 'miniapps.example.com' }),
+    ).rejects.toThrow(/originMode "host"/);
+    await expect(
+      startMiniAppProxyHost({
+        port: 0,
+        originMode: 'host',
+        originDomain: 'miniapps.example.com',
+        originPort: 70_000,
+      }),
+    ).rejects.toThrow(/origin port/);
+  });
+
+  it('registry refuses a published auto bind without a domain but accepts explicit shared or a domain', async () => {
+    expect(() => createMiniAppProxyRegistry({ host: '0.0.0.0' })).toThrow(
+      /WEBUI_MINIAPP_ORIGIN_DOMAIN/,
+    );
+    const shared = createMiniAppProxyRegistry({
+      host: '0.0.0.0',
+      originIsolation: 'shared',
+    });
+    expect(shared.originIsolation()).toBe('shared');
+    const perApp = createMiniAppProxyRegistry({
+      host: '0.0.0.0',
+      originDomain: 'miniapps.example.com',
+      start: async () => ({ port: 0, viewUrl: 'https://x', close: async () => {} }),
+    });
+    expect(perApp.originIsolation()).toBe('per-app');
+  });
+});
+
+describe('a published per-app origin Mini App proxy', () => {
+  const WEBUI_CREDENTIAL = 'webui-credential-0123456789';
+  const ALPHA = 'alpha.miniapp';
+  const BETA = 'beta.miniapp';
+
+  it('serves each app on its own configured HTTPS origin, gates the credential and ignores forwarded host headers', async () => {
+    const published = await startMiniAppProxyHost({
+      host: '0.0.0.0',
+      port: 0,
+      credential: { token: WEBUI_CREDENTIAL },
+      originMode: 'host',
+      originDomain: 'miniapps.example.test',
+      originScheme: 'https',
+    });
+    try {
+      const alpha = await published.register({
+        target: {
+          pluginId: ALPHA,
+          upstreamOrigin: `http://127.0.0.1:${upstreamPort}`,
+          surfacePath: '/page?mode=dashboard',
+          credential: CREDENTIAL,
+          credentialHeader: CREDENTIAL_HEADER,
+        },
+        bridge: {
+          path: `/__miniapp/${ALPHA}/bridge.js`,
+          script: 'SHARED_SHIM',
+          perAppOriginScript: 'ORIGIN_ONLY_BRIDGE',
+        },
+      });
+      const beta = await published.register({
+        target: {
+          pluginId: BETA,
+          upstreamOrigin: `http://127.0.0.1:${secondUpstreamPort}`,
+          surfacePath: '/page',
+          credential: SECOND_CREDENTIAL,
+          credentialHeader: CREDENTIAL_HEADER,
+        },
+      });
+      const alphaHost = miniAppOriginHostname(ALPHA, 'miniapps.example.test');
+      const betaHost = miniAppOriginHostname(BETA, 'miniapps.example.test');
+      expect(alpha.viewUrl).toBe(
+        `https://${alphaHost}/page?mode=dashboard&webui_credential=${WEBUI_CREDENTIAL}`,
+      );
+      expect(beta.viewUrl.startsWith(`https://${betaHost}/page?webui_credential=`)).toBe(true);
+      expect(new URL(alpha.viewUrl).origin).not.toBe(new URL(beta.viewUrl).origin);
+      expect(alpha.port).toBe(beta.port);
+
+      // No credential: refused before any route or upstream is reached.
+      const before = seen.length;
+      const anonymous = await send(alpha.port, 'GET', '/page', { host: alphaHost });
+      expect(anonymous.status).toBe(401);
+      expect(seen.length).toBe(before);
+
+      // A framed URL with the query credential redirects to an address without
+      // it and sets a host-only Secure cookie.
+      const framed = await get(
+        alpha.port,
+        `/page?mode=dashboard&webui_credential=${WEBUI_CREDENTIAL}`,
+        { host: alphaHost },
+      );
+      expect(framed.status).toBe(302);
+      expect(framed.headers.location).toBe('/page?mode=dashboard');
+      const cookie = String(framed.headers['set-cookie']);
+      expect(cookie).toContain(`webui_credential=${WEBUI_CREDENTIAL}`);
+      expect(cookie).toContain('Secure');
+      expect(cookie).toContain('HttpOnly');
+      expect(cookie).toContain('SameSite=Strict');
+      expect(cookie).not.toContain('Domain=');
+
+      const cookieHeader = `webui_credential=${WEBUI_CREDENTIAL}`;
+      const alphaPage = await get(alpha.port, '/page', {
+        host: alphaHost,
+        cookie: cookieHeader,
+      });
+      expect(alphaPage.status).toBe(200);
+      expect(alphaPage.body).toContain('<script src="/__miniapp/alpha.miniapp/bridge.js"></script>');
+      expect(alphaPage.body).not.toContain('/alpha.miniapp/styles.css');
+      expect(seen.at(-1)?.headers[CREDENTIAL_HEADER]).toBe(CREDENTIAL);
+      const bridge = await get(alpha.port, `/__miniapp/${ALPHA}/bridge.js`, {
+        host: alphaHost,
+        cookie: cookieHeader,
+      });
+      expect(bridge.status).toBe(200);
+      expect(bridge.body).toBe('ORIGIN_ONLY_BRIDGE');
+
+      // Host is the only route: unknown hosts and the shared 127.0.0.1 host
+      // are refused even with the credential, and X-Forwarded-Host cannot
+      // redirect a request to another app.
+      const unknownHost = await get(alpha.port, '/page', {
+        host: 'unknown.miniapps.example.test',
+        cookie: cookieHeader,
+      });
+      expect(unknownHost.status).toBe(404);
+      expect(unknownHost.body).toContain('No Mini App owns this origin');
+      const loopbackHost = await get(alpha.port, `/${ALPHA}/page`, {
+        host: `127.0.0.1:${alpha.port}`,
+        cookie: cookieHeader,
+      });
+      expect(loopbackHost.status).toBe(404);
+      const forwarded = await get(alpha.port, '/page', {
+        host: alphaHost,
+        cookie: cookieHeader,
+        'x-forwarded-host': betaHost,
+      });
+      expect(forwarded.status).toBe(200);
+      expect(seen.at(-1)?.headers[CREDENTIAL_HEADER]).toBe(CREDENTIAL);
+      const betaPage = await get(beta.port, '/page', {
+        host: betaHost,
+        cookie: cookieHeader,
+      });
+      expect(betaPage.status).toBe(200);
+      expect(betaPage.body).toContain('second');
+      expect(seen.at(-1)?.headers[CREDENTIAL_HEADER]).toBe(SECOND_CREDENTIAL);
+
+      // The old shared path layout is not a cross-app route on a host origin.
+      const betaPathOnAlpha = await get(alpha.port, `/${BETA}/page`, {
+        host: alphaHost,
+        cookie: cookieHeader,
+      });
+      // The path is forwarded to alpha's own upstream, never routed to beta.
+      expect(betaPathOnAlpha.status).toBe(404);
+      expect(seen.at(-1)?.url).toBe(`/${BETA}/page`);
+      expect(seen.at(-1)?.headers[CREDENTIAL_HEADER]).toBe(CREDENTIAL);
+
+      // A native per-app cookie returns with its own name; the WebUI
+      // credential never reaches the Mini App.
+      await get(alpha.port, '/session', {
+        host: alphaHost,
+        cookie: `${cookieHeader}; sid=abc`,
+      });
+      expect(seen.at(-1)?.headers.cookie).toBe('sid=abc');
+      expect(seen.at(-1)?.headers[CREDENTIAL_HEADER]).toBe(CREDENTIAL);
+    } finally {
+      await published.close();
+    }
+  });
+
+  it('enforces same-origin Origin on HTTP and WebSocket requests and adds no CORS headers', async () => {
+    const published = await startMiniAppProxyHost({
+      host: '0.0.0.0',
+      port: 0,
+      credential: { token: WEBUI_CREDENTIAL },
+      originMode: 'host',
+      originDomain: 'miniapps.example.test',
+      originScheme: 'https',
+    });
+    try {
+      const alpha = await published.register({
+        target: {
+          pluginId: ALPHA,
+          upstreamOrigin: `http://127.0.0.1:${upstreamPort}`,
+          surfacePath: '/page',
+          credential: CREDENTIAL,
+          credentialHeader: CREDENTIAL_HEADER,
+        },
+      });
+      const alphaHost = miniAppOriginHostname(ALPHA, 'miniapps.example.test');
+      const betaHost = miniAppOriginHostname(BETA, 'miniapps.example.test');
+      const cookie = `webui_credential=${WEBUI_CREDENTIAL}`;
+      const before = seen.length;
+
+      for (const origin of [
+        'https://evil.example',
+        `https://${betaHost}`,
+        `http://${alphaHost}`,
+        'null',
+      ]) {
+        const refused = await send(alpha.port, 'POST', '/echo', {
+          host: alphaHost,
+          cookie,
+          origin,
+        });
+        expect(refused.status, origin).toBe(403);
+        expect(refused.body).toBe('Forbidden Origin');
+        expect(refused.headers['access-control-allow-origin']).toBeUndefined();
+      }
+      const preflight = await send(alpha.port, 'OPTIONS', '/echo', {
+        host: alphaHost,
+        cookie,
+        origin: 'https://evil.example',
+        'access-control-request-method': 'POST',
+      });
+      expect(preflight.status).toBe(403);
+      expect(preflight.headers['access-control-allow-origin']).toBeUndefined();
+      expect(seen.length).toBe(before);
+
+      const sameOrigin = await send(alpha.port, 'POST', '/echo', {
+        host: alphaHost,
+        cookie,
+        origin: `https://${alphaHost}`,
+      });
+      expect(sameOrigin.status).toBe(200);
+      expect(sameOrigin.headers['access-control-allow-origin']).toBeUndefined();
+      expect(seen.at(-1)?.headers.origin).toBe(`http://127.0.0.1:${upstreamPort}`);
+      const noOrigin = await send(alpha.port, 'GET', '/echo', {
+        host: alphaHost,
+        cookie,
+      });
+      expect(noOrigin.status).toBe(200);
+
+      const upgrade = (headers: string) =>
+        new Promise<string>((resolve, reject) => {
+          const socket = net.connect({ host: '127.0.0.1', port: alpha.port });
+          let received = '';
+          socket.once('connect', () => {
+            socket.write(
+              `GET /socket HTTP/1.1\r\nHost: ${alphaHost}\r\n${headers}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`,
+            );
+          });
+          socket.on('data', (chunk) => {
+            received += chunk.toString('utf8');
+            socket.destroy();
+            resolve(received);
+          });
+          socket.once('error', reject);
+          socket.setTimeout(2_000, () => {
+            socket.destroy();
+            reject(new Error('upgrade timed out'));
+          });
+        });
+      const badUpgrade = await upgrade(`Cookie: ${cookie}\r\nOrigin: https://evil.example`);
+      expect(badUpgrade).toContain('403');
+      const goodUpgrade = await upgrade(`Cookie: ${cookie}\r\nOrigin: https://${alphaHost}`);
+      expect(goodUpgrade).toContain('101');
+      expect(seen.at(-1)?.url).toBe('/socket');
+    } finally {
+      await published.close();
+    }
+  });
+
+  it('uses the configured public port in the view URL and enforces it in the Origin check', async () => {
+    const published = await startMiniAppProxyHost({
+      host: '0.0.0.0',
+      port: 0,
+      credential: { token: WEBUI_CREDENTIAL },
+      originMode: 'host',
+      originDomain: 'miniapps.example.test',
+      originScheme: 'https',
+      originPort: 8443,
+    });
+    try {
+      const alpha = await published.register({
+        target: {
+          pluginId: ALPHA,
+          upstreamOrigin: `http://127.0.0.1:${upstreamPort}`,
+          surfacePath: '/page',
+          credential: CREDENTIAL,
+          credentialHeader: CREDENTIAL_HEADER,
+        },
+      });
+      const alphaHost = miniAppOriginHostname(ALPHA, 'miniapps.example.test');
+      expect(alpha.viewUrl).toContain(`https://${alphaHost}:8443/page`);
+      const hostHeader = `${alphaHost}:8443`;
+      const cookie = `webui_credential=${WEBUI_CREDENTIAL}`;
+      const allowed = await get(alpha.port, '/echo', {
+        host: hostHeader,
+        cookie,
+        origin: `https://${hostHeader}`,
+      });
+      expect(allowed.status).toBe(200);
+      const wrongPort = await get(alpha.port, '/echo', {
+        host: hostHeader,
+        cookie,
+        origin: `https://${alphaHost}`,
+      });
+      expect(wrongPort.status).toBe(403);
+    } finally {
+      await published.close();
+    }
+  });
+
+  it('gates the credential for a configured domain even when the listener binds loopback behind a proxy', async () => {
+    const published = await startMiniAppProxyHost({
+      host: '127.0.0.1',
+      port: 0,
+      credential: { token: WEBUI_CREDENTIAL },
+      originMode: 'host',
+      originDomain: 'miniapps.example.test',
+      originScheme: 'https',
+    });
+    try {
+      const alpha = await published.register({
+        target: {
+          pluginId: ALPHA,
+          upstreamOrigin: `http://127.0.0.1:${upstreamPort}`,
+          surfacePath: '/page',
+          credential: CREDENTIAL,
+          credentialHeader: CREDENTIAL_HEADER,
+        },
+      });
+      const alphaHost = miniAppOriginHostname(ALPHA, 'miniapps.example.test');
+      expect(alpha.viewUrl).toBe(
+        `https://${alphaHost}/page?webui_credential=${WEBUI_CREDENTIAL}`,
+      );
+      const refused = await get(alpha.port, '/page', { host: alphaHost });
+      expect(refused.status).toBe(401);
+      const framed = await get(
+        alpha.port,
+        `/page?webui_credential=${WEBUI_CREDENTIAL}`,
+        { host: alphaHost },
+      );
+      expect(framed.status).toBe(302);
+      expect(String(framed.headers['set-cookie'])).toContain('Secure');
+      const cookie = `webui_credential=${WEBUI_CREDENTIAL}; sid=abc`;
+      const served = await get(alpha.port, '/page', {
+        host: alphaHost,
+        cookie,
+      });
+      expect(served.status).toBe(200);
+      expect(seen.at(-1)?.headers.cookie).toBe('sid=abc');
+    } finally {
+      await published.close();
+    }
   });
 });

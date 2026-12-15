@@ -38,8 +38,11 @@ export function createWebuiCredential(): WebuiCredential {
  * made, so the credential is not a cross-site one; `HttpOnly` keeps it out
  * of the page's own script.
  */
-export function credentialCookie(token: string): string {
-  return `${WEBUI_CREDENTIAL_COOKIE}=${encodeURIComponent(token)}; Path=/; SameSite=Strict; HttpOnly`;
+export function credentialCookie(
+  token: string,
+  options: { readonly secure?: boolean } = {},
+): string {
+  return `${WEBUI_CREDENTIAL_COOKIE}=${encodeURIComponent(token)}; Path=/; SameSite=Strict; HttpOnly${options.secure ? '; Secure' : ''}`;
 }
 
 /**

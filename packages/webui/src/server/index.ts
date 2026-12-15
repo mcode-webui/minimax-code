@@ -31,7 +31,13 @@ export {
 } from "./operation/operations.js";
 export {
   createMiniAppProxyRegistry,
+  parseMiniAppOriginOptions,
+  resolveMiniAppOrigin,
+  type MiniAppOriginIsolation,
+  type MiniAppOriginOptions,
+  type MiniAppOriginScheme,
   type MiniAppProxyRegistry,
+  type ResolvedMiniAppOrigin,
 } from "./miniapp/proxy-registry.js";
 export {
   createMiniAppPresenter,

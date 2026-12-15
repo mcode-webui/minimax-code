@@ -350,18 +350,38 @@ export function WebuiClientFoundationApp(
   }, [application, setSelectedSessionId]);
   const transcriptCommandsWithForkNavigation = useMemo(() => {
     const commands = application.transcriptCommands;
-    if (!commands.forkSession) return commands;
+    if (!commands.forkSession && !commands.startMiniAppCreation) return commands;
     return {
       ...commands,
-      forkSession: async (request: Parameters<NonNullable<typeof commands.forkSession>>[0]) => {
-        const result = await commands.forkSession!(request);
-        if (result.session?.sessionId) {
-          selectSession(result.session.sessionId);
-        }
-        return result;
-      },
+      ...(commands.forkSession
+        ? {
+            forkSession: async (
+              request: Parameters<NonNullable<typeof commands.forkSession>>[0],
+            ) => {
+              const result = await commands.forkSession!(request);
+              if (result.session?.sessionId) {
+                selectSession(result.session.sessionId);
+              }
+              return result;
+            },
+          }
+        : {}),
+      ...(commands.startMiniAppCreation
+        ? {
+            startMiniAppCreation: async (
+              request: Parameters<NonNullable<typeof commands.startMiniAppCreation>>[0],
+            ) => {
+              const creation = await commands.startMiniAppCreation!(request);
+              if (creation.sessionId) {
+                selectSession(creation.sessionId);
+                dispatchShellSurface({ type: "show-conversation" });
+              }
+              return creation;
+            },
+          }
+        : {}),
     };
-  }, [application.transcriptCommands, selectSession]);
+  }, [application.transcriptCommands, dispatchShellSurface, selectSession]);
   useEffect(() => {
     application.select(selectedSessionId);
   }, [application, selectedSessionId]);

@@ -750,6 +750,30 @@ export function createWebuiApplication(
           return result;
         } }
       : {}),
+    ...(slices.miniapp.reviewMiniAppSuggestion
+      ? {
+          reviewMiniAppSuggestion: (request) =>
+            slices.miniapp.reviewMiniAppSuggestion!(request),
+        }
+      : {}),
+    ...(slices.miniapp.dismissMiniAppSuggestion
+      ? {
+          dismissMiniAppSuggestion: (requestId) =>
+            slices.miniapp.dismissMiniAppSuggestion!({ requestId }),
+        }
+      : {}),
+    ...(slices.miniapp.cancelMiniAppSuggestion
+      ? {
+          cancelMiniAppSuggestion: (requestId) =>
+            slices.miniapp.cancelMiniAppSuggestion!({ requestId }),
+        }
+      : {}),
+    ...(slices.miniapp.startMiniAppCreation
+      ? {
+          startMiniAppCreation: (request) =>
+            slices.miniapp.startMiniAppCreation!(request),
+        }
+      : {}),
   };
   const sessionWorkflows = createWebuiSessionWorkflows({
     store,

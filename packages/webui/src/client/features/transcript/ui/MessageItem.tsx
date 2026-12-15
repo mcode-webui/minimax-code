@@ -28,6 +28,11 @@ import type {
 } from "../projection/transcript-shape.js";
 
 import { WebuiAssistantBody } from "./AssistantBody.js";
+import { MiniAppSuggestionCard } from "./MiniAppSuggestionCard.js";
+import {
+  readWebuiTranscriptMiniAppSuggestion,
+  stripWebuiMiniAppSuggestionText,
+} from "../projection/miniapp-suggestion.js";
 import { WebuiIconCommandGoal } from "../../../shell/icons.js";
 import {
   WebuiMessageActions,
@@ -100,6 +105,19 @@ function MessageItemView({
   const thinking = view.thinking;
   const tools = view.tools;
   const answers = view.answers;
+  const miniappSuggestion =
+    role === "assistant"
+      ? readWebuiTranscriptMiniAppSuggestion({
+          ...(sessionId ? { sessionId } : {}),
+          messageId,
+          ...(tools ? { tools } : {}),
+          ...(answers ? { answers } : {}),
+        })
+      : undefined;
+  const displayAnswers =
+    role === "assistant"
+      ? stripWebuiMiniAppSuggestionText(answers) ?? []
+      : answers ?? [];
   const timestamp = view.timestamp;
   const isGoal = view.isGoal;
   const totalRequestDurationMs = view.totalRequestDurationMs;
@@ -314,7 +332,7 @@ function MessageItemView({
         thinking={thinking}
         thinkingDurationMs={thinkingDurationMs}
         tools={tools}
-        answers={answers ?? []}
+        answers={displayAnswers}
         attachments={attachments}
         streaming={streaming}
         ptcProgramRunning={ptcProgramRunning}
@@ -325,6 +343,13 @@ function MessageItemView({
         processSegments={processSegments}
         processForceExpanded={processForceExpanded}
       />
+      {miniappSuggestion && sessionId ? (
+        <MiniAppSuggestionCard
+          suggestion={miniappSuggestion}
+          sessionId={sessionId}
+          commands={transcriptCommands}
+        />
+      ) : null}
       <WebuiMessageActions {...actionProps} />
       {renderedForkDialog}
     </div>

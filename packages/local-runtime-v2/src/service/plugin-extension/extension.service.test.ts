@@ -829,4 +829,178 @@ export const register = (on: any) => {
     expect(view.band?.rows ?? []).toHaveLength(0);
     expect(JSON.stringify(view.diagnostics)).toContain("resource outside the drawing");
   });
+
+  it("activates installed extension packages, lets a preview override them, and reconciles revision changes", async () => {
+    const dataDir = await tempDataDir();
+    const service = serviceFor(dataDir);
+    const root = path.join(dataDir, "installed-ext");
+    await writePackage(
+      root,
+      `export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, () => h("Text", {}, "installed v1"));
+};\n`,
+    );
+    await writeFile(
+      path.join(root, ".minimax-plugin", "plugin.json"),
+      JSON.stringify({ name: "installed-ext", title: "Installed Ext", hooks: ["hooks/hooks.json"] }),
+    );
+    let listed = [{ pluginId: "installed-ext", rootPath: root, contentDigest: "digest-1" }];
+    let notify: (() => void) | undefined;
+    const stopInstalled = service.observeInstalledPackages({
+      list: () => listed,
+      subscribe: (listener) => {
+        notify = listener;
+        return () => {
+          notify = undefined;
+        };
+      },
+    });
+    const first = await service.ui({ action: "read", sessionId: "session-installed" });
+    expect(JSON.stringify(first.band)).toContain("installed v1");
+    expect((await service.withdraw("session-installed", { pluginId: "installed-ext" })).status).toBe("refused");
+
+    // A preview of the same plugin takes over the session until withdrawn.
+    const previewRoot = path.join(dataDir, "preview-ext");
+    await writePackage(
+      previewRoot,
+      `export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, () => h("Text", {}, "preview version"));
+};\n`,
+    );
+    await writeFile(
+      path.join(previewRoot, ".minimax-plugin", "plugin.json"),
+      JSON.stringify({ name: "installed-ext", title: "Installed Ext", hooks: ["hooks/hooks.json"] }),
+    );
+    expect(
+      await service.preview("session-installed", {
+        pluginId: "installed-ext",
+        sourcePath: previewRoot,
+      }),
+    ).toMatchObject({ status: "activated" });
+    expect(
+      JSON.stringify((await service.ui({ action: "read", sessionId: "session-installed" })).band),
+    ).toContain("preview version");
+    expect(await service.withdraw("session-installed", { pluginId: "installed-ext" })).toEqual({
+      withdrawn: true,
+    });
+    expect(
+      JSON.stringify((await service.ui({ action: "read", sessionId: "session-installed" })).band),
+    ).toContain("installed v1");
+
+    // A new installed revision is activated when the snapshot publishes it.
+    await writeFile(
+      path.join(root, "hooks", "register.tsx"),
+      `export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, () => h("Text", {}, "installed v2"));
+};\n`,
+    );
+    listed = [{ pluginId: "installed-ext", rootPath: root, contentDigest: "digest-2" }];
+    notify?.();
+    let changed: string | undefined;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      changed = JSON.stringify(
+        (await service.ui({ action: "read", sessionId: "session-installed" })).band,
+      );
+      if (changed.includes("installed v2")) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(changed).toContain("installed v2");
+
+    // Disabling/uninstalling removes the installed activation; deleted sessions stay deleted.
+    listed = [];
+    notify?.();
+    let cleared: string | undefined;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      cleared = JSON.stringify(
+        (await service.ui({ action: "read", sessionId: "session-installed" })).band,
+      );
+      if (cleared === "null" || cleared === undefined) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(cleared).toBe("null");
+    await service.deleteSession("session-installed");
+    listed = [{ pluginId: "installed-ext", rootPath: root, contentDigest: "digest-2" }];
+    notify?.();
+    expect((await service.ui({ action: "read", sessionId: "session-installed" })).band).toBeNull();
+    stopInstalled();
+  });
+
+  it("delivers settled turn tool signals and session.measure changes once per change", async () => {
+    const dataDir = await tempDataDir();
+    let contextTokens = 25;
+    const service = serviceFor(dataDir, undefined, {
+      turnSignals: () => ({
+        usage: {
+          startedAt: 10,
+          context: { window: 100, tokens: contextTokens, percent: contextTokens },
+          rateLimits: [],
+        },
+        toolCalls: [
+          {
+            toolCallId: "c1",
+            toolName: "read",
+            status: "ok",
+            input: { path: "a.ts" },
+            output: { text: "ok" },
+          },
+        ],
+      }),
+    });
+    const root = path.join(dataDir, "signals");
+    await writePackage(
+      root,
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ seen: { default: "" } });
+export const register = (on: any) => {
+  on("tool.call", { tool: "read" }, (ctx: any, e: any) => {
+    const count = Number(ctx.state.get("toolCalls") ?? 0) + 1;
+    ctx.state.set("toolCalls", count);
+    ctx.state.set("seen", "call:" + e.toolName + ":" + e.input.path);
+  });
+  on("tool.result", { server: "nope" }, () => {});
+  on("tool.result", (ctx: any, e: any) => {
+    ctx.state.set("result", e.status + ":" + e.output.text);
+  });
+  on("session.measure", (ctx: any, e: any) => {
+    const measures = Number(ctx.state.get("measures") ?? 0) + 1;
+    ctx.state.set("measures", measures);
+    ctx.state.set("measure", String(e.context.percent));
+  });
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Text", {}, [
+      ctx.state.get("seen") ?? "",
+      "|", ctx.state.get("result") ?? "",
+      "|", ctx.state.get("measures") ?? 0,
+      "|", ctx.state.get("measure") ?? "",
+    ].join("")));
+};\n`,
+    );
+    expect(await service.preview("session-1", { pluginId: "sprint-board", sourcePath: root })).toMatchObject({
+      status: "activated",
+    });
+    await service.handleRuntimeEvent({
+      type: "session.finish",
+      payload: { sessionId: "session-1", turnId: "turn-1" },
+    });
+    const first = JSON.stringify((await service.ui({ action: "read", sessionId: "session-1" })).band);
+    expect(first).toContain("call:read:a.ts");
+    expect(first).toContain("ok:ok");
+    expect(first).toContain("|1|25");
+    // The same tool call and measurement are not delivered twice.
+    await service.handleRuntimeEvent({
+      type: "session.finish",
+      payload: { sessionId: "session-1", turnId: "turn-2" },
+    });
+    const second = JSON.stringify((await service.ui({ action: "read", sessionId: "session-1" })).band);
+    expect(second).toContain("|1|25");
+
+    // A changed context measurement arrives once.
+    contextTokens = 50;
+    await service.handleRuntimeEvent({
+      type: "session.finish",
+      payload: { sessionId: "session-1", turnId: "turn-3" },
+    });
+    const third = JSON.stringify((await service.ui({ action: "read", sessionId: "session-1" })).band);
+    expect(third).toContain("|2|50");
+  });
 });

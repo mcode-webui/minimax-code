@@ -96,6 +96,28 @@ export interface ExtensionUiRequest {
   readonly args?: string;
 }
 
+export interface ExtensionSessionUsage {
+  readonly startedAt: number;
+  readonly context: Record<string, unknown>;
+  readonly rateLimits: readonly unknown[];
+}
+
+export interface ExtensionToolSignal {
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly server?: string;
+  readonly status: "running" | "ok" | "error";
+  readonly input?: unknown;
+  readonly output?: unknown;
+  readonly startedAt?: number;
+  readonly durationMs?: number;
+}
+
+export interface ExtensionTurnSignals {
+  readonly usage?: ExtensionSessionUsage;
+  readonly toolCalls?: readonly ExtensionToolSignal[];
+}
+
 /** Optional host capabilities the extension SDK exposes. Each handler is narrow and validated. */
 export interface ExtensionHostHandlers {
   readonly sessionUsage?: (
@@ -137,6 +159,38 @@ export interface ExtensionHostHandlers {
     readonly pluginId: string;
     readonly spec: Record<string, unknown>;
   }) => Promise<Record<string, unknown>> | Record<string, unknown>;
+  /** Committed tools/usage of a session, read when a turn settles. */
+  readonly turnSignals?: (
+    sessionId: string,
+  ) => Promise<ExtensionTurnSignals> | ExtensionTurnSignals;
+  /** Permission decision for non-turn extension calls such as `mcp.call`. */
+  readonly authorize?: (input: {
+    readonly sessionId: string;
+    readonly pluginId: string;
+    readonly action: "mcp.call";
+    readonly tier: "preview" | "installed";
+    readonly detail: Readonly<Record<string, unknown>>;
+  }) =>
+    | Promise<
+        | { readonly decision: "allow" }
+        | { readonly decision: "deny"; readonly code?: string; readonly message?: string }
+      >
+    | { readonly decision: "allow" }
+    | { readonly decision: "deny"; readonly code?: string; readonly message?: string };
+}
+
+export interface ExtensionInstalledPackage {
+  readonly pluginId: string;
+  readonly title?: string;
+  readonly rootPath: string;
+  readonly contentDigest?: string;
+}
+
+export interface ExtensionInstalledPackageSource {
+  list():
+    | readonly ExtensionInstalledPackage[]
+    | Promise<readonly ExtensionInstalledPackage[]>;
+  subscribe?(listener: () => void): () => void;
 }
 
 export interface ExtensionWorkerTimeouts {
@@ -173,6 +227,8 @@ type HookDescriptor =
 
 interface Activation {
   readonly activationId: number;
+  readonly tier: "preview" | "installed";
+  readonly installedContentDigest?: string;
   readonly pluginId: string;
   readonly title: string;
   readonly sourceDir: string;
@@ -261,11 +317,15 @@ export class ExtensionService {
   private readonly restored = new Set<string>();
   private readonly sessionDiagnostics = new Map<string, ExtensionDiagnostic[]>();
   private readonly commands = new Map<string, Map<string, CommandRecord>>();
+  private readonly deletedSessions = new Set<string>();
+  private readonly measureSignatures = new Map<string, string>();
+  private readonly observedToolSignals = new Map<string, Set<string>>();
   private readonly lifecycleQueues = new Map<string, Promise<unknown>>();
   private readonly generations = new Map<string, number>();
   private readonly unsubscribers: Array<() => void> = [];
   private nextActivationId = 1;
   private nextRenderSeq = 1;
+  private installedSource: ExtensionInstalledPackageSource | undefined;
 
   constructor(private readonly options: CreateExtensionServiceOptions) {
     this.devRoot = path.join(options.dataDir, ...EXTENSION_DEV_ROOT_SEGMENTS);
@@ -324,6 +384,7 @@ export class ExtensionService {
     sessionId: string,
     request: { readonly pluginId: string; readonly title?: string },
   ): Promise<Record<string, unknown>> {
+    this.deletedSessions.delete(sessionId);
     const packagePath = this.devDirectory(sessionId, request.pluginId);
     const existed = await stat(packagePath).then((value) => value.isDirectory()).catch(() => false);
     if (!existed) {
@@ -366,6 +427,7 @@ export class ExtensionService {
   ): Promise<Record<string, unknown>> {
     assertPluginId(request.pluginId);
     assertSession(sessionId);
+    this.deletedSessions.delete(sessionId);
     const sourceDir = this.resolveSourceDir(sessionId, request.pluginId, request.sourcePath);
     const previous = this.activation(sessionId, request.pluginId);
     const outcome = await this.activate(sessionId, request.pluginId, sourceDir, {
@@ -381,6 +443,7 @@ export class ExtensionService {
     }
     const activation = this.activation(sessionId, request.pluginId);
     if (activation) await this.saveRecord(sessionId);
+    await this.syncInstalled(sessionId);
     return {
       status: "activated",
       pluginId: request.pluginId,
@@ -538,10 +601,20 @@ export class ExtensionService {
     const session = this.sessions.get(sessionId);
     const activation = session?.get(request.pluginId);
     if (activation) {
+      if (activation.tier === "installed") {
+        return {
+          status: "refused",
+          diagnostic: diagnostic(
+            "EXTENSION_NOT_PREVIEW",
+            `${request.pluginId} is installed; disable or uninstall it in plugin management instead of withdrawing a preview.`,
+          ),
+        };
+      }
       this.retireActivation(sessionId, activation, "Extension preview withdrawn.");
       session?.delete(request.pluginId);
       if (session?.size === 0) this.sessions.delete(sessionId);
       await this.saveRecord(sessionId);
+      await this.syncInstalled(sessionId);
       return { withdrawn: true };
     }
     await this.removeRecordEntry(sessionId, request.pluginId);
@@ -557,6 +630,7 @@ export class ExtensionService {
   async ui(request: ExtensionUiRequest): Promise<ExtensionView> {
     assertSession(request.sessionId);
     await this.ensureRestored(request.sessionId);
+    await this.syncInstalled(request.sessionId);
     if (request.action === "read") {
       return await this.renderViews(request.sessionId);
     }
@@ -665,6 +739,7 @@ export class ExtensionService {
       );
     }
     await this.ensureRestored(sessionId);
+    await this.syncInstalled(sessionId);
     const record = this.commands
       .get(sessionId)
       ?.get(extensionCommandNameKey(name));
@@ -778,6 +853,7 @@ export class ExtensionService {
     const session = this.sessions.get(sessionId);
     if (!session) return results;
     for (const [pluginId, activation] of [...session.entries()]) {
+      if (activation.tier !== "preview") continue;
       if (this.generation(sessionId) !== generation) return results;
       const validation = await this.validateSource(pluginId, activation.sourceDir);
       if (this.generation(sessionId) !== generation) return results;
@@ -811,6 +887,9 @@ export class ExtensionService {
         results.push({ status: "kept", pluginId, diagnostics: outcome.errors });
       }
     }
+    if (this.generation(sessionId) === generation) {
+      await this.syncInstalled(sessionId);
+    }
     return results;
   }
 
@@ -822,6 +901,7 @@ export class ExtensionService {
   }
 
   private async deleteSessionNow(sessionId: string): Promise<void> {
+    this.deletedSessions.add(sessionId);
     const session = this.sessions.get(sessionId);
     if (session) {
       for (const activation of session.values()) {
@@ -830,6 +910,8 @@ export class ExtensionService {
       this.sessions.delete(sessionId);
     }
     this.commands.delete(sessionId);
+    this.measureSignatures.delete(sessionId);
+    this.observedToolSignals.delete(sessionId);
     this.restored.delete(sessionId);
     this.sessionDiagnostics.delete(sessionId);
     await rm(this.recordPath(sessionId), { force: true }).catch(() => undefined);
@@ -873,6 +955,109 @@ export class ExtensionService {
     return once;
   }
 
+  /**
+   * Follows the plugin system's installed extension packages. Every session
+   * runs installed packages; a session preview of the same plugin overrides
+   * the installed version until withdrawn.
+   */
+  observeInstalledPackages(source: ExtensionInstalledPackageSource): () => void {
+    this.installedSource = source;
+    let disposed = false;
+    const reconcile = async (): Promise<void> => {
+      for (const sessionId of [...this.sessions.keys()]) {
+        if (disposed) return;
+        await this.enqueueSession(sessionId, () => this.syncInstalled(sessionId)).catch(
+          (error) => {
+            try {
+              this.options.onLifecycleError?.(error);
+            } catch {
+              // Ignore observer failures.
+            }
+          },
+        );
+      }
+    };
+    const unsubscribe = source.subscribe?.(() => {
+      if (!disposed) void reconcile();
+    });
+    const once = (): void => {
+      disposed = true;
+      if (this.installedSource === source) this.installedSource = undefined;
+      const index = this.unsubscribers.indexOf(once);
+      if (index !== -1) this.unsubscribers.splice(index, 1);
+      try {
+        unsubscribe?.();
+      } catch {
+        // Already detached.
+      }
+    };
+    this.unsubscribers.push(once);
+    return once;
+  }
+
+  private async syncInstalled(sessionId: string): Promise<void> {
+    const source = this.installedSource;
+    if (!source) return;
+    if (this.deletedSessions.has(sessionId)) return;
+    const generation = this.generation(sessionId);
+    let listed: readonly ExtensionInstalledPackage[];
+    try {
+      listed = await source.list();
+    } catch {
+      return;
+    }
+    if (this.generation(sessionId) !== generation) return;
+    const desired = new Map<string, ExtensionInstalledPackage>();
+    for (const entry of listed) {
+      if (!entry || typeof entry.pluginId !== "string" || typeof entry.rootPath !== "string") {
+        continue;
+      }
+      try {
+        assertPluginId(entry.pluginId);
+      } catch {
+        continue;
+      }
+      if (!path.isAbsolute(entry.rootPath)) continue;
+      if (!desired.has(entry.pluginId)) desired.set(entry.pluginId, entry);
+    }
+    const existing = this.sessions.get(sessionId) ?? new Map<string, Activation>();
+    let changed = false;
+    for (const [pluginId, activation] of [...existing.entries()]) {
+      if (activation.tier !== "installed") continue;
+      const wanted = desired.get(pluginId);
+      const sameDigest =
+        wanted !== undefined &&
+        wanted.contentDigest === activation.installedContentDigest;
+      if (wanted && sameDigest) continue;
+      this.retireActivation(sessionId, activation, "Installed extension changed.");
+      existing.delete(pluginId);
+      changed = true;
+    }
+    if (existing.size === 0 && this.sessions.has(sessionId)) {
+      this.sessions.delete(sessionId);
+    }
+    for (const [pluginId, wanted] of desired) {
+      if (this.deletedSessions.has(sessionId)) return;
+      if (this.generation(sessionId) !== generation) return;
+      if (existing.has(pluginId)) continue;
+      const outcome = await this.activate(sessionId, pluginId, wanted.rootPath, {
+        panes: new Map(),
+        tier: "installed",
+        ...(wanted.contentDigest === undefined
+          ? {}
+          : { installedContentDigest: wanted.contentDigest }),
+      });
+      if (!outcome.ok) {
+        const list = this.sessionDiagnostics.get(sessionId) ?? [];
+        list.push(...outcome.errors);
+        this.sessionDiagnostics.set(sessionId, list.slice(-50));
+      } else {
+        changed = true;
+      }
+    }
+    void changed;
+  }
+
   /** Processes one runtime global event; exposed for focused tests. */
   async handleRuntimeEvent(event: RuntimeLifecycleEvent): Promise<void> {
     if (!event || typeof event.type !== "string") return;
@@ -909,6 +1094,7 @@ export class ExtensionService {
             () => undefined,
           );
         }
+        await this.deliverTurnSignals(sessionId, session, turnId).catch(() => undefined);
         await this.reloadSessionNow(sessionId, generation);
       });
       return;
@@ -936,6 +1122,86 @@ export class ExtensionService {
     }
   }
 
+  /**
+   * Projects committed tool calls and context measurements of a settled turn
+   * into `tool.call` / `tool.result` / `session.measure` observe hooks. These
+   * signals are read from the runtime's committed session messages at turn
+   * settlement, not streamed mid-turn.
+   */
+  private async deliverTurnSignals(
+    sessionId: string,
+    session: Map<string, Activation>,
+    turnId: string,
+  ): Promise<void> {
+    const handler = this.options.handlers?.turnSignals;
+    if (!handler) return;
+    const signals = await handler(sessionId);
+    if (!signals) return;
+    if (signals.usage?.context) {
+      const context = signals.usage.context;
+      const signature = JSON.stringify(context);
+      const prior = this.measureSignatures.get(sessionId);
+      if (prior !== signature) {
+        this.measureSignatures.set(sessionId, signature);
+        const payload = {
+          sessionId,
+          context,
+          rateLimits: signals.usage.rateLimits ?? [],
+          changed: prior === undefined ? ["context"] : ["context"],
+        };
+        for (const activation of [...session.values()]) {
+          await this.dispatchObserve(activation, "session.measure", payload).catch(
+            () => undefined,
+          );
+        }
+      }
+    }
+    const delivered =
+      this.observedToolSignals.get(sessionId) ?? new Set<string>();
+    this.observedToolSignals.set(sessionId, delivered);
+    for (const call of signals.toolCalls ?? []) {
+      if (!call || typeof call.toolCallId !== "string" || typeof call.toolName !== "string") {
+        continue;
+      }
+      const callKey = `${call.toolCallId}:call`;
+      const resultKey = `${call.toolCallId}:result:${call.status}`;
+      const common = {
+        sessionId,
+        turnId,
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        ...(call.server === undefined ? {} : { server: call.server }),
+      };
+      if (!delivered.has(callKey)) {
+        delivered.add(callKey);
+        const payload = {
+          ...common,
+          startedAt: call.startedAt ?? 0,
+          ...(call.input === undefined ? {} : { input: call.input }),
+        };
+        for (const activation of [...session.values()]) {
+          await this.dispatchObserve(activation, "tool.call", payload).catch(
+            () => undefined,
+          );
+        }
+      }
+      if (call.status !== "running" && !delivered.has(resultKey)) {
+        delivered.add(resultKey);
+        const payload = {
+          ...common,
+          status: call.status,
+          durationMs: call.durationMs ?? 0,
+          ...(call.output === undefined ? {} : { output: call.output }),
+        };
+        for (const activation of [...session.values()]) {
+          await this.dispatchObserve(activation, "tool.result", payload).catch(
+            () => undefined,
+          );
+        }
+      }
+    }
+  }
+
   dispose(): void {
     for (const unsubscribe of this.unsubscribers.splice(0)) {
       try {
@@ -954,6 +1220,7 @@ export class ExtensionService {
     this.restored.clear();
     this.sessionDiagnostics.clear();
     this.commands.clear();
+    this.deletedSessions.clear();
     this.lifecycleQueues.clear();
   }
 
@@ -1077,7 +1344,11 @@ export class ExtensionService {
     sessionId: string,
     pluginId: string,
     sourceDir: string,
-    options: { readonly panes?: ReadonlyMap<string, { readonly title: string }> },
+    options: {
+      readonly panes?: ReadonlyMap<string, { readonly title: string }>;
+      readonly tier?: "preview" | "installed";
+      readonly installedContentDigest?: string;
+    },
   ): Promise<
     | {
         readonly ok: true;
@@ -1144,6 +1415,10 @@ export class ExtensionService {
     const stored = await this.readStore(sessionId, pluginId);
     const activation: Activation = {
       activationId: this.nextActivationId++,
+      tier: options.tier ?? "preview",
+      ...(options.installedContentDigest === undefined
+        ? {}
+        : { installedContentDigest: options.installedContentDigest }),
       pluginId,
       title: validation.title,
       sourceDir: validation.root,
@@ -1658,6 +1933,26 @@ export class ExtensionService {
       case "mcp.call": {
         if (typeof input.server !== "string" || typeof input.tool !== "string") {
           throw new ExtensionHostError("ARGUMENT_INVALID", "mcp.call needs a server and a tool");
+        }
+        const authorize = this.options.handlers?.authorize;
+        if (authorize) {
+          const outcome = await authorize({
+            sessionId,
+            pluginId,
+            action: "mcp.call",
+            tier: activation.tier,
+            detail: {
+              server: input.server,
+              tool: input.tool,
+              args: input.args,
+            },
+          });
+          if (outcome.decision === "deny") {
+            throw new ExtensionHostError(
+              outcome.code ?? "PERMISSION_DENIED",
+              outcome.message ?? "The extension MCP call was denied.",
+            );
+          }
         }
         const handler = this.options.handlers?.mcpCall;
         if (!handler) {
@@ -2209,6 +2504,7 @@ export class ExtensionService {
   }
 
   private async ensureRestored(sessionId: string): Promise<void> {
+    if (this.deletedSessions.has(sessionId)) return;
     if (this.restored.has(sessionId)) return;
     const generation = this.generation(sessionId);
     this.restored.add(sessionId);
@@ -2257,6 +2553,9 @@ export class ExtensionService {
         this.sessionDiagnostics.set(sessionId, list.slice(-50));
       }
     }
+    if (this.generation(sessionId) === generation) {
+      await this.syncInstalled(sessionId);
+    }
   }
 
   private async saveRecord(sessionId: string): Promise<void> {
@@ -2264,6 +2563,7 @@ export class ExtensionService {
     const records: PreviewRecord[] = [];
     if (session) {
       for (const activation of session.values()) {
+        if (activation.tier !== "preview") continue;
         records.push({
           pluginId: activation.pluginId,
           title: activation.title,

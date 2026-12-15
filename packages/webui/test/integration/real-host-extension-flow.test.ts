@@ -477,4 +477,124 @@ describe("the real WebUI host, extension flow", () => {
     },
     120_000,
   );
+
+  it(
+    "leaves the session without an extension when the preview permission is denied",
+    async () => {
+      const stub = await startStubServer();
+      stubs.push(stub);
+      process.env.MAVIS_BUILD_ENV = "test";
+      process.env.MAVIS_REGION = "cn";
+      const reviewBaseUrl = stub.url.replace(/\/v1$/u, "");
+      const dataDir = await mkdtemp(join(tmpdir(), "webui-real-host-extension-deny-"));
+      const workspaceDir = join(dataDir, "workspace");
+      await mkdir(workspaceDir, { recursive: true });
+      await writeFile(
+        join(dataDir, "config.yaml"),
+        [
+          `defaultModel: ${PROVIDER_ID}/${MODEL_ID}`,
+          "permissionMode: default",
+          "contentReview:",
+          `  testBaseURL: ${reviewBaseUrl}`,
+          "custom_provider:",
+          `  ${PROVIDER_NAME}:`,
+          "    name: Stub",
+          "    api: openai-completions",
+          "    options:",
+          `      baseURL: ${stub.url}`,
+          "      apiKey: stub-key",
+          "    models:",
+          `      ${MODEL_ID}:`,
+          `        id: ${MODEL_ID}`,
+          "        name: Stub Model",
+          "        tool_call: true",
+          "        limit:",
+          "          context: 100000",
+          "          output: 4096",
+          "        modalities:",
+          "          input: [text]",
+          "          output: [text]",
+          "",
+        ].join("\n"),
+        { mode: 0o600 },
+      );
+      process.env.MINIMAX_DATA_DIR = dataDir;
+      (await import("@mavis/config")).resetConfig();
+
+      const { createWebuiRuntimeHost } = await import("../../src/runtime/assembly.js");
+      const { createHarnessPortFromHost } = await import("../../src/runtime/harness/adapter.js");
+      const { createOperationRegistry } = await import("../../src/server/operation/operations.js");
+
+      const assembled = await createWebuiRuntimeHost({
+        dataDir,
+        appVersion: "real-host-extension-deny",
+        mcodeTools: {
+          prepare: async () => ({
+            requested: false,
+            ready: false,
+            category: "disabled" as const,
+            ensureCommandPath: () => undefined,
+            dispose: async () => undefined,
+          }),
+        },
+      });
+      booted.push({
+        close: async () => {
+          await assembled.host.apiHost.close().catch(() => undefined);
+          await removeRealHostDataDir(dataDir);
+        },
+      });
+      const port = createHarnessPortFromHost(assembled.host);
+      const created = await port.createSession({ name: "main", workspaceDir });
+      const sessionId = created.session?.sessionId as string;
+      const sent = await port.sendMessage({
+        id: sessionId,
+        content: "Create and preview a sprint board extension",
+      });
+      expect(sent.ok).toBe(true);
+      const asked: Array<{ readonly toolName: string; readonly toolInput?: string }> = [];
+      const seen = new Set<string>();
+      let finished = false;
+      const poller = (async () => {
+        while (!finished) {
+          const pending = await port.listPendingPermissions().catch(() => ({ requests: [] }));
+          for (const request of pending.requests) {
+            if (seen.has(request.requestId)) continue;
+            seen.add(request.requestId);
+            asked.push({
+              toolName: request.toolName,
+              ...(request.toolInput === undefined ? {} : { toolInput: request.toolInput }),
+            });
+            await port
+              .replyPermission({
+                name: request.agentName,
+                requestId: request.requestId,
+                reply: "deny",
+              })
+              .catch(() => undefined);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      })();
+      if (sent.ok) for await (const _frame of sent.source) void _frame;
+      finished = true;
+      await poller;
+
+      expect(
+        asked.some(
+          (entry) =>
+            entry.toolName === "extension" &&
+            (entry.toolInput ?? "").includes("preview"),
+        ),
+      ).toBe(true);
+      const registry = createOperationRegistry(assembled.harnessPort);
+      const entry = registry.get("extension");
+      const view = ((await entry!.handle({ requestId: "extension-deny-1" }, {
+        action: "read",
+        sessionId,
+      })) as { body?: { readonly band?: { readonly rows?: readonly unknown[] } | null } }).body;
+      expect(view?.band?.rows?.length ?? 0).toBe(0);
+    },
+    120_000,
+  );
 });

@@ -31,6 +31,15 @@ boundary for Agent-written or third-party code.
   session with a generation guard so a queued reload cannot resurrect a deleted session; `dispose`
   unsubscribes and kills every worker. `session.start` observe hooks fire once per activation,
   including restored previews.
+- **Installed tier**: the plugin system publishes installed packages that declare an extension
+  module (`PluginServiceFacade.extensionPackages()` / `subscribeExtensionPackages`). The runtime
+  activates them per session and reconciles revision changes; a session preview of the same
+  plugin overrides the installed activation until withdrawn, and deleting a session removes its
+  installed and preview workers. Installed activations are not persisted as preview records and
+  `withdraw` refuses them.
+- **Turn signals**: when a turn settles, the runtime projects committed session message records
+  into `tool.call` / `tool.result` events (deduplicated by tool call id) and a `session.measure`
+  event when the context figure changes. These signals arrive at settlement, not live mid-turn.
 - **Commands and renders**: preview activations register `/` commands through `ctx.command.register`
   (validated against reserved names, other plugins and session/activation quotas); `command.run`
   answers a text shown as a toast, and the composer `/` palette lists the session's commands.
@@ -71,7 +80,15 @@ boundary for Agent-written or third-party code.
   start/complete observations, `ctx.command.register`/`command.run` with reserved/duplicate/unknown
   errors, persisted `ctx.store`, `above-prompt-list` row reordering, and the real `/` command entry
   through the composer palette; `real-host-extension-flow.test.ts` also proves the default-mode
-  permission prompt asks for extension `preview` and activates after `allowOnce`.
+  permission prompt asks for extension `preview` and activates after `allowOnce`, and that a
+  denied preview leaves no activation or rendered band in the session.
+- Installed tier (`extension.service.test.ts`): automatic activation of an installed extension
+  package, preview override and return to the installed copy after withdraw, installed revision
+  replacement when the snapshot publishes a new content digest, removal after uninstall, and no
+  resurrection after session deletion. Turn signals are tested with falsifiable deduplication
+  (same tool call and same measurement are delivered once; a changed context measurement arrives)
+  and in `extension-runtime-bridge.test.ts` for message-view projection plus runtime-backed
+  `session.usage`, `model.complete` (stub stream), `mcp.call`, and explicit composer answers.
 - SDK host-call bridge and renderer (`extension.service.test.ts`, `extension-render.test.tsx`):
   injected `session.usage`/`prompt.fill`/`model.complete`/`mcp.call`/`agent.*` handlers, explicit
   unavailability otherwise; renderSeq stability and stale-gesture refusal; hover scope, icons,
@@ -88,12 +105,16 @@ boundary for Agent-written or third-party code.
 - The supervisor bounds wall-clock time and heap (`--max-old-space-size`), not CPU affinity or
   process count; one worker per activation/test file is intentional and capped by the number of
   previews/tests.
-- Not implemented in this round: installed tier (plugin-system installed packages are not yet
-  activated by the extension host), appearance/theme/backdrop sites, `ctx.clock` timers,
-  `tool.call`/`tool.result`/`session.measure` deliveries, plugin MCP server binding, `ctx.query`,
-  generated editor types and the Desktop authoring trace UI. `session.usage`, prompt, model, MCP
-  and agent SDK calls are served only when the runtime wires a host handler; otherwise they return
-  an explicit unavailable result or coded error. These are not claimed as Desktop parity.
+- Not implemented or not yet verified in this round: appearance/theme/backdrop sites, `ctx.clock`
+  timers, live mid-turn `tool.call`/`tool.result` streaming (currently delivered when the turn
+  settles from committed messages), a live WebUI composer binding for `ctx.prompt.*` (`fill`/
+  `suggest` answer `no-composer`, `read` raises `PROMPT_READ_UNAVAILABLE`), runtime-backed
+  `ctx.agent.list`/`spawn` handlers, plugin-package bundled MCP server binding and `ctx.query`,
+  a real-provider `model.complete` call (unit-tested with a stub resolver only), generated editor
+  types and the Desktop authoring trace UI. `ctx.mcp.call` is permission-checked through the
+  runtime permission service with the MCP rule subject and approval card; its approval wait and
+  deny path are unit-tested at the bridge boundary but not yet exercised end-to-end in the real
+  host. These are not claimed as Desktop parity.
 
 ## Related
 

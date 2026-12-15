@@ -132,6 +132,7 @@ export async function readMiniMaxPluginPackage(
       skills.length +
       hostBindings.length +
       hookResult.hooks.length +
+      hookResult.extensionModules.length +
       agentResult.agents.length ===
       0 &&
     !miniapp
@@ -158,6 +159,9 @@ export async function readMiniMaxPluginPackage(
     skills,
     hostBindings,
     hooks: hookResult.hooks,
+    ...(hookResult.extensionModules.length > 0
+      ? { extensionModules: hookResult.extensionModules }
+      : {}),
     ...(agentResult.agents.length > 0 ? { agents: agentResult.agents } : {}),
     ...(miniapp ? { miniapp } : {}),
     diagnostics: [

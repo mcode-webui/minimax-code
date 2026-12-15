@@ -114,9 +114,10 @@ state must be plain JSON data. Console output is captured (bounded) and shown by
 OBSERVE EVENTS, COMMANDS AND HOST SERVICES. `on("session.start" | "turn.start" | "turn.complete" |
 "session.measure" | "ui.close" { id? } | "tool.call" | "tool.result" | "command.run" { command }, ...)`
 subscribes observe hooks. `session.start` fires once per activation (including restore/reload);
-turn start/complete and pane close are dispatched from the runtime lifecycle and UI events. The host
-accepts `tool.call`, `tool.result` and `session.measure` registrations and validates their
-matchers, but the runtime does not feed those signals yet.
+turn start/complete and pane close are dispatched from the runtime lifecycle and UI events.
+The runtime projects committed tool calls (`tool.call` / `tool.result`) and the changed context
+measurement (`session.measure`) from the session's committed messages when a turn settles; these
+arrive after the turn ends rather than live mid-turn, and identical measurements are suppressed.
 
 `ctx.command.register({ name, description, argumentHint? })` registers a `/` command for the
 conversation (reserved built-in names, another plugin's name, or the 32-command session limit are
@@ -127,18 +128,27 @@ registered command appears in the composer `/` palette and runs without sending 
 `ctx.store` (`get / set / delete / keys / onDidChange`) keeps JSON data in a per-session,
 per-plugin store persisted under the runtime data directory. `ctx.session.usage()`,
 `ctx.prompt.fill/suggest/read`, `ctx.model.complete`, `ctx.mcp.call` and `ctx.agent.list/spawn` cross
-a JSON host-call bridge; each capability is answered only when this host wires it, otherwise the
-call returns an explicit unavailable result or coded error (it never fakes success). `ctx.clock`
-currently exposes `now()` only; `after`/`every` are refused.
+a JSON host-call bridge. The runtime wires `session.usage` (from committed message context usage),
+`model.complete` (the session's model resolver and stream, no conversation history) and
+`mcp.call` (the runtime MCP service; permission-checked with the normal MCP rules and approval
+card, where denying returns `PERMISSION_DENIED`). `prompt.fill`/`suggest` currently answer
+`no-composer` and `prompt.read` raises `PROMPT_READ_UNAVAILABLE` because the WebUI runtime has no
+server-side composer draft binding yet; `ctx.agent.list`/`spawn` still need a runtime handler.
+Unwired capabilities return an explicit unavailable result or coded error (never faked success).
+`ctx.clock` currently exposes `now()` only; `after`/`every` are refused.
 
-PREVIEW, INSPECT, TEST, WITHDRAW.
+PREVIEW, INSPECT, TEST, WITHDRAW, INSTALLED TIER.
 
 - `preview` validates, compiles and activates the package for the conversation. The active preview
   is persisted for the session (including open panes) and restored when the runtime restarts;
   a new `preview` replaces it, and an invalid reload keeps the previous valid activation. When the
   runtime reports that a turn ended, previews whose source changed reload automatically; `inspect`
   still reports `stale`. Preview requires user approval per the `extension` permission rule
-  (resolved by the normal permission prompt); a denied preview does not activate.
+  (resolved by the normal permission prompt); a denied preview does not activate. Installed
+  packages that declare an extension module are activated automatically per session and follow
+  plugin package revisions; a preview of the same plugin overrides the installed copy until
+  withdrawn, after which the installed copy is active again. `withdraw` refuses an installed
+  (non-preview) activation.
 - `inspect` returns `source` diagnostics/entries and digest, `preview` metadata (`stale` when
   source changed since activation, open panes) and `runtime` diagnostics, captured console and the
   isolation description. Use it after edits.
@@ -179,13 +189,12 @@ and is much narrower, but it is **not** a complete security sandbox; do not desc
 and do not treat untrusted third-party code as OS-isolated. Sessions and packages still need
 normal review.
 
-WHAT THIS HOST DOES NOT DO YET. No installed tier (installed plugins are not yet activated by the
-extension host), no backdrop/appearance/theme sites or `ctx.theme` (appearance extensions are out of
-this round), no `ctx.clock` timers, no `tool.call`/`tool.result`/`session.measure` deliveries, no
-plugin MCP server binding or `ctx.query` service, no generated editor types/tsconfig, and no full
-Desktop authoring trace UI. `ctx.mcp.call`, `ctx.model.complete`, `ctx.prompt.*` and `ctx.agent.*`
-answer only when the runtime host wires that capability and otherwise report an explicit
-unavailable result/error. Read diagnostics and apply their `fix`.
+WHAT THIS HOST DOES NOT DO YET. No backdrop/appearance/theme sites or `ctx.theme` (appearance
+extensions are out of this round), no `ctx.clock` timers, no live mid-turn `tool.call`/`tool.result`
+streaming (signals are projected at turn settlement), no live WebUI composer binding for
+`ctx.prompt.*`, no `ctx.agent.*` runtime wiring, no verified plugin-package bundled MCP server
+binding or `ctx.query` service, no generated editor types/tsconfig, and no full Desktop authoring
+trace UI. Read diagnostics and apply their `fix`.
 
 CHECKLIST. 1. `init` created the package; edit only under `packagePath`. 2. One entry module with
 `register`; relative imports stay inside the package; no bare imports or dynamic imports.

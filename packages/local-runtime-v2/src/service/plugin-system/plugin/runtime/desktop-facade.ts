@@ -118,6 +118,14 @@ export class PluginDesktopFacade {
     return this.options.system.refresh();
   }
 
+  extensionPackages() {
+    return this.options.system.extensionPackages();
+  }
+
+  subscribeExtensionPackages(listener: () => void): () => void {
+    return this.options.system.subscribeExtensionPackages(listener);
+  }
+
   setLocalPluginEnabled(name: string, enabled: boolean): Promise<LocalPluginMutationResult> {
     return this.options.system.setLocalPluginEnabled(name, enabled);
   }

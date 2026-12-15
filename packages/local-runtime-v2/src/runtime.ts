@@ -35,6 +35,7 @@ import {
 import { createCliService } from "./local/app.js";
 import { createExtensionService } from "./service/plugin-extension/extension.service.js";
 import type { ExtensionService } from "./service/plugin-extension/extension.service.js";
+import { createRuntimeExtensionHandlers } from "./service/plugin-extension/extension-runtime-bridge.js";
 import { createExtensionToolAdapter } from "./service/plugin-extension/extension-tool-adapter.js";
 import {
   createWebuiDesktopToolAdapters,
@@ -141,6 +142,7 @@ async function createLocalRuntimeHostV2Internal(
   let v1: V1CreatedLocalRuntimeHost | undefined;
   let legacyClose: (() => Promise<void>) | undefined;
   let ownerRuntime: InitializedOwnerRuntime | undefined;
+  let cliServiceRef: ReturnType<typeof createCliService> | undefined;
   let sidebarSections: ReturnType<typeof createWebuiSidebarSectionsService> | undefined;
   const agentRuntimePort: DeferredLocalAgentRuntimePort = createDeferredLocalAgentRuntimePort();
   const getConfig = () => v1?.apiHost.configGetter() ?? options.configGetter?.();
@@ -154,8 +156,122 @@ async function createLocalRuntimeHostV2Internal(
       ),
   );
   const agentTelemetry = createDeferredAgentRuntimeTelemetry();
+  const extensionHandlers = createRuntimeExtensionHandlers({
+    cli: () => cliServiceRef as never,
+    authorizeMcpCall: async (input) => {
+      const route = v1?.apiHost.permissionRouteContext();
+      if (!route) {
+        return {
+          decision: "deny" as const,
+          code: "PERMISSION_REQUIRED",
+          message: "Permission service is unavailable.",
+        };
+      }
+      const toolName = `mcp__${input.server}__${input.tool}`;
+      const permissionService = route.permissionService as unknown as {
+        checkPermission(params: Record<string, unknown>): Promise<{
+          readonly behavior: "allow" | "ask" | "deny";
+          readonly reason: unknown;
+          readonly ruleContents?: string[];
+          readonly ruleMatchers?: unknown;
+          readonly permissionMode?: string;
+        }>;
+      };
+      const decision = await permissionService.checkPermission({
+        toolName,
+        input: { server: input.server, tool: input.tool },
+        agentName: route.agentName,
+        sessionId: input.sessionId,
+        permissionModeOverride: route.configGetter().permissionMode,
+        trustedMcpRuleSubject: {
+          plugin: input.pluginId,
+          server: input.server,
+          tool: input.tool,
+          ...(input.tier === "preview" ? { inheritAllow: false } : {}),
+        },
+        trustedWithoutTurn: true,
+      });
+      if (decision.behavior === "allow") return { decision: "allow" as const };
+      if (decision.behavior === "deny") {
+        return {
+          decision: "deny" as const,
+          code: "PERMISSION_DENIED",
+          message:
+            typeof decision.reason === "string"
+              ? decision.reason
+              : "The MCP tool call was denied.",
+        };
+      }
+      const approvalService = route.approvalService as unknown as {
+        begin(input: Record<string, unknown>): {
+          readonly requestId: string;
+          readonly promise: Promise<string>;
+        };
+      };
+      const handle = approvalService.begin({
+        sessionId: input.sessionId,
+        agentName: route.agentName,
+        turnId: `ext:${input.pluginId}`,
+        toolName,
+        toolInput: JSON.stringify({ server: input.server, tool: input.tool }),
+        toolDescription: `Extension ${input.pluginId} calls MCP tool ${input.server}/${input.tool}`,
+        ruleContents: decision.ruleContents ?? [toolName],
+        ...(decision.ruleMatchers ? { ruleMatchers: decision.ruleMatchers } : {}),
+        persistWholeToolRuleOnReply: false,
+        reason: decision.reason,
+        ...(decision.permissionMode ? { permissionMode: decision.permissionMode } : {}),
+      });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const reply = await Promise.race([
+        handle.promise,
+        new Promise<"deny">((resolve) => {
+          timer = setTimeout(() => resolve("deny"), 25_000);
+        }),
+      ]);
+      if (timer !== undefined) clearTimeout(timer);
+      if (reply === "allowOnce" || reply === "allowAlways") {
+        return { decision: "allow" as const };
+      }
+      return {
+        decision: "deny" as const,
+        code: "PERMISSION_DENIED",
+        message: "The MCP tool call was denied.",
+      };
+    },
+    callMcp: async (input) => {
+      const mcp = ownerRuntime?.services.mcpRuntime;
+      if (!mcp) {
+        throw Object.assign(new Error("MCP runtime is unavailable."), {
+          code: "ARGUMENT_INVALID",
+        });
+      }
+      const args =
+        input.args && typeof input.args === "object" && !Array.isArray(input.args)
+          ? (input.args as Record<string, unknown>)
+          : {};
+      return (await mcp.call(input.server, input.tool, args, {
+        context: { sessionId: input.sessionId, dataDir: options.dataDir },
+      })) as unknown as Record<string, unknown>;
+    },
+    resolveModel: async (input) => {
+      const resolver = ownerRuntime?.services.modelSystem.resolver;
+      if (!resolver) throw new Error("Model resolver is unavailable.");
+      const resolved = await resolver.resolveModel({
+        sessionId: input.sessionId,
+        turnId: `ext:${input.pluginId}`,
+        agentConfig: {
+          system_prompt: "",
+          model: { provider: input.provider, model_id: input.modelId },
+          tools: [],
+          skills: [],
+        },
+      });
+      return resolved as unknown as Record<string, unknown>;
+    },
+  });
   const extensionService = createExtensionService({
     dataDir: options.dataDir,
+    handlers: extensionHandlers,
     onLifecycleError: (error) => {
       logger.warn({ err: error }, "plugin extension lifecycle event failed");
     },
@@ -334,6 +450,19 @@ async function createLocalRuntimeHostV2Internal(
             next: (event) => listener(event),
           }),
         );
+        extensionService.observeInstalledPackages({
+          list: () =>
+            resolvedOwnerRuntime.services.plugin.extensionPackages().map((entry) => ({
+              pluginId: entry.pluginName,
+              ...(entry.displayName === undefined ? {} : { title: entry.displayName }),
+              rootPath: entry.rootPath,
+              ...(entry.contentDigest === undefined
+                ? {}
+                : { contentDigest: entry.contentDigest }),
+            })),
+          subscribe: (listener) =>
+            resolvedOwnerRuntime.services.plugin.subscribeExtensionPackages(listener),
+        });
       }
       ptcWebuiDefaultSurface = ownerRuntime.services.ptcWebuiDefault;
       ownerRuntime.background.registerMaintenance(
@@ -396,6 +525,7 @@ async function createLocalRuntimeHostV2Internal(
           }),
         })
       : undefined;
+    cliServiceRef = cliService;
 
     const close = createSharedClose({
       ownerRuntime,

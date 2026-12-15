@@ -2354,6 +2354,8 @@
     "packages/local-runtime-v2/src/service/plugin-extension/compile.ts",
     "packages/local-runtime-v2/src/service/plugin-extension/extension-errors.ts",
     "packages/local-runtime-v2/src/service/plugin-extension/extension-package.ts",
+    "packages/local-runtime-v2/src/service/plugin-extension/extension-runtime-bridge.test.ts",
+    "packages/local-runtime-v2/src/service/plugin-extension/extension-runtime-bridge.ts",
     "packages/local-runtime-v2/src/service/plugin-extension/extension-tool-adapter.test.ts",
     "packages/local-runtime-v2/src/service/plugin-extension/extension-tool-adapter.ts",
     "packages/local-runtime-v2/src/service/plugin-extension/extension-worker-client.ts",

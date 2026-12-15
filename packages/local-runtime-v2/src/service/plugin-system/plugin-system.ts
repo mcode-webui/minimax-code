@@ -94,6 +94,7 @@ import {
   withPluginMcpRuntime,
   withPluginSnapshotRevision,
   type PluginCapabilityReservations,
+  type PluginExtensionSnapshot,
   type PluginSnapshot,
 } from './plugin/runtime/snapshot-builder.js';
 import {
@@ -165,6 +166,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     reservations: { skillNames: [], mcpServerNames: [], toolNames: [] },
   });
   private desiredSnapshot = this.snapshot;
+  private readonly extensionPackageListeners = new Set<() => void>();
   private mcpRuntime: PluginMcpRuntimePort;
   private readonly capabilityGenerations: PluginCapabilityGenerationRegistry;
   private readonly metrics: PluginSystemMetrics;
@@ -267,6 +269,29 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
 
   get currentSnapshot(): PluginSnapshot {
     return this.snapshot;
+  }
+
+  /** Installed packages whose hooks document declares an extension module. */
+  extensionPackages(): readonly PluginExtensionSnapshot[] {
+    return this.snapshot.extensions;
+  }
+
+  /** Follows installed extension package revisions without polling. */
+  subscribeExtensionPackages(listener: () => void): () => void {
+    this.extensionPackageListeners.add(listener);
+    return () => {
+      this.extensionPackageListeners.delete(listener);
+    };
+  }
+
+  private notifyExtensionPackages(): void {
+    for (const listener of this.extensionPackageListeners) {
+      try {
+        listener();
+      } catch {
+        // A listener failure must not break snapshot publication.
+      }
+    }
   }
 
   /**
@@ -1345,6 +1370,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     if (inventory) nextRuntime.importInventory?.(inventory);
     this.mcpRuntime = nextRuntime;
     this.snapshot = next;
+    this.notifyExtensionPackages();
     this.desiredSnapshot = next;
     this.capabilityGenerations.replace(next.revision, nextRuntime);
     this.metrics.snapshot(next);
@@ -1450,6 +1476,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
         adoptOwnerFailure: (snapshot) => {
           const adopted = this.adoptPublishedSnapshot(snapshot, this.snapshot);
           this.snapshot = adopted;
+          this.notifyExtensionPackages();
           this.desiredSnapshot = adopted;
           this.capabilityGenerations.replaceRevision(adopted.revision);
         },
@@ -1474,6 +1501,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     this.mcpRuntime = preparedRuntime;
     const published = this.adoptPublishedSnapshot(prepared.snapshot);
     this.snapshot = published;
+    this.notifyExtensionPackages();
     this.desiredSnapshot = published;
     this.capabilityGenerations.replace(
       published.revision,
@@ -1508,6 +1536,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     if (reservations) this.snapshotReservations.set(published, reservations);
     const adopted = this.adoptPublishedSnapshot(published, prepared.snapshot);
     this.snapshot = adopted;
+    this.notifyExtensionPackages();
     this.desiredSnapshot = adopted;
     this.capabilityGenerations.replaceRevision(adopted.revision);
     pending.completion?.resolve();

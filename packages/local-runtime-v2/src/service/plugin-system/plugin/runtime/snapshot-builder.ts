@@ -103,6 +103,7 @@ export interface PluginSnapshot {
   readonly officialPackages: readonly PluginSnapshotPackageIdentity[];
   readonly localPlugins: readonly PluginSnapshotLocalProjection[];
   readonly enabledPlugins: readonly PluginSnapshotEnabledProjection[];
+  readonly extensions: readonly PluginExtensionSnapshot[];
   readonly skills: readonly PluginSkill[];
   readonly mcpServers: readonly PluginSnapshotMcpServer[];
   readonly diagnostics: readonly PluginSnapshotDiagnostic[];
@@ -117,11 +118,21 @@ export interface BuildPluginSnapshotInput {
   readonly reservations: PluginCapabilityReservations;
 }
 
+export interface PluginExtensionSnapshot {
+  readonly pluginName: string;
+  readonly rootPath: string;
+  readonly contentDigest: string;
+  readonly modulePaths: readonly string[];
+  readonly displayName?: string;
+  readonly version?: string;
+}
+
 interface SnapshotBuildState {
   readonly diagnostics: PluginSnapshotDiagnostic[];
   readonly officialPackages: PluginSnapshotPackageIdentity[];
   readonly localPlugins: PluginSnapshotLocalProjection[];
   readonly enabledPlugins: PluginSnapshotEnabledProjection[];
+  readonly extensions: PluginExtensionSnapshot[];
   readonly skills: PluginSkill[];
   readonly skillOwners: Map<PluginSkill, string>;
   mcpServers: PluginSnapshotMcpServer[];
@@ -217,6 +228,7 @@ export class PluginSnapshotBuilder {
       officialPackages: freeze(state.officialPackages),
       localPlugins: freeze(state.localPlugins),
       enabledPlugins: freeze(state.enabledPlugins),
+      extensions: freeze(state.extensions.map((entry) => freeze(entry))),
       skills: frozenSkills,
       mcpServers: freeze(state.mcpServers),
       diagnostics: freeze(state.diagnostics),
@@ -259,6 +271,7 @@ function createSnapshotBuildState(reservations: PluginCapabilityReservations): S
     officialPackages: [],
     localPlugins: [],
     enabledPlugins: [],
+    extensions: [],
     skills: [],
     skillOwners: new Map(),
     mcpServers: [],
@@ -334,6 +347,16 @@ function appendOfficialPackages(
       }),
     );
     state.enabledPlugins.push(enabledProjection(plugin));
+    if (plugin.extensionModules?.length) {
+      state.extensions.push({
+        pluginName: plugin.name,
+        rootPath: plugin.rootPath,
+        contentDigest: entry.contentDigest,
+        modulePaths: [...plugin.extensionModules],
+        ...(plugin.displayName ? { displayName: plugin.displayName } : {}),
+        ...(plugin.version ? { version: plugin.version } : {}),
+      });
+    }
     state.skills.push(...accepted.skills);
     for (const skill of accepted.skills) state.skillOwners.set(skill, plugin.name);
     state.mcpServers.push(...accepted.mcpServers);
@@ -396,6 +419,16 @@ function appendLocalPlugin(
   state.localPlugins.push(localProjection(plugin, entry.contentDigest, enabled));
   if (!enabled) return;
   state.enabledPlugins.push(enabledProjection(plugin));
+  if (plugin.extensionModules?.length) {
+    state.extensions.push({
+      pluginName: plugin.name,
+      rootPath: plugin.rootPath,
+      contentDigest: entry.contentDigest,
+      modulePaths: [...plugin.extensionModules],
+      ...(plugin.displayName ? { displayName: plugin.displayName } : {}),
+      ...(plugin.version ? { version: plugin.version } : {}),
+    });
+  }
   state.skills.push(...accepted.skills);
   for (const skill of accepted.skills) state.skillOwners.set(skill, plugin.name);
   state.mcpServers.push(...accepted.mcpServers);
@@ -410,6 +443,7 @@ function hasSupportedLocalCapability(plugin: RuntimeEligibleScannedReadPluginPac
     plugin.skills.length > 0 ||
     plugin.mcpServers.length > 0 ||
     (plugin.hooks?.length ?? 0) > 0 ||
+    (plugin.extensionModules?.length ?? 0) > 0 ||
     (plugin.agents?.length ?? 0) > 0 ||
     Boolean(plugin.miniapp)
   );

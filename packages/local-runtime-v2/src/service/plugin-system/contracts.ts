@@ -53,6 +53,7 @@ import type {
 } from "./plugin/runtime/repository.js";
 import type { LocalPluginDirectoryWatcherPort } from "./plugin/runtime/local-directory-watcher.js";
 import type { AcceptedMiniApp } from "./plugin/runtime/miniapp/candidate.js";
+import type { PluginExtensionSnapshot } from "./plugin/runtime/snapshot-builder.js";
 
 interface PluginCapabilityReservations {
   readonly skillNames: readonly string[];
@@ -173,6 +174,10 @@ export interface PluginSnapshotBuildInputs {
 
 export interface PluginServiceFacade {
   refresh(): Promise<void>;
+  /** Installed plugin packages that declare an extension module. */
+  extensionPackages(): readonly PluginExtensionSnapshot[];
+  /** Follows installed extension package revisions. */
+  subscribeExtensionPackages(listener: () => void): () => void;
   listMarketplacePlugins(
     req: ListMarketplacePluginsInput,
   ): Promise<ListMarketplacePluginsResult>;

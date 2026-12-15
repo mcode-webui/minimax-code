@@ -185,6 +185,8 @@ export interface ReadPluginPackage {
   readonly skills: readonly PluginSkill[];
   readonly hostBindings?: readonly PluginHostBinding[];
   readonly hooks?: readonly PluginHookCommandHandler[];
+  /** Hooks documents that declare an extension module (`modules` key), relative to the package. */
+  readonly extensionModules?: readonly string[];
   /** MiniMax (official and local) and compatible-format packages carry subagents. */
   readonly agents?: readonly PluginAgent[];
   readonly miniapp?: MiniAppContribution;

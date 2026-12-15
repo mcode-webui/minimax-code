@@ -25,8 +25,10 @@ export type ExtensionHostCallHandler = (
 
 interface PendingRequest {
   readonly resolve: (response: WorkerResponse) => void;
-  readonly timer: NodeJS.Timeout;
+  timer: NodeJS.Timeout;
   readonly timeoutMs: number;
+  readonly startedAt: number;
+  deadlineAt: number;
 }
 
 const WORKER_ARGS = ["--permission", "--max-old-space-size=128", "-e"];
@@ -110,6 +112,7 @@ export class ExtensionWorkerClient {
           continue;
         }
         if (message.op === "host-call") {
+          this.extendPendingForHostCall();
           this.handleHostCall(message).catch(() => undefined);
           continue;
         }
@@ -172,6 +175,41 @@ export class ExtensionWorkerClient {
     }
   }
 
+  /**
+   * A host call may wait on a user decision (an extension MCP permission
+   * card). It extends the current request deadline by at most 30 s per host
+   * call and never past 90 s from the request start, so a worker that keeps
+   * calling the host cannot hold the supervisor forever.
+   */
+  private extendPendingForHostCall(): void {
+    if (this.pending.size === 0) return;
+    const now = Date.now();
+    for (const [id, pending] of this.pending) {
+      const nextDeadline = Math.min(pending.startedAt + 90_000, now + 30_000);
+      if (nextDeadline <= pending.deadlineAt) continue;
+      clearTimeout(pending.timer);
+      pending.deadlineAt = nextDeadline;
+      this.armTimeout(id, pending, nextDeadline - now);
+    }
+  }
+
+  private armTimeout(id: number, pending: PendingRequest, delayMs: number): void {
+    pending.timer = setTimeout(() => {
+      this.pending.delete(id);
+      this.retire(
+        `Extension code did not answer within ${pending.timeoutMs} ms.`,
+        "EXTENSION_TIMEOUT",
+      );
+      pending.resolve({
+        ok: false,
+        error: {
+          code: "EXTENSION_TIMEOUT",
+          message: `Extension code did not answer within ${pending.timeoutMs} ms.`,
+        },
+      });
+    }, delayMs);
+  }
+
   private retire(reason: string, code: string): void {
     if (this.dead && this.pending.size === 0) return;
     this.dead = true;
@@ -219,26 +257,22 @@ export class ExtensionWorkerClient {
       const id = this.nextId;
       this.nextId += 1;
       const response = await new Promise<WorkerResponse>((resolve) => {
-        const timer = setTimeout(() => {
-          this.pending.delete(id);
-          this.retire(
-            `Extension code did not answer within ${timeoutMs} ms.`,
-            "EXTENSION_TIMEOUT",
-          );
-          resolve({
-            ok: false,
-            error: {
-              code: "EXTENSION_TIMEOUT",
-              message: `Extension code did not answer within ${timeoutMs} ms.`,
-            },
-          });
-        }, timeoutMs);
-        this.pending.set(id, { resolve, timer, timeoutMs });
+        const startedAt = Date.now();
+        const pending: PendingRequest = {
+          resolve,
+          timer: setTimeout(() => undefined, 0),
+          timeoutMs,
+          startedAt,
+          deadlineAt: startedAt + timeoutMs,
+        };
+        clearTimeout(pending.timer);
+        this.pending.set(id, pending);
+        this.armTimeout(id, pending, timeoutMs);
         try {
           this.child?.stdin.write(`${JSON.stringify({ id, op, ...payload })}\n`);
         } catch {
           this.pending.delete(id);
-          clearTimeout(timer);
+          clearTimeout(pending.timer);
           resolve({
             ok: false,
             error: { code: "EXTENSION_WORKER_CRASHED", message: "Could not write to extension worker." },

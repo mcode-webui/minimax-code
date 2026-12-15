@@ -18,7 +18,11 @@ export async function readPluginHooks(
     readonly defaultPath?: string;
     readonly manifestPath?: string;
   },
-): Promise<{ hooks: readonly PluginHookCommandHandler[]; diagnostics: PluginReaderDiagnostic[] }> {
+): Promise<{
+  hooks: readonly PluginHookCommandHandler[];
+  extensionModules: readonly string[];
+  diagnostics: PluginReaderDiagnostic[];
+}> {
   const documents = await loadPluginHookDocuments(root, input.declared, {
     ...(input.defaultPath ? { defaultPath: input.defaultPath } : {}),
     ...(input.manifestPath ? { manifestPath: input.manifestPath } : {}),
@@ -31,6 +35,9 @@ export async function readPluginHooks(
   });
   return {
     hooks: parsed.handlers,
+    extensionModules: parsed.modules.flatMap((module) =>
+      module.modulePath === undefined ? [] : [module.modulePath],
+    ),
     diagnostics: projectPluginHookDiagnostics(parsed.diagnostics),
   };
 }

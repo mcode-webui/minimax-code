@@ -1073,7 +1073,7 @@
     padding: var(--spacing_8);
     border: 0.5px solid var(--border_default);
     border-radius: var(--radius_8);
-    background: var(--bg_input);
+    background: var(--bg_grouped_tertiary);
     color: var(--text_default_primary);
     font: inherit;
     resize: vertical;
@@ -1081,8 +1081,8 @@
 
   .webui-plugin-wish-message {
     margin: var(--spacing_8) 0 0;
-    font-size: var(--size_13);
-    color: var(--text_status_green);
+    font-size: var(--size_14);
+    color: var(--text_status_success);
   }
 
   .webui-plugin-wish-message.is-error {
@@ -1109,13 +1109,13 @@
 
   .webui-plugin-recommendation-error {
     margin-top: var(--spacing_8);
-    font-size: var(--size_13);
+    font-size: var(--size_14);
     color: var(--text_status_error);
   }
 
   .webui-plugin-recommendation-notice {
     margin-top: var(--spacing_8);
-    font-size: var(--size_13);
-    color: var(--text_status_green);
+    font-size: var(--size_14);
+    color: var(--text_status_success);
   }
 }

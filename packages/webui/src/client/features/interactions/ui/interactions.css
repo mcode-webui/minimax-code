@@ -178,7 +178,7 @@
 
   .webui-plugin-preparation-hint {
     margin: 0;
-    font-size: var(--size_13);
+    font-size: var(--size_14);
     color: var(--text_default_secondary);
   }
 
@@ -189,7 +189,7 @@
   }
 
   .webui-plugin-preparation-error {
-    font-size: var(--size_13);
+    font-size: var(--size_14);
     color: var(--text_status_error);
   }
 }

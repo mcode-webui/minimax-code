@@ -184,7 +184,7 @@ e712 附表 `desktop-cached-miniapps.tsv` 固定了 14 项（12 官方缓存包 
 
 每个任务必须带可判伪测试与证据；先完成 H1，随后并行 H2–H9；P6 依赖 H1/H4 及真实环境。任务顺序与依赖如下：
 
-### Phase 4 — 宿主适配（本节完成到约 80% 时集中审核，不逐提交审核）
+### Phase 4 — 宿主适配（整项开发约完成 80% 后集中审核，不逐提交审核）
 
 1. **P4-H1（最高优先，权限/Manifest 词表对齐）**
    - 新增/移植共享权限模块（`packages/shared/src/miniapp-permissions.ts` 及导出/tsconfig），实现 Desktop 新权限域、公共 ID、`storedMiniAppPermissionKey`/`currentMiniAppPermissionId`、`parseMiniAppPermissionList`、`miniAppPermissionVerdict`；保留旧 API 兼容。
@@ -239,7 +239,7 @@ e712 附表 `desktop-cached-miniapps.tsv` 固定了 14 项（12 官方缓存包 
 
 - Phase 4 入口：H1 先合入（共享契约/读取器/存储键）→ H2/H3/H4/H5 可并行（H4 能力表与 H2/H3 接口一致）→ H6/H7 跟随 H1/H2/H5 → H8 仅接 H3 与 P5d/P3 外开依赖 → H9 持续并行。
 - Phase 6：P6-1 依赖 H1/H4 的字段与能力矩阵；P6-2 依赖 H1–H5、H7、H9 完成及 P2 连接器/OAuth/真实环境；P6-3 依赖 H5/window 策略。真实浏览器/账号验收与 Phase 4 实现分开记录，不用单元测试替代。
-- 整体约 80% 审核点：Phase 4 H1–H6 完成并具备单测/集成证据、H7–H9 有明确现状与剩余清单时，统一提交审核；不逐提交派审。
+- 整项开发约完成 80% 后集中审核：届时 Phase 4 H1–H6 完成并具备单测/集成证据、H7–H9 与 P6-1 有明确现状和剩余清单（真实环境 P6-2/P6-3 未完成项列明未验），统一提交审核；不逐提交派审。
 
 ---
 

@@ -391,6 +391,7 @@ async function createLocalRuntimeHostV2Internal(
       agentTelemetry,
       v1,
       database,
+      extensionService,
     });
     const ownerCompromiseGuard = createRuntimeOwnerCompromiseGuard(
       ownerRuntime,
@@ -456,6 +457,7 @@ async function createLocalRuntimeHostV2Internal(
       agentOwner,
       agentTelemetry,
       database,
+      extensionService,
     });
     throw error;
   }
@@ -1043,6 +1045,7 @@ interface RuntimeResourceState {
   readonly agentTelemetry: { close(): void };
   readonly v1: V1CreatedLocalRuntimeHost | undefined;
   readonly database: DatabaseClient | undefined;
+  readonly extensionService?: ExtensionService | undefined;
 }
 
 function createSharedClose(state: RuntimeResourceState): () => Promise<void> {
@@ -1063,9 +1066,15 @@ async function closeRuntime({
   agentTelemetry,
   v1,
   database,
+  extensionService,
 }: RuntimeResourceState): Promise<void> {
   let firstError: unknown;
   traceRuntimeShutdownPhase("stop_v1_producers");
+  try {
+    extensionService?.dispose();
+  } catch (error) {
+    firstError ??= error;
+  }
   await stopV1Producers(v1, (error) => {
     firstError ??= error;
   });
@@ -1141,7 +1150,9 @@ async function cleanupFailedStartup({
   agentOwner,
   agentTelemetry,
   database,
+  extensionService,
 }: RuntimeResourceState): Promise<void> {
+  extensionService?.dispose();
   await stopV1Producers(v1, (error) => {
     try {
       logger.warn(

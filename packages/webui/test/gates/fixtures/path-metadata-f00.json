@@ -4,69 +4,6 @@
   "nativeDesignDelta": "Adds the native Design feature across its existing application, binding, contract, projection and UI roles, with runtime-owned storage and execution, server adapters, and shared DTOs. Layer rules, role rules and the frozen direction matrix are unchanged.",
   "declaredDelta": "Public marker preserves the original layer and adds only the published- role prefix; publication legality has separate positive/negative fixtures. Post-baseline additions: platform/native-directory-picker remains infrastructure, server/http/native-directory remains outside the client, conversation/pagination remains a mechanism, platform/transport-origin remains infrastructure, runtime/ssh/authentication remains outside the client, bindings/use-webui-shutdown remains a binding, platform/webui-shutdown remains infrastructure, server/http/shutdown remains outside the client, and client/styles/brand-font remains a stylesheet.",
   "cases": [
-    { "path": "client/features/design/application/design-owner.ts", "layers": ["application"], "role": "feature-application", "business": "design", "home": "target" },
-    { "path": "client/features/design/bindings/use-design.ts", "layers": ["bindings"], "role": "feature-bindings", "business": "design", "home": "target" },
-    { "path": "client/features/design/contracts/design-port.ts", "layers": ["contracts"], "role": "feature-contracts", "business": "design", "home": "target" },
-    { "path": "client/features/design/projection/design-view.ts", "layers": ["view"], "role": "feature-projection", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignDialogs.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignNodeCard.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignQuestionnaire.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignSurface.public.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/design.css", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "runtime/design/design-service.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/design/events.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/design/node-patch.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/design/products.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/design/templates.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/harness/design.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/storage-transaction.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/webui-paths.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "server/http/design-assets.ts", "layers": ["server"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "server/operation/design.ts", "layers": ["server"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "shared/contracts/design.ts", "layers": ["shared"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "shared/design-input.ts", "layers": ["shared"], "role": "outside", "business": null, "home": "outside" },
-    {
-      "path": "client/platform/native-directory-picker.ts",
-      "layers": ["infrastructure"],
-      "role": "platform",
-      "business": null,
-      "home": "target"
-    },
-    {
-      "path": "server/http/native-directory.ts",
-      "layers": ["server"],
-      "role": "outside",
-      "business": null,
-      "home": "outside"
-    },
-    {
-      "path": "runtime/native-pty.ts",
-      "layers": ["runtime"],
-      "role": "outside",
-      "business": null,
-      "home": "outside"
-    },
-    {
-      "path": "client/conversation/pagination.ts",
-      "layers": ["mechanisms"],
-      "role": "conversation",
-      "business": null,
-      "home": "target"
-    },
-    {
-      "path": "client/platform/transport-origin.ts",
-      "layers": ["infrastructure"],
-      "role": "platform",
-      "business": null,
-      "home": "target"
-    },
-    {
-      "path": "runtime/ssh/authentication.ts",
-      "layers": ["runtime"],
-      "role": "outside",
-      "business": null,
-      "home": "outside"
-    },
     {
       "path": "client/application/create-application.ts",
       "layers": [
@@ -275,6 +212,15 @@
       "home": "current"
     },
     {
+      "path": "client/bindings/use-webui-shutdown.ts",
+      "layers": [
+        "bindings"
+      ],
+      "role": "bindings",
+      "business": null,
+      "home": "current"
+    },
+    {
       "path": "client/bindings/version-cells.ts",
       "layers": [
         "bindings"
@@ -309,6 +255,15 @@
       "role": "contracts-shared",
       "business": null,
       "home": "current"
+    },
+    {
+      "path": "client/conversation/pagination.ts",
+      "layers": [
+        "mechanisms"
+      ],
+      "role": "conversation",
+      "business": null,
+      "home": "target"
     },
     {
       "path": "client/conversation/request-freshness.ts",
@@ -1022,6 +977,267 @@
       "home": "target"
     },
     {
+      "path": "client/features/design/application/design-owner.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/bindings/design-hit.ts",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-bindings",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/bindings/design-prompt.ts",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-bindings",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/bindings/use-design.ts",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-bindings",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/contracts/design-port.ts",
+      "layers": [
+        "contracts"
+      ],
+      "role": "feature-contracts",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/projection/design-commands.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/projection/design-questionnaire.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/projection/design-view.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/design-media.css",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/design-task-panel.css",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/design.css",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignClipPanel.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignCrop.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignDialogs.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignLocalSave.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignMedia.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignMenu.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignNodeCard.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignNodeParams.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignPrompt.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignQuestionnaire.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignSurface.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignTaskPanel.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignTextTemplate.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/design/ui/DesignToolPanel.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "design",
+      "home": "target"
+    },
+    {
+      "path": "client/features/extension/application/extension-owner.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "extension",
+      "home": "target"
+    },
+    {
+      "path": "client/features/extension/contracts/extension-port.ts",
+      "layers": [
+        "contracts"
+      ],
+      "role": "feature-contracts",
+      "business": "extension",
+      "home": "target"
+    },
+    {
+      "path": "client/features/extension/ui/extension.css",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "extension",
+      "home": "target"
+    },
+    {
+      "path": "client/features/extension/ui/ExtensionHost.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "extension",
+      "home": "target"
+    },
+    {
       "path": "client/features/future/application/owner.ts",
       "layers": [
         "application"
@@ -1202,6 +1418,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/interactions/projection/plugin-preparation.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "interactions",
+      "home": "target"
+    },
+    {
       "path": "client/features/interactions/projection/questionnaire-state.ts",
       "layers": [
         "domain"
@@ -1248,6 +1473,15 @@
     },
     {
       "path": "client/features/interactions/ui/PlanModeCards.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "interactions",
+      "home": "target"
+    },
+    {
+      "path": "client/features/interactions/ui/PluginPreparationCard.tsx",
       "layers": [
         "bindings"
       ],
@@ -1634,6 +1868,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/models/ui/ModelSelect.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "models",
+      "home": "target"
+    },
+    {
       "path": "client/features/models/ui/ModelSettingsFlyout.tsx",
       "layers": [
         "bindings"
@@ -1670,11 +1913,38 @@
       "home": "target"
     },
     {
+      "path": "client/features/plugins/application/mcp-auth-attention.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/application/mcp-auth-controller.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
       "path": "client/features/plugins/application/plugin-workflows.ts",
       "layers": [
         "application"
       ],
       "role": "feature-application",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/bindings/use-mcp-auth.ts",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-bindings",
       "business": "plugins",
       "home": "target"
     },
@@ -1715,6 +1985,33 @@
       "home": "target"
     },
     {
+      "path": "client/features/plugins/projection/marketplace-links.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/projection/marketplace-sources.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/projection/mcp-auth.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
       "path": "client/features/plugins/projection/mcp-status.ts",
       "layers": [
         "view"
@@ -1733,6 +2030,33 @@
       "home": "target"
     },
     {
+      "path": "client/features/plugins/ui/AgentSelect.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/ui/McpAuthDialog.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/ui/McpAuthNotice.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
       "path": "client/features/plugins/ui/McpServerForm.tsx",
       "layers": [
         "bindings"
@@ -1743,6 +2067,15 @@
     },
     {
       "path": "client/features/plugins/ui/PluginCatalogue.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/ui/PluginIconSource.public.ts",
       "layers": [
         "bindings"
       ],
@@ -1787,7 +2120,52 @@
       "home": "target"
     },
     {
+      "path": "client/features/plugins/ui/PluginMarketplaceSourcesDialog.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/ui/PluginPageLayout.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/ui/PluginRecommendationSettingsDialog.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/ui/PluginRow.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
       "path": "client/features/plugins/ui/plugins.css",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/ui/PluginWishDialog.tsx",
       "layers": [
         "bindings"
       ],
@@ -1832,6 +2210,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/remote-control/ui/remote-control.css",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "remote-control",
+      "home": "target"
+    },
+    {
       "path": "client/features/remote-control/ui/RemoteControlDevices.public.tsx",
       "layers": [
         "bindings"
@@ -1842,15 +2229,6 @@
     },
     {
       "path": "client/features/remote-control/ui/RemoteControlPanel.public.tsx",
-      "layers": [
-        "bindings"
-      ],
-      "role": "feature-ui",
-      "business": "remote-control",
-      "home": "target"
-    },
-    {
-      "path": "client/features/remote-control/ui/remote-control.css",
       "layers": [
         "bindings"
       ],
@@ -2003,7 +2381,7 @@
       "home": "target"
     },
     {
-      "path": "client/features/scheduling/ui/SchedulingPanel.public.tsx",
+      "path": "client/features/scheduling/ui/scheduling.css",
       "layers": [
         "bindings"
       ],
@@ -2012,7 +2390,7 @@
       "home": "target"
     },
     {
-      "path": "client/features/scheduling/ui/scheduling.css",
+      "path": "client/features/scheduling/ui/SchedulingPanel.public.tsx",
       "layers": [
         "bindings"
       ],
@@ -2453,7 +2831,7 @@
       "home": "target"
     },
     {
-      "path": "client/features/settings/ui/PtcSection.tsx",
+      "path": "client/features/settings/ui/PersonalizationSettings.tsx",
       "layers": [
         "bindings"
       ],
@@ -2462,7 +2840,7 @@
       "home": "target"
     },
     {
-      "path": "client/features/settings/ui/PersonalizationSettings.tsx",
+      "path": "client/features/settings/ui/PtcSection.tsx",
       "layers": [
         "bindings"
       ],
@@ -2576,6 +2954,51 @@
       ],
       "role": "feature-projection",
       "business": "shell",
+      "home": "target"
+    },
+    {
+      "path": "client/features/space/application/space-owner.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "space",
+      "home": "target"
+    },
+    {
+      "path": "client/features/space/contracts/space-port.ts",
+      "layers": [
+        "contracts"
+      ],
+      "role": "feature-contracts",
+      "business": "space",
+      "home": "target"
+    },
+    {
+      "path": "client/features/space/projection/space-format.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "space",
+      "home": "target"
+    },
+    {
+      "path": "client/features/space/ui/space.css",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "space",
+      "home": "target"
+    },
+    {
+      "path": "client/features/space/ui/SpacePage.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "space",
       "home": "target"
     },
     {
@@ -2795,15 +3218,6 @@
       "home": "target"
     },
     {
-      "path": "client/features/transcript/projection/ptc-parts.ts",
-      "layers": [
-        "view"
-      ],
-      "role": "feature-projection",
-      "business": "transcript",
-      "home": "target"
-    },
-    {
       "path": "client/features/transcript/projection/message-parts.ts",
       "layers": [
         "view"
@@ -2823,6 +3237,24 @@
     },
     {
       "path": "client/features/transcript/projection/message-timestamp.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "transcript",
+      "home": "target"
+    },
+    {
+      "path": "client/features/transcript/projection/ptc-parts.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "transcript",
+      "home": "target"
+    },
+    {
+      "path": "client/features/transcript/projection/settled-turn.ts",
       "layers": [
         "view"
       ],
@@ -2868,15 +3300,6 @@
     },
     {
       "path": "client/features/transcript/projection/transcript-view-model.ts",
-      "layers": [
-        "view"
-      ],
-      "role": "feature-projection",
-      "business": "transcript",
-      "home": "target"
-    },
-    {
-      "path": "client/features/transcript/projection/settled-turn.ts",
       "layers": [
         "view"
       ],
@@ -3668,6 +4091,24 @@
       "home": "target"
     },
     {
+      "path": "client/platform/app-mode.ts",
+      "layers": [
+        "infrastructure"
+      ],
+      "role": "platform",
+      "business": null,
+      "home": "target"
+    },
+    {
+      "path": "client/platform/browser-auto-open.ts",
+      "layers": [
+        "infrastructure"
+      ],
+      "role": "platform",
+      "business": null,
+      "home": "target"
+    },
+    {
       "path": "client/platform/browser-dom.ts",
       "layers": [
         "infrastructure"
@@ -3695,7 +4136,34 @@
       "home": "target"
     },
     {
+      "path": "client/platform/miniapp-frame-url.ts",
+      "layers": [
+        "infrastructure"
+      ],
+      "role": "platform",
+      "business": null,
+      "home": "target"
+    },
+    {
+      "path": "client/platform/native-directory-picker.ts",
+      "layers": [
+        "infrastructure"
+      ],
+      "role": "platform",
+      "business": null,
+      "home": "target"
+    },
+    {
       "path": "client/platform/no-project.ts",
+      "layers": [
+        "infrastructure"
+      ],
+      "role": "platform",
+      "business": null,
+      "home": "target"
+    },
+    {
+      "path": "client/platform/page-host.ts",
       "layers": [
         "infrastructure"
       ],
@@ -3731,6 +4199,15 @@
       "home": "target"
     },
     {
+      "path": "client/platform/startup-diagnosis.ts",
+      "layers": [
+        "infrastructure"
+      ],
+      "role": "platform",
+      "business": null,
+      "home": "target"
+    },
+    {
       "path": "client/platform/storage.ts",
       "layers": [
         "infrastructure"
@@ -3749,6 +4226,15 @@
       "home": "target"
     },
     {
+      "path": "client/platform/transport-origin.ts",
+      "layers": [
+        "infrastructure"
+      ],
+      "role": "platform",
+      "business": null,
+      "home": "target"
+    },
+    {
       "path": "client/platform/transport.ts",
       "layers": [
         "infrastructure"
@@ -3758,34 +4244,16 @@
       "home": "target"
     },
     {
+      "path": "client/platform/webui-shutdown.ts",
+      "layers": [
+        "infrastructure"
+      ],
+      "role": "platform",
+      "business": null,
+      "home": "target"
+    },
+    {
       "path": "client/platform/wire.ts",
-      "layers": [
-        "infrastructure"
-      ],
-      "role": "platform",
-      "business": null,
-      "home": "target"
-    },
-    {
-      "path": "client/platform/miniapp-frame-url.ts",
-      "layers": [
-        "infrastructure"
-      ],
-      "role": "platform",
-      "business": null,
-      "home": "target"
-    },
-    {
-      "path": "client/platform/page-host.ts",
-      "layers": [
-        "infrastructure"
-      ],
-      "role": "platform",
-      "business": null,
-      "home": "target"
-    },
-    {
-      "path": "client/platform/startup-diagnosis.ts",
       "layers": [
         "infrastructure"
       ],
@@ -3911,6 +4379,15 @@
       "home": "current"
     },
     {
+      "path": "client/projection/common/session-artifacts-boundary.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "projection-common",
+      "business": null,
+      "home": "current"
+    },
+    {
       "path": "client/projection/common/shortcuts.ts",
       "layers": [
         "view"
@@ -3957,6 +4434,15 @@
     },
     {
       "path": "client/shell/ConversationSurface.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "shell",
+      "business": null,
+      "home": "target"
+    },
+    {
+      "path": "client/shell/HomeOctoCameo.tsx",
       "layers": [
         "bindings"
       ],
@@ -4073,7 +4559,25 @@
       "home": "current"
     },
     {
+      "path": "client/styles/brand-font.css",
+      "layers": [
+        "unknown"
+      ],
+      "role": "styles",
+      "business": null,
+      "home": "current"
+    },
+    {
       "path": "client/styles/button.css",
+      "layers": [
+        "unknown"
+      ],
+      "role": "styles",
+      "business": null,
+      "home": "current"
+    },
+    {
+      "path": "client/styles/card.css",
       "layers": [
         "unknown"
       ],
@@ -4136,6 +4640,15 @@
       "home": "current"
     },
     {
+      "path": "client/styles/markdown.css",
+      "layers": [
+        "unknown"
+      ],
+      "role": "styles",
+      "business": null,
+      "home": "current"
+    },
+    {
       "path": "client/styles/menu-item.css",
       "layers": [
         "unknown"
@@ -4190,6 +4703,15 @@
       "home": "current"
     },
     {
+      "path": "client/styles/tooltip.css",
+      "layers": [
+        "unknown"
+      ],
+      "role": "styles",
+      "business": null,
+      "home": "current"
+    },
+    {
       "path": "client/ui/activity-phrase.ts",
       "layers": [
         "bindings"
@@ -4209,6 +4731,15 @@
     },
     {
       "path": "client/ui/button.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "ui",
+      "business": null,
+      "home": "target"
+    },
+    {
+      "path": "client/ui/card.tsx",
       "layers": [
         "bindings"
       ],
@@ -4361,15 +4892,6 @@
       "home": "target"
     },
     {
-      "path": "client/ui/ToggleSwitch.tsx",
-      "layers": [
-        "bindings"
-      ],
-      "role": "ui",
-      "business": null,
-      "home": "target"
-    },
-    {
       "path": "client/ui/toast-store.ts",
       "layers": [
         "bindings"
@@ -4380,6 +4902,15 @@
     },
     {
       "path": "client/ui/toast.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "ui",
+      "business": null,
+      "home": "target"
+    },
+    {
+      "path": "client/ui/ToggleSwitch.tsx",
       "layers": [
         "bindings"
       ],
@@ -4407,15 +4938,6 @@
     },
     {
       "path": "runtime/auth-context.ts",
-      "layers": [
-        "runtime"
-      ],
-      "role": "outside",
-      "business": null,
-      "home": "outside"
-    },
-    {
-      "path": "runtime/ptc-default-reader.ts",
       "layers": [
         "runtime"
       ],
@@ -4550,6 +5072,87 @@
       "home": "outside"
     },
     {
+      "path": "runtime/design/design-service.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/design/drafts.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/design/events.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/design/export.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/design/node-patch.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/design/posters.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/design/products.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/design/templates.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/design/voices.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "runtime/harness/account.ts",
       "layers": [
         "runtime"
@@ -4604,7 +5207,25 @@
       "home": "outside"
     },
     {
+      "path": "runtime/harness/design.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "runtime/harness/execution.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/harness/extension.ts",
       "layers": [
         "runtime"
       ],
@@ -4721,6 +5342,15 @@
       "home": "outside"
     },
     {
+      "path": "runtime/harness/space.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "runtime/harness/ssh.ts",
       "layers": [
         "runtime"
@@ -4784,6 +5414,15 @@
       "home": "outside"
     },
     {
+      "path": "runtime/native-pty.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "runtime/port.ts",
       "layers": [
         "runtime-port"
@@ -4794,6 +5433,15 @@
     },
     {
       "path": "runtime/profile-files.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/ptc-default-reader.ts",
       "layers": [
         "runtime"
       ],
@@ -4919,6 +5567,15 @@
       "home": "outside"
     },
     {
+      "path": "runtime/remote-control/bridge/session-history-bounds.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "runtime/remote-control/bridge/stream-pump.ts",
       "layers": [
         "runtime"
@@ -5028,6 +5685,15 @@
     },
     {
       "path": "runtime/ssh/askpass.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/ssh/authentication.ts",
       "layers": [
         "runtime"
       ],
@@ -5162,6 +5828,15 @@
       "home": "outside"
     },
     {
+      "path": "runtime/storage-transaction.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "runtime/terminal.ts",
       "layers": [
         "runtime"
@@ -5199,6 +5874,15 @@
     },
     {
       "path": "runtime/usage-summary-projection.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/webui-paths.ts",
       "layers": [
         "runtime"
       ],
@@ -5378,6 +6062,15 @@
       "home": "outside"
     },
     {
+      "path": "server/browser-bridge/trusted-extensions.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "server/credentials.ts",
       "layers": [
         "server"
@@ -5396,15 +6089,6 @@
       "home": "outside"
     },
     {
-      "path": "server/frame-handler.ts",
-      "layers": [
-        "server"
-      ],
-      "role": "outside",
-      "business": null,
-      "home": "outside"
-    },
-    {
       "path": "server/file-open.ts",
       "layers": [
         "server"
@@ -5414,25 +6098,7 @@
       "home": "outside"
     },
     {
-      "path": "server/operation/handlers/open-external.ts",
-      "layers": [
-        "server"
-      ],
-      "role": "outside",
-      "business": null,
-      "home": "outside"
-    },
-    {
-      "path": "server/operation/handlers/ui-request.ts",
-      "layers": [
-        "server"
-      ],
-      "role": "outside",
-      "business": null,
-      "home": "outside"
-    },
-    {
-      "path": "server/operation/ui-request.ts",
+      "path": "server/frame-handler.ts",
       "layers": [
         "server"
       ],
@@ -5450,6 +6116,15 @@
       "home": "outside"
     },
     {
+      "path": "server/http/browser-extension.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "server/http/client-assets.ts",
       "layers": [
         "server"
@@ -5459,7 +6134,16 @@
       "home": "outside"
     },
     {
-      "path": "server/http/browser-extension.ts",
+      "path": "server/http/design-assets.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "server/http/native-directory.ts",
       "layers": [
         "server"
       ],
@@ -5487,6 +6171,24 @@
     },
     {
       "path": "server/http/session-transfer.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "server/http/shutdown.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "server/http/space.ts",
       "layers": [
         "server"
       ],
@@ -5657,6 +6359,24 @@
       "home": "outside"
     },
     {
+      "path": "server/operation/design.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "server/operation/extension.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "server/operation/future.ts",
       "layers": [
         "server"
@@ -5729,6 +6449,15 @@
       "home": "outside"
     },
     {
+      "path": "server/operation/handlers/open-external.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "server/operation/handlers/remote-control.ts",
       "layers": [
         "server"
@@ -5765,6 +6494,15 @@
       "home": "outside"
     },
     {
+      "path": "server/operation/handlers/ui-request.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "server/operation/handlers/workspace.ts",
       "layers": [
         "server"
@@ -5784,15 +6522,6 @@
     },
     {
       "path": "server/operation/memory-settings.ts",
-      "layers": [
-        "server"
-      ],
-      "role": "outside",
-      "business": null,
-      "home": "outside"
-    },
-    {
-      "path": "server/operation/ptc-settings.ts",
       "layers": [
         "server"
       ],
@@ -5891,6 +6620,15 @@
       "home": "outside"
     },
     {
+      "path": "server/operation/ptc-settings.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "server/operation/questionnaire.ts",
       "layers": [
         "server"
@@ -5936,7 +6674,25 @@
       "home": "outside"
     },
     {
+      "path": "server/operation/space.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "server/operation/ssh.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "server/operation/ui-request.ts",
       "layers": [
         "server"
       ],
@@ -6125,6 +6881,24 @@
       "home": "outside"
     },
     {
+      "path": "shared/contracts/design.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "shared/contracts/extension.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "shared/contracts/future.ts",
       "layers": [
         "shared"
@@ -6287,6 +7061,15 @@
       "home": "outside"
     },
     {
+      "path": "shared/contracts/space.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "shared/contracts/ssh.ts",
       "layers": [
         "shared"
@@ -6341,6 +7124,15 @@
       "home": "outside"
     },
     {
+      "path": "shared/design-input.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "shared/envelope.ts",
       "layers": [
         "shared"
@@ -6377,15 +7169,6 @@
       "home": "outside"
     },
     {
-      "path": "shared/session-transfer-format.ts",
-      "layers": [
-        "shared"
-      ],
-      "role": "outside",
-      "business": null,
-      "home": "outside"
-    },
-    {
       "path": "shared/random-id.ts",
       "layers": [
         "shared"
@@ -6395,185 +7178,14 @@
       "home": "outside"
     },
     {
-      "path": "client/features/plugins/ui/PluginPageLayout.tsx",
+      "path": "shared/session-transfer-format.ts",
       "layers": [
-        "bindings"
-      ],
-      "role": "feature-ui",
-      "business": "plugins",
-      "home": "target"
-    },
-    {
-      "path": "client/features/plugins/ui/PluginRow.public.tsx",
-      "layers": [
-        "bindings"
-      ],
-      "role": "feature-ui",
-      "business": "plugins",
-      "home": "target"
-    },
-    {
-      "path": "client/styles/card.css",
-      "layers": [
-        "unknown"
-      ],
-      "role": "styles",
-      "business": null,
-      "home": "current"
-    },
-    {
-      "path": "client/styles/markdown.css",
-      "layers": [
-        "unknown"
-      ],
-      "role": "styles",
-      "business": null,
-      "home": "current"
-    },
-    {
-      "path": "client/styles/tooltip.css",
-      "layers": [
-        "unknown"
-      ],
-      "role": "styles",
-      "business": null,
-      "home": "current"
-    },
-    {
-      "path": "client/ui/card.tsx",
-      "layers": [
-        "bindings"
-      ],
-      "role": "ui",
-      "business": null,
-      "home": "target"
-    },
-    {
-      "path": "client/features/models/ui/ModelSelect.public.tsx",
-      "layers": [
-        "bindings"
-      ],
-      "role": "feature-ui",
-      "business": "models",
-      "home": "target"
-    },
-    {
-      "path": "client/features/plugins/ui/AgentSelect.public.tsx",
-      "layers": [
-        "bindings"
-      ],
-      "role": "feature-ui",
-      "business": "plugins",
-      "home": "target"
-    },
-    {
-      "path": "client/features/plugins/ui/PluginIconSource.public.ts",
-      "layers": [
-        "bindings"
-      ],
-      "role": "feature-ui",
-      "business": "plugins",
-      "home": "target"
-    },
-    {
-      "path": "client/platform/app-mode.ts",
-      "layers": [
-        "infrastructure"
-      ],
-      "role": "platform",
-      "business": null,
-      "home": "target"
-    },
-    {
-      "path": "client/platform/browser-auto-open.ts",
-      "layers": [
-        "infrastructure"
-      ],
-      "role": "platform",
-      "business": null,
-      "home": "target"
-    },
-    {
-      "path": "client/projection/common/session-artifacts-boundary.ts",
-      "layers": [
-        "view"
-      ],
-      "role": "projection-common",
-      "business": null,
-      "home": "current"
-    },
-    {
-      "path": "server/browser-bridge/trusted-extensions.ts",
-      "layers": [
-        "server"
+        "shared"
       ],
       "role": "outside",
       "business": null,
       "home": "outside"
-    },
-    {
-      "path": "client/bindings/use-webui-shutdown.ts",
-      "layers": ["bindings"],
-      "role": "bindings",
-      "business": null,
-      "home": "current"
-    },
-    {
-      "path": "client/platform/webui-shutdown.ts",
-      "layers": ["infrastructure"],
-      "role": "platform",
-      "business": null,
-      "home": "target"
-    },
-    {
-      "path": "server/http/shutdown.ts",
-      "layers": ["server"],
-      "role": "outside",
-      "business": null,
-      "home": "outside"
-    },
-    {
-      "path": "client/styles/brand-font.css",
-      "layers": ["unknown"],
-      "role": "styles",
-      "business": null,
-      "home": "current"
-    },
-    { "path": "client/features/design/bindings/design-hit.ts", "layers": ["bindings"], "role": "feature-bindings", "business": "design", "home": "target" },
-    { "path": "client/features/design/bindings/design-prompt.ts", "layers": ["bindings"], "role": "feature-bindings", "business": "design", "home": "target" },
-    { "path": "client/features/design/projection/design-commands.ts", "layers": ["view"], "role": "feature-projection", "business": "design", "home": "target" },
-    { "path": "client/features/design/projection/design-questionnaire.ts", "layers": ["view"], "role": "feature-projection", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignClipPanel.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignCrop.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignLocalSave.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignMedia.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignMenu.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignNodeParams.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignPrompt.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignTaskPanel.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignTextTemplate.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/DesignToolPanel.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/design-media.css", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/features/design/ui/design-task-panel.css", "layers": ["bindings"], "role": "feature-ui", "business": "design", "home": "target" },
-    { "path": "client/shell/HomeOctoCameo.tsx", "layers": ["bindings"], "role": "shell", "business": null, "home": "target" },
-    { "path": "runtime/design/drafts.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/design/export.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/design/posters.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/design/voices.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "runtime/remote-control/bridge/session-history-bounds.ts", "layers": ["runtime"], "role": "outside", "business": null, "home": "outside" },
-    { "path": "client/features/interactions/projection/plugin-preparation.ts", "layers": ["view"], "role": "feature-projection", "business": "interactions", "home": "target" },
-    { "path": "client/features/interactions/ui/PluginPreparationCard.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "interactions", "home": "target" },
-    { "path": "client/features/plugins/application/mcp-auth-attention.ts", "layers": ["application"], "role": "feature-application", "business": "plugins", "home": "target" },
-    { "path": "client/features/plugins/application/mcp-auth-controller.ts", "layers": ["application"], "role": "feature-application", "business": "plugins", "home": "target" },
-    { "path": "client/features/plugins/bindings/use-mcp-auth.ts", "layers": ["bindings"], "role": "feature-bindings", "business": "plugins", "home": "target" },
-    { "path": "client/features/plugins/projection/marketplace-links.ts", "layers": ["view"], "role": "feature-projection", "business": "plugins", "home": "target" },
-    { "path": "client/features/plugins/projection/marketplace-sources.ts", "layers": ["view"], "role": "feature-projection", "business": "plugins", "home": "target" },
-    { "path": "client/features/plugins/projection/mcp-auth.ts", "layers": ["view"], "role": "feature-projection", "business": "plugins", "home": "target" },
-    { "path": "client/features/plugins/ui/McpAuthDialog.public.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "plugins", "home": "target" },
-    { "path": "client/features/plugins/ui/McpAuthNotice.public.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "plugins", "home": "target" },
-    { "path": "client/features/plugins/ui/PluginMarketplaceSourcesDialog.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "plugins", "home": "target" },
-    { "path": "client/features/plugins/ui/PluginRecommendationSettingsDialog.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "plugins", "home": "target" },
-    { "path": "client/features/plugins/ui/PluginWishDialog.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "plugins", "home": "target" }
+    }
   ],
   "directions": [
     {

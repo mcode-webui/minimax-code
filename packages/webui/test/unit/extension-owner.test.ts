@@ -47,6 +47,15 @@ describe("WebUI extension owner", () => {
     });
     expect(JSON.stringify(owner.getSnapshot().band)).toContain("Count 1");
     expect(states.length).toBeGreaterThanOrEqual(2);
+    await owner.press("session-1", "sprint-board", 4, { gesture: "input", value: "Grace" });
+    expect(calls[2]).toEqual({
+      action: "press",
+      sessionId: "session-1",
+      pluginId: "sprint-board",
+      handle: 4,
+      gesture: "input",
+      value: "Grace",
+    });
   });
 
   it("clears on no session, reports capability unavailable, and maps error text", async () => {

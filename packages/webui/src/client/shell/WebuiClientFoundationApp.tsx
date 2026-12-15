@@ -137,7 +137,7 @@ import { SpacePage } from "../features/space/ui/SpacePage.public.js";
 import { renderRemoteBody } from "../features/remote/ui/remote-tabs.js";
 import { useSessionRailActions } from "./use-session-rail-actions.js";
 import { WebuiZoneBoundary } from "./WebuiZoneBoundary.js";
-import { ExtensionBand, ExtensionSidePanel } from "../features/extension/ui/ExtensionHost.public.js";
+import { ExtensionBand } from "../features/extension/ui/ExtensionHost.public.js";
 
 export interface WebuiClientFoundationAppProps {
   // Non-method props only (seed / UI / SSR). The capability methods the shell
@@ -750,6 +750,48 @@ export function WebuiClientFoundationApp(
   // The panel/tab state belongs to the workspace business: the shell reads the
   // slice for the session it shows and dispatches; it owns neither.
   const workspacePanelOwner = workspaceQueries.panel;
+  const extensionOwner = application.extensionOwner;
+  const extensionSnapshot = useSyncExternalStore(
+    extensionOwner.subscribe,
+    extensionOwner.getSnapshot,
+    extensionOwner.getSnapshot,
+  );
+  useEffect(() => {
+    if (!selectedSessionId) return;
+    if (extensionSnapshot.sessionId !== selectedSessionId || extensionSnapshot.status !== "ready") return;
+    const panel = workspacePanelOwner.stateFor(selectedSessionId).workspacePanel;
+    const openPaneKeys = new Set(
+      extensionSnapshot.panes.map((pane) => `${pane.pluginId}:${pane.paneId}`),
+    );
+    for (const pane of extensionSnapshot.panes) {
+      const existing = panel.tabs.some(
+        (tab) =>
+          tab.content.kind === "extension-pane" &&
+          tab.content.sessionId === selectedSessionId &&
+          tab.content.pluginId === pane.pluginId &&
+          tab.content.paneId === pane.paneId,
+      );
+      if (!existing) {
+        workspacePanelOwner.dispatch(selectedSessionId, {
+          type: "open-extension-pane",
+          sessionId: selectedSessionId,
+          pluginId: pane.pluginId,
+          paneId: pane.paneId,
+          title: pane.title,
+        });
+      }
+    }
+    for (const tab of panel.tabs) {
+      if (tab.content.kind !== "extension-pane" || tab.content.sessionId !== selectedSessionId) continue;
+      if (openPaneKeys.has(`${tab.content.pluginId}:${tab.content.paneId}`)) continue;
+      workspacePanelOwner.dispatch(selectedSessionId, {
+        type: "close-extension-pane",
+        sessionId: selectedSessionId,
+        pluginId: tab.content.pluginId,
+        paneId: tab.content.paneId,
+      });
+    }
+  }, [extensionSnapshot, selectedSessionId, workspacePanelOwner]);
   useEffect(() => {
     let alive = true;
     let seen: string | undefined;
@@ -1537,12 +1579,12 @@ export function WebuiClientFoundationApp(
                 /></WebuiZoneBoundary></Transcript> : null}
               </>}
               progressPanel={progressPanelContent}
-              extensionPanel={<ExtensionSidePanel owner={application.extensionOwner} sessionId={selectedSessionId} />}
               workspacePanel={workspacePanel.open ? <WebuiZoneBoundary zone="workspace"><WebuiWorkspacePanel
                 state={workspacePanel} dispatch={dispatchWorkspacePanel} sessionId={selectedSessionId}
                 workspaceDir={selectedSession?.workspaceDir} workspaceFileUrl={workspacePort.workspaceFileUrl}
                 terminal={terminalOwner} onClose={closeWorkspacePanel}
                 onManageMiniApps={manageMiniApps}
+                extensionOwner={extensionOwner}
                 onOpenDesignSession={(id) => { selectSession(id); dispatchShellSurface({ type: "show-conversation" }); }}
                 onMiniAppMountTarget={setMiniAppMountTarget}
                 onMiniAppToolbarTarget={setMiniAppToolbarTarget}

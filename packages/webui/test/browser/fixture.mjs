@@ -174,11 +174,17 @@ export function installFixtureTransport() {
   let spaceConfirmToken = "";
   let extensionView = { band: null, panes: [], diagnostics: [] };
   let extensionAfterPress = null;
+  let extensionPressHandler = null;
   const extensionResponse = (body) => {
     const action = body?.action;
     if (action === "read") return clone(extensionView);
     if (action === "press") {
-      if (extensionAfterPress) extensionView = clone(extensionAfterPress);
+      if (typeof extensionPressHandler === "function") {
+        const next = extensionPressHandler(body, clone(extensionView));
+        if (next) extensionView = clone(next);
+      } else if (extensionAfterPress) {
+        extensionView = clone(extensionAfterPress);
+      }
       return clone(extensionView);
     }
     if (action === "closePane") {
@@ -1311,6 +1317,10 @@ export function installFixtureTransport() {
     setExtensionState(next, afterPress) {
       extensionView = clone(next);
       extensionAfterPress = afterPress ? clone(afterPress) : null;
+      extensionPressHandler = null;
+    },
+    setExtensionPressHandler(handler) {
+      extensionPressHandler = typeof handler === "function" ? handler : null;
     },
     setSpaceState(next) {
       spaceFolders = clone(next?.folders ?? { "/": [] });

@@ -36,7 +36,7 @@
   }
 
   .webui-space-quota.is-full {
-    color: var(--text_default_danger);
+    color: var(--text_status_error, #dc2626);
   }
 
   .webui-space-toolbar {
@@ -223,7 +223,7 @@
   }
 
   .webui-space-name-button:hover .webui-space-name {
-    color: var(--text_accent_primary);
+    color: var(--text_default_accent, #0094fc);
   }
 
   .webui-space-name-button:focus-visible {
@@ -315,7 +315,7 @@
   .webui-space-preview-text {
     margin: 0;
     padding: 4px 2px;
-    font-family: var(--font-mono);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 12px;
     line-height: 1.55;
     color: var(--text_default_primary);

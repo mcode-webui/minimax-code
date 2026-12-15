@@ -1,3 +1,4 @@
+@layer components {
 .webui-extension-band {
   display: flex;
   flex-direction: column;
@@ -100,7 +101,7 @@
   overflow: auto;
   border-radius: 8px;
   background: var(--bg_default_secondary, rgba(127, 127, 127, 0.1));
-  font-family: var(--font-mono, monospace);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   white-space: pre-wrap;
 }
@@ -123,61 +124,65 @@
   font-size: 12px;
 }
 
-.webui-extension-side-panel {
-  display: flex;
-  width: 320px;
-  min-width: 260px;
-  flex-shrink: 0;
-  flex-direction: column;
-  overflow: hidden;
-  border-left: 1px solid var(--border_default, rgba(127, 127, 127, 0.22));
-  background: var(--bg_default_primary, transparent);
-}
-
-.webui-extension-pane-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 8px;
-  border-bottom: 1px solid var(--border_default, rgba(127, 127, 127, 0.22));
-}
-
-.webui-extension-pane-tab-wrap {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 8px;
-  background: var(--bg_default_secondary, rgba(127, 127, 127, 0.08));
-}
-
-.webui-extension-pane-tab,
-.webui-extension-pane-close {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.webui-extension-pane-tab {
-  padding: 4px 8px;
-  font-size: 12px;
-}
-
-.webui-extension-pane-tab[aria-selected="true"] {
-  font-weight: 600;
-}
-
-.webui-extension-pane-close {
-  padding: 0 6px;
-  font-size: 14px;
-  opacity: 0.7;
-}
-
 .webui-extension-pane-body {
   display: flex;
   min-height: 0;
   flex: 1;
   flex-direction: column;
   gap: 8px;
-  padding: 12px;
+  padding: 12px 4px;
   overflow: auto;
+}
+
+.webui-workspace-extension-tab {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.webui-extension-pane-empty {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 24px;
+  color: var(--text_default_tertiary, rgba(127, 127, 127, 0.9));
+  font-size: 13px;
+  text-align: center;
+}
+
+.webui-extension-input,
+.webui-extension-select {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.webui-extension-input-label {
+  color: var(--text_default_secondary, rgba(127, 127, 127, 0.95));
+  font-size: 12px;
+}
+
+.webui-extension-input-row {
+  display: flex;
+  min-width: 0;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.webui-extension-switch {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.webui-extension-svg {
+  display: block;
+  max-width: 100%;
+  border: 0;
+}
 }

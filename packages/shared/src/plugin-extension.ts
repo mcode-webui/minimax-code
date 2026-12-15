@@ -19,6 +19,7 @@ export const EXTENSION_BAND_ELEMENTS = [
   "Spinner",
   "Progress",
   "Link",
+  "Svg",
 ] as const;
 
 export const EXTENSION_PANE_ELEMENTS = [
@@ -65,6 +66,10 @@ export const EXTENSION_TREE_LIMITS = Object.freeze({
   maxTextLength: 10_000,
 });
 
+/** Desktop caps for a drawing carried by an `Svg` element. */
+export const EXTENSION_SVG_SOURCE_MAX = 131_072;
+export const EXTENSION_SVG_SIZE_MAX = 4_096;
+
 export type ExtensionTreeValidation =
   | { readonly ok: true; readonly tree: ExtensionTree }
   | {
@@ -92,6 +97,7 @@ const PROP_KEYS: Readonly<Record<ExtensionElementName, readonly string[]>> = {
     "paddingY",
   ],
   Text: [
+    "text",
     "size",
     "weight",
     "tone",
@@ -139,13 +145,39 @@ const CALLBACK_KEYS = new Set([
   "onChange",
 ]);
 
+const SCRIPT_OR_EVENT_MARKUP =
+  /<\s*\/?\s*(?:script|foreignObject|iframe|object|embed|link|meta)\b|<!doctype|<!entity|\son[a-z]+\s*=|javascript:/iu;
+
+/**
+ * A conservative gate in front of SVG rendering. The WebUI draws the markup
+ * through an `<img>` data URL, which does not run scripts; this rejects the
+ * shapes that should never reach an image sink in the first place.
+ */
+export function extensionSvgSourceProblem(source: string): string | undefined {
+  if (typeof source !== "string" || source.trim() === "") return "SVG source is empty.";
+  if (source.length > EXTENSION_SVG_SOURCE_MAX) {
+    return `SVG source is longer than ${EXTENSION_SVG_SOURCE_MAX} characters.`;
+  }
+  if (!/^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/iu.test(source)) {
+    return "SVG source must start with an <svg> element.";
+  }
+  if (SCRIPT_OR_EVENT_MARKUP.test(source)) {
+    return "SVG source contains active markup (script, foreignObject, event handler or external reference).";
+  }
+  return undefined;
+}
+
 function isHandle(value: unknown): value is ExtensionHandle {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
   const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
   return (
+    keys.length === 2 &&
+    keys.every((key) => key === "plugin" || key === "handle") &&
     typeof record.plugin === "string" &&
+    record.plugin.length > 0 &&
     typeof record.handle === "number" &&
     Number.isInteger(record.handle) &&
     record.handle >= 0
@@ -240,6 +272,30 @@ export function validateExtensionTree(
             )
           ) {
             return fail([...path, "props", key], "options must be { value, label } entries.");
+          }
+          if (prop.length > 500) {
+            return fail([...path, "props", key], "options has too many entries.");
+          }
+        } else if (key === "source" && elementType === "Svg") {
+          if (typeof prop !== "string") {
+            return fail([...path, "props", key], "Svg source must be a string.");
+          }
+          const problem = extensionSvgSourceProblem(prop);
+          if (problem) return fail([...path, "props", key], problem);
+        } else if (
+          elementType === "Svg" &&
+          (key === "width" || key === "height")
+        ) {
+          if (
+            typeof prop !== "number" ||
+            !Number.isFinite(prop) ||
+            prop <= 0 ||
+            prop > EXTENSION_SVG_SIZE_MAX
+          ) {
+            return fail(
+              [...path, "props", key],
+              `Svg ${key} must be a finite number above 0 and at most ${EXTENSION_SVG_SIZE_MAX}.`,
+            );
           }
         } else if (
           typeof prop !== "string" &&

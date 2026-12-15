@@ -976,7 +976,13 @@ export class CliService {
     req: DeleteSessionReq,
     ctx: ProcessLocalContext = {},
   ): Promise<DeleteSessionResp> {
-    return this.options.applications.session.lifecycle.deleteSession(ctx, req);
+    const result = await this.options.applications.session.lifecycle.deleteSession(ctx, req);
+    try {
+      await this.options.extension?.deleteSession(req.id);
+    } catch {
+      // Extension cleanup must not fail a session deletion that already succeeded.
+    }
+    return result;
   }
 
   getMessages(

@@ -49,7 +49,7 @@ describe("extension agent tool", () => {
     expect(JSON.parse(withdraw.text)).toMatchObject({ ok: true, action: "withdraw", result: { withdrawn: true } });
   });
 
-  it("rejects invalid arguments and reports unsupported tests as tool errors", async () => {
+  it("rejects invalid arguments and runs the scaffolded extension test", async () => {
     const dataDir = await mkdtemp(path.join(os.tmpdir(), "extension-tool-"));
     dirs.push(dataDir);
     const service = createExtensionService({ dataDir });
@@ -61,8 +61,11 @@ describe("extension agent tool", () => {
 
     await execute(tool, { action: "init", pluginId: "sprint-board" });
     const test = await execute(tool, { action: "test", pluginId: "sprint-board" });
-    expect(test.isError).toBe(true);
-    expect(JSON.parse(test.text)).toMatchObject({ ok: false, action: "test" });
-    expect(test.text).toContain("EXTENSION_TEST_UNSUPPORTED");
+    expect(test.isError).toBeUndefined();
+    expect(JSON.parse(test.text)).toMatchObject({
+      ok: true,
+      action: "test",
+      result: { status: "ran", report: { passed: 1, failed: 0 } },
+    });
   });
 });

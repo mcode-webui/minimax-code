@@ -29,6 +29,8 @@ export type WebuiExtensionRequest =
       readonly sessionId: string;
       readonly pluginId: string;
       readonly handle: number;
+      readonly value?: string | boolean;
+      readonly gesture?: "press" | "input" | "select" | "change";
     }
   | {
       readonly action: "closePane";

@@ -501,6 +501,9 @@
       "@mavis/shared/platform-error-codes": [
         "./packages/shared/src/platform-error-codes.ts"
       ],
+      "@mavis/shared/plugin-extension": [
+        "./packages/shared/src/plugin-extension.ts"
+      ],
       "@mavis/shared/plugin-id": [
         "./packages/shared/src/plugin-id.ts"
       ],

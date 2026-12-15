@@ -33,6 +33,8 @@ export const extensionOperation: WebuiOperation<WebuiExtensionRequest, unknown> 
     if (action === "press") {
       allowed.add("pluginId");
       allowed.add("handle");
+      allowed.add("value");
+      allowed.add("gesture");
     } else if (action === "closePane") {
       allowed.add("pluginId");
       allowed.add("paneId");
@@ -48,6 +50,20 @@ export const extensionOperation: WebuiOperation<WebuiExtensionRequest, unknown> 
       if (typeof body.handle !== "number" || !Number.isInteger(body.handle) || body.handle < 0) {
         return invalid("extension handle must be a non-negative integer");
       }
+      if (
+        body.value !== undefined &&
+        typeof body.value !== "string" &&
+        typeof body.value !== "boolean"
+      ) {
+        return invalid("extension value must be a string or boolean");
+      }
+      if (
+        body.gesture !== undefined &&
+        (typeof body.gesture !== "string" ||
+          !["press", "input", "select", "change"].includes(body.gesture))
+      ) {
+        return invalid("extension gesture is invalid");
+      }
       return {
         ok: true,
         body: {
@@ -55,6 +71,10 @@ export const extensionOperation: WebuiOperation<WebuiExtensionRequest, unknown> 
           sessionId: body.sessionId as string,
           pluginId: body.pluginId as string,
           handle: body.handle,
+          ...(body.value === undefined ? {} : { value: body.value }),
+          ...(body.gesture === undefined
+            ? {}
+            : { gesture: body.gesture as "press" | "input" | "select" | "change" }),
         },
       };
     }

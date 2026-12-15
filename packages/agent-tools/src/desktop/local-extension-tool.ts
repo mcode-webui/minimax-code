@@ -14,11 +14,12 @@ const PLUGIN_ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
 export const ExtensionToolDef = {
   name: 'extension',
   description:
-    'Author a plugin extension (a status band above the composer and a side panel view). ' +
+    'Author a plugin extension (a status band above the composer and workspace pane tabs) with ' +
+    'TSX/JSX or h(), package-relative modules and the extension SDK. ' +
     'init scaffolds the package and returns packagePath, the only place to write; ' +
     'preview validates and activates it for this conversation; inspect returns source/runtime ' +
-    'diagnostics; withdraw removes the preview; test validates the package (the minimal WebUI ' +
-    'host does not run *.test.tsx files yet). Every diagnostic carries fix, an edit to apply.',
+    'diagnostics; withdraw removes the preview; test runs hooks/*.test.tsx in an isolated worker. ' +
+    'Every diagnostic carries fix, an edit to apply.',
   schema: Type.Object({
     action: Type.Union(EXTENSION_ACTIONS.map((action) => Type.Literal(action))),
     pluginId: Type.String({

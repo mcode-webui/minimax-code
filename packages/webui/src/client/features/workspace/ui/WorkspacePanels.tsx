@@ -23,6 +23,7 @@ import { webuiPanelWidthBounds, webuiSurfaceTier, type WebuiSurfaceTier } from "
 // `bindings/use-workspace-terminal.ts` binding.
 import { BrowserPanelHost, WebuiBrowserToolbar } from "../../browser/ui/BrowserPanelHost.public.js";
 import { MiniAppPicker } from "../../miniapp/ui/MiniAppPicker.public.js";
+import { ExtensionPaneView } from "../../extension/ui/ExtensionHost.public.js";
 import type {
   WebuiWorkspaceFile,
 } from "../../../../shared/contracts/workspace.js";
@@ -94,7 +95,7 @@ function isMiniAppPickerTab(
   return tab?.content.kind === "miniapp-picker";
 }
 
-function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, workspaceFileUrl, terminal: terminalOwner, onClose, onManageMiniApps, onMiniAppMountTarget, onMiniAppToolbarTarget, onOpenDesignSession }: {
+function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, workspaceFileUrl, terminal: terminalOwner, onClose, onManageMiniApps, onMiniAppMountTarget, onMiniAppToolbarTarget, onOpenDesignSession, extensionOwner }: {
   readonly state: WorkspacePanelState;
   readonly dispatch: (command: WorkspacePanelCommand) => void;
   readonly sessionId?: string; readonly workspaceDir?: string;
@@ -111,6 +112,7 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
   readonly onOpenDesignSession?: (sessionId: string) => void;
   readonly onMiniAppMountTarget?: (target: HTMLDivElement | null) => void;
   readonly onMiniAppToolbarTarget?: (target: HTMLDivElement | null) => void;
+  readonly extensionOwner?: Parameters<typeof ExtensionPaneView>[0]["owner"];
 }): ReactElement {
   const browserPort = useWebuiPortSlice("browser");
   const toast = useWebuiToast();
@@ -552,7 +554,15 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
     <div className="webui-workspace-panel-resize-handle" role="separator" aria-label="调整工作区面板宽度" aria-orientation="vertical" aria-valuenow={Math.round(panelWidth ?? 50)} tabIndex={state.expanded ? -1 : 0} onPointerDown={startPanelResize} onPointerMove={movePanelResize} onPointerUp={stopPanelResize} onPointerCancel={stopPanelResize} onKeyDown={nudgePanelResize} />
     <div className="webui-workspace-panel-header">
       <div className="webui-workspace-tabs">
-        <WebuiWorkspaceTabStrip state={state} dispatch={panelDispatch} sessionId={sessionId} />
+        <WebuiWorkspaceTabStrip state={state} dispatch={panelDispatch} sessionId={sessionId} onBeforeCloseTab={(item) => {
+          if (item.content.kind === "extension-pane" && extensionOwner) {
+            void extensionOwner.closePane(
+              item.content.sessionId,
+              item.content.pluginId,
+              item.content.paneId,
+            );
+          }
+        }} />
       </div>
       <div className="webui-workspace-panel-actions">
         <WebuiButton variant="quiet-action" size="inline" className="webui-workspace-panel-action" aria-label={state.expanded ? "收起面板" : "展开面板"} aria-pressed={state.expanded} onClick={toggleExpanded}><WebuiIconWorkspaceExpand expanded={state.expanded} className="size-[18px]" /></WebuiButton>
@@ -680,6 +690,24 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
         data-plugin-id={activeTab.content.pluginId}
       >
         <div className="webui-workspace-miniapp-view-mount" ref={setMiniAppMountTarget} />
+      </div>
+    ) : null}
+    {tab === "extension-pane" && activeTab?.content.kind === "extension-pane" ? (
+      <div
+        className="webui-workspace-extension-tab"
+        data-testid="workspace-extension-pane-tab"
+        data-tab-id={activeTab.id}
+        data-plugin-id={activeTab.content.pluginId}
+        data-pane-id={activeTab.content.paneId}
+      >
+        {extensionOwner && sessionId ? (
+          <ExtensionPaneView
+            owner={extensionOwner}
+            sessionId={activeTab.content.sessionId}
+            pluginId={activeTab.content.pluginId}
+            paneId={activeTab.content.paneId}
+          />
+        ) : null}
       </div>
     ) : null}
     {tab === "terminal" ? <div className="webui-terminal-content">

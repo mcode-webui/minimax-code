@@ -119,9 +119,24 @@ export function createWebuiExtensionOwner(deps: {
         });
       }
     },
-    async press(sessionId: string, pluginId: string, handle: number): Promise<void> {
+    async press(
+      sessionId: string,
+      pluginId: string,
+      handle: number,
+      options?: {
+        readonly value?: string | boolean;
+        readonly gesture?: "press" | "input" | "select" | "change";
+      },
+    ): Promise<void> {
       try {
-        const response = await call({ action: "press", sessionId, pluginId, handle });
+        const response = await call({
+          action: "press",
+          sessionId,
+          pluginId,
+          handle,
+          ...(options?.value === undefined ? {} : { value: options.value }),
+          ...(options?.gesture === undefined ? {} : { gesture: options.gesture }),
+        });
         apply(sessionId, response);
       } catch (error) {
         publish({ ...state, error: failure(error) });

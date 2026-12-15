@@ -1,0 +1,213 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+
+import { extensionWorkerSource } from "./extension-worker.js";
+
+export interface WorkerResponse {
+  readonly ok: boolean;
+  readonly hooks?: readonly { readonly site: string; readonly id?: string; readonly label: string }[];
+  readonly logs?: readonly { readonly level: string; readonly text: string }[];
+  readonly value?: unknown;
+  readonly error?: { readonly code: string; readonly message: string };
+}
+
+interface PendingRequest {
+  readonly resolve: (response: WorkerResponse) => void;
+  readonly timer: NodeJS.Timeout;
+  readonly timeoutMs: number;
+}
+
+const WORKER_ARGS = ["--permission", "--max-old-space-size=128", "-e"];
+const MAX_STDOUT_LINE = 2 * 1024 * 1024;
+
+/**
+ * Supervises one extension worker process.
+ *
+ * Every request is serialized, each with its own deadline. The process is
+ * spawned with the Node permission model enabled and a minimal environment:
+ * no filesystem access, no child processes, no worker threads, no inherited
+ * credentials from the host environment. A timeout or crash retires the
+ * worker; the caller decides whether the activation survives.
+ */
+export class ExtensionWorkerClient {
+  private child: ChildProcessWithoutNullStreams | undefined;
+  private buffer = "";
+  private nextId = 1;
+  private pending = new Map<number, PendingRequest>();
+  private chain: Promise<void> = Promise.resolve();
+  private dead = false;
+  private deadReason = "Worker is not running.";
+
+  constructor() {
+    this.spawn();
+  }
+
+  private spawn(): void {
+    try {
+      this.child = spawn(process.execPath, [...WORKER_ARGS, extensionWorkerSource()], {
+        stdio: ["pipe", "pipe", "pipe"],
+        env: {},
+        windowsHide: true,
+      }) as ChildProcessWithoutNullStreams;
+    } catch (error) {
+      this.dead = true;
+      this.deadReason =
+        error instanceof Error ? error.message : "Could not spawn extension worker.";
+      return;
+    }
+    this.child.on("error", (error) => {
+      this.retire(
+        `Extension worker failed to start: ${error.message}`,
+        "EXTENSION_WORKER_CRASHED",
+      );
+    });
+    this.child.on("exit", (code, signal) => {
+      this.retire(
+        `Extension worker exited (${code === null ? `signal ${signal}` : `code ${code}`}).`,
+        "EXTENSION_WORKER_CRASHED",
+      );
+    });
+    this.child.stderr.on("data", () => {
+      // Draining stderr keeps the pipe from filling; worker diagnostics are not
+      // shown to the extension or to another user's UI.
+    });
+    this.child.stdout.setEncoding("utf8");
+    this.child.stdout.on("data", (chunk: string) => {
+      this.buffer += chunk;
+      for (;;) {
+        const newline = this.buffer.indexOf("\n");
+        if (newline < 0) break;
+        const line = this.buffer.slice(0, newline);
+        this.buffer = this.buffer.slice(newline + 1);
+        if (line.length === 0 || line.length > MAX_STDOUT_LINE) continue;
+        let message: { id?: unknown; ok?: unknown; error?: unknown; hooks?: unknown; logs?: unknown; value?: unknown };
+        try {
+          message = JSON.parse(line) as typeof message;
+        } catch {
+          continue;
+        }
+        if (typeof message.id !== "number") continue;
+        const pending = this.pending.get(message.id);
+        if (!pending) continue;
+        this.pending.delete(message.id);
+        clearTimeout(pending.timer);
+        pending.resolve(normalizeResponse(message));
+      }
+    });
+  }
+
+  private retire(reason: string, code: string): void {
+    if (this.dead && this.pending.size === 0) return;
+    this.dead = true;
+    this.deadReason = reason;
+    for (const [id, pending] of this.pending) {
+      clearTimeout(pending.timer);
+      pending.resolve({
+        ok: false,
+        error: { code, message: reason },
+      });
+      this.pending.delete(id);
+    }
+    const child = this.child;
+    this.child = undefined;
+    if (child && !child.killed) {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+  }
+
+  get alive(): boolean {
+    return !this.dead && this.child !== undefined;
+  }
+
+  kill(reason = "Extension worker stopped."): void {
+    this.retire(reason, "EXTENSION_WORKER_STOPPED");
+  }
+
+  /** Sends one request. The returned promise resolves with the worker response. */
+  send(
+    op: "load" | "invoke",
+    payload: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<WorkerResponse> {
+    const job = async (): Promise<WorkerResponse> => {
+      if (this.dead || !this.child) {
+        return {
+          ok: false,
+          error: { code: "EXTENSION_WORKER_CRASHED", message: this.deadReason },
+        };
+      }
+      const id = this.nextId;
+      this.nextId += 1;
+      const response = await new Promise<WorkerResponse>((resolve) => {
+        const timer = setTimeout(() => {
+          this.pending.delete(id);
+          this.retire(
+            `Extension code did not answer within ${timeoutMs} ms.`,
+            "EXTENSION_TIMEOUT",
+          );
+          resolve({
+            ok: false,
+            error: {
+              code: "EXTENSION_TIMEOUT",
+              message: `Extension code did not answer within ${timeoutMs} ms.`,
+            },
+          });
+        }, timeoutMs);
+        this.pending.set(id, { resolve, timer, timeoutMs });
+        try {
+          this.child?.stdin.write(`${JSON.stringify({ id, op, ...payload })}\n`);
+        } catch {
+          this.pending.delete(id);
+          clearTimeout(timer);
+          resolve({
+            ok: false,
+            error: { code: "EXTENSION_WORKER_CRASHED", message: "Could not write to extension worker." },
+          });
+        }
+      });
+      return response;
+    };
+    const result = this.chain.then(job, job);
+    this.chain = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+}
+
+function normalizeResponse(message: Record<string, unknown>): WorkerResponse {
+  const error = message.error;
+  if (message.ok !== true) {
+    const parsedError =
+      typeof error === "object" && error !== null
+        ? (error as { code?: unknown; message?: unknown })
+        : undefined;
+    return {
+      ok: false,
+      error: {
+        code:
+          typeof parsedError?.code === "string"
+            ? parsedError.code
+            : "EXTENSION_RUNTIME_ERROR",
+        message:
+          typeof parsedError?.message === "string"
+            ? parsedError.message
+            : "Extension worker returned an error.",
+      },
+    };
+  }
+  return {
+    ok: true,
+    ...(Array.isArray(message.hooks)
+      ? { hooks: message.hooks as WorkerResponse["hooks"] }
+      : {}),
+    ...(Array.isArray(message.logs)
+      ? { logs: message.logs as WorkerResponse["logs"] }
+      : {}),
+    ...(message.value !== undefined ? { value: message.value } : {}),
+  };
+}

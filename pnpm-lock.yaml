@@ -831,6 +831,9 @@ importers:
       es-module-lexer:
         specifier: 1.7.0
         version: 1.7.0
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       handlebars:
         specifier: ^4.7.9
         version: 4.7.9

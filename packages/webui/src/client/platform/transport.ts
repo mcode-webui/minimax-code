@@ -159,6 +159,12 @@ import {
   SET_GLOBAL_INSTRUCTIONS_OPERATION_NAME,
   SET_MEMORY_SETTINGS_OPERATION_NAME,
   SET_PTC_SWITCH_OPERATION_NAME,
+  GET_PROMPT_SUGGESTION_OPERATION_NAME,
+  CANCEL_PROMPT_SUGGESTION_OPERATION_NAME,
+  GET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME,
+  SET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME,
+  GET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME,
+  SET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME,
   SET_MINIMAX_MODEL_SOURCE_OPERATION_NAME,
   SET_PERMISSION_MODE_OPERATION_NAME,
   SET_USER_PROFILE_OPERATION_NAME,
@@ -448,6 +454,10 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     replyQuestionnaire: (body) => request(REPLY_QUESTIONNAIRE_OPERATION_NAME, body),
     dismissQuestionnaire: (body) => request(DISMISS_QUESTIONNAIRE_OPERATION_NAME, body),
     abortSession: (body) => request(ABORT_SESSION_OPERATION_NAME, body),
+    getPromptSuggestion: (body) =>
+      request(GET_PROMPT_SUGGESTION_OPERATION_NAME, body),
+    cancelPromptSuggestion: (body) =>
+      request(CANCEL_PROMPT_SUGGESTION_OPERATION_NAME, body),
     listQueueMessages: (body) => request(LIST_QUEUE_MESSAGES_OPERATION_NAME, body),
     deleteQueueItem: (body) => request(DELETE_QUEUE_ITEM_OPERATION_NAME, body),
     steerQueueItem: (body) => request(STEER_QUEUE_ITEM_OPERATION_NAME, body),
@@ -513,6 +523,14 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     setMemorySettings: (body) => request(SET_MEMORY_SETTINGS_OPERATION_NAME, body),
     getPtcSwitch: () => request(GET_PTC_SWITCH_OPERATION_NAME, undefined),
     setPtcSwitch: (body) => request(SET_PTC_SWITCH_OPERATION_NAME, body),
+    getPromptSuggestionEnabled: () =>
+      request(GET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME, undefined),
+    setPromptSuggestionEnabled: (body) =>
+      request(SET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME, body),
+    getMiniAppSuggestionEnabled: () =>
+      request(GET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME, undefined),
+    setMiniAppSuggestionEnabled: (body) =>
+      request(SET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME, body),
     selectModel: (body) => request(SELECT_MODEL_OPERATION_NAME, body),
     getSessionUsage: (body) => request(GET_SESSION_USAGE_OPERATION_NAME, body),
     getUsageQuota: (body) => request(GET_USAGE_QUOTA_OPERATION_NAME, body ?? {}),

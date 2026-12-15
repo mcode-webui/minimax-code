@@ -445,6 +445,14 @@ export interface WebuiRuntimeCliService {
   abortSession(request: {
     readonly id: string;
   }): Promise<{ readonly success?: boolean }>;
+  getPromptSuggestion?(request: {
+    readonly id: string;
+    readonly turnId: string;
+  }): Promise<HostResult<"getPromptSuggestion">>;
+  cancelPromptSuggestion?(request: {
+    readonly id: string;
+    readonly turnId: string;
+  }): Promise<HostResult<"cancelPromptSuggestion">>;
   listQueueMessages(request: { readonly id: string }): Promise<{
     readonly items?: readonly WebuiQueueItem[];
     readonly paused?: boolean;
@@ -499,6 +507,10 @@ export interface WebuiRuntimeCliService {
   setPtcSwitch?(request: {
     readonly enabled: boolean;
   }): Promise<WebuiPtcSwitchView>;
+  getPromptSuggestionEnabled?(): Promise<boolean> | undefined;
+  setPromptSuggestionEnabled?(enabled: boolean): Promise<boolean> | undefined;
+  getMiniAppSuggestionEnabled?(): Promise<boolean> | undefined;
+  setMiniAppSuggestionEnabled?(enabled: boolean): Promise<boolean> | undefined;
   /**
    * The four browser authorization switches.
    *

@@ -670,6 +670,10 @@ export interface LocalRuntimeApplication {
     getPromptSuggestionEnabled?(): Promise<boolean>;
     /** Persists `promptSuggestion.enabled` in config.yaml and returns the effective value. */
     setPromptSuggestionEnabled?(input: { enabled: boolean }): Promise<boolean>;
+    /** Effective Mini App creation suggestion switch (account preference over config file). */
+    getMiniAppSuggestionEnabled?(): Promise<boolean>;
+    /** Persists the signed-in account's Mini App suggestion choice, or the config file when signed out. */
+    setMiniAppSuggestionEnabled?(input: { enabled: boolean }): Promise<boolean>;
     /** Effective `beta.ptc` for Sessions created (or compacted) from now on. */
     getPtcEnabled?(): Promise<boolean>;
     /** Persists `beta.ptc` in config.yaml and returns the effective value. */

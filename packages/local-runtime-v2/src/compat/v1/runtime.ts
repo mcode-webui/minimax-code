@@ -997,6 +997,18 @@ function createPeripheralApplication(
         });
         return host.apiHost.configGetter().promptSuggestion?.enabled === true;
       },
+      getMiniAppSuggestionEnabled: async () =>
+        host.apiHost.configGetter().miniAppSuggestion?.enabled !== false,
+      setMiniAppSuggestionEnabled: async ({ enabled }) => {
+        // The effective config boundary routes a signed-in account's write to
+        // its account preference and keeps the config file as the signed-out
+        // fallback; both paths answer with the effective value.
+        await host.apiHost.updateConfig({
+          field: "miniAppSuggestion.enabled",
+          set: enabled,
+        });
+        return host.apiHost.configGetter().miniAppSuggestion?.enabled !== false;
+      },
       getPtcEnabled: async () =>
         host.apiHost.configGetter().beta?.ptc === true,
       setPtcEnabled: async ({ enabled }) => {

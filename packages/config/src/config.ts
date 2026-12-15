@@ -50,6 +50,10 @@ import {
 import { parseDiagnosticsConfig, type DiagnosticsConfig } from "./diagnostics-config.js";
 import { parseWorktreeConfig, type WorktreeConfig } from "./worktree-config.js";
 import { parseExplicitEnabled, type NextStepBoxConfig } from "./prompt-suggestion-config.js";
+import {
+  parseMiniAppSuggestionConfig,
+  type MiniAppSuggestionConfig,
+} from "./miniapp-suggestion-config.js";
 import { parseAdvisorConfigFields, type AdvisorConfigFields } from "./advisor-config.js";
 import { parsePluginRecommendationConfig } from "./plugin-recommendation-config.js";
 import { parseMcpToolSearchConfig, type McpToolSearchConfig } from "./mcp-tool-search-config.js";
@@ -1092,6 +1096,8 @@ export interface Config
   sessionTitle: SessionTitleConfig;
   /** Post-turn next-user-prompt suggestion — see `PromptSuggestionConfig`. */
   promptSuggestion: PromptSuggestionConfig;
+  /** Account-wide Mini App creation recommendation switch. */
+  miniAppSuggestion: MiniAppSuggestionConfig;
   productionParity: boolean;
   nextStepBox: NextStepBoxConfig;
   smartCleanup?: { enabled?: boolean };
@@ -1852,6 +1858,7 @@ const DEFAULTS: Omit<
   promptSuggestion: {
     // Unset: the effective default is resolved with the remote policy.
   },
+  miniAppSuggestion: { enabled: true },
   productionParity: false,
   nextStepBox: {},
   plugins: parsePluginsConfig(undefined),
@@ -2233,6 +2240,9 @@ export function resolveConfigFromRaw(
     sessionTitle: section("sessionTitle", (source) => parseSessionTitleConfig(source)),
     promptSuggestion: section("promptSuggestion", (source) =>
       parseExplicitEnabled(source.promptSuggestion),
+    ),
+    miniAppSuggestion: section("miniAppSuggestion", (source) =>
+      parseMiniAppSuggestionConfig(source),
     ),
     productionParity: raw.productionParity === true,
     nextStepBox: section("nextStepBox", (source) => parseExplicitEnabled(source.nextStepBox)),

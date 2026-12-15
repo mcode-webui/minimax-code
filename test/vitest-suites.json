@@ -406,7 +406,9 @@
       "packages/tui/test/unit/runtime-ptc-default.test.ts",
       "packages/tui/test/unit/tui-bunny-library.test.ts",
       "packages/tui/test/unit/tui-bunny-space.test.ts",
-      "packages/tui/test/unit/tui/controller/product/bunny-context-reset.test.ts"
+      "packages/tui/test/unit/tui/controller/product/bunny-context-reset.test.ts",
+      "packages/config/test/miniapp-suggestion-config.test.ts",
+      "packages/local-runtime-v2/test/unit/config/effective-miniapp-suggestion.test.ts"
     ],
     "status-contract": [
       "packages/tui/test/unit/tui-build-mode-contract.test.ts"
@@ -750,7 +752,13 @@
       "packages/webui/test/unit/ssh-connection-picker.test.tsx",
       "packages/webui/test/unit/connection-settings-page.test.tsx",
       "packages/webui/test/unit/webui-toast.test.tsx",
-      "packages/webui/test/integration/design-connector-reference.test.ts"
+      "packages/webui/test/integration/design-connector-reference.test.ts",
+      "packages/webui/test/unit/prompt-suggestion-operation.test.ts",
+      "packages/webui/test/unit/suggestion-settings-workflows.test.ts",
+      "packages/webui/test/unit/suggestion-preferences-section.test.tsx",
+      "packages/webui/test/unit/prompt-suggestion-owner.test.ts",
+      "packages/webui/test/unit/prompt-suggestion-visibility.test.tsx",
+      "packages/webui/test/unit/miniapp-launchpad-route.test.tsx"
     ],
     "code-sdk": [
       "packages/code-sdk/test/args.test.ts",

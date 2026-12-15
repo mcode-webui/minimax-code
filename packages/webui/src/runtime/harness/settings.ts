@@ -22,7 +22,7 @@ import {
 
 export function createSettingsAdapter(
   host: WebuiRuntimeHostHandle,
-): Pick<WebuiHarnessPort, "getPermissionMode" | "setPermissionMode" | "getGlobalInstructions" | "setGlobalInstructions" | "getAgentMemory" | "setAgentMemory" | "getUserProfile" | "setUserProfile" | "getMemorySettings" | "setMemorySettings" | "getPtcSwitch" | "setPtcSwitch"> {
+): Pick<WebuiHarnessPort, "getPermissionMode" | "setPermissionMode" | "getGlobalInstructions" | "setGlobalInstructions" | "getAgentMemory" | "setAgentMemory" | "getUserProfile" | "setUserProfile" | "getMemorySettings" | "setMemorySettings" | "getPtcSwitch" | "setPtcSwitch" | "getPromptSuggestionEnabled" | "setPromptSuggestionEnabled" | "getMiniAppSuggestionEnabled" | "setMiniAppSuggestionEnabled"> {
   return {
     async getPermissionMode() {
       return requireCliService(host).getPermissionMode();
@@ -82,6 +82,50 @@ export function createSettingsAdapter(
 
     async setPtcSwitch(request) {
       return requirePtcSwitch(host).set(request);
+    },
+
+    async getPromptSuggestionEnabled() {
+      const service = requireCliService(host);
+      const read = service.getPromptSuggestionEnabled;
+      if (typeof read !== "function")
+        throw new Error("runtime host does not expose the prompt suggestion switch");
+      const value = await read.call(service);
+      if (typeof value !== "boolean")
+        throw new Error("runtime host does not expose the prompt suggestion switch");
+      return value;
+    },
+
+    async setPromptSuggestionEnabled(request) {
+      const service = requireCliService(host);
+      const write = service.setPromptSuggestionEnabled;
+      if (typeof write !== "function")
+        throw new Error("runtime host does not expose the prompt suggestion switch");
+      const value = await write.call(service, request.enabled);
+      if (typeof value !== "boolean")
+        throw new Error("runtime host does not expose the prompt suggestion switch");
+      return value;
+    },
+
+    async getMiniAppSuggestionEnabled() {
+      const service = requireCliService(host);
+      const read = service.getMiniAppSuggestionEnabled;
+      if (typeof read !== "function")
+        throw new Error("runtime host does not expose the Mini App suggestion switch");
+      const value = await read.call(service);
+      if (typeof value !== "boolean")
+        throw new Error("runtime host does not expose the Mini App suggestion switch");
+      return value;
+    },
+
+    async setMiniAppSuggestionEnabled(request) {
+      const service = requireCliService(host);
+      const write = service.setMiniAppSuggestionEnabled;
+      if (typeof write !== "function")
+        throw new Error("runtime host does not expose the Mini App suggestion switch");
+      const value = await write.call(service, request.enabled);
+      if (typeof value !== "boolean")
+        throw new Error("runtime host does not expose the Mini App suggestion switch");
+      return value;
     },
   };
 }

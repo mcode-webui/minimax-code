@@ -16,7 +16,7 @@ import {
 
 export function createExecutionAdapter(
   host: WebuiRuntimeHostHandle,
-): Pick<WebuiHarnessPort, "getActiveTurn" | "isGoalEnabled" | "getGoal" | "createGoal" | "patchGoal" | "clearGoal" | "sendMessage" | "enqueueMessage" | "resumeSession" | "watchEvents" | "abortSession" | "listQueueMessages" | "deleteQueueItem" | "steerQueueItem" | "requestCompaction"> {
+): Pick<WebuiHarnessPort, "getActiveTurn" | "isGoalEnabled" | "getGoal" | "createGoal" | "patchGoal" | "clearGoal" | "sendMessage" | "enqueueMessage" | "resumeSession" | "watchEvents" | "abortSession" | "getPromptSuggestion" | "cancelPromptSuggestion" | "listQueueMessages" | "deleteQueueItem" | "steerQueueItem" | "requestCompaction"> {
   return {
     async getActiveTurn(request) {
       return requireCliService(host).getActiveTurn(request.id);
@@ -79,6 +79,22 @@ export function createExecutionAdapter(
 
     async abortSession(request) {
       return requireCliService(host).abortSession(request);
+    },
+
+    async getPromptSuggestion(request) {
+      const service = requireCliService(host);
+      return requireHostSlot(
+        service.getPromptSuggestion,
+        "getPromptSuggestion",
+      ).call(service, request);
+    },
+
+    async cancelPromptSuggestion(request) {
+      const service = requireCliService(host);
+      return requireHostSlot(
+        service.cancelPromptSuggestion,
+        "cancelPromptSuggestion",
+      ).call(service, request);
     },
 
     async listQueueMessages(request) {

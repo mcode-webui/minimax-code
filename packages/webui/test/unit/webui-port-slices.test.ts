@@ -91,6 +91,7 @@ const EXPECTED: Record<
   ],
   composer: [
     "runCommand", "enqueueMessage", "listQueueMessages", "deleteQueueItem", "steerQueueItem",
+    "getPromptSuggestion", "cancelPromptSuggestion",
   ],
   interactions: [
     "listPendingPermissions", "getPendingQuestionnaire", "replyPermission",
@@ -110,6 +111,8 @@ const EXPECTED: Record<
     "setGlobalInstructions", "getAgentMemory", "setAgentMemory", "getUserProfile",
     "setUserProfile", "getMemorySettings", "setMemorySettings",
     "getPtcSwitch", "setPtcSwitch",
+    "getPromptSuggestionEnabled", "setPromptSuggestionEnabled",
+    "getMiniAppSuggestionEnabled", "setMiniAppSuggestionEnabled",
     "getMiniMaxApiKeyStatus", "getCodexOAuthStatus", "getMiniMaxModelSource",
     "setMiniMaxModelSource", "startCodexOAuthLogin", "cancelCodexOAuthLogin",
   ],

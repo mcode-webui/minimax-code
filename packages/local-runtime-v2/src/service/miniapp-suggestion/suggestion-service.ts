@@ -26,6 +26,11 @@ export type MiniAppSuggestionCommand =
 export interface MiniAppSuggestionServiceOptions {
   readonly store: MiniAppSuggestionStore;
   readonly preference: MiniAppSuggestionAccountPreferencePort;
+  /**
+   * Effective account switch when one was composed (config boundary + account
+   * preference). Absent keeps the preference-only rule used by unit tests.
+   */
+  readonly enabled?: () => boolean;
   readonly qualityGate?: SuggestionQualityGate;
   readonly qualityPort?: MiniAppSuggestionQualityPort;
   readonly sourceReader?: MiniAppSuggestionReviewSourceReader;
@@ -119,8 +124,12 @@ export class MiniAppSuggestionService implements MiniAppSuggestionReferencePort 
       ok: true,
       suggestion: { requestId: input.requestId, admitted: false },
     });
-    const preference = this.options.preference.read();
-    if (preference && !preference.enabled) return denied();
+    if (this.options.enabled) {
+      if (!this.options.enabled()) return denied();
+    } else {
+      const preference = this.options.preference.read();
+      if (preference && !preference.enabled) return denied();
+    }
     const request = {
       requestId: input.requestId,
       sessionId: input.sessionId,

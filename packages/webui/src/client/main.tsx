@@ -23,6 +23,7 @@ import { WebuiBrowserCapabilitiesProvider } from "./bindings/browser-capabilitie
 import { captureNativeDirectoryLaunchGrant, pickNativeWorkspaceDirectory } from "./platform/native-directory-picker.js";
 import { createWebuiBrowserDom } from "./platform/browser-dom.js";
 import { MiniAppStandalone } from "./features/miniapp/ui/MiniAppStandalone.public.js";
+import { MiniAppLaunchpadPage } from "./features/miniapp/ui/MiniAppLaunchpadPage.public.js";
 import { WebuiMiniAppWorkflowsProvider } from "./features/miniapp/bindings/use-miniapp-workflows.js";
 import {
   createWebuiBrowserStorage,
@@ -172,6 +173,7 @@ function WebuiClientRoot({
   initialSessionId,
   standalone,
   design,
+  launchpad,
 }: {
   readonly transport: ReturnType<typeof createWebuiTransport>;
   readonly dataDir?: string;
@@ -188,6 +190,7 @@ function WebuiClientRoot({
    */
   readonly standalone?: WebuiMiniAppDeepLink;
   readonly design?: GetDesignStateRequest;
+  readonly launchpad?: boolean;
 }): JSX.Element {
   const slices = React.useMemo(
     () => createWebuiPortSlices(transport),
@@ -281,6 +284,10 @@ function WebuiClientRoot({
                 sessionId={standalone.sessionId}
               />
             </WebuiMiniAppWorkflowsProvider>
+          ) : launchpad ? (
+            <WebuiMiniAppWorkflowsProvider workflows={application.miniAppWorkflows}>
+              <MiniAppLaunchpadPage />
+            </WebuiMiniAppWorkflowsProvider>
           ) : (
           <WebuiClientFoundationApp
           teamModeLabel={teamModeCopy().label}
@@ -339,6 +346,7 @@ const browserCapabilities = {
 // the query and selects nothing: the page shows one Mini App and no conversation.
 const currentRoute = route(location.pathname);
 const standalone = currentRoute === "miniapp" ? miniAppDeepLink(location.search) : undefined;
+const launchpad = currentRoute === "launchpad";
 // Pass the transport ONCE here so the React effect dependency
 // identity is stable across renders. Each method is still optional
 // on `WebuiTransport`, so the panel branches continue to gate on
@@ -351,7 +359,8 @@ const app = <WebuiClientRoot
   transport={transport}
   dataDir={runtimeConfig.dataDir}
   storage={browserCapabilities.storage}
-  {...(standalone ? { standalone } : { initialSessionId: sessionId })}
+  {...(standalone ? { standalone } : launchpad ? {} : { initialSessionId: sessionId })}
+  {...(launchpad ? { launchpad: true } : {})}
   {...(currentRoute === "design" ? { design: { sessionId: new URLSearchParams(location.search).get("session") ?? undefined, documentId: new URLSearchParams(location.search).get("document") ?? undefined } } : {})}
 />;
 /**

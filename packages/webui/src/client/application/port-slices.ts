@@ -173,6 +173,8 @@ const COMPOSER_KEYS = [
   "listQueueMessages",
   "deleteQueueItem",
   "steerQueueItem",
+  "getPromptSuggestion",
+  "cancelPromptSuggestion",
 ] as const satisfies readonly (keyof ComposerPort)[];
 
 const INTERACTIONS_KEYS = [
@@ -228,6 +230,10 @@ const SETTINGS_KEYS = [
   "setMemorySettings",
   "getPtcSwitch",
   "setPtcSwitch",
+  "getPromptSuggestionEnabled",
+  "setPromptSuggestionEnabled",
+  "getMiniAppSuggestionEnabled",
+  "setMiniAppSuggestionEnabled",
   "getMiniMaxApiKeyStatus",
   "getCodexOAuthStatus",
   "getMiniMaxModelSource",

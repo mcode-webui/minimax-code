@@ -164,6 +164,7 @@ export interface LocalConversationRuntimeConfig extends LocalRuntimeConfig {
   /** Session title auto-generation flag — see @mavis/config SessionTitleConfig. */
   readonly sessionTitle?: Config['sessionTitle'];
   readonly promptSuggestion?: Config['promptSuggestion'];
+  readonly miniAppSuggestion?: Config['miniAppSuggestion'];
   /** Effective Next Step card opt-in, filled at the host's config read boundary. */
   readonly nextStepBox?: Config['nextStepBox'];
   /** Startup plugin policy also gates frozen plugin Agent execution. */

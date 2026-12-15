@@ -10,6 +10,7 @@ import type { WebuiTranscriptCommands } from "../contracts/session-read-port.js"
 import type { WebuiTranscriptMiniAppSuggestion } from "../projection/miniapp-suggestion.js";
 import { webuiMiniAppSuggestionCreationRequest } from "../projection/miniapp-suggestion.js";
 import { WebuiButton } from "../../../ui/button.js";
+import { FeedbackError } from "../../../ui/feedback.js";
 import type { MiniAppSuggestionBrief } from "@mavis/shared/miniapp-suggestion";
 
 type SuggestionCommands = Pick<
@@ -190,13 +191,11 @@ export function MiniAppSuggestionCardContent({
         </p>
       ) : null}
       {error ? (
-        <p
+        <FeedbackError
+          message={error}
           className="webui-miniapp-suggestion-error"
-          data-testid="miniapp-suggestion-error"
-          role="alert"
-        >
-          {error}
-        </p>
+          testId="miniapp-suggestion-error"
+        />
       ) : null}
       {phase !== "created" ? (
         <footer className="webui-miniapp-suggestion-actions">

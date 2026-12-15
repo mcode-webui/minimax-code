@@ -27,6 +27,7 @@ function coordinator() {
   const goals = createWebuiGoalSessionOwners({ store });
   const facts: unknown[] = [];
   const launchpadUpdates: unknown[] = [];
+  const promptSuggestionEvents: unknown[] = [];
   const events = createWebuiEventCoordinator({
     store,
     leases,
@@ -42,9 +43,10 @@ function coordinator() {
       sessionFact: (fact) => facts.push(fact),
       transcriptRewound: () => undefined,
       launchpadUpdated: () => launchpadUpdates.push(1),
+      promptSuggestionEvent: (event) => promptSuggestionEvents.push(event),
     },
   });
-  return { store, events, goals, facts, launchpadUpdates };
+  return { store, events, goals, facts, launchpadUpdates, promptSuggestionEvents };
 }
 
 const event = (type: string, payload: Record<string, unknown>) =>
@@ -162,5 +164,18 @@ describe("the coordinator routes the Launchpad event without a session", () => {
 
     expect(launchpadUpdates).toEqual([1]);
     expect(store.readSession("A").goal).toBeUndefined();
+  });
+});
+
+describe("the coordinator routes prompt-suggestion events to the owner", () => {
+  it("delivers generated and status events before session routing", () => {
+    const { events, promptSuggestionEvents } = coordinator();
+    const generated = event("turn.prompt_suggestion.generated", {
+      sessionId: "session-a",
+      turnId: "turn-a",
+      suggestion: "继续完善测试",
+    });
+    events.handleEvent(generated);
+    expect(promptSuggestionEvents).toEqual([generated]);
   });
 });

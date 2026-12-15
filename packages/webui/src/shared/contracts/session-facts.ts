@@ -86,6 +86,6 @@ export const WEBUI_NON_CATALOGUE_SESSION_EVENTS = [
   { type: "questionnaire.state", handledBy: "the questionnaire panel's own read, not the wire catalogue" },
   { type: "questionnaire.superseded", handledBy: "the questionnaire RPC result, not the wire catalogue" },
   { type: "content.review.slow", handledBy: "turn/application/effect-reducer" },
-  { type: "turn.prompt_suggestion.generated", handledBy: "turn/application/effect-reducer" },
-  { type: "turn.prompt_suggestion.status", handledBy: "turn/application/effect-reducer" },
+  { type: "turn.prompt_suggestion.generated", handledBy: "composer/application/prompt-suggestion" },
+  { type: "turn.prompt_suggestion.status", handledBy: "composer/application/prompt-suggestion" },
 ] as const satisfies readonly WebuiNonCatalogueSessionEvent[];

@@ -677,6 +677,43 @@
     outline: none;
     box-shadow: none;
   }
+  /* Inline next-message suggestion, over the empty field at the same padding
+   * and line height. The text is non-interactive so a click lands on the
+   * textarea behind it; only the "Tab 填入" hint is a button. */
+  .webui-composer-prompt-suggestion {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    padding: var(--spacing_12) var(--spacing_16);
+    overflow: hidden;
+    color: var(--text_default_tertiary);
+    font-size: var(--size_14);
+    line-height: var(--line_height_22);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    user-select: none;
+  }
+  .webui-composer-prompt-suggestion-text {
+    color: inherit;
+  }
+  .webui-composer-prompt-suggestion-hint {
+    display: inline-block;
+    margin-inline-start: 6px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--text_default_tertiary) 12%, transparent);
+    color: inherit;
+    font: inherit;
+    font-size: var(--size_12);
+    line-height: var(--line_height_16);
+    white-space: nowrap;
+    vertical-align: 1px;
+    cursor: pointer;
+    pointer-events: auto;
+  }
   /* The composer stays in the bottom zone while the transcript owns the
    * complete message list, including the active turn. */
   .webui-session-layout .webui-session-composer {

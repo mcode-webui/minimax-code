@@ -73,6 +73,10 @@ import type {
   ReapplyTurnDiffResult as ReapplyTurnDiffResp,
   RequestCompactionInput as RequestCompactionReq,
   RequestCompactionResult as RequestCompactionResp,
+  GetPromptSuggestionInput as GetPromptSuggestionReq,
+  GetPromptSuggestionResult as GetPromptSuggestionResp,
+  CancelPromptSuggestionInput as CancelPromptSuggestionReq,
+  CancelPromptSuggestionResult as CancelPromptSuggestionResp,
   MutatePluginInput as MutatePluginReq,
   MutatePluginResult as MutatePluginResp,
   ReplyPermissionInput as ReplyPermissionReq,
@@ -798,6 +802,20 @@ export class CliService {
     return this.options.conversation.abortSession(ctx, req);
   }
 
+  getPromptSuggestion(
+    req: GetPromptSuggestionReq,
+    ctx: ProcessLocalContext = {},
+  ): Promise<GetPromptSuggestionResp> {
+    return this.options.conversation.getPromptSuggestion(ctx, req);
+  }
+
+  cancelPromptSuggestion(
+    req: CancelPromptSuggestionReq,
+    ctx: ProcessLocalContext = {},
+  ): Promise<CancelPromptSuggestionResp> {
+    return this.options.conversation.cancelPromptSuggestion(ctx, req);
+  }
+
   steerSession(
     req: SteerSessionReq,
     ctx: ProcessLocalContext = {},
@@ -1420,6 +1438,16 @@ export class CliService {
   /** Undefined when this host cannot persist the next-message suggestion switch. */
   setPromptSuggestionEnabled(enabled: boolean): Promise<boolean> | undefined {
     return this.options.application.configuration?.setPromptSuggestionEnabled?.({ enabled });
+  }
+
+  /** Undefined when this host cannot read the Mini App suggestion switch. */
+  getMiniAppSuggestionEnabled(): Promise<boolean> | undefined {
+    return this.options.application.configuration?.getMiniAppSuggestionEnabled?.();
+  }
+
+  /** Undefined when this host cannot persist the Mini App suggestion switch. */
+  setMiniAppSuggestionEnabled(enabled: boolean): Promise<boolean> | undefined {
+    return this.options.application.configuration?.setMiniAppSuggestionEnabled?.({ enabled });
   }
 
   /** Undefined when this host cannot read the PTC switch. */

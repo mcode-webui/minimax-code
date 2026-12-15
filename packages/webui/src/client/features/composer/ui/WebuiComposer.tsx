@@ -81,6 +81,12 @@ import { useComposerSubmission } from "../bindings/use-composer-submission.js";
 import { useComposerLayout } from "../bindings/use-composer-layout.js";
 import { useComposerInput } from "../bindings/use-composer-input.js";
 import { useComposerAttachments } from "../bindings/use-composer-attachments.js";
+import { useComposerPromptSuggestion } from "../bindings/use-composer-prompt-suggestion.js";
+import { ComposerPromptSuggestion } from "./ComposerPromptSuggestion.js";
+import {
+  isWebuiPromptSuggestionVisible,
+  resolveWebuiPromptSuggestionKeyAction,
+} from "../projection/prompt-suggestion-visibility.js";
 import {
   useWebuiApplicationOptional,
 } from "../../../bindings/application-context.js";
@@ -265,6 +271,21 @@ export function WebuiComposer({
   const transcriptIncomplete = useWebuiSessionTranscriptIncomplete(sessionId);
   const liveContextUsage = useWebuiSessionContextUsage(sessionId);
   const transcriptPage = useWebuiSessionTranscriptPage(sessionId);
+  const latestAssistantTurnId = useMemo(() => {
+    const messages = transcriptPage?.messages ?? [];
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (
+        message &&
+        message.role !== "user" &&
+        typeof message.turnId === "string" &&
+        message.turnId.trim().length > 0
+      ) {
+        return message.turnId.trim();
+      }
+    }
+    return undefined;
+  }, [transcriptPage?.messages]);
   const turnCommands = useWebuiSessionCommands(sessionId);
   // The per-session effects registry the shell provides. The composer registers
   // this session's event handlers here so the application event coordinator —
@@ -326,6 +347,7 @@ export function WebuiComposer({
   // capability slice are the same: both are published by the assembly rather
   // than relayed through props.
   const application = useWebuiApplicationOptional();
+  const promptSuggestion = useComposerPromptSuggestion(sessionId);
   // Published by the plugins/composer owner; a read model the composer consumes
   // rather than a prop the shell relays.
   const pluginCatalogue = application?.composerPluginCatalogue;
@@ -419,6 +441,22 @@ export function WebuiComposer({
   });
   const composerInput = useComposerInput(draft, sessionId);
   const { mentionIndex, setMentionIndex, commandIndex, setCommandIndex, historyBrowse, setHistoryBrowse } = composerInput;
+  useEffect(() => {
+    if (!sessionId || !latestAssistantTurnId || sending) return;
+    if (promptSuggestion.enabled === false || promptSuggestion.suggestionText) return;
+    void promptSuggestion.owner?.restore(sessionId, latestAssistantTurnId);
+  }, [
+    latestAssistantTurnId,
+    promptSuggestion.enabled,
+    promptSuggestion.owner,
+    promptSuggestion.suggestionText,
+    sending,
+    sessionId,
+  ]);
+  useEffect(() => {
+    if (!sessionId || !sending) return;
+    promptSuggestion.owner?.submitted(sessionId);
+  }, [promptSuggestion.owner, sending, sessionId]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   // The slash palette follows the caret, so its position is state rather than a
@@ -816,6 +854,30 @@ export function WebuiComposer({
   const composerReplaced =
     questionnaire !== undefined &&
     (questionnaire.presentation?.replaceComposer ?? true);
+  const promptSuggestionVisible = isWebuiPromptSuggestionVisible({
+    enabled: promptSuggestion.enabled,
+    suggestionText: promptSuggestion.suggestionText,
+    draft,
+    attachmentCount: attachments.length,
+    urlReferenceCount: urlReferences.length,
+    sending,
+    goalMode,
+    planMode,
+    hasInteraction: questionnaire !== undefined || permissions.length > 0,
+    disabled: !canCompose && !canQueue,
+    overlayOpen:
+      composerMenu !== undefined ||
+      permission.menuOpen ||
+      mentionRange !== undefined ||
+      commandRange !== undefined,
+  });
+  const acceptPromptSuggestion = (): void => {
+    const text = promptSuggestion.suggestionText;
+    if (!text || !promptSuggestionVisible) return;
+    if (sessionId) promptSuggestion.owner?.accept(sessionId);
+    composerInput.setPendingCaret(text.length);
+    onDraftChange(text);
+  };
   return (
     <section
       aria-label="Compose message"
@@ -927,7 +989,10 @@ export function WebuiComposer({
           ) : null}
         {!composerReplaced ? (
         <form
-          onSubmit={submission.submit}
+          onSubmit={(event) => {
+            if (sessionId) promptSuggestion.owner?.submitted(sessionId);
+            void submission.submit(event);
+          }}
           onDragOver={(event) => { if (event.dataTransfer.files.length) event.preventDefault(); }}
           onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); void addFiles(event.dataTransfer.files); } }}
           data-webui-composer="true"
@@ -1000,34 +1065,65 @@ export function WebuiComposer({
                     if (["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(event.key)) return;
                     composerInput.updateCaret(event.currentTarget.value, event.currentTarget.selectionStart, mentionRange, setMentionRange);
                   }}
-                  onKeyDown={(event) => composerInput.handleKeyDown(event, {
-                    draft,
-                    history: inputHistory,
-                    mentionRange,
-                    mentionCount: mentionSuggestions.length,
-                    commandRange,
-                    commandCount: commandSuggestions.length,
-                    submitCommand: commandCanRun,
-                    composerMenu,
-                    permissionMenuOpen: permission.menuOpen,
-                    goalMode,
-                    planMode,
-                    submitBlocked,
-                    setMentionRange,
-                    setComposerMenu,
-                    setPermissionMenuOpen: permission.setMenuOpen,
-                    onDraftChange,
-                    onHistoryDraftChange: handleDraftChange,
-                    onCancelGoal: goalInput.cancelGoalMode,
-                    onCancelPlan: goalInput.cancelPlanMode,
-                    chooseMention: (index) => { const choice = mentionSuggestions[index]; if (choice) chooseMention(choice); },
-                    chooseCommand: (index) => { const command = commandSuggestions[index]; if (command) chooseCommand(command.name); },
-                  })}
+                  onKeyDown={(event) => {
+                    const action = resolveWebuiPromptSuggestionKeyAction(
+                      {
+                        key: event.key,
+                        shiftKey: event.shiftKey,
+                        ctrlKey: event.ctrlKey,
+                        metaKey: event.metaKey,
+                        altKey: event.altKey,
+                        isComposing: event.nativeEvent.isComposing,
+                      },
+                      promptSuggestionVisible,
+                    );
+                    if (action === "accept") {
+                      event.preventDefault();
+                      acceptPromptSuggestion();
+                      return;
+                    }
+                    if (action === "dismiss") {
+                      event.preventDefault();
+                      if (sessionId) promptSuggestion.owner?.dismiss(sessionId);
+                      return;
+                    }
+                    composerInput.handleKeyDown(event, {
+                      draft,
+                      history: inputHistory,
+                      mentionRange,
+                      mentionCount: mentionSuggestions.length,
+                      commandRange,
+                      commandCount: commandSuggestions.length,
+                      submitCommand: commandCanRun,
+                      composerMenu,
+                      permissionMenuOpen: permission.menuOpen,
+                      goalMode,
+                      planMode,
+                      submitBlocked,
+                      setMentionRange,
+                      setComposerMenu,
+                      setPermissionMenuOpen: permission.setMenuOpen,
+                      onDraftChange,
+                      onHistoryDraftChange: handleDraftChange,
+                      onCancelGoal: goalInput.cancelGoalMode,
+                      onCancelPlan: goalInput.cancelPlanMode,
+                      chooseMention: (index) => { const choice = mentionSuggestions[index]; if (choice) chooseMention(choice); },
+                      chooseCommand: (index) => { const command = commandSuggestions[index]; if (command) chooseCommand(command.name); },
+                    });
+                  }}
                   disabled={!canCompose && !canQueue}
-                  placeholder={goalMode ? "描述你想完成的目标" : planMode ? "描述需要规划的任务..." : "输入消息…（输入 / 唤起命令）"}
+                  placeholder={promptSuggestionVisible ? "" : goalMode ? "描述你想完成的目标" : planMode ? "描述需要规划的任务..." : "输入消息…（输入 / 唤起命令）"}
+                  aria-describedby={promptSuggestionVisible ? `${fieldId}-prompt-suggestion` : undefined}
                   className="webui-composer-input"
                   data-webui-composer-input="true"
                 />
+                {promptSuggestionVisible && promptSuggestion.suggestionText ? (
+                  <ComposerPromptSuggestion
+                    id={`${fieldId}-prompt-suggestion`}
+                    text={promptSuggestion.suggestionText}
+                    onAccept={acceptPromptSuggestion}
+                  />
+                ) : null}
                 <WebuiComposerEditorStaging
                   attachments={attachments}
                   urlReferences={urlReferences}

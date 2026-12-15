@@ -170,6 +170,12 @@ export const GET_MEMORY_SETTINGS_OPERATION_NAME = "getMemorySettings" as const;
 export const SET_MEMORY_SETTINGS_OPERATION_NAME = "setMemorySettings" as const;
 export const GET_PTC_SWITCH_OPERATION_NAME = "getPtcSwitch" as const;
 export const SET_PTC_SWITCH_OPERATION_NAME = "setPtcSwitch" as const;
+export const GET_PROMPT_SUGGESTION_OPERATION_NAME = "getPromptSuggestion" as const;
+export const CANCEL_PROMPT_SUGGESTION_OPERATION_NAME = "cancelPromptSuggestion" as const;
+export const GET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME = "getPromptSuggestionEnabled" as const;
+export const SET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME = "setPromptSuggestionEnabled" as const;
+export const GET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME = "getMiniAppSuggestionEnabled" as const;
+export const SET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME = "setMiniAppSuggestionEnabled" as const;
 // The Mini App surface. Four operations over one runtime capability: the
 // catalogue, the launch, the stop, and the standalone presentation lease.
 // `openMiniApp` answers with a loopback view URL rather than the Mini App's own
@@ -1003,6 +1009,26 @@ export interface OperationSpec {
   };
   getPtcSwitch: { request: undefined; response: WebuiPtcSwitchView };
   setPtcSwitch: { request: WebuiSetPtcSwitchRequest; response: WebuiPtcSwitchView };
+  /** Restores the cached next-message suggestion for one exact settled Turn. */
+  getPromptSuggestion: {
+    request: import("./contracts/suggestions.js").WebuiPromptSuggestionRequest;
+    response: import("./contracts/suggestions.js").WebuiPromptSuggestionResult;
+  };
+  /** Cancels (or tombstones) the next-message suggestion for one Turn. */
+  cancelPromptSuggestion: {
+    request: import("./contracts/suggestions.js").WebuiPromptSuggestionRequest;
+    response: import("./contracts/suggestions.js").WebuiCancelPromptSuggestionResult;
+  };
+  getPromptSuggestionEnabled: { request: undefined; response: boolean };
+  setPromptSuggestionEnabled: {
+    request: { readonly enabled: boolean };
+    response: boolean;
+  };
+  getMiniAppSuggestionEnabled: { request: undefined; response: boolean };
+  setMiniAppSuggestionEnabled: {
+    request: { readonly enabled: boolean };
+    response: boolean;
+  };
   /**
    * The Mini App catalogue. A row's `runtime.status` is why this is not just a
    * plugin list: the picker offers "open" or "stop" from it. A row's

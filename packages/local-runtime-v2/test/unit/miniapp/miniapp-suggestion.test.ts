@@ -481,6 +481,38 @@ describe('the suggestion service admission flow', () => {
     expect(prepared.store.state.suggestionPolicy?.entries).toHaveLength(0);
   });
 
+  it('uses the composed effective switch when present instead of the preference fallback', async () => {
+    const { store, read, review } = setupService();
+    let enabled = false;
+    const service = new MiniAppSuggestionService({
+      store: store as unknown as MiniAppSuggestionStore,
+      preference: preference(true),
+      enabled: () => enabled,
+      qualityGate: new SuggestionQualityGate(50),
+      qualityPort: { review },
+      sourceReader: { read },
+      nowMs: () => 1_000,
+    });
+    expect(
+      await service.request('alice', { action: 'suggestion-expose', ...REQUEST }),
+    ).toEqual({
+      ok: true,
+      suggestion: { requestId: REQUEST.requestId, admitted: false },
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(review).not.toHaveBeenCalled();
+
+    enabled = true;
+    expect(
+      await service.request('alice', { action: 'suggestion-expose', ...REQUEST }),
+    ).toEqual({
+      ok: true,
+      suggestion: { requestId: REQUEST.requestId, admitted: true },
+    });
+    expect(read).toHaveBeenCalled();
+    expect(review).toHaveBeenCalled();
+  });
+
   it('dismisses and cancels terminally, and cancels an in-flight review', async () => {
     const { service, store, review } = setupService();
     await service.request('alice', { action: 'suggestion-expose', ...REQUEST });

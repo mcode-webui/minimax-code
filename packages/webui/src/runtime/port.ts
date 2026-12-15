@@ -223,6 +223,11 @@ import type {
 import type {
   WebuiPtcSwitchView,
 } from "../shared/contracts/ptc.js";
+import type {
+  WebuiCancelPromptSuggestionResult,
+  WebuiPromptSuggestionRequest,
+  WebuiPromptSuggestionResult,
+} from "../shared/contracts/suggestions.js";
 
 // Harness seam for the WebUI service.
 //
@@ -438,6 +443,14 @@ export interface WebuiHarnessPort {
   abortSession(request: {
     readonly id: string;
   }): Promise<{ readonly success?: boolean }>;
+  /** Restores the cached next-message suggestion for one exact Turn. */
+  getPromptSuggestion?(
+    request: WebuiPromptSuggestionRequest,
+  ): Promise<WebuiPromptSuggestionResult>;
+  /** Cancels or tombstones the next-message suggestion for one Turn. */
+  cancelPromptSuggestion?(
+    request: WebuiPromptSuggestionRequest,
+  ): Promise<WebuiCancelPromptSuggestionResult>;
   listQueueMessages(request: { readonly id: string }): Promise<{
     readonly items?: readonly WebuiQueueItem[];
     readonly paused?: boolean;
@@ -669,6 +682,16 @@ export interface WebuiHarnessPort {
   setPtcSwitch?(request: {
     readonly enabled: boolean;
   }): Promise<WebuiPtcSwitchView>;
+  /** The next-message suggestion switch; absent means the host cannot answer. */
+  getPromptSuggestionEnabled?(): Promise<boolean>;
+  setPromptSuggestionEnabled?(request: {
+    readonly enabled: boolean;
+  }): Promise<boolean>;
+  /** The Mini App creation suggestion switch (account preference over config). */
+  getMiniAppSuggestionEnabled?(): Promise<boolean>;
+  setMiniAppSuggestionEnabled?(request: {
+    readonly enabled: boolean;
+  }): Promise<boolean>;
   /**
    * Interpret one slash command. The interpreter reads several capabilities
    * above (`createSession`, `getSession`, `getSessionUsage`, `listModels`,

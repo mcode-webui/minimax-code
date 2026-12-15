@@ -31,6 +31,8 @@ describe("the client's routes", () => {
     expect(route("/")).toBe("archon");
     expect(route("/archon")).toBe("archon");
     expect(route("/miniapp")).toBe("miniapp");
+    expect(route("/launchpad")).toBe("launchpad");
+    expect(route("/launchpad/extra")).toBe("404");
     expect(route("/miniapp/extra")).toBe("404");
     expect(route("/nope")).toBe("404");
   });
@@ -132,6 +134,14 @@ describe("the service's standalone route", () => {
     expect(served.body).toContain('<div id="webui-root"></div>');
     expect(served.body).toContain("__WEBUI_CONFIG__");
     expect(served.body).toContain(TOKEN);
+  });
+
+  it("serves the client document for the Launchpad route", async () => {
+    const served = await get(`/launchpad?token=${TOKEN}`);
+    expect(served.status).toBe(200);
+    expect(served.body).toContain('<div id="webui-root"></div>');
+    expect(served.body).toContain(TOKEN);
+    expect((await get("/launchpad?token=wrong")).status).toBe(401);
   });
 
   it("still requires the service token on that route", async () => {

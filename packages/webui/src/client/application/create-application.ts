@@ -43,6 +43,7 @@ import { createWebuiModelsWorkflows } from "../features/models/application/model
 import { createWebuiSettingsWorkflows } from "../features/settings/application/settings-workflows.js";
 import { createWebuiPluginWorkflows } from "../features/plugins/application/plugin-workflows.js";
 import { createWebuiSchedulingOwner } from "../features/scheduling/application/scheduling-owner.js";
+import { createWebuiPromptSuggestionOwner } from "../features/composer/application/prompt-suggestion.js";
 import { createWebuiRemoteOwner } from "../features/remote/application/remote-owner.js";
 import { createWebuiChannelOwner } from "../features/channel/application/channel-owner.js";
 import { createWebuiRemoteControlOwner } from "../features/remote-control/application/remote-control-owner.js";
@@ -357,6 +358,8 @@ export interface WebuiApplication {
   readonly sessionActivity: WebuiSessionActivityController;
   /** The one owner of composer drafts and input history. */
   readonly composer: WebuiComposerStore;
+  /** The next-message suggestion cache and stale-Turn guards. */
+  readonly promptSuggestions: ReturnType<typeof createWebuiPromptSuggestionOwner>;
   readonly composerController: WebuiComposerController;
   /**
    * The port slices the assembly cut. Published so a surface reads the narrowed
@@ -603,6 +606,7 @@ export function createWebuiApplication(
         const payload = event.payload;
         if (typeof payload.id === "string" && typeof payload.sessionId === "string" && typeof payload.documentId === "string") design.present({ id: payload.id, sessionId: payload.sessionId, documentId: payload.documentId, createdAt: String(payload.createdAt ?? "") });
       },
+      promptSuggestionEvent: (event) => promptSuggestions.observe(event),
       setGoal: (sessionId, goal) => goals.owner(sessionId).applyGoal(goal),
       refreshGoal: (sessionId) => goals.owner(sessionId).refreshGoal(),
       invalidatePending: (sessionId) => interactions.owner(sessionId).invalidatePendingReads(),
@@ -931,6 +935,19 @@ export function createWebuiApplication(
     port: slices.settings,
     identityEpochs,
   });
+  // The next-message suggestion owner. It observes the one process-event
+  // channel for suggestion events; its reads are pure cache lookups.
+  const promptSuggestions = createWebuiPromptSuggestionOwner({
+    port: slices.composer,
+  });
+  // Settings is the authority for whether the suggestion may be shown at all:
+  // turning it off clears any cached suggestion immediately.
+  const unsubscribePromptSuggestionSetting = settingsWorkflows.subscribe(() => {
+    const resource = settingsWorkflows.getSnapshot().promptSuggestionEnabled;
+    if (resource.status === "ready" && typeof resource.value === "boolean") {
+      promptSuggestions.syncEnabled(resource.value);
+    }
+  });
   // The terminal owner reads the current handshake and notifies its mounted
   // readers when reconnect changes the declared capability.
   const terminalOwner = createWebuiTerminalOwner(slices.workspace, {
@@ -1094,6 +1111,7 @@ export function createWebuiApplication(
       // user-driven selection effects (which clear the home turn).
       if (initialSessionId !== undefined) selectSession(initialSessionId);
       else void modelsWorkflows.loadModels(undefined);
+      void settingsWorkflows.loadPromptSuggestionEnabled();
       channel = deps.openEventChannel();
       detach = events.attach(channel);
       lifecycle = "started";
@@ -1130,6 +1148,7 @@ export function createWebuiApplication(
     transcriptCommands,
     sessionActivity,
     composer,
+    promptSuggestions,
     composerController,
     portSlices: slices,
     terminalOwner,
@@ -1213,6 +1232,8 @@ export function createWebuiApplication(
       // single shared teardown would hide which family was missed next time.
       shutDown("models owner", () => modelsWorkflows.dispose());
       shutDown("settings owner", () => settingsWorkflows.dispose());
+      unsubscribePromptSuggestionSetting();
+      shutDown("prompt suggestion owner", () => promptSuggestions.dispose());
       shutDown("Mini App owner", () => miniAppWorkflows.dispose());
       shutDown("Mini App presenter", () => miniAppPresenter.dispose());
       shutDown("Design owner", () => design.dispose());

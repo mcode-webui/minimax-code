@@ -10,7 +10,12 @@ import {
   type PtcScriptRoots,
   type PtcSkillRootInput,
 } from "@mavis/agent-tools";
-import { readConfiguredSkillRoots, type LocalRuntimeConfig } from "@mavis/local-runtime";
+import {
+  isCommandLineRuntimeOwner,
+  readConfiguredSkillRoots,
+  type LocalRuntimeAuthContext,
+  type LocalRuntimeConfig,
+} from "@mavis/local-runtime";
 import { logger as runtimeLogger } from "@mavis/shared/local-runtime-logging";
 import {
   ManagedSkillReceipts,
@@ -178,6 +183,7 @@ import {
 } from "./service/channel-system/index.js";
 import {
   initializeContentSafetyService,
+  SAFETY_SCENE,
   type ContentSafetyService,
 } from "./service/content-safety/index.js";
 import {
@@ -289,6 +295,7 @@ import {
   createLocalAgentHost,
   createMiniAppQualityReviewer,
   createProductionModelTextCompletion,
+  createPromptSuggestionService,
   createSessionLLMRetryEventObserver,
   contextResetSessions,
   normalizePtcScriptSpecifier,
@@ -400,6 +407,10 @@ export interface RuntimeServicesTestOverrides {
   readonly inspectTurnCapabilities?: (
     lifecycle: AgentHostTurnCapabilityLifecycle,
   ) => void;
+  /** @internal Observation seam for the production prompt-suggestion wiring. */
+  readonly inspectPromptSuggestion?: (
+    service: ReturnType<typeof createPromptSuggestionService>,
+  ) => void;
   readonly sandbox?: {
     readonly descriptors?: Parameters<
       typeof composeLocalSandboxService
@@ -505,6 +516,9 @@ export interface PreparedRuntimeServices {
     readonly skillEnabledState: SkillEnabledState;
     readonly runLegacyImCredentialMigration: LegacyCredentialMigrationReceipt["run"];
     readonly cliSunsetNotice: CliSunsetNotice;
+    readonly miniAppSuggestionAccountPreference: ReturnType<
+      typeof createMiniAppSuggestionAccountPreference
+    >;
   };
 }
 
@@ -512,6 +526,8 @@ export function prepareRuntimeServices(options: {
   readonly db: AppDb;
   readonly runtimeOwnerKind?: string;
   readonly logger?: { warn(fields: Record<string, unknown>, message: string): void };
+  readonly authContextGetter?: () => LocalRuntimeAuthContext | undefined;
+  readonly nowMs?: () => number;
 }): PreparedRuntimeServices {
   const ptcStoreBinding = createRuntimePtcStoreBinding(options.logger);
   const skillEnabledState = new SkillEnabledState(options.db);
@@ -519,6 +535,15 @@ export function prepareRuntimeServices(options: {
     options.db,
   );
   const cliSunsetNotice = new CliSunsetNotice(options.db);
+  const miniAppSuggestionAccountPreference = createMiniAppSuggestionAccountPreference(
+    options.db,
+    {
+      ...(options.authContextGetter
+        ? { authContextGetter: options.authContextGetter }
+        : {}),
+      ...(options.nowMs ? { nowMs: options.nowMs } : {}),
+    },
+  );
   return {
     ptcStoreBinding,
     skillEnabledState,
@@ -529,6 +554,7 @@ export function prepareRuntimeServices(options: {
       runLegacyImCredentialMigration: (action) =>
         legacyCredentialMigrationReceipt.run(action),
       cliSunsetNotice,
+      miniAppSuggestionAccountPreference,
     },
   };
 }
@@ -586,7 +612,17 @@ export async function createRuntimeServices(
     ...options,
     ownerPolicy: options.ownerPolicy,
   });
-  const prepared = options.prepared ?? prepareRuntimeServices(options);
+  const prepared =
+    options.prepared ??
+    prepareRuntimeServices({
+      db: options.db,
+      runtimeOwnerKind: options.runtimeOwnerKind,
+      ...(options.logger ? { logger: options.logger } : {}),
+      ...(options.compatibility.plugin.authContextGetter
+        ? { authContextGetter: options.compatibility.plugin.authContextGetter }
+        : {}),
+      ...(options.nowMs ? { nowMs: options.nowMs } : {}),
+    });
   const optionsWithPrepared: ResolvedCreateRuntimeServicesOptions = {
     ...options,
     prepared,
@@ -697,17 +733,13 @@ export async function createRuntimeServices(
     ? initializeMiniAppSuggestion(options.db, miniAppDeployment, nowMs)
     : undefined;
   const miniAppSuggestionPreference = ownsMiniAppLaunchpad
-    ? createMiniAppSuggestionAccountPreference(options.db, {
-        nowMs,
-        authContextGetter: () => options.compatibility.plugin.authContextGetter?.(),
-        deployment: miniAppDeployment,
-      })
+    ? prepared.v1.miniAppSuggestionAccountPreference
     : undefined;
   // The quality reviewer keeps only the latest main-turn model lease, so a
   // suggestion can be reviewed by the same model without a second request.
   const miniAppQualityReviewer = ownsMiniAppLaunchpad
     ? createMiniAppQualityReviewer({
-        enabled: () => true,
+        enabled: () => readAgentHostConfig().miniAppSuggestion?.enabled !== false,
         identity: () => readMiniAppAccountId(),
         onCandidate: (sessionId) => {
           const accountId = readMiniAppAccountId();
@@ -807,6 +839,7 @@ export async function createRuntimeServices(
       ? new MiniAppSuggestionService({
           store: miniAppSuggestionStore,
           preference: miniAppSuggestionPreference,
+          enabled: () => readAgentHostConfig().miniAppSuggestion?.enabled !== false,
           qualityGate: new SuggestionQualityGate(30_000, nowMs),
           qualityPort: miniAppQualityReviewer.port,
           sourceReader: createMiniAppSuggestionSourceReader((request) =>
@@ -1122,6 +1155,7 @@ export async function createRuntimeServices(
     close: () => {
       closePromise ??= (async () => {
         await miniAppLaunchpad?.close();
+        miniAppQualityReviewer?.close();
         await recovery.close();
         bunnyStore.close();
       })();
@@ -1667,6 +1701,87 @@ async function initializeRuntimeTurnSystem(
     input.product.preparation.configBuilder.config().beta?.ptcScripts,
     currentBetaResolutionContext(),
   );
+  // Remote rollout policy (Apollo `agent_config.prompt_suggestion`), read fresh
+  // on every admission so a kill switch stops the feature without a restart.
+  // No remote value keeps the feature available to users who opted in.
+  const promptSuggestionPolicy = () => {
+    const remote = input.options.getPromptSuggestionPolicy?.() ?? {};
+    return {
+      killSwitch: remote.killSwitch === true,
+      sampleRate: remote.sampleRate ?? 1,
+    };
+  };
+  // Keep credentials private to the auth adapter; the suggestion service only
+  // sees a process-local epoch that changes on logout or token rotation.
+  type PromptSuggestionAuth = {
+    readonly accessToken?: string;
+    readonly loginEpoch?: string;
+    readonly realUserID?: string;
+  };
+  const readPromptSuggestionAuth = () =>
+    input.options.compatibility.plugin.authContextGetter?.() as
+      | PromptSuggestionAuth
+      | undefined;
+  let promptSuggestionAuth = readPromptSuggestionAuth();
+  let promptSuggestionAuthEpoch = 0;
+  const promptSuggestionIdentity = {
+    identity: () => {
+      const next = readPromptSuggestionAuth();
+      if (
+        next?.accessToken !== promptSuggestionAuth?.accessToken ||
+        next?.loginEpoch !== promptSuggestionAuth?.loginEpoch ||
+        next?.realUserID !== promptSuggestionAuth?.realUserID
+      ) {
+        promptSuggestionAuth = next;
+        promptSuggestionAuthEpoch += 1;
+      }
+      return next?.accessToken?.trim() || next?.realUserID?.trim()
+        ? String(promptSuggestionAuthEpoch)
+        : undefined;
+    },
+  };
+  // Only a host that can show the suggestion pays for it. Headless command-line
+  // owners have no composer; the interactive TUI opts in explicitly.
+  const hasSuggestionSurface =
+    input.options.promptSuggestionSurface ??
+    !isCommandLineRuntimeOwner(input.options.runtimeOwnerKind);
+  const promptSuggestions = createPromptSuggestionService({
+    // `enabled` is already the effective opt-in: the host's config read boundary
+    // fills in the explicit choice, else the remote default (on when absent).
+    enabled: () =>
+      hasSuggestionSurface &&
+      input.product.preparation.configBuilder.config().promptSuggestion?.enabled === true,
+    publish: input.writeGlobalEvent,
+    hasPendingInput: async (sessionId) =>
+      (await input.sessionSystem.queue.committed.list(sessionId)).length > 0,
+    policy: promptSuggestionPolicy,
+    identity: promptSuggestionIdentity,
+    review: async (text) =>
+      !(await input.safety.blocks(text, SAFETY_SCENE.MessageOutput)),
+    log: (fields) =>
+      input.options.logger?.info(fields, "[prompt-suggestion]"),
+  });
+  input.options.overrides?.inspectPromptSuggestion?.(promptSuggestions);
+  const miniAppQuality = input.miniAppQuality;
+  const promptSuggestionPort: PromptSuggestionTurnPort = {
+    enabled: () =>
+      promptSuggestions.isEnabled() || (miniAppQuality?.enabled() ?? false),
+    turnStarted: (sessionId) => {
+      promptSuggestions.cancel(sessionId);
+      miniAppQuality?.turnStarted(sessionId);
+    },
+    committed: (scope, capture) => {
+      if (promptSuggestions.isEnabled()) {
+        promptSuggestions.schedule(
+          scope.sessionId,
+          scope.turnId,
+          capture,
+          scope.messageId,
+        );
+      }
+      miniAppQuality?.capture(scope, capture);
+    },
+  };
   let agentHost: LocalAgentHostComposition | undefined;
   input.options.compatibility.backgroundTasks.bindRuntimeOwner({
     ownerId: input.runtimeOwnerIdentity.createOwnerId("background-task"),
@@ -1731,9 +1846,7 @@ async function initializeRuntimeTurnSystem(
         ...(await ptcScriptHostOptions(input, ptcScriptsEnabled)),
         turnCapabilities: input.turnCapabilities,
         ...(miniAppApprovals ? { miniAppApprovals } : {}),
-        ...(input.miniAppQuality
-          ? { promptSuggestion: createMiniAppQualityPromptPort(input.miniAppQuality) }
-          : {}),
+        promptSuggestion: promptSuggestionPort,
         // `sessionTitle.enabled: false` disables title generation: wire a
         // no-op so no title model request is issued. Read from the injected
         // config source (same as beta/custom_provider above), default on.
@@ -1923,6 +2036,16 @@ async function initializeRuntimeTurnSystem(
     ...baseTurnSystem,
     pluginHooks: harness.pluginHooks,
     closeHarness,
+    turns: {
+      ...baseTurnSystem.turns,
+      ...(miniAppQuality ? { miniAppQuality: miniAppQuality.port } : {}),
+      promptSuggestion: {
+        cancel: (sessionId, turnId) =>
+          promptSuggestions.cancelTurn(sessionId, turnId),
+        read: (sessionId, turnId) =>
+          promptSuggestions.read(sessionId, turnId),
+      },
+    },
     close: async () => {
       let failure: unknown;
       try {
@@ -1930,6 +2053,7 @@ async function initializeRuntimeTurnSystem(
       } catch (error) {
         failure = error;
       }
+      promptSuggestions.close();
       try {
         await closeHarness();
       } catch (error) {
@@ -2425,19 +2549,6 @@ async function readRuntimeCoordinatorRoster(
       },
     };
   }
-}
-
-/** Exposes only the suggestion part of the prompt-suggestion turn port: no extra model call. */
-function createMiniAppQualityPromptPort(
-  reviewer: ReturnType<typeof createMiniAppQualityReviewer>,
-): PromptSuggestionTurnPort {
-  return {
-    enabled: () => reviewer.enabled(),
-    turnStarted: (sessionId) => reviewer.turnStarted(sessionId),
-    committed: (scope, capture) => {
-      reviewer.capture(scope, capture);
-    },
-  };
 }
 
 /**

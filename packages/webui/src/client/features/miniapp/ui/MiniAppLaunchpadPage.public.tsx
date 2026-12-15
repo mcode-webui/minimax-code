@@ -1,0 +1,33 @@
+// The standalone `/launchpad` page.
+//
+// Desktop opens Launchpad as a page of its own while the WebUI used to show
+// the same creation surface only inside the Apps area. This route mounts the
+// Apps composition (Launchpad creation + installed Mini Apps) without the
+// workspace shell, so a bookmarked or linked `/launchpad` is a real page.
+
+import type { ReactElement } from "react";
+import { WebuiPage } from "../../../ui/page.js";
+import { MiniAppAppsList } from "./MiniAppAppsList.public.js";
+
+export function MiniAppLaunchpadPage(): ReactElement {
+  return (
+    <WebuiPage
+      as="main"
+      kind="content"
+      className="webui-miniapp-launchpad-page"
+      data-testid="miniapp-launchpad-page"
+    >
+      <header className="mb-4 flex flex-col gap-1 px-4 pt-4">
+        <h1 className="text-size_20 font-weight_semibold text-text_default_primary">
+          Launchpad
+        </h1>
+        <p className="text-size_13 text-text_default_secondary">
+          从近期对话生成灵感，或用一句话创建轻应用。
+        </p>
+      </header>
+      <div className="px-4 pb-6">
+        <MiniAppAppsList />
+      </div>
+    </WebuiPage>
+  );
+}

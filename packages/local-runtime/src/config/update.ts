@@ -25,6 +25,8 @@ const LOCAL_CONFIG_MUTABLE_FIELDS = new Set([
   'thinking',
   'memory',
   'review',
+  'promptSuggestion',
+  'miniAppSuggestion',
   'worktreeRefreshBeforeCreate',
   'agents',
   'browser',
@@ -38,6 +40,8 @@ const LOCAL_CONFIG_DOTTED_MUTABLE_ROOTS = new Set([
   'nexus',
   'thinking',
   'memory',
+  'promptSuggestion',
+  'miniAppSuggestion',
   'agents',
   'browser',
 ]);
@@ -336,7 +340,8 @@ function applyLocalConfigUpdate(raw: Record<string, unknown>, body: Record<strin
         field === 'review.mode' ||
         field === 'permission.nativeDelete' ||
         field === 'worktreeRefreshBeforeCreate' ||
-        field === 'promptSuggestion.enabled'
+        field === 'promptSuggestion.enabled' ||
+        field === 'miniAppSuggestion.enabled'
       ) {
         throw new LocalConfigValidationError(`Unsupported config update operation for ${field}`);
       }
@@ -371,7 +376,11 @@ function applyLocalConfigSet(raw: Record<string, unknown>, field: string, value:
     delete target[key];
     return;
   }
-  target[key] = validateLocalConfigValue(field, value);
+  const validated = validateLocalConfigValue(field, value);
+  if (field === 'miniAppSuggestion.enabled' && validated === true && target[key] === false) {
+    target.enabledSince = Date.now();
+  }
+  target[key] = validated;
 }
 
 function assertMutableConfigField(field: string): void {
@@ -418,6 +427,10 @@ function validateLocalConfigValue(field: string, value: unknown): unknown {
   if (field === 'worktreeRefreshBeforeCreate') {
     if (typeof value === 'boolean') return value;
     throw new LocalConfigValidationError('Invalid worktreeRefreshBeforeCreate');
+  }
+  if (field === 'promptSuggestion.enabled' || field === 'miniAppSuggestion.enabled') {
+    if (typeof value === 'boolean') return value;
+    throw new LocalConfigValidationError(`${field} must be a boolean`);
   }
   if (field === 'browser' || field.startsWith('browser.')) {
     return validateBrowserConfigValue(field, value);

@@ -159,6 +159,8 @@ export interface WebuiBrowserDom {
   /** Makes a modal surface exclusive to keyboard and assistive technology. */
   readonly activateModalSurface: (surface: HTMLElement, mask: HTMLElement, allowedPortalLayerIds: () => ReadonlySet<string>) => () => void;
   readonly updateDocumentAppearance: (theme: "dark" | "light", language: string) => void;
+  /** The BCP-47 language the document is currently showing. */
+  readonly readDocumentLanguage: () => string;
   /**
    * The theme the document is currently showing.
    *
@@ -364,6 +366,10 @@ export function createWebuiBrowserDom(
       documentObject.documentElement.classList.toggle("dark", theme === "dark");
       documentObject.documentElement.classList.toggle("light", theme !== "dark");
       documentObject.documentElement.lang = language.startsWith("zh") ? "zh-CN" : "en";
+    },
+    readDocumentLanguage: () => {
+      const language = documentObject?.documentElement.lang;
+      return typeof language === "string" && language.length > 0 ? language : "en";
     },
     readDocumentTheme: () =>
       documentObject?.documentElement.classList.contains("dark") ? "dark" : "light",

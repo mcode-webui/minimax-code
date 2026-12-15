@@ -69,8 +69,12 @@ export type MiniAppHostOpenResult =
   | { readonly status: 'opened' }
   | { readonly status: 'cancelled'; readonly reason: 'user_cancelled' | 'superseded' };
 
-export type MiniAppHostResponse<T> =
-  | { readonly success: true; readonly result: T }
+export type MiniAppHostStateResponse<T> =
+  | { readonly success: true; readonly state: T }
+  | { readonly success: false; readonly code: MiniAppHostErrorCode };
+
+export type MiniAppHostOpenResponse =
+  | { readonly success: true; readonly result: MiniAppHostOpenResult }
   | { readonly success: false; readonly code: MiniAppHostErrorCode };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -201,27 +205,27 @@ function parseFailure(value: unknown): { readonly success: false; readonly code:
     : null;
 }
 
-export function parseMiniAppHostUIResponse(value: unknown): MiniAppHostResponse<MiniAppHostUIState> | null {
+export function parseMiniAppHostUIResponse(value: unknown): MiniAppHostStateResponse<MiniAppHostUIState> | null {
   if (!isRecord(value)) return null;
   if (value.success === true) {
     const state = parseMiniAppHostUIState(value.state);
-    if (state) return { success: true, result: state };
+    if (state) return { success: true, state };
   }
   return parseFailure(value);
 }
 
 export function parseMiniAppHostNavigationResponse(
   value: unknown,
-): MiniAppHostResponse<MiniAppHostNavigationState> | null {
+): MiniAppHostStateResponse<MiniAppHostNavigationState> | null {
   if (!isRecord(value)) return null;
   if (value.success === true) {
     const state = parseMiniAppHostNavigationState(value.state);
-    if (state) return { success: true, result: state };
+    if (state) return { success: true, state };
   }
   return parseFailure(value);
 }
 
-export function parseMiniAppHostOpenResponse(value: unknown): MiniAppHostResponse<MiniAppHostOpenResult> | null {
+export function parseMiniAppHostOpenResponse(value: unknown): MiniAppHostOpenResponse | null {
   if (!isRecord(value)) return null;
   if (value.success === true) {
     const result = parseMiniAppHostOpenResult(value.result);

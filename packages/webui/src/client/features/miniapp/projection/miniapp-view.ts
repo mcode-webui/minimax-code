@@ -8,6 +8,7 @@
 // The runtime names five states and the row offers a different action for each,
 // so the decision lives here rather than being re-derived in two components.
 
+import type { MiniAppFileHandler } from "@mavis/shared/miniapp-surface";
 import { InstalledPluginSource } from "@mavis/protocol/local";
 
 import type {
@@ -82,6 +83,8 @@ export interface WebuiMiniAppRow {
   readonly detached: boolean;
   /** How many times a standalone presentation has been acquired. Moves on each. */
   readonly presentationRevision: number;
+  /** File handlers the serving package declares, when it declares any. */
+  readonly fileHandlers?: readonly MiniAppFileHandler[];
 }
 
 /** The state in words. A closed union in, a label out — never "unknown". */
@@ -137,6 +140,7 @@ export function webuiMiniAppRows(
       ...(ownerClient && ownerClient !== "其他客户端" ? { ownerClient } : {}),
       detached: miniApp.detached,
       presentationRevision: miniApp.presentationRevision,
+      ...(miniApp.fileHandlers?.length ? { fileHandlers: miniApp.fileHandlers } : {}),
     };
   });
 }

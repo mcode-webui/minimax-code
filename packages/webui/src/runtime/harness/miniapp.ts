@@ -92,6 +92,7 @@ export function toWebuiMiniAppSummary(
     ...(summary.description !== undefined ? { description: summary.description } : {}),
     ...(summary.iconUrl !== undefined ? { iconUrl: summary.iconUrl } : {}),
     ...(summary.updateAvailable === true ? { updateAvailable: true } : {}),
+    ...(summary.fileHandlers?.length ? { fileHandlers: summary.fileHandlers } : {}),
     runtime: {
       kind: summary.runtime.kind,
       status: summary.runtime.status,

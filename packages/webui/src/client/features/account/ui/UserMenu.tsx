@@ -73,6 +73,8 @@ interface UserMenuProps {
   /** Forwarded to the settings modal, which owns 记忆摘要's 「在会话中创建」.
    *  The menu neither interprets nor stores it. */
   readonly onCreateMemorySession?: (input: MemoryHandoff) => void;
+  /** Lets the shell mirror the modal's open state in Host navigation. */
+  readonly onSettingsOpenChange?: (open: boolean) => void;
 }
 
 function objectValue(value: unknown): Record<string, unknown> | undefined {
@@ -160,6 +162,7 @@ export function UserMenu({
   workspaceDir,
   onOpenFileLine,
   onCreateMemorySession,
+  onSettingsOpenChange,
 }: UserMenuProps): ReactElement {
   const { dom } = useWebuiBrowserCapabilities();
   const shutdown = useWebuiShutdown();
@@ -181,6 +184,10 @@ export function UserMenu({
   );
   const [open, setOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    onSettingsOpenChange?.(settingsOpen);
+  }, [onSettingsOpenChange, settingsOpen]);
+  useEffect(() => () => onSettingsOpenChange?.(false), [onSettingsOpenChange]);
   const [loginOpen, setLoginOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [signinOpen, setSigninOpen] = useState(false);

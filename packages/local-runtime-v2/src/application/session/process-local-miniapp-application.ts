@@ -361,6 +361,7 @@ function summary(
     ...(miniApp.description ? { description: miniApp.description } : {}),
     ...(miniApp.iconPath ? { iconUrl: localIconUrl(miniApp.iconPath) } : {}),
     ...(miniApp.updateAvailable ? { updateAvailable: true } : {}),
+    ...(miniApp.fileHandlers?.length ? { fileHandlers: miniApp.fileHandlers } : {}),
     runtime: {
       kind: 'process',
       status: runtimeStatus,

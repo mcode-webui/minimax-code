@@ -408,7 +408,8 @@
       "packages/tui/test/unit/tui-bunny-space.test.ts",
       "packages/tui/test/unit/tui/controller/product/bunny-context-reset.test.ts",
       "packages/config/test/miniapp-suggestion-config.test.ts",
-      "packages/local-runtime-v2/test/unit/config/effective-miniapp-suggestion.test.ts"
+      "packages/local-runtime-v2/test/unit/config/effective-miniapp-suggestion.test.ts",
+      "packages/local-runtime-v2/test/unit/miniapp/node-runtime-capabilities.test.ts"
     ],
     "status-contract": [
       "packages/tui/test/unit/tui-build-mode-contract.test.ts"
@@ -758,7 +759,10 @@
       "packages/webui/test/unit/suggestion-preferences-section.test.tsx",
       "packages/webui/test/unit/prompt-suggestion-owner.test.ts",
       "packages/webui/test/unit/prompt-suggestion-visibility.test.tsx",
-      "packages/webui/test/unit/miniapp-launchpad-route.test.tsx"
+      "packages/webui/test/unit/miniapp-launchpad-route.test.tsx",
+      "packages/webui/test/unit/miniapp-host-bridge.test.ts",
+      "packages/webui/test/unit/miniapp-page-shell.test.ts",
+      "packages/webui/test/unit/miniapp-files-bridge.test.ts"
     ],
     "code-sdk": [
       "packages/code-sdk/test/args.test.ts",

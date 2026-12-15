@@ -6523,7 +6523,142 @@
     { "path": "shared/miniapp-links.ts", "layers": ["shared"], "role": "outside", "business": null, "home": "outside" },
     { "path": "client/features/miniapp/bindings/use-miniapp-launchpad.ts", "layers": ["bindings"], "role": "feature-bindings", "business": "miniapp", "home": "target" },
     { "path": "client/features/miniapp/application/launchpad-events.ts", "layers": ["application"], "role": "feature-application", "business": "miniapp", "home": "target" },
-    { "path": "client/features/miniapp/ui/MiniAppLaunchpad.public.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "miniapp", "home": "target" }
+    { "path": "client/features/miniapp/ui/MiniAppLaunchpad.public.tsx", "layers": ["bindings"], "role": "feature-ui", "business": "miniapp", "home": "target" },
+    {
+      "path": "client/features/composer/application/prompt-suggestion.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "composer",
+      "home": "target"
+    },
+    {
+      "path": "client/features/composer/bindings/use-composer-prompt-suggestion.ts",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-bindings",
+      "business": "composer",
+      "home": "target"
+    },
+    {
+      "path": "client/features/composer/projection/prompt-suggestion-visibility.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "composer",
+      "home": "target"
+    },
+    {
+      "path": "client/features/composer/ui/ComposerPromptSuggestion.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "composer",
+      "home": "target"
+    },
+    {
+      "path": "client/features/miniapp/application/miniapp-files-bridge.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "miniapp",
+      "home": "target"
+    },
+    {
+      "path": "client/features/miniapp/application/miniapp-host-bridge.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "miniapp",
+      "home": "target"
+    },
+    {
+      "path": "client/features/miniapp/ui/MiniAppLaunchpadPage.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "miniapp",
+      "home": "target"
+    },
+    {
+      "path": "client/features/settings/ui/SuggestionPreferencesSection.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "settings",
+      "home": "target"
+    },
+    {
+      "path": "client/features/transcript/projection/miniapp-suggestion.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "transcript",
+      "home": "target"
+    },
+    {
+      "path": "client/features/transcript/ui/MiniAppSuggestionCard.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "transcript",
+      "home": "target"
+    },
+    {
+      "path": "client/shell/miniapp-host-navigation.ts",
+      "layers": [
+        "bindings"
+      ],
+      "role": "shell",
+      "business": null,
+      "home": "target"
+    },
+    {
+      "path": "server/operation/prompt-suggestion.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "shared/contracts/miniapp-files.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "shared/contracts/miniapp-host.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "shared/contracts/suggestions.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    }
   ],
   "directions": [
     {

@@ -14,7 +14,11 @@
 // | `WebuiMiniAppView` | Where the client frames a started Mini App: the loopback proxy's URL, with the plugin it belongs to. It never carries the Mini App's own origin, surface path or launch credential. | `openMiniApp` (`server/operation/handlers/miniapp.ts`, from `server/miniapp/proxy.ts` `viewUrl`). | `shared/operation-names.ts`; unverified — no importer yet; the panel that frames `viewUrl` is a later slice of the same work. |
 // | `WebuiMiniAppSurfaceReport` | One document's visible/hidden Mini App tabs, reported for Host memory protection. | `client/features/miniapp/application/miniapp-workflows.ts` (`reportSurfaces`). | `server/operation/miniapp.ts`; `server/operation/handlers/miniapp.ts`. |
 
-import type { MiniAppSurfaceReport, MiniAppVisibleSurface } from "@mavis/shared/miniapp-surface";
+import type {
+  MiniAppFileHandler,
+  MiniAppSurfaceReport,
+  MiniAppVisibleSurface,
+} from "@mavis/shared/miniapp-surface";
 
 /**
  * A Mini App's runtime state, as the runtime names it.
@@ -70,6 +74,8 @@ export interface WebuiMiniAppSummary {
    * offered only when the runtime says there is somewhere to go.
    */
   readonly updateAvailable?: boolean;
+  /** File handlers the serving package declares; absent when it declares none. */
+  readonly fileHandlers?: readonly MiniAppFileHandler[];
   readonly runtime: {
     readonly kind: "process";
     readonly status: WebuiMiniAppRuntimeStatus;

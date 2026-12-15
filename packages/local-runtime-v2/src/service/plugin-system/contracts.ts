@@ -209,6 +209,8 @@ export interface AvailableMiniAppDefinition {
   readonly displayName?: string;
   readonly description?: string;
   readonly iconPath?: string;
+  /** File handlers declared by the serving package; absent when it declares none. */
+  readonly fileHandlers?: readonly import('@mavis/shared/miniapp-surface').MiniAppFileHandler[];
   /**
    * Whether the runtime may start this package.
    *

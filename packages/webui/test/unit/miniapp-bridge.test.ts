@@ -88,12 +88,13 @@ describe("the injected page capability list", () => {
     expect(has("window.getState")).toBe(true);
     expect(has("window.focus")).toBe(true);
     expect(has("window.onDidChangeState")).toBe(true);
-    // Not implemented in this host: the page must keep degrading rather than
-    // discovering a capability it has no route for.
-    expect(has("files.subscribe")).toBe(false);
+    // Files subscribe is served and advertised; a capability the host lacks would stay false.
+    expect(has("files.subscribe")).toBe(true);
 
     const page = (window as { miniapp?: Record<string, unknown> }).miniapp;
-    expect(page).toBe((window as unknown as { mcode: { miniapp: unknown } }).mcode.miniapp);
+    const legacy = (window as unknown as { mcode: { miniapp: Record<string, unknown> } }).mcode.miniapp;
+    // Desktop 3.1.24 exposes two shells: the current one and a distinct legacy one.
+    expect(page).not.toBe(legacy);
     expect(typeof (page as { session: { list: unknown } }).session.list).toBe("function");
     expect(typeof (page as { tool: { request: unknown } }).tool.request).toBe("function");
   });
@@ -426,11 +427,11 @@ describe("the page speech channel", () => {
     );
     await expect(
       tooLarge.miniapp.speech.transcribe(new Uint8Array([1])),
-    ).rejects.toMatchObject({ code: "audio_too_large" });
+    ).rejects.toThrow("audio_too_large");
 
     const failed = run(sse('data: {"error":{"code":"transcription_failed"}}\n\n'));
     await expect(
       failed.miniapp.speech.transcribe(new Uint8Array([1])),
-    ).rejects.toMatchObject({ code: "transcription_failed" });
+    ).rejects.toThrow("transcription_failed");
   });
 });

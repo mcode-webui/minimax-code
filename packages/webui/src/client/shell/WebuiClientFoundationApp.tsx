@@ -24,6 +24,14 @@ import { UserMenu } from "../features/account/ui/UserMenu.js";
 import { readWebuiMemoryHandoffPrompt, type MemoryHandoff } from "../features/settings/contracts/memory-handoff.js";
 import { WebuiWorkspacePanel } from "../features/workspace/ui/WorkspacePanels.js";
 import { webuiWorkspaceAutoOpenBrowser } from "../features/workspace/ui/WebuiWorkspaceTabStrip.public.js";
+import { webuiMiniAppHostNavigation } from "./miniapp-host-navigation.js";
+import type {
+  MiniAppFileHandler,
+  MiniAppFileOpen,
+  MiniAppHostOpenResponse,
+  MiniAppHostOpenTarget,
+} from "@mavis/shared/miniapp-surface";
+import { webuiMiniAppResolveWorkspaceFileOpen } from "../../shared/contracts/miniapp-files.js";
 
 import { MiniAppView } from "../features/miniapp/ui/MiniAppView.public.js";
 import { openDesignTab } from "../features/design/bindings/use-design.js";
@@ -943,6 +951,128 @@ export function WebuiClientFoundationApp(
     pluginId: activeMiniApp.pluginId,
     sessionId: activeMiniApp.sessionId,
   } : undefined);
+  // The settings dialog is the shell's overlay: the 远程 page's 设置 entry opens
+  // the connection tab and a Mini App's user-activated host open asks for the
+  // general page. One record keeps the Host navigation overlay honest.
+  const [settingsOverlay, setSettingsOverlay] = useState<{
+    readonly open: boolean;
+    readonly initialTab?: "connection" | "general";
+  }>({ open: false });
+  const [userSettingsOpen, setUserSettingsOpen] = useState(false);
+  const openConnectionSettings = useCallback(
+    () => setSettingsOverlay({ open: true, initialTab: "connection" }),
+    [],
+  );
+  const settingsPortalTarget = browserDom.portalTarget();
+  const settingsOverlayOpen = settingsOverlay.open || userSettingsOpen;
+  const hostNavigation = useMemo(
+    () =>
+      webuiMiniAppHostNavigation({
+        surface: shellSurface,
+        ...(selectedSessionId !== undefined ? { selectedSessionId } : {}),
+        settingsOpen: settingsOverlayOpen,
+      }),
+    [selectedSessionId, settingsOverlayOpen, shellSurface],
+  );
+  const knownSession = useCallback(
+    (sessionId: string): boolean =>
+      catalog.entities.has(sessionId) ||
+      flatSessionsWithChildren.some((session) => session.sessionId === sessionId),
+    [catalog.entities, flatSessionsWithChildren],
+  );
+  const onHostOpen = useCallback(
+    (target: MiniAppHostOpenTarget): MiniAppHostOpenResponse => {
+      const opened = { success: true as const, result: { status: "opened" as const } };
+      const closeOverlay = (): void => {
+        setSettingsOverlay({ open: false });
+        setUserSettingsOpen(false);
+      };
+      switch (target.id) {
+        case "home":
+          closeOverlay();
+          selectSession(undefined);
+          dispatchShellSurface({ type: "show-conversation" });
+          return opened;
+        case "plugins":
+          closeOverlay();
+          dispatchShellSurface({ type: "open-plugin-management", area: "plugins" });
+          return opened;
+        case "schedule":
+          closeOverlay();
+          dispatchShellSurface({ type: "open-scheduling" });
+          return opened;
+        case "settings":
+          setSettingsOverlay({ open: true, initialTab: "general" });
+          return opened;
+        case "session":
+          if (!knownSession(target.sessionId)) {
+            return { success: false, code: "target_unavailable" };
+          }
+          closeOverlay();
+          selectSession(target.sessionId);
+          dispatchShellSurface({ type: "show-conversation" });
+          return opened;
+      }
+    },
+    [dispatchShellSurface, knownSession, selectSession],
+  );
+  const [pendingMiniAppFileOpen, setPendingMiniAppFileOpen] = useState<{
+    readonly revision: number;
+    readonly pluginId: string;
+    readonly sessionId?: string;
+    readonly open: MiniAppFileOpen;
+  }>();
+  const miniAppFileOpenRevision = useRef(0);
+  const openMiniAppWithFile = useCallback(
+    (input: {
+      readonly pluginId: string;
+      readonly sessionId: string;
+      readonly workspaceDir: string;
+      readonly path: string;
+      readonly resolvedPath?: string;
+      readonly handler: MiniAppFileHandler;
+    }): boolean => {
+      const open = webuiMiniAppResolveWorkspaceFileOpen({
+        workspaceDir: input.workspaceDir,
+        path: input.path,
+        ...(input.resolvedPath !== undefined ? { resolvedPath: input.resolvedPath } : {}),
+        handler: input.handler,
+      });
+      if (!open) return false;
+      // The handler's declared route is the page that receives the open, so the
+      // view starts there rather than at the package's default surface.
+      void miniAppWorkflows.open(input.pluginId, input.handler.path).then((opened) => {
+        if (!opened) {
+          showToast({
+            tone: "error",
+            message: "Mini App 未能打开，文件未发送。",
+            testId: "miniapp-file-open-failed",
+          });
+          return;
+        }
+        workspacePanelOwner.dispatch(input.sessionId, {
+          type: "open-tab",
+          kind: "miniapp",
+          sessionId: input.sessionId,
+          pluginId: input.pluginId,
+        });
+        miniAppFileOpenRevision.current += 1;
+        setPendingMiniAppFileOpen({
+          revision: miniAppFileOpenRevision.current,
+          pluginId: input.pluginId,
+          sessionId: input.sessionId,
+          open,
+        });
+      });
+      return true;
+    },
+    [miniAppWorkflows, showToast, workspacePanelOwner],
+  );
+  const consumeMiniAppFileOpen = useCallback((revision: number): void => {
+    setPendingMiniAppFileOpen((current) =>
+      current?.revision === revision ? undefined : current,
+    );
+  }, []);
   const onMiniAppWindowModeChange = useCallback((pluginId: string, appSessionId: string | undefined, windowed: boolean) => {
     setFloatingMiniApp((current) => {
       if (windowed) return { pluginId, ...(appSessionId !== undefined ? { sessionId: appSessionId } : {}) };
@@ -963,11 +1093,6 @@ export function WebuiClientFoundationApp(
    * is the one element that spans the whole window — so this is the one form
    * the shell measures rather than queries.
    */
-  // The 远程 page's 设置 entry opens the connection settings. The dialog is the shell's, so the entry and the
-  // settings business meet at one place.
-  const [connectionSettingsOpen, setConnectionSettingsOpen] = useState(false);
-  const openConnectionSettings = useCallback(() => setConnectionSettingsOpen(true), []);
-  const settingsPortalTarget = browserDom.portalTarget();
   const [railIsDrawer, setRailIsDrawer] = useState(false);
   const [railDrawerOpen, setRailDrawerOpen] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
@@ -1202,6 +1327,7 @@ export function WebuiClientFoundationApp(
                     dispatchWorkspacePanel({ type: "open-file", sessionId: selectedSessionId, workspaceDir: selectedSession.workspaceDir, path, lineStart: line, lineEnd: line });
                   }}
                   onCreateMemorySession={createMemorySession}
+                  onSettingsOpenChange={setUserSettingsOpen}
                 />
               </div> : null}
             />
@@ -1385,6 +1511,7 @@ export function WebuiClientFoundationApp(
                 onOpenDesignSession={(id) => { selectSession(id); dispatchShellSurface({ type: "show-conversation" }); }}
                 onMiniAppMountTarget={setMiniAppMountTarget}
                 onMiniAppToolbarTarget={setMiniAppToolbarTarget}
+                onMiniAppFileOpen={openMiniAppWithFile}
               /></WebuiZoneBoundary> : undefined}
             />
           </WebuiPage>}
@@ -1399,12 +1526,16 @@ export function WebuiClientFoundationApp(
         toolbarTarget={activeMiniApp?.pluginId === visibleMiniApp.pluginId ? miniAppToolbarTarget : null}
         mountTarget={miniAppMountTarget}
         onWindowModeChange={onMiniAppWindowModeChange}
+        hostNavigation={hostNavigation}
+        onHostOpen={onHostOpen}
+        pendingFileOpen={pendingMiniAppFileOpen}
+        onFileOpenConsumed={consumeMiniAppFileOpen}
       /> : null}
-      {connectionSettingsOpen && settingsPortalTarget ? createPortal(
+      {settingsOverlay.open && settingsPortalTarget ? createPortal(
         <SettingsModal
           open
-          initialTab="connection"
-          onClose={() => setConnectionSettingsOpen(false)}
+          initialTab={settingsOverlay.initialTab ?? "general"}
+          onClose={() => setSettingsOverlay({ open: false })}
           dataDir={dataDir}
           version={runtimeVersion}
           sessionId={selectedSessionId}

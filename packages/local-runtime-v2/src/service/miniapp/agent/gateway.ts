@@ -158,6 +158,9 @@ export function createMiniAppAgentGateway(
       if (change.permission === MINIAPP_AGENT_RUN_PERMISSION && !change.enabled) {
         abortPluginRuns(state, change.pluginId);
       }
+      if (change.permission === MINIAPP_AGENT_READ_PERMISSION && !change.enabled) {
+        state.observations.cancelAll(change.pluginId);
+      }
     });
   };
   return {
@@ -353,7 +356,7 @@ function authorize(state: GatewayState, caller: MiniAppAgentCaller): Admitted {
   return { bound: state.ports, arena };
 }
 
-/** Session context is a read-only capability and is admitted independently from `session.run`. */
+/** Session context is a read-only capability and is admitted independently from `agent.run`. */
 async function readHostSession(
   state: GatewayState,
   caller: MiniAppAgentCaller,
@@ -380,7 +383,7 @@ async function readHostSession(
       );
     }
   }
-  requireSessionRead(state, caller, arena, ownSession ? 'session.run' : 'session.read');
+  requireSessionRead(state, caller, arena, ownSession ? 'agent.run' : 'session.read');
   if (!sessionId) return undefined;
   try {
     return ownSession
@@ -421,7 +424,7 @@ function requireSessionRead(
   state: GatewayState,
   caller: MiniAppAgentCaller,
   arena: ArenaEntry,
-  capability: 'session.run' | 'session.read',
+  capability: 'agent.run' | 'session.read',
 ): void {
   if (arena.policy.kind === 'allowlist' && arena.policy.capabilities.includes(capability)) return;
   throw reject(
@@ -432,8 +435,8 @@ function requireSessionRead(
   );
 }
 
-const MINIAPP_AGENT_RUN_PERMISSION = miniAppPermissionId('agent', 'session.run');
-const MINIAPP_AGENT_READ_PERMISSION = miniAppPermissionId('agent', 'session.read');
+const MINIAPP_AGENT_RUN_PERMISSION = miniAppPermissionId('agent', 'run');
+const MINIAPP_AGENT_READ_PERMISSION = miniAppPermissionId('session', 'read');
 
 /**
  * The switch behind the manifest allowlist: off means refused, not queued.
@@ -455,7 +458,7 @@ function assertMiniAppPermission(
   );
 }
 
-/** Stops the runs a revoked `agent:session.run` was authorizing. */
+/** Stops the runs a revoked `agent:run` was authorizing. */
 function abortPluginRuns(state: GatewayState, pluginId: string): void {
   const arena = state.arenas.get(pluginId);
   if (!arena) return;
@@ -1306,7 +1309,7 @@ function errorName(error: unknown): string {
 }
 
 function allowsRun(policy: ArenaEntry['policy']): boolean {
-  return policy.kind === 'allowlist' && policy.capabilities.includes('session.run');
+  return policy.kind === 'allowlist' && policy.capabilities.includes('agent.run');
 }
 
 function invalidText(text: unknown): string | undefined {

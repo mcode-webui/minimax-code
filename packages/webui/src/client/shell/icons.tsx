@@ -14,7 +14,7 @@ import {
   IconFileTypeXls, IconFileTypeXml, IconFileTypeZip, IconJson, IconMarkdown, IconPhoto,
   IconGitBranch, IconGitCompare, IconGitFork, IconHierarchy, IconHome, IconInfoCircle, IconLayoutDashboard, IconMaximize,
   IconLayoutSidebar, IconMapPin, IconMessage, IconMessageCircle, IconMessageQuestion, IconMessages,
-  IconMinimize, IconPaperclip, IconPin, IconPinFilled, IconPuzzle, IconRefresh, IconSearch,
+  IconMinimize, IconPaperclip, IconPin, IconPinFilled, IconPuzzle, IconRefresh, IconRocket, IconSearch,
   IconShieldCheck, IconShieldLock, IconShieldX, IconSparkles,
   IconTarget, IconTerminal2, IconThumbDown, IconThumbUp, IconTrash, IconWorld,
   IconX,
@@ -57,6 +57,7 @@ export function WebuiIconAgent({ className }: WebuiIconProps): ReactElement {
 }
 export function WebuiIconNewTask({ className }: WebuiIconProps): ReactElement { return glyph(IconCirclePlus, className); }
 export function WebuiIconApps({ className }: WebuiIconProps): ReactElement { return glyph(IconApps, className); }
+export function WebuiIconLaunchpad({ className }: WebuiIconProps): ReactElement { return glyph(IconRocket, className); }
 export function WebuiIconPlugins({ className }: WebuiIconProps): ReactElement { return glyph(IconPuzzle, className); }
 export function WebuiIconSpace({ className }: WebuiIconProps): ReactElement { return glyph(IconCloud, className); }
 export function WebuiIconSchedule({ className }: WebuiIconProps): ReactElement { return glyph(IconCalendarEvent, className); }

@@ -23,6 +23,8 @@ import type {
 } from "../service/plugin-extension/extension.service.js";
 import type { MiniAppToolApprovalPending } from "../service/miniapp/tool-approvals.js";
 import type { MiniAppToolAnswer } from "../service/miniapp/tool-sessions.js";
+import type { MiniAppPermissionListResult } from "../service/plugin-system/plugin/runtime/miniapp/permissions.js";
+import type { MiniAppVisibleSurface } from "@mavis/shared/miniapp-surface";
 import type { SessionQueryApplication } from "../application/session/query-application.js";
 import type { PinnedItemRef } from "../application/session/pin-application.js";
 import type {
@@ -85,6 +87,10 @@ import type {
   ReapplyTurnDiffResult as ReapplyTurnDiffResp,
   RequestCompactionInput as RequestCompactionReq,
   RequestCompactionResult as RequestCompactionResp,
+  GetPromptSuggestionInput as GetPromptSuggestionReq,
+  GetPromptSuggestionResult as GetPromptSuggestionResp,
+  CancelPromptSuggestionInput as CancelPromptSuggestionReq,
+  CancelPromptSuggestionResult as CancelPromptSuggestionResp,
   MutatePluginInput as MutatePluginReq,
   MutatePluginResult as MutatePluginResp,
   ReplyPermissionInput as ReplyPermissionReq,
@@ -733,6 +739,70 @@ export class CliService {
     return { sessionId, workspaceRoot };
   }
 
+  /**
+   * The Launchpad's creation records for the signed-in account.
+   *
+   * A read only: creation itself is an ordinary Session, so this surface never
+   * starts one. A host that composes no Launchpad refuses, like the other
+   * optional cells.
+   */
+  listMiniAppLaunchpad() {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").list();
+  }
+
+  /** One creation record by id, or by the Session it authorises. */
+  getMiniAppCreation(input: { readonly creationId?: string; readonly sessionId?: string }) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").get(input);
+  }
+
+  /** Starts one authoring Session; the body is validated by the wire descriptor. */
+  startMiniAppCreation(input: {
+    readonly requestId: string;
+    readonly requirements: string;
+    readonly workspaceDir?: string;
+    readonly sourceSessionId?: string;
+    readonly sourceSummary?: string;
+    readonly recommendationId?: string;
+  }) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").start(input);
+  }
+
+  stopMiniAppCreation(creationId: string) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").stop(creationId);
+  }
+
+  removeMiniAppCreation(creationId: string) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").remove(creationId);
+  }
+
+  /** Proposes up to two Mini App ideas from the account's recent conversations. */
+  suggestMiniAppCreationIdeas(language: 'zh' | 'en') {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").suggestIdeas(language);
+  }
+
+  /** Opens or recovers the maintenance conversation of one existing creation. */
+  maintainMiniAppCreation(input: { readonly pluginId: string; readonly recover: boolean }) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").maintain(input);
+  }
+
+  /** Runs source review and admission for one Mini App suggestion card. */
+  reviewMiniAppSuggestion(input: {
+    readonly requestId: string;
+    readonly sessionId: string;
+    readonly sourceMessageId: string;
+    readonly prepareOnly?: boolean;
+  }) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").reviewSuggestion(input);
+  }
+
+  dismissMiniAppSuggestion(requestId: string) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").dismissSuggestion(requestId);
+  }
+
+  cancelMiniAppSuggestion(requestId: string) {
+    return this.requireCapability("miniAppLaunchpad", "Mini App Launchpad").cancelSuggestion(requestId);
+  }
+
   /** The Mini App listing the catalogue and the picker both read. */
   listMiniApps() {
     return this.requireCapability("miniApps", "Mini App").list();
@@ -749,6 +819,26 @@ export class CliService {
     return this.requireCapability("miniApps", "Mini App").listInstalled();
   }
 
+  /**
+   * Restarts one Mini App in place.
+   *
+   * A stopped app starts; a running one is replaced without a stop/start gap.
+   * The runtime publishes the replacement, so a page keeps its address.
+   */
+  restartMiniApp(input: { readonly pluginId: string; readonly signal?: AbortSignal }) {
+    return this.requireCapability("miniApps", "Mini App").restart(input);
+  }
+
+  /**
+   * Applies a pending package update.
+   *
+   * A refusal is the runtime's `MINIAPP_NO_UPDATE` when the accepted package is
+   * already current; nothing is restarted in that case.
+   */
+  updateMiniApp(input: { readonly pluginId: string; readonly signal?: AbortSignal }) {
+    return this.requireCapability("miniApps", "Mini App").update(input);
+  }
+
   /** Declared Mini App permissions of one package with their stored switches. */
   listMiniAppPermissions(pluginId: string) {
     return this.requireCapability("miniApps", "Mini App").listPermissions(pluginId);
@@ -761,6 +851,34 @@ export class CliService {
     readonly enabled: boolean;
   }) {
     return this.requireCapability("miniApps", "Mini App").setPermission(input);
+  }
+
+  /**
+   * Declared Mini App permissions as they change.
+   *
+   * Emits the current list once, then on every stored switch that changes, so
+   * another client's toggle reaches every open document through a stream.
+   */
+  watchMiniAppPermissions(
+    pluginId: string,
+    onChange: (list: MiniAppPermissionListResult) => void,
+    onFailure?: (error: Error) => void,
+  ) {
+    return this.requireCapability("miniApps", "Mini App").watchPermissions(
+      pluginId,
+      onChange,
+      onFailure,
+    );
+  }
+
+  /** One page speech utterance, transcribed through the Host's ASR path. */
+  transcribeMiniAppSpeech(input: {
+    readonly pluginId: string;
+    readonly pcm: Uint8Array;
+    readonly signal?: AbortSignal;
+    readonly onPartial?: (text: string) => void;
+  }) {
+    return this.requireCapability("miniApps", "Mini App").transcribeSpeech(input);
   }
 
   /**
@@ -816,6 +934,14 @@ export class CliService {
 
   stopMiniApp(input: { readonly pluginId: string; readonly signal?: AbortSignal }) {
     return this.requireCapability("miniApps", "Mini App").stop(input);
+  }
+
+  /** The full Mini App surface snapshot the WebUI clients report for memory protection. */
+  async reportMiniAppSurfaces(input: {
+    readonly tabs: readonly MiniAppVisibleSurface[];
+  }): Promise<{ readonly success: true }> {
+    this.requireCapability("miniApps", "Mini App").reportSurfaces(input);
+    return { success: true };
   }
 
   /**
@@ -1146,6 +1272,20 @@ export class CliService {
     ctx: ProcessLocalContext = {},
   ): Promise<AbortSessionResp> {
     return this.options.conversation.abortSession(ctx, req);
+  }
+
+  getPromptSuggestion(
+    req: GetPromptSuggestionReq,
+    ctx: ProcessLocalContext = {},
+  ): Promise<GetPromptSuggestionResp> {
+    return this.options.conversation.getPromptSuggestion(ctx, req);
+  }
+
+  cancelPromptSuggestion(
+    req: CancelPromptSuggestionReq,
+    ctx: ProcessLocalContext = {},
+  ): Promise<CancelPromptSuggestionResp> {
+    return this.options.conversation.cancelPromptSuggestion(ctx, req);
   }
 
   steerSession(
@@ -1777,6 +1917,16 @@ export class CliService {
   /** Undefined when this host cannot persist the next-message suggestion switch. */
   setPromptSuggestionEnabled(enabled: boolean): Promise<boolean> | undefined {
     return this.options.application.configuration?.setPromptSuggestionEnabled?.({ enabled });
+  }
+
+  /** Undefined when this host cannot read the Mini App suggestion switch. */
+  getMiniAppSuggestionEnabled(): Promise<boolean> | undefined {
+    return this.options.application.configuration?.getMiniAppSuggestionEnabled?.();
+  }
+
+  /** Undefined when this host cannot persist the Mini App suggestion switch. */
+  setMiniAppSuggestionEnabled(enabled: boolean): Promise<boolean> | undefined {
+    return this.options.application.configuration?.setMiniAppSuggestionEnabled?.({ enabled });
   }
 
   /** Undefined when this host cannot read the PTC switch. */

@@ -69,6 +69,28 @@ import { MiniAppToolApprovals } from "./MiniAppToolApprovals.public.js";
 import { webuiMiniAppToolRequest } from "../application/miniapp-tool-bridge.js";
 import { answerMiniAppWindowRequest, webuiMiniAppWindowRequest } from "../application/miniapp-window-bridge.js";
 import {
+  createWebuiMiniAppHostBridge,
+  type WebuiMiniAppHostBridge,
+  type WebuiMiniAppHostPermissionItem,
+} from "../application/miniapp-host-bridge.js";
+import {
+  createWebuiMiniAppFileOpenBroker,
+  type WebuiMiniAppFileOpenBroker,
+} from "../application/miniapp-files-bridge.js";
+import {
+  webuiMiniAppHostRequest,
+  webuiMiniAppTitleEvent,
+} from "../../../../shared/contracts/miniapp-host.js";
+import {
+  webuiMiniAppFilesRequest,
+} from "../../../../shared/contracts/miniapp-files.js";
+import type {
+  MiniAppHostOpenResponse,
+  MiniAppHostOpenTarget,
+  MiniAppHostPublishedState,
+} from "@mavis/shared/miniapp-surface";
+import type { MiniAppFileOpen } from "@mavis/shared/miniapp-surface";
+import {
   MINIAPP_WINDOW_MIN_SIZE,
   WEBUI_MINIAPP_BRIDGE_WINDOW_STATE,
   applyMiniAppWindowPatch,
@@ -135,6 +157,18 @@ export interface MiniAppViewProps {
   readonly mountTarget?: HTMLElement | null;
   /** Keeps the panel owner informed when the page changes between inline and window. */
   readonly onWindowModeChange?: (pluginId: string, sessionId: string | undefined, windowed: boolean) => void;
+  /** The Host navigation state this shell publishes; null/absent publishes none. */
+  readonly hostNavigation?: MiniAppHostPublishedState["navigation"] | null;
+  /** Enacts a page's user-activated navigation open. Absent answers host_unavailable. */
+  readonly onHostOpen?: (target: MiniAppHostOpenTarget) => MiniAppHostOpenResponse | Promise<MiniAppHostOpenResponse>;
+  /** One workspace file already routed to this Mini App's declared fileHandlers. */
+  readonly pendingFileOpen?: {
+    readonly revision: number;
+    readonly pluginId: string;
+    readonly sessionId?: string;
+    readonly open: MiniAppFileOpen;
+  };
+  readonly onFileOpenConsumed?: (revision: number) => void;
 }
 
 export function MiniAppView({
@@ -145,6 +179,10 @@ export function MiniAppView({
   toolbarTarget,
   mountTarget,
   onWindowModeChange,
+  hostNavigation,
+  onHostOpen,
+  pendingFileOpen,
+  onFileOpenConsumed,
 }: MiniAppViewProps): ReactElement {
   const { dom } = useWebuiBrowserCapabilities();
   const workflows = useWebuiMiniAppWorkflows();
@@ -164,6 +202,50 @@ export function MiniAppView({
    * so reporting itself as "open elsewhere" would be the one wrong answer.
    */
   const detached = !standalone && row?.detached === true;
+  /**
+   * Tell the Host which Mini App this document is showing.
+   *
+   * Only the mounted view is on screen (inline tab, floating window or the
+   * standalone page), so the mounted view is the one fact that protects it from
+   * being slept. Visibility changes and a heartbeat keep a live document fresh;
+   * unmounting or hiding withdraws the claim.
+   */
+  useEffect(() => {
+    if (!workflows) return;
+    let hiddenAtMs: number | undefined;
+    const report = (): void => {
+      const hidden = dom.isPageHidden();
+      if (hidden) {
+        hiddenAtMs ??= Date.now();
+        workflows.reportSurfaces([
+          {
+            pluginId,
+            ...(sessionId !== undefined ? { sessionId } : {}),
+            state: "hidden",
+            hiddenAtMs,
+          },
+        ]);
+      } else {
+        hiddenAtMs = undefined;
+        workflows.reportSurfaces([
+          {
+            pluginId,
+            ...(sessionId !== undefined ? { sessionId } : {}),
+            state: "visible",
+          },
+        ]);
+      }
+    };
+    report();
+    const stopVisibility = dom.listenForVisibilityChange(report);
+    const heartbeat =
+      typeof setInterval === "function" ? setInterval(report, 20_000) : undefined;
+    return () => {
+      if (heartbeat !== undefined) clearInterval(heartbeat);
+      stopVisibility();
+      workflows.reportSurfaces([]);
+    };
+  }, [dom, pluginId, sessionId, workflows]);
   /* The toasts report individual operations. A failed start separately
    * keeps an explicit recovery action in the view. */
   useWebuiToastError(
@@ -187,12 +269,17 @@ export function MiniAppView({
    * changing it on a loaded document does nothing — so the grant travels in the
    * frame's key too, and toggling a switch replaces the document instead of
    * leaving the old policy in force. An unknown switch grants nothing: a missing
-   * answer is not a permission.
+   * answer is not a permission. Notifications are not a Permissions-Policy
+   * feature this browser path can grant; the switch remains declarable, but no
+   * `allow` entry is invented for it.
    */
-  const grantsMicrophone =
-    state.permissions[pluginId]?.items.some(
-      (item) => item.id === "device:microphone" && item.enabled,
-    ) ?? false;
+  const deviceGrants = (["microphone", "camera"] as const).filter(
+    (item) =>
+      state.permissions[pluginId]?.items.some(
+        (permission) => permission.id === `device:${item}` && permission.enabled,
+      ) ?? false,
+  );
+  const deviceGrantKey = deviceGrants.length > 0 ? deviceGrants.join(".") : "no-device";
   const frameRef = useRef<HTMLIFrameElement>(null);
   const inlineFrameHostRef = useRef<HTMLDivElement>(null);
   const [inlineFrameBounds, setInlineFrameBounds] = useState<{
@@ -268,6 +355,199 @@ export function MiniAppView({
    */
   const [reloadRevision, setReloadRevision] = useState(0);
   /**
+   * Latest values the Host and Files bridges read when a page asks.
+   *
+   * The bridges live for one framed document and must not be rebuilt on every
+   * store notification, so mutable inputs travel through refs; the effects below
+   * call the bridges' change hooks instead.
+   */
+  const composerRef = useRef(composer);
+  composerRef.current = composer;
+  const nameRef = useRef(name);
+  nameRef.current = name;
+  const sessionIdRef = useRef(sessionId);
+  sessionIdRef.current = sessionId;
+  const presentationRef = useRef(presentation);
+  presentationRef.current = presentation;
+  const hostNavigationRef = useRef<MiniAppHostPublishedState["navigation"] | null>(hostNavigation ?? null);
+  hostNavigationRef.current = hostNavigation ?? null;
+  const onHostOpenRef = useRef(onHostOpen);
+  onHostOpenRef.current = onHostOpen;
+  const onFileOpenConsumedRef = useRef(onFileOpenConsumed);
+  onFileOpenConsumedRef.current = onFileOpenConsumed;
+  const permissionItems = state.permissions[pluginId]?.items;
+  const permissionItemsRef = useRef<readonly WebuiMiniAppHostPermissionItem[] | undefined>(permissionItems);
+  permissionItemsRef.current = permissionItems;
+  const deliveredFileRevisionRef = useRef<number>(0);
+  const hostBridgeRef = useRef<WebuiMiniAppHostBridge | null>(null);
+  const filesBrokerRef = useRef<WebuiMiniAppFileOpenBroker | null>(null);
+  const frameOrigin = (): string | undefined => {
+    const current = presentationRef.current;
+    if (current?.kind !== "open") return undefined;
+    try {
+      return new URL(miniappFrameUrl(current.viewUrl)).origin;
+    } catch {
+      return undefined;
+    }
+  };
+  const postToFrame = (message: unknown): void => {
+    const target = frameRef.current?.contentWindow;
+    const origin = frameOrigin();
+    if (!target || !origin) return;
+    try {
+      target.postMessage(message, origin);
+    } catch {
+      // The frame this answer belonged to is gone.
+    }
+  };
+  const getFilesBroker = (): WebuiMiniAppFileOpenBroker => {
+    filesBrokerRef.current ??= createWebuiMiniAppFileOpenBroker({
+      send: (message) => postToFrame(message),
+    });
+    return filesBrokerRef.current;
+  };
+  const hostFrameIdentity = presentation?.kind === "open" && !detached
+    ? `${presentation.viewUrl}:${presentation.connection ?? 0}:${row?.presentationRevision ?? 0}:${reloadRevision}:${deviceGrantKey}`
+    : "closed";
+  /**
+   * The page bridge's Host channel.
+   *
+   * Host capability calls share the frame's sender check. The Host broker owns
+   * authorization, subscription revisions and user-gesture/supersede rules; each
+   * displayed frame gets a fresh broker so subscriptions die with its document.
+   */
+  useEffect(() => {
+    if (hostFrameIdentity === "closed") return;
+    const bridge = createWebuiMiniAppHostBridge({
+      pluginId,
+      readState: () =>
+        presentationRef.current?.kind === "open" && !detached
+          ? {
+              ui: { theme: dom.readDocumentTheme(), language: dom.readDocumentLanguage() },
+              navigation: hostNavigationRef.current,
+            }
+          : null,
+      readVisible: () => !dom.isPageHidden(),
+      readPermissions: () => permissionItemsRef.current,
+      isUserActivated: () =>
+        typeof navigator !== "undefined" &&
+        (navigator as { userActivation?: { isActive?: boolean } }).userActivation?.isActive === true,
+      appendDraft: (text) =>
+        webuiMiniAppBridgeAppend({
+          request: { requestId: "host-composer-append", text },
+          ...(sessionIdRef.current !== undefined ? { sessionId: sessionIdRef.current } : {}),
+          pluginName: nameRef.current,
+          confirm: (question) => window.confirm(question),
+          readDraft: () =>
+            composerRef.current.readDraft(sessionIdRef.current ?? WEBUI_COMPOSER_HOME_KEY),
+          writeDraft: (next) =>
+            composerRef.current.setDraft(sessionIdRef.current ?? WEBUI_COMPOSER_HOME_KEY, next),
+        }),
+      open: (target) => {
+        const handler = onHostOpenRef.current;
+        if (!handler) return Promise.resolve({ success: false as const, code: "host_unavailable" as const });
+        return Promise.resolve()
+          .then(() => handler(target))
+          .catch(() => ({ success: false as const, code: "result_unknown" as const }));
+      },
+      send: (message) => postToFrame(message),
+    });
+    hostBridgeRef.current = bridge;
+    return () => {
+      if (hostBridgeRef.current === bridge) hostBridgeRef.current = null;
+      bridge.dispose();
+    };
+  }, [deviceGrantKey, detached, dom, hostFrameIdentity, pluginId]);
+  const hostNavigationKey = hostNavigation ? JSON.stringify(hostNavigation) : "null";
+  const permissionKey = permissionItems ? JSON.stringify(permissionItems) : "unknown";
+  useEffect(() => {
+    hostBridgeRef.current?.hostStateChanged();
+  }, [hostFrameIdentity, hostNavigationKey]);
+  useEffect(() => {
+    hostBridgeRef.current?.permissionsChanged();
+    hostBridgeRef.current?.hostStateChanged();
+  }, [hostFrameIdentity, permissionKey]);
+  useEffect(
+    () => dom.subscribeDocumentTheme(() => hostBridgeRef.current?.hostStateChanged()),
+    [dom],
+  );
+  useEffect(
+    () => dom.listenForVisibilityChange(() => hostBridgeRef.current?.visibilityChanged()),
+    [dom],
+  );
+  /**
+   * Page requests for Host and Files channels.
+   *
+   * The sender check is the same one the composer and tool channels use: only
+   * the frame this view created, on the origin this view framed, is answered.
+   */
+  useEffect(() => {
+    if (presentation?.kind !== "open" || detached) return;
+    const viewUrl = miniappFrameUrl(presentation.viewUrl);
+    const onMessage = (event: MessageEvent): void => {
+      const frame = frameRef.current?.contentWindow;
+      if (
+        !frame ||
+        !webuiMiniAppBridgeSenderAllowed({
+          origin: event.origin,
+          viewUrl,
+          source: event.source,
+          frame,
+        })
+      ) {
+        return;
+      }
+      const hostRequest = webuiMiniAppHostRequest(event.data);
+      if (hostRequest) {
+        hostBridgeRef.current?.handleRequest(hostRequest);
+        return;
+      }
+      const titleEvent = webuiMiniAppTitleEvent(event.data);
+      if (titleEvent) {
+        setPageTitle(titleEvent.title);
+        return;
+      }
+      const filesRequest = webuiMiniAppFilesRequest(event.data);
+      if (filesRequest) getFilesBroker().handleRequest(filesRequest);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [detached, presentation]);
+  /**
+   * A run/presentation change discards queued opens from the previous run.
+   * An own reload keeps the queue, but the replacement document must subscribe
+   * again before replay.
+   */
+  const fileRunIdentity = presentation?.kind === "open" && !detached
+    ? `${presentation.viewUrl}:${presentation.connection ?? 0}`
+    : "closed";
+  useEffect(() => {
+    filesBrokerRef.current?.runChanged();
+  }, [fileRunIdentity]);
+  /**
+   * A workspace file routed to this package's declared fileHandlers.
+   *
+   * It is delivered once the presentation is framed; the broker queues it until
+   * the page document subscribes, so a file clicked before the page loads is not
+   * lost and a page that has not subscribed yet cannot be handed it twice.
+   */
+  useEffect(() => {
+    if (!pendingFileOpen || pendingFileOpen.pluginId !== pluginId) return;
+    if (sessionId !== pendingFileOpen.sessionId) return;
+    if (presentation?.kind !== "open" || detached) return;
+    if (deliveredFileRevisionRef.current >= pendingFileOpen.revision) return;
+    getFilesBroker().deliver(pendingFileOpen.open);
+    deliveredFileRevisionRef.current = pendingFileOpen.revision;
+    onFileOpenConsumedRef.current?.(pendingFileOpen.revision);
+  }, [detached, pendingFileOpen, pluginId, presentation?.kind, sessionId]);
+  useEffect(
+    () => () => {
+      filesBrokerRef.current?.dispose();
+      filesBrokerRef.current = null;
+    },
+    [],
+  );
+  /**
    * The tool prompts this app's page is waiting on.
    *
    * Held here rather than in the workflows store: a prompt is a question about the view
@@ -276,6 +556,24 @@ export function MiniAppView({
    * never reaches this panel.
    */
   const [toolPrompts, setToolPrompts] = useState<readonly WebuiMiniAppToolApprovalPrompt[]>([]);
+  /**
+   * The page's own document title, reported over the bridge.
+   *
+   * An iframe's title is not visible to the parent cross-origin, so the page
+   * reports it; the standalone document title and the iframe's accessible name
+   * then follow it. Native notifications are not available to this surface, so
+   * this title is the attention cue that remains.
+   */
+  const [pageTitle, setPageTitle] = useState("");
+  const presentationKey = presentation?.kind === "open" ? presentation.viewUrl : undefined;
+  useEffect(() => {
+    setPageTitle("");
+  }, [pluginId, presentationKey]);
+  const resolvedTitle = pageTitle || title || name;
+  useEffect(() => {
+    if (!standalone) return;
+    dom.setDocumentTitle(resolvedTitle);
+  }, [resolvedTitle, standalone, dom]);
   /**
    * Whether the load being reported is the one this view asked for.
    *
@@ -695,25 +993,26 @@ export function MiniAppView({
       // remounts the frame: the page's in-page state is gone either way
       // (ADR 0020), and a stale document would otherwise keep rendering from
       // an origin the service has already re-pointed.
-      key={`${pluginId}:${row?.presentationRevision ?? 0}:${reloadRevision}:${
-        grantsMicrophone ? "device" : "no-device"
-      }`}
+      key={`${pluginId}:${row?.presentationRevision ?? 0}:${reloadRevision}:${deviceGrantKey}`}
       ref={frameRef}
       className={frameLayout.className}
       data-testid="miniapp-view-frame"
       // The same iframe stays in one portal for its lifetime. Moving to the page's
       // floating surface changes only its fixed geometry and does not reload the Mini App.
       style={frameStyle}
-      allow={grantsMicrophone ? "microphone" : undefined}
-      title={title ?? name}
+      allow={deviceGrants.length > 0 ? deviceGrants.join("; ") : undefined}
+      title={resolvedTitle}
       src={miniappFrameUrl(presentation.viewUrl)}
       onLoad={() => {
         frameLoadsRef.current += 1;
         if (reloadPendingRef.current) {
           reloadPendingRef.current = false;
+          filesBrokerRef.current?.documentReplaced(true);
           return;
         }
         if (frameLoadsRef.current > 1) {
+          filesBrokerRef.current?.documentReplaced(false);
+          hostBridgeRef.current?.documentReplaced();
           agentHostRef.current?.handleDocumentReplaced();
           workflows?.releaseShown(pluginId);
         }

@@ -28,8 +28,12 @@ import {
   watchMiniAppToolApprovalsOperation,
   listMiniAppPermissionsOperation,
   openMiniAppOperation,
+  reportMiniAppSurfacesOperation,
+  restartMiniAppOperation,
   setMiniAppPermissionOperation,
   stopMiniAppOperation,
+  updateMiniAppOperation,
+  watchMiniAppPermissionsOperation,
   watchMiniAppPresentationOperation,
   watchMiniAppPresenterOperation,
 } from "../miniapp.js";
@@ -53,7 +57,10 @@ import { miniAppPageBridge } from "../../miniapp/bridge.js";
 import type { MiniAppPresenterView } from "../../miniapp/presenter.js";
 import type {
   WebuiMiniAppCatalogue,
+  WebuiMiniAppPermissionList,
   WebuiMiniAppPresentationState,
+  WebuiMiniAppSurfaceReport,
+  WebuiMiniAppView,
 } from "../../../shared/contracts/miniapp.js";
 import {
   webuiMiniAppToolRefusalCode,
@@ -80,6 +87,28 @@ interface MiniAppCapability {
   readonly open: NonNullable<WebuiOperationPort["openMiniApp"]>;
   readonly stop: NonNullable<WebuiOperationPort["stopMiniApp"]>;
 }
+
+/**
+ * The lifecycle members, or the same refusal.
+ *
+ * Separate from the trio because a host can serve the catalogue and the launch
+ * while its runtime predates restart/update; only those two operations refuse.
+ */
+function requireMiniAppLifecycle(port: WebuiOperationPort): {
+  readonly restart: NonNullable<WebuiOperationPort["restartMiniApp"]>;
+  readonly update: NonNullable<WebuiOperationPort["updateMiniApp"]>;
+} {
+  const { restartMiniApp, updateMiniApp } = port;
+  if (typeof restartMiniApp !== "function" || typeof updateMiniApp !== "function")
+    throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+  return {
+    restart: (input) => restartMiniApp.call(port, input),
+    update: (input) => updateMiniApp.call(port, input),
+  };
+}
+
+/** A document that has not refreshed its tab report for this long is treated as gone. */
+const SURFACE_REPORT_TTL_MS = 60_000;
 
 /**
  * The capability, or `capability_unavailable`.
@@ -224,6 +253,20 @@ export function createMiniAppHandlerEntries(
    * the second call sees the first one's listener and replaces it.
    */
   const inFlight = new Map<string, Promise<void>>();
+  /**
+   * The latest surface snapshot each document reported.
+   *
+   * Keyed by the client's own id so one document's refresh never erases another
+   * document's visible tab. A crashed document stops refreshing and drops out
+   * after the TTL instead of protecting a backend forever.
+   */
+  const reportedSurfaces = new Map<
+    string,
+    {
+      readonly updatedAtMs: number;
+      readonly tabs: WebuiMiniAppSurfaceReport["tabs"];
+    }
+  >();
 
   function serialised<T>(pluginId: string, work: () => Promise<T>): Promise<T> {
     const tail = inFlight.get(pluginId) ?? Promise.resolve();
@@ -250,6 +293,20 @@ export function createMiniAppHandlerEntries(
       // `window.mcode.miniapp` as it boots. It is that Mini App's own bridge:
       // it carries the name the proxy routes this Mini App's requests by.
       bridge: miniAppPageBridge(target.pluginId),
+      // The page's speech route is served only when this host has the runtime
+      // port for it; otherwise the route does not exist and the page fails closed.
+      ...(typeof port.transcribeMiniAppSpeech === "function"
+        ? {
+            speech: {
+              transcribe: (input: {
+                readonly pluginId: string;
+                readonly pcm: Uint8Array;
+                readonly signal: AbortSignal;
+                readonly onPartial: (text: string) => void;
+              }) => port.transcribeMiniAppSpeech!.call(port, input),
+            },
+          }
+        : {}),
     });
   }
 
@@ -423,51 +480,133 @@ export function createMiniAppHandlerEntries(
     return { stream: { ok: true as const, source: source as AsyncIterable<Record<string, unknown>> } };
   };
 
+  /**
+   * The launch shared by `open`, `restart` and `update`: start if needed, replace
+   * the proxy, and register the new generation.
+   *
+   * Callers already hold the plugin's slot, so this never serialises again — a
+   * nested wait on the same key would deadlock.
+   */
+  /** Start (or find) the runtime generation this operation is about to frame. */
+  const openLaunch = async (
+    context: WebuiOperationContext,
+    body: { readonly pluginId: string; readonly path?: string },
+  ) =>
+    requireMiniApps(port).open.call(port, {
+      pluginId: body.pluginId,
+      signal: context.signal,
+    });
+
+  /** Put the launch behind this service's proxy and register its generation. */
+  const bindView = async (
+    context: WebuiOperationContext,
+    body: { readonly pluginId: string; readonly path?: string },
+    launch: Awaited<ReturnType<typeof openLaunch>>,
+  ): Promise<WebuiMiniAppView> => {
+    const proxy = await replaceProxy({
+      pluginId: launch.miniApp.pluginId,
+      upstreamOrigin: launch.launch.origin,
+      surfacePath: launch.launch.surfacePath,
+      credential: launch.launch.credential,
+      credentialHeader: launch.launch.credentialHeader,
+      // The Agent may name the page inside the Mini App it wants. The proxy
+      // resolves it against the Mini App's own origin, so the page the client
+      // frames is the page the Mini App serves.
+      ...(body.path !== undefined ? { path: body.path } : {}),
+    });
+    // The response is the proxy's URL, the plugin it belongs to, and the
+    // generation this start issued. The runtime's origin, surface path,
+    // credential and process generation stay in this frame of reference.
+    const binding = connections.register({
+      pluginId: launch.miniApp.pluginId,
+      runId: launch.launch.runId,
+    });
+    return {
+      pluginId: launch.miniApp.pluginId,
+      viewUrl: proxy.viewUrl,
+      connection: binding.connection,
+    };
+  };
+
   const openMiniApp: DedicatedHandler<typeof openMiniAppOperation> = async (
     context: WebuiOperationContext,
     body,
-  ) => {
-    const miniApps = requireMiniApps(port);
-    return serialised(body.pluginId, async () => {
-      const launch = await miniApps.open.call(port, {
-        pluginId: body.pluginId,
-        signal: context.signal,
-      });
+  ) =>
+    serialised(body.pluginId, async () => {
+      // A refused start has no custody to release; only a generation that did
+      // start and then could not be framed is stopped.
+      const launch = await openLaunch(context, body);
       try {
-        const proxy = await replaceProxy({
-          pluginId: launch.miniApp.pluginId,
-          upstreamOrigin: launch.launch.origin,
-          surfacePath: launch.launch.surfacePath,
-          credential: launch.launch.credential,
-          credentialHeader: launch.launch.credentialHeader,
-          // The Agent may name the page inside the Mini App it wants. The proxy
-          // resolves it against the Mini App's own origin, so the page the client
-          // frames is the page the Mini App serves.
-          ...(body.path !== undefined ? { path: body.path } : {}),
-        });
-        // The response is the proxy's URL, the plugin it belongs to, and the
-        // generation this start issued. The runtime's origin, surface path,
-        // credential and process generation stay in this frame of reference.
-        const binding = connections.register({
-          pluginId: launch.miniApp.pluginId,
-          runId: launch.launch.runId,
-        });
-        return {
-          body: {
-            pluginId: launch.miniApp.pluginId,
-            viewUrl: proxy.viewUrl,
-            connection: binding.connection,
-          },
-        };
+        return { body: await bindView(context, body, launch) };
       } catch (error) {
-        // The runtime started something the client cannot reach. Stopping it is
-        // better than leaving a process running with no way into it, and the
-        // original failure is what the caller needs to see.
-        await miniApps.stop
-          .call(port, { pluginId: body.pluginId, signal: context.signal })
+        await requireMiniApps(port)
+          .stop.call(port, { pluginId: body.pluginId, signal: context.signal })
           .catch(() => undefined);
         throw error;
       }
+    });
+
+  /**
+   * Frame the replacement, or report that the update applied without a page.
+   *
+   * The mutation already committed: stopping the app here would turn a successful
+   * update into a stopped one, which is the failure Desktop avoids. A page that
+   * cannot be re-opened stays the person's to start, and the client says so.
+   */
+  const reopenAfterMutation = async (
+    context: WebuiOperationContext,
+    body: { readonly pluginId: string },
+    failureCode: "update_failed" | "restart_failed",
+  ) => {
+    // The launch itself still has to exist: a replacement that cannot start is a
+    // failed update/restart, not a page this client merely failed to frame.
+    let launch: Awaited<ReturnType<typeof openLaunch>>;
+    try {
+      launch = await openLaunch(context, body);
+    } catch (error) {
+      throw Object.assign(
+        new Error(
+          error instanceof Error ? error.message : "Mini App replacement did not start",
+        ),
+        { code: failureCode, cause: error },
+      );
+    }
+    try {
+      return { body: { success: true as const, view: await bindView(context, body, launch) } };
+    } catch {
+      // Commit happened and the app is running; only this service's page is
+      // missing. Desktop leaves it to the person to start again.
+      return { body: { success: true as const, reopenFailed: true as const } };
+    }
+  };
+
+  /**
+   * Restart and update both mutate the runtime and then need the new launch.
+   *
+   * The restart replaces the process generation, and the proxy holds the
+   * generation's credential; reusing the old registration would leave a page
+   * asking with a credential the replacement does not accept. Re-opening is
+   * therefore part of the mutation, not a client follow-up.
+   */
+  const restartMiniApp: DedicatedHandler<typeof restartMiniAppOperation> = async (
+    context: WebuiOperationContext,
+    body,
+  ) => {
+    const lifecycle = requireMiniAppLifecycle(port);
+    return serialised(body.pluginId, async () => {
+      await lifecycle.restart({ pluginId: body.pluginId, signal: context.signal });
+      return reopenAfterMutation(context, body, "restart_failed");
+    });
+  };
+
+  const updateMiniApp: DedicatedHandler<typeof updateMiniAppOperation> = async (
+    context: WebuiOperationContext,
+    body,
+  ) => {
+    const lifecycle = requireMiniAppLifecycle(port);
+    return serialised(body.pluginId, async () => {
+      await lifecycle.update({ pluginId: body.pluginId, signal: context.signal });
+      return reopenAfterMutation(context, body, "update_failed");
     });
   };
 
@@ -534,6 +673,71 @@ export function createMiniAppHandlerEntries(
   ) => {
     const { setPermission } = requireMiniAppPermissions(port);
     return { body: await setPermission(body) };
+  };
+
+  /**
+   * One package's permission list as it changes on any client.
+   *
+   * A stream so the revocation reaches every open frame without polling: the
+   * gateways read the switches per call, while a frame that this client shows
+   * must also end its host subscriptions and rebuild its device allow list the
+   * moment another client toggles one.
+   */
+  const watchMiniAppPermissions: DedicatedHandler<
+    typeof watchMiniAppPermissionsOperation
+  > = async (context: WebuiOperationContext, body) => {
+    requireMiniAppPermissions(port);
+    const watch = port.watchMiniAppPermissions;
+    if (typeof watch !== "function")
+      throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+    const source = (async function* () {
+      const queued: WebuiMiniAppPermissionList[] = [];
+      let wake: (() => void) | undefined;
+      let failure: Error | undefined;
+      const stop = watch.call(
+        port,
+        { pluginId: body.pluginId },
+        (frame) => {
+          queued.push(frame);
+          wake?.();
+        },
+        (error) => {
+          failure = error;
+          wake?.();
+        },
+      );
+      try {
+        while (!context.signal?.aborted) {
+          const frame = queued.shift();
+          if (frame) {
+            yield frame;
+            continue;
+          }
+          if (failure) throw failure;
+          await new Promise<void>((resolve) => {
+            const finish = (): void => {
+              context.signal?.removeEventListener("abort", finish);
+              wake = undefined;
+              resolve();
+            };
+            if (context.signal?.aborted) {
+              finish();
+              return;
+            }
+            wake = finish;
+            context.signal?.addEventListener("abort", finish, { once: true });
+          });
+        }
+      } finally {
+        stop();
+      }
+    })();
+    return {
+      stream: {
+        ok: true,
+        source: source as unknown as AsyncIterable<Record<string, unknown>>,
+      },
+    };
   };
 
   /**
@@ -611,6 +815,26 @@ export function createMiniAppHandlerEntries(
     return { body: { success: true as const } };
   };
 
+  /**
+   * One document's visible/hidden Mini App tabs.
+   *
+   * The runtime gets the union of every fresh report. A host without the memory
+   * report member still answers success: reporting is protection telemetry, not
+   * a capability the client should treat as a failed action.
+   */
+  const reportMiniAppSurfaces: DedicatedHandler<
+    typeof reportMiniAppSurfacesOperation
+  > = async (_context, body) => {
+    const now = Date.now();
+    reportedSurfaces.set(body.clientId, { updatedAtMs: now, tabs: body.tabs });
+    for (const [clientId, report] of reportedSurfaces) {
+      if (now - report.updatedAtMs > SURFACE_REPORT_TTL_MS) reportedSurfaces.delete(clientId);
+    }
+    const tabs = [...reportedSurfaces.values()].flatMap((report) => report.tabs);
+    await port.reportMiniAppSurfaces?.({ tabs });
+    return { body: { success: true as const } };
+  };
+
   return new Map([
     [
       watchMiniAppToolApprovalsOperation.name,
@@ -624,6 +848,13 @@ export function createMiniAppHandlerEntries(
       {
         operation: replyMiniAppToolApprovalOperation,
         handle: replyMiniAppToolApproval as WebuiOperationHandler<unknown>,
+      },
+    ],
+    [
+      reportMiniAppSurfacesOperation.name,
+      {
+        operation: reportMiniAppSurfacesOperation,
+        handle: reportMiniAppSurfaces as WebuiOperationHandler<unknown>,
       },
     ],
     [
@@ -648,6 +879,13 @@ export function createMiniAppHandlerEntries(
       },
     ],
     [
+      watchMiniAppPermissionsOperation.name,
+      {
+        operation: watchMiniAppPermissionsOperation,
+        handle: watchMiniAppPermissions as WebuiOperationHandler<unknown>,
+      },
+    ],
+    [
       listMiniAppsOperation.name,
       {
         operation: listMiniAppsOperation,
@@ -666,6 +904,20 @@ export function createMiniAppHandlerEntries(
       {
         operation: stopMiniAppOperation,
         handle: stopMiniApp as WebuiOperationHandler<unknown>,
+      },
+    ],
+    [
+      restartMiniAppOperation.name,
+      {
+        operation: restartMiniAppOperation,
+        handle: restartMiniApp as WebuiOperationHandler<unknown>,
+      },
+    ],
+    [
+      updateMiniAppOperation.name,
+      {
+        operation: updateMiniAppOperation,
+        handle: updateMiniApp as WebuiOperationHandler<unknown>,
       },
     ],
     [

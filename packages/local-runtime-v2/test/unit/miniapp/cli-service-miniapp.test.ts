@@ -43,4 +43,20 @@ describe('CliService Mini App forwarding', () => {
   it('fails loudly when the host has no Mini App capability', () => {
     expect(() => serviceWith(undefined).listMiniApps()).toThrow();
   });
+
+  it('forwards the permission watch and returns its release', () => {
+    const release = vi.fn();
+    const watchPermissions = vi.fn(() => release);
+    const service = serviceWith({ watchPermissions });
+    const onChange = () => undefined;
+
+    const stop = service.watchMiniAppPermissions('fixture.miniapp', onChange);
+    expect(watchPermissions).toHaveBeenCalledWith(
+      'fixture.miniapp',
+      onChange,
+      undefined,
+    );
+    stop();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseMiniAppPermissionId, miniAppPermissionId } from '@mavis/shared/miniapp-surface';
+import {
+  currentMiniAppPermissionId,
+  miniAppPermissionId,
+  parseMiniAppPermissionId,
+  storedMiniAppPermissionKey,
+} from '@mavis/shared/miniapp-surface';
 
 import {
   createMiniAppPermissionSwitches,
@@ -11,9 +16,10 @@ import type { PluginSnapshot } from '../../../src/service/plugin-system/plugin/r
 
 const miniapp = {
   hostConnectorAccess: { providers: ['github', 'linear'] },
-  agentAccess: ['session.run'],
+  agentAccess: ['agent.run'],
   toolAccess: ['call'],
   deviceAccess: ['microphone'],
+  hostAccess: ['navigation.read'],
 };
 
 function snapshotWith(miniappContribution: Record<string, unknown>): PluginSnapshot {
@@ -39,9 +45,10 @@ describe('declared Mini App permissions', () => {
     expect(declaredMiniAppPermissions(miniapp)).toEqual([
       'connector:github',
       'connector:linear',
-      'agent:session.run',
+      'agent:run',
       'tool:call',
       'device:microphone',
+      'host:navigation.read',
     ]);
   });
 
@@ -69,13 +76,38 @@ describe('permission ids', () => {
       'device:',
       ':microphone',
       'camera:microphone',
-      'device:camera',
       'tool:list',
       'agent:session.delete',
+      'agent:session.run',
+      'agent:session.read',
+      'session:write',
+      'host:open',
+      'device:clipboard',
       'connector:GitHub',
     ]) {
-      expect(parseMiniAppPermissionId(value), value).toBeUndefined();
+      expect(parseMiniAppPermissionId(value), value).toBeNull();
     }
+  });
+
+  it('accepts the current device and host items', () => {
+    expect(parseMiniAppPermissionId('device:camera')).toEqual({
+      id: 'device:camera',
+      domain: 'device',
+      item: 'camera',
+    });
+    expect(parseMiniAppPermissionId('device:notifications')?.item).toBe('notifications');
+    expect(parseMiniAppPermissionId('host:navigation.read')?.domain).toBe('host');
+    expect(parseMiniAppPermissionId('agent:run')?.domain).toBe('agent');
+    expect(parseMiniAppPermissionId('session:read')?.domain).toBe('session');
+  });
+
+  it('maps the two renamed switches to their stored keys and back', () => {
+    expect(storedMiniAppPermissionKey('agent:run')).toBe('agent:session.run');
+    expect(storedMiniAppPermissionKey('session:read')).toBe('agent:session.read');
+    expect(currentMiniAppPermissionId('agent:session.run')).toBe('agent:run');
+    expect(currentMiniAppPermissionId('agent:session.read')).toBe('session:read');
+    expect(storedMiniAppPermissionKey('device:microphone')).toBe('device:microphone');
+    expect(currentMiniAppPermissionId('host:navigation.read')).toBe('host:navigation.read');
   });
 });
 

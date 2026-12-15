@@ -76,6 +76,10 @@ export type WebuiSettingsPortSlice = Pick<
   | "setMemorySettings"
   | "getPtcSwitch"
   | "setPtcSwitch"
+  | "getPromptSuggestionEnabled"
+  | "setPromptSuggestionEnabled"
+  | "getMiniAppSuggestionEnabled"
+  | "setMiniAppSuggestionEnabled"
   | "getMiniMaxApiKeyStatus"
   | "getCodexOAuthStatus"
   | "getMiniMaxModelSource"
@@ -126,6 +130,10 @@ export interface WebuiSettingsWorkflowsState {
   readonly memorySettings: WebuiResourceState<WebuiMemorySettingsView>;
   /** `beta.ptc` as the user chose it, and what the next Session would take. */
   readonly ptcSwitch: WebuiResourceState<WebuiPtcSwitchView>;
+  /** The next-message suggestion switch. */
+  readonly promptSuggestionEnabled: WebuiResourceState<boolean>;
+  /** The Mini App creation suggestion switch. */
+  readonly miniAppSuggestionEnabled: WebuiResourceState<boolean>;
   readonly modelSource: WebuiResourceState<WebuiModelSource>;
   /**
    * The runtime handshake fact (version, protocolVersion, dataDir).
@@ -153,6 +161,8 @@ export const initialWebuiSettingsWorkflowsState: WebuiSettingsWorkflowsState = {
   agentMemoryContent: idleWebuiResourceState(),
   memorySettings: idleWebuiResourceState(),
   ptcSwitch: idleWebuiResourceState(),
+  promptSuggestionEnabled: idleWebuiResourceState(),
+  miniAppSuggestionEnabled: idleWebuiResourceState(),
   modelSource: idleWebuiResourceState(),
   runtimeVersion: idleWebuiResourceState(),
   permissionMode: idleWebuiResourceState(),
@@ -172,6 +182,10 @@ export interface WebuiSettingsWorkflows {
   readonly canWriteMemorySettings: boolean;
   readonly canReadPtcSwitch: boolean;
   readonly canWritePtcSwitch: boolean;
+  readonly canReadPromptSuggestionEnabled: boolean;
+  readonly canWritePromptSuggestionEnabled: boolean;
+  readonly canReadMiniAppSuggestionEnabled: boolean;
+  readonly canWriteMiniAppSuggestionEnabled: boolean;
   readonly canStartCodexOAuth: boolean;
   readonly canReadModelSource: boolean;
   readonly canSetModelSource: boolean;
@@ -208,6 +222,10 @@ export interface WebuiSettingsWorkflows {
    */
   readonly loadPtcSwitch: () => Promise<WebuiResourceLoadOutcome<WebuiPtcSwitchView>>;
   readonly savePtcSwitch: (enabled: boolean) => Promise<WebuiPtcSwitchView>;
+  readonly loadPromptSuggestionEnabled: () => Promise<WebuiResourceLoadOutcome<boolean>>;
+  readonly savePromptSuggestionEnabled: (enabled: boolean) => Promise<boolean>;
+  readonly loadMiniAppSuggestionEnabled: () => Promise<WebuiResourceLoadOutcome<boolean>>;
+  readonly saveMiniAppSuggestionEnabled: (enabled: boolean) => Promise<boolean>;
 
   /**
    * Read memory. `includeContent` selects which identity is read: the summary and
@@ -335,6 +353,8 @@ export function createWebuiSettingsWorkflows(deps: {
   const memoryContent = createWebuiKeyedResource<WebuiAgentMemoryView>();
   const memorySettings = createWebuiKeyedResource<WebuiMemorySettingsView>();
   const ptcSwitch = createWebuiKeyedResource<WebuiPtcSwitchView>();
+  const promptSuggestionEnabled = createWebuiKeyedResource<boolean>();
+  const miniAppSuggestionEnabled = createWebuiKeyedResource<boolean>();
   const modelSource = createWebuiKeyedResource<WebuiModelSource>();
   const runtimeVersion = createWebuiKeyedResource<WebuiVersionInfo>();
   const permissionMode = createWebuiKeyedResource<WebuiPermissionMode>();
@@ -374,6 +394,8 @@ export function createWebuiSettingsWorkflows(deps: {
   bindToConfiguration(memoryContent, { read: "agentMemory", content: true });
   bindToConfiguration(memorySettings, { read: "memorySettings" });
   bindToConfiguration(ptcSwitch, { read: "ptcSwitch" });
+  bindToConfiguration(promptSuggestionEnabled, { read: "promptSuggestionEnabled" });
+  bindToConfiguration(miniAppSuggestionEnabled, { read: "miniAppSuggestionEnabled" });
   bindToConfiguration(modelSource, { read: "modelSource" });
   bindToConfiguration(runtimeVersion, { read: "version" });
 
@@ -660,6 +682,60 @@ export function createWebuiSettingsWorkflows(deps: {
     });
   };
 
+  const loadPromptSuggestionEnabled = (): Promise<WebuiResourceLoadOutcome<boolean>> => {
+    if (!port.getPromptSuggestionEnabled) {
+      unavailable("promptSuggestionEnabled", "当前运行时不支持下一句建议开关。");
+      return unsupported("当前运行时不支持下一句建议开关。");
+    }
+    return readInto(
+      "promptSuggestionEnabled",
+      promptSuggestionEnabled,
+      { read: "promptSuggestionEnabled" },
+      "promptSuggestionEnabled",
+      () => port.getPromptSuggestionEnabled!(),
+    );
+  };
+
+  const savePromptSuggestionEnabled = (enabled: boolean): Promise<boolean> => {
+    if (!port.setPromptSuggestionEnabled) {
+      return Promise.reject(new Error("当前运行时不支持下一句建议开关。"));
+    }
+    return saveWithCommit({
+      name: "promptSuggestionEnabled",
+      resource: promptSuggestionEnabled,
+      key: { read: "promptSuggestionEnabled" },
+      write: () => port.setPromptSuggestionEnabled!({ enabled }),
+      reconcile: () => loadPromptSuggestionEnabled(),
+    });
+  };
+
+  const loadMiniAppSuggestionEnabled = (): Promise<WebuiResourceLoadOutcome<boolean>> => {
+    if (!port.getMiniAppSuggestionEnabled) {
+      unavailable("miniAppSuggestionEnabled", "当前运行时不支持轻应用创建建议开关。");
+      return unsupported("当前运行时不支持轻应用创建建议开关。");
+    }
+    return readInto(
+      "miniAppSuggestionEnabled",
+      miniAppSuggestionEnabled,
+      { read: "miniAppSuggestionEnabled" },
+      "miniAppSuggestionEnabled",
+      () => port.getMiniAppSuggestionEnabled!(),
+    );
+  };
+
+  const saveMiniAppSuggestionEnabled = (enabled: boolean): Promise<boolean> => {
+    if (!port.setMiniAppSuggestionEnabled) {
+      return Promise.reject(new Error("当前运行时不支持轻应用创建建议开关。"));
+    }
+    return saveWithCommit({
+      name: "miniAppSuggestionEnabled",
+      resource: miniAppSuggestionEnabled,
+      key: { read: "miniAppSuggestionEnabled" },
+      write: () => port.setMiniAppSuggestionEnabled!({ enabled }),
+      reconcile: () => loadMiniAppSuggestionEnabled(),
+    });
+  };
+
   /** A provider mutation refreshes the provider list and marks models stale. */
 
   const startCodexOAuth = async (body?: Record<string, unknown>): Promise<unknown> => {
@@ -766,6 +842,10 @@ export function createWebuiSettingsWorkflows(deps: {
     get canWriteMemorySettings() { return isSupported("memorySettings", port.setMemorySettings !== undefined); },
     get canReadPtcSwitch() { return isSupported("ptcSwitch", port.getPtcSwitch !== undefined); },
     get canWritePtcSwitch() { return isSupported("ptcSwitch", port.setPtcSwitch !== undefined); },
+    get canReadPromptSuggestionEnabled() { return isSupported("promptSuggestionEnabled", port.getPromptSuggestionEnabled !== undefined); },
+    get canWritePromptSuggestionEnabled() { return isSupported("promptSuggestionEnabled", port.setPromptSuggestionEnabled !== undefined); },
+    get canReadMiniAppSuggestionEnabled() { return isSupported("miniAppSuggestionEnabled", port.getMiniAppSuggestionEnabled !== undefined); },
+    get canWriteMiniAppSuggestionEnabled() { return isSupported("miniAppSuggestionEnabled", port.setMiniAppSuggestionEnabled !== undefined); },
     get canStartCodexOAuth() { return isSupported("codexOAuth", port.startCodexOAuthLogin !== undefined); },
     get canReadModelSource() { return isSupported("modelSource", port.getMiniMaxModelSource !== undefined); },
     get canSetModelSource() { return isSupported("modelSource", port.setMiniMaxModelSource !== undefined); },
@@ -782,6 +862,10 @@ export function createWebuiSettingsWorkflows(deps: {
     saveMemorySettings,
     loadPtcSwitch,
     savePtcSwitch,
+    loadPromptSuggestionEnabled,
+    savePromptSuggestionEnabled,
+    loadMiniAppSuggestionEnabled,
+    saveMiniAppSuggestionEnabled,
     startCodexOAuth,
     cancelCodexOAuth,
     loadModelSource,
@@ -804,6 +888,8 @@ export function createWebuiSettingsWorkflows(deps: {
         memoryContent,
         memorySettings,
         ptcSwitch,
+        promptSuggestionEnabled,
+        miniAppSuggestionEnabled,
         modelSource,
         runtimeVersion,
         permissionMode,

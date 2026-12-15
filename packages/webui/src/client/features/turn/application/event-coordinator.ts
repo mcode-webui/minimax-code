@@ -248,6 +248,11 @@ export interface WebuiWorkspaceGitChangedPayload {
  */
 export interface WebuiDomainEventRoutes {
   readonly designEvent?: (event: WebuiRuntimeEvent) => void;
+  /**
+   * The prompt-suggestion owner observes every runtime event so it can keep
+   * per-Session settled-Turn state and react to suggestion events.
+   */
+  readonly promptSuggestionEvent?: (event: WebuiRuntimeEvent) => void;
   /** The goal write path for one session, through that session's owner. */
   readonly setGoal: (sessionId: string, goal: WebuiGoal | undefined) => void;
   /** The steering re-read for one session, through that session's owner. */
@@ -303,6 +308,11 @@ export interface WebuiDomainEventRoutes {
   readonly uiRequest?: (event: WebuiRuntimeEvent) => void;
   /** A runtime-owned sidebar write (`sidebar.changed`), so the sidebar can refresh. */
   readonly sidebarChanged?: (scope: string) => void;
+  /**
+   * A Launchpad creation record was written. It carries no session id: the
+   * Launchpad owner refreshes its list, and other surfaces keep their own state.
+   */
+  readonly launchpadUpdated?: () => void;
 }
 
 
@@ -364,6 +374,8 @@ export function createWebuiEventCoordinator(
   const handleEvent = (event: WebuiRuntimeEvent): void => {
     if (store.isDisposed()) return;
     activity.recordEvent(event);
+    deps.routes.promptSuggestionEvent?.(event);
+    if (event.type.startsWith("turn.prompt_suggestion.")) return;
     if (event.type === "design.open" || event.type === "design.changed") {
       deps.routes.designEvent?.(event);
       return;
@@ -384,6 +396,10 @@ export function createWebuiEventCoordinator(
       deps.routes.sidebarChanged?.(
         typeof event.payload.scope === "string" ? event.payload.scope : "",
       );
+      return;
+    }
+    if (event.type === "miniapp.launchpad.updated") {
+      deps.routes.launchpadUpdated?.();
       return;
     }
     if (event.type === "workspace.git.changed") {

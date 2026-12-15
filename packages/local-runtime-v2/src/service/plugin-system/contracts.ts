@@ -57,7 +57,10 @@ import type {
   OfficialPluginMutationState,
   PreparedOfficialPluginReconciliation,
 } from "./plugin/runtime/official-reconciler.js";
-import type { MiniAppPermissionListResult } from './plugin/runtime/miniapp/permissions.js';
+import type {
+  MiniAppPermissionChange,
+  MiniAppPermissionListResult,
+} from './plugin/runtime/miniapp/permissions.js';
 import type {
   OfficialPluginInstallationRecord,
   OfficialPluginRepositoryState,
@@ -369,6 +372,8 @@ export interface AvailableMiniAppDefinition {
   readonly displayName?: string;
   readonly description?: string;
   readonly iconPath?: string;
+  /** File handlers declared by the serving package; absent when it declares none. */
+  readonly fileHandlers?: readonly import('@mavis/shared/miniapp-surface').MiniAppFileHandler[];
   /**
    * Whether the runtime may start this package.
    *
@@ -377,6 +382,16 @@ export interface AvailableMiniAppDefinition {
    * package so a management surface can offer to enable it.
    */
   readonly enabled?: boolean;
+  /**
+   * The marketplace carries a newer package than the one this client accepted.
+   *
+   * Absent means "no update this surface can offer": a package this client never
+   * accepted is installed, not outdated, and one whose candidate still matches is
+   * current. The flag is the row's reason to show an update action; the update
+   * itself still goes through `applyUpdateMiniApp`, which refuses when nothing
+   * changed between the read and the click.
+   */
+  readonly updateAvailable?: boolean;
 }
 
 export interface WorkspaceMiniAppInitializationResult {
@@ -416,11 +431,32 @@ export interface MiniAppPluginControl {
     readonly permission: string;
     readonly enabled: boolean;
   }): Promise<MiniAppPermissionListResult>;
+  /**
+   * A stored switch actually changed.
+   *
+   * The same publication the Mini App gateways subscribe to, exposed so the
+   * WebUI can keep every open document's permission list in step without
+   * polling. A no-op write publishes nothing, matching the gateways' view.
+   */
+  watchMiniAppPermissionChanges(
+    listener: (change: MiniAppPermissionChange) => void,
+  ): () => void;
   activateMiniApp(input: {
     readonly pluginId: string;
     readonly signal?: AbortSignal;
   }): Promise<void>;
   restartMiniApp(input: {
+    readonly pluginId: string;
+    readonly signal?: AbortSignal;
+  }): Promise<void>;
+  /**
+   * Switches an accepted official Mini App to its newest available package.
+   *
+   * Refused with `MINIAPP_NO_UPDATE` when the accepted candidate already matches
+   * the available one, and with `MINIAPP_NOT_AVAILABLE` when the package is no
+   * longer enabled; the restart itself is the ordinary publication transaction.
+   */
+  applyUpdateMiniApp(input: {
     readonly pluginId: string;
     readonly signal?: AbortSignal;
   }): Promise<void>;

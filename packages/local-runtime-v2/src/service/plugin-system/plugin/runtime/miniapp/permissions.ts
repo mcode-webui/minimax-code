@@ -1,4 +1,10 @@
-import { miniAppPermissionId } from '@mavis/shared/miniapp-surface';
+import {
+  MINIAPP_SWITCH_BY_CAPABILITY,
+  miniAppPermissionId,
+  type MiniAppAgentCapability,
+  type MiniAppDeviceAccessItem,
+  type MiniAppHostAccessItem,
+} from '@mavis/shared/miniapp-surface';
 
 import type { MiniAppPermissionSource } from '../repository.js';
 import type { PluginSnapshot } from '../snapshot-builder.js';
@@ -6,9 +12,10 @@ import type { PluginSnapshot } from '../snapshot-builder.js';
 /** The parsed Mini App fields that carry declared permissions. */
 interface DeclaredPermissionsSource {
   readonly hostConnectorAccess?: { readonly providers: readonly string[] };
-  readonly agentAccess?: readonly string[];
+  readonly agentAccess?: readonly MiniAppAgentCapability[];
   readonly toolAccess?: readonly string[];
-  readonly deviceAccess?: readonly string[];
+  readonly deviceAccess?: readonly MiniAppDeviceAccessItem[];
+  readonly hostAccess?: readonly MiniAppHostAccessItem[];
 }
 
 export interface MiniAppPermissionTarget {
@@ -34,6 +41,13 @@ export interface MiniAppPermissionChange {
   readonly enabled: boolean;
 }
 
+/** One stored denial, with the package half it belongs to. */
+export interface MiniAppPermissionDenial {
+  readonly pluginId: string;
+  readonly source: MiniAppPermissionSource;
+  readonly permission: string;
+}
+
 /** The half of the repository the switches read; the controller owns the writes. */
 export interface MiniAppPermissionStore {
   listDisabledMiniAppPermissions(
@@ -48,7 +62,7 @@ export interface MiniAppPermissionStore {
  * The source is resolved per read from the snapshot in hand: one id can be served by an official
  * package and a local one, and when both serve it a decision on either turns the item off. A
  * listener hears every stored change so a gateway can stop what is already running — the Agent
- * gateway aborts a run whose `agent:session.run` was just revoked.
+ * gateway aborts a run whose `agent:run` was just revoked.
  */
 export interface MiniAppPermissionSwitches {
   isEnabled(pluginId: string, permission: string): boolean;
@@ -62,9 +76,10 @@ export function declaredMiniAppPermissions(miniapp: DeclaredPermissionsSource): 
     ...(miniapp.hostConnectorAccess?.providers ?? []).map((provider) =>
       miniAppPermissionId('connector', provider),
     ),
-    ...(miniapp.agentAccess ?? []).map((item) => miniAppPermissionId('agent', item)),
+    ...(miniapp.agentAccess ?? []).map((item) => MINIAPP_SWITCH_BY_CAPABILITY[item]),
     ...(miniapp.toolAccess ?? []).map((item) => miniAppPermissionId('tool', item)),
     ...(miniapp.deviceAccess ?? []).map((item) => miniAppPermissionId('device', item)),
+    ...(miniapp.hostAccess ?? []).map((item) => miniAppPermissionId('host', item)),
   ];
 }
 

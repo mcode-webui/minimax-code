@@ -1,7 +1,7 @@
 import { withEffectivePromptSuggestion, type PromptSuggestionRemotePolicy } from '@mavis/config';
+import type { updateLocalConfigFile } from '@mavis/local-runtime';
 
 import type { LocalRuntimeConfig } from './types.js';
-import type { updateLocalConfigFile } from './update.js';
 
 /**
  * Fills the effective prompt-suggestion opt-in into a host's config read

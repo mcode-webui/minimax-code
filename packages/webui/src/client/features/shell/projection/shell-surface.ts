@@ -15,9 +15,9 @@
 // `show-conversation`.
 
 /** Which entry point of plugin management opened it. The component carries
- * more areas (`apps`, `mcp`, `agents`) but only these two are reachable from
- * outside the page, so only these two are part of the shell's own state. */
-export type WebuiPluginManagementArea = "plugins" | "skills";
+ * more areas (`mcp`, `agents`) that are only reachable inside the page;
+ * `apps` is reachable from the Mini App picker and Launchpad entry. */
+export type WebuiPluginManagementArea = "plugins" | "skills" | "apps";
 
 export type WebuiShellSurface =
   | { readonly kind: "conversation" }
@@ -36,7 +36,13 @@ export type WebuiShellSurface =
    * way back.
    */
   | { readonly kind: "remote" }
-  | { readonly kind: "space" };
+  | { readonly kind: "space" }
+  /**
+   * The Launchpad page: Mini App creation records, ideas and installed apps.
+   * A surface of its own like the scheduled-task panel, reached from the rail
+   * as well as the direct `/launchpad` route.
+   */
+  | { readonly kind: "launchpad" };
 
 export type WebuiShellSurfaceCommand =
   | { readonly type: "open-plugin-management"; readonly area: WebuiPluginManagementArea }
@@ -44,6 +50,7 @@ export type WebuiShellSurfaceCommand =
   | { readonly type: "open-scheduling" }
   | { readonly type: "open-remote" }
   | { readonly type: "open-space" }
+  | { readonly type: "open-launchpad" }
   | { readonly type: "show-conversation" };
 
 export const initialWebuiShellSurface: WebuiShellSurface = { kind: "conversation" };
@@ -66,6 +73,8 @@ export function reduceWebuiShellSurface(
       return state.kind === "remote" ? state : { kind: "remote" };
     case "open-space":
       return state.kind === "space" ? state : { kind: "space" };
+    case "open-launchpad":
+      return state.kind === "launchpad" ? state : { kind: "launchpad" };
     case "close-plugin-management":
     case "show-conversation":
       // Both collapse to the conversation: closing from the page's × and
@@ -88,6 +97,11 @@ export function isRemoteSurface(surface: WebuiShellSurface): boolean {
 /** Whether the 资料空间 page is the surface the main column shows. */
 export function isSpaceSurface(surface: WebuiShellSurface): boolean {
   return surface.kind === "space";
+}
+
+/** Whether the Launchpad page is the surface the main column shows. */
+export function isLaunchpadSurface(surface: WebuiShellSurface): boolean {
+  return surface.kind === "launchpad";
 }
 
 export function isPluginManagementSurface(surface: WebuiShellSurface): boolean {

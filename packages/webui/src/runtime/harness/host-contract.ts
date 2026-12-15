@@ -14,6 +14,7 @@
 import type { CliService } from "@mavis/local-runtime-v2/cli-service";
 import type { WebuiDesignService } from "../design/design-service.js";
 import type { NativeDesignExecution } from "@mavis/local-runtime-v2/process-local";
+import type { MiniAppVisibleSurface } from "@mavis/shared/miniapp-surface";
 /**
  * The request one host member takes, as the host itself declares it.
  *
@@ -203,6 +204,9 @@ export interface WebuiRuntimeCliService {
   pluginManagement(
     request: import("../../shared/plugin-management.js").WebuiPluginManagementRequest,
   ): Promise<HostResult<"pluginManagement">>;
+  connectorApps(
+    request: import("../../shared/connector-apps.js").WebuiConnectorAppsRequest,
+  ): Promise<HostResult<"connectorApps">>;
   space?(request: WebuiHostRequest<"space">): Promise<HostResult<"space">>;
   extension?(request: WebuiHostRequest<"extension">): Promise<HostResult<"extension">>;
   /** Converted: see `listSessions`. */
@@ -475,6 +479,14 @@ export interface WebuiRuntimeCliService {
   abortSession(request: {
     readonly id: string;
   }): Promise<{ readonly success?: boolean }>;
+  getPromptSuggestion?(request: {
+    readonly id: string;
+    readonly turnId: string;
+  }): Promise<HostResult<"getPromptSuggestion">>;
+  cancelPromptSuggestion?(request: {
+    readonly id: string;
+    readonly turnId: string;
+  }): Promise<HostResult<"cancelPromptSuggestion">>;
   listQueueMessages(request: { readonly id: string }): Promise<{
     readonly items?: readonly WebuiQueueItem[];
     readonly paused?: boolean;
@@ -529,6 +541,10 @@ export interface WebuiRuntimeCliService {
   setPtcSwitch?(request: {
     readonly enabled: boolean;
   }): Promise<WebuiPtcSwitchView>;
+  getPromptSuggestionEnabled?(): Promise<boolean> | undefined;
+  setPromptSuggestionEnabled?(enabled: boolean): Promise<boolean> | undefined;
+  getMiniAppSuggestionEnabled?(): Promise<boolean> | undefined;
+  setMiniAppSuggestionEnabled?(enabled: boolean): Promise<boolean> | undefined;
   /**
    * The four browser authorization switches.
    *
@@ -674,6 +690,48 @@ export interface WebuiRuntimeCliService {
    */
   listMiniApps?(): Promise<HostResult<"listMiniApps">>;
   /**
+   * The Launchpad's creation records.
+   *
+   * Optional like the other cells: a host whose runtime composes no Launchpad
+   * answers `capability_unavailable`, not an empty history. The result is the
+   * runtime's own response shape; the adapter converts it into the wire DTO.
+   */
+  listMiniAppLaunchpad?(): Promise<HostResult<"listMiniAppLaunchpad">>;
+  /** One creation record, by id or by the Session it authorises. */
+  getMiniAppCreation?(input: {
+    readonly creationId?: string;
+    readonly sessionId?: string;
+  }): Promise<HostResult<"getMiniAppCreation">>;
+  /** Starts one authoring Session and records the creation. */
+  startMiniAppCreation?(input: {
+    readonly requestId: string;
+    readonly requirements: string;
+    readonly workspaceDir?: string;
+    readonly sourceSessionId?: string;
+    readonly sourceSummary?: string;
+    readonly recommendationId?: string;
+  }): Promise<HostResult<"startMiniAppCreation">>;
+  stopMiniAppCreation?(creationId: string): Promise<HostResult<"stopMiniAppCreation">>;
+  removeMiniAppCreation?(creationId: string): Promise<HostResult<"removeMiniAppCreation">>;
+  /** Proposes up to two ideas from recent conversations. */
+  suggestMiniAppCreationIdeas?(
+    language: "zh" | "en",
+  ): Promise<HostResult<"suggestMiniAppCreationIdeas">>;
+  /** Opens or recovers the maintenance conversation of an existing local app. */
+  maintainMiniAppCreation?(input: {
+    readonly pluginId: string;
+    readonly recover: boolean;
+  }): Promise<HostResult<"maintainMiniAppCreation">>;
+  /** Reviews and admits one Mini App suggestion card. */
+  reviewMiniAppSuggestion?(input: {
+    readonly requestId: string;
+    readonly sessionId: string;
+    readonly sourceMessageId: string;
+    readonly prepareOnly?: boolean;
+  }): Promise<HostResult<"reviewMiniAppSuggestion">>;
+  dismissMiniAppSuggestion?(requestId: string): Promise<HostResult<"dismissMiniAppSuggestion">>;
+  cancelMiniAppSuggestion?(requestId: string): Promise<HostResult<"cancelMiniAppSuggestion">>;
+  /**
    * The installed set, including a Mini App the person disabled.
    *
    * Optional: a host whose runtime predates the installed read answers only
@@ -687,6 +745,34 @@ export interface WebuiRuntimeCliService {
   stopMiniApp?(
     request: WebuiHostRequest<"stopMiniApp">,
   ): Promise<HostResult<"stopMiniApp">>;
+  /** The latest Mini App surface snapshot a WebUI client reported. */
+  reportMiniAppSurfaces?(input: {
+    readonly tabs: readonly MiniAppVisibleSurface[];
+  }): Promise<{ readonly success: true }>;
+  /**
+   * One page speech utterance.
+   *
+   * Optional with the cell: a host whose runtime predates page speech answers
+   * `capability_unavailable` on the proxy route instead of uploading silence.
+   */
+  transcribeMiniAppSpeech?(request: {
+    readonly pluginId: string;
+    readonly pcm: Uint8Array;
+    readonly signal?: AbortSignal;
+    readonly onPartial?: (text: string) => void;
+  }): Promise<HostResult<"transcribeMiniAppSpeech">>;
+  /**
+   * Restart and update mutate the runtime's publication and nothing more.
+   *
+   * Optional with the same absent-member rule as the rest of the cell: a host whose
+   * runtime predates them refuses only these two operations.
+   */
+  restartMiniApp?(
+    input: { readonly pluginId: string; readonly signal?: AbortSignal },
+  ): Promise<void>;
+  updateMiniApp?(
+    input: { readonly pluginId: string; readonly signal?: AbortSignal },
+  ): Promise<void>;
   /**
    * One package's declared Mini App permissions with the stored switches.
    *
@@ -701,6 +787,8 @@ export interface WebuiRuntimeCliService {
   setMiniAppPermission?(
     input: WebuiHostRequest<"setMiniAppPermission">,
   ): Promise<HostResult<"setMiniAppPermission">>;
+  /** One package's permission list as it changes, with the current list first. */
+  watchMiniAppPermissions?: CliService["watchMiniAppPermissions"];
   /**
    * One request from a framed page's tool channel.
    *

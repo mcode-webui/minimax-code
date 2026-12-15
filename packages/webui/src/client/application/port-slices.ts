@@ -189,6 +189,8 @@ const COMPOSER_KEYS = [
   "listQueueMessages",
   "deleteQueueItem",
   "steerQueueItem",
+  "getPromptSuggestion",
+  "cancelPromptSuggestion",
 ] as const satisfies readonly (keyof ComposerPort)[];
 
 const INTERACTIONS_KEYS = [
@@ -256,6 +258,10 @@ const SETTINGS_KEYS = [
   "setMemorySettings",
   "getPtcSwitch",
   "setPtcSwitch",
+  "getPromptSuggestionEnabled",
+  "setPromptSuggestionEnabled",
+  "getMiniAppSuggestionEnabled",
+  "setMiniAppSuggestionEnabled",
   "getMiniMaxApiKeyStatus",
   "getCodexOAuthStatus",
   "getMiniMaxModelSource",
@@ -351,15 +357,26 @@ const SSH_KEYS = [
 const MINIAPP_KEYS = [
   "watchMiniAppPresenter",
   "listMiniApps",
+  "listMiniAppLaunchpad",
+  "getMiniAppCreation",
+  "startMiniAppCreation",
+  "stopMiniAppCreation",
+  "removeMiniAppCreation",
+  "suggestMiniAppCreationIdeas",
+  "maintainMiniAppCreation",
+  "reviewMiniAppSuggestion",
+  "dismissMiniAppSuggestion",
+  "cancelMiniAppSuggestion",
   "openMiniApp",
   "stopMiniApp",
-  "watchMiniAppPresentation",
-  "miniappStandaloneUrl",
-  // The declared-permission switches. Without these the slice built a port whose
-  // two calls were `undefined`, and every permission panel — the Mini App row's
-  // and a plugin's detail — answered an empty declaration while saying nothing.
+  "reportMiniAppSurfaces",
+  "restartMiniApp",
+  "updateMiniApp",
   "listMiniAppPermissions",
   "setMiniAppPermission",
+  "watchMiniAppPermissions",
+  "watchMiniAppPresentation",
+  "miniappStandaloneUrl",
   "pluginManagement",
   // The page channels. They belong to this slice because the business that frames the
   // page is the one that answers it: a slice that names them in its type but not here

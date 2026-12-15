@@ -37,6 +37,22 @@ import {
   WEBUI_MINIAPP_BRIDGE_WINDOW_REQUEST,
   WEBUI_MINIAPP_BRIDGE_WINDOW_STATE,
 } from "../../shared/contracts/miniapp-window.js";
+import {
+  MINIAPP_DEPRECATIONS,
+  MINIAPP_PAGE_CAPABILITIES,
+  MINIAPP_PAGE_ERROR_CODES,
+  MINIAPP_NODE_CAPABILITIES,
+} from "@mavis/shared/miniapp-surface";
+import {
+  WEBUI_MINIAPP_BRIDGE_HOST_EVENT,
+  WEBUI_MINIAPP_BRIDGE_HOST_REQUEST,
+  WEBUI_MINIAPP_BRIDGE_HOST_RESULT,
+} from "../../shared/contracts/miniapp-host.js";
+import {
+  WEBUI_MINIAPP_BRIDGE_FILES_EVENT,
+  WEBUI_MINIAPP_BRIDGE_FILES_REQUEST,
+  WEBUI_MINIAPP_BRIDGE_FILES_RESULT,
+} from "../../shared/contracts/miniapp-files.js";
 import type { MiniAppPageBridge } from "./proxy.js";
 import { miniAppRouteShim } from "./route-shim.js";
 
@@ -65,7 +81,7 @@ const SCRIPT = `(function () {
     pending.delete(data.requestId);
     settle(data.result);
   });
-  function append(text) {
+  function appendDraft(text) {
     return new Promise(function (resolve, reject) {
       if (typeof text !== "string") {
         reject(new Error("invalid_request"));
@@ -87,29 +103,173 @@ const SCRIPT = `(function () {
       window.parent.postMessage({ type: REQUEST, requestId: requestId, text: text }, "*");
     });
   }
-  var mcode = (window.mcode = window.mcode || {});
-  mcode.miniapp = mcode.miniapp || {};
-  var capabilities = [
-    "message.append",
-    "tools.list",
-    "tools.request",
-    "tools.call",
-    "agent.run",
-    "agent.open",
-    "agent.models",
-    "agent.agents",
-    "agent.create",
-    "agent.sessions",
-    "agent.session",
-    "agent.observe",
-    "window"
-  ];
-  mcode.miniapp.capabilities = mcode.miniapp.capabilities || {};
-  mcode.miniapp.capabilities.has = function (name) {
-    return typeof name === "string" && capabilities.indexOf(name) !== -1;
+  var PAGE_ERROR_CODES = ${JSON.stringify(MINIAPP_PAGE_ERROR_CODES)};
+  var PAGE_CAPABILITIES = ${JSON.stringify(MINIAPP_PAGE_CAPABILITIES)};
+  var ANY_CAPABILITIES = ${JSON.stringify(Array.from(new Set<string>([...MINIAPP_PAGE_CAPABILITIES, ...MINIAPP_NODE_CAPABILITIES])))};
+  var DEPRECATIONS = ${JSON.stringify(MINIAPP_DEPRECATIONS)};
+  var PAGE_CODE_BY_MESSAGE = {};
+  for (var pageCodeKey in PAGE_ERROR_CODES) {
+    if (Object.prototype.hasOwnProperty.call(PAGE_ERROR_CODES, pageCodeKey)) {
+      PAGE_CODE_BY_MESSAGE[PAGE_ERROR_CODES[pageCodeKey]] = pageCodeKey;
+    }
+  }
+  var warnedDeprecations = {};
+  function deprecationWarning(id, prefix) {
+    var entry = DEPRECATIONS[id];
+    if (!entry) return "";
+    var absolute = entry.absolute === true;
+    var name = function (value) { return absolute ? value : prefix + value; };
+    return "[" + id + "] " + name(entry.old) + " is deprecated and will be removed in a later MCode version; use " + name(entry.replacement) + " instead.";
+  }
+  function warnDeprecated(id, prefix) {
+    if (warnedDeprecations[id]) return;
+    warnedDeprecations[id] = true;
+    var text = deprecationWarning(id, prefix);
+    if (typeof console !== "undefined" && console && typeof console.warn === "function") {
+      console.warn(text);
+    }
+  }
+  function pageFailureFrom(error) {
+    var message = error && typeof error.message === "string"
+      ? error.message
+      : typeof error === "string" && error
+        ? error
+        : "result_unknown";
+    var failure = {
+      code: Object.prototype.hasOwnProperty.call(PAGE_CODE_BY_MESSAGE, message)
+        ? PAGE_CODE_BY_MESSAGE[message]
+        : message.toUpperCase(),
+      message: message
+    };
+    if (error && typeof error === "object") {
+      if (typeof error.reason === "string") failure.reason = error.reason;
+      if (typeof error.retryable === "boolean") failure.retryable = error.retryable;
+    }
+    return failure;
+  }
+  function legacyFailureFrom(path, error) {
+    var message = error && typeof error.message === "string"
+      ? error.message
+      : typeof error === "string" && error
+        ? error
+        : "result_unknown";
+    if (message === "permission_denied") message = "not_permitted";
+    if (path[0] === "host" || path[0] === "files") {
+      return { code: message, message: message };
+    }
+    return new Error(message);
+  }
+  function convertCallbackOptions(args, convertError) {
+    for (var index = 0; index < args.length; index += 1) {
+      var options = args[index];
+      if (options && typeof options === "object" && typeof options.onError === "function") {
+        var copy = [];
+        for (var argIndex = 0; argIndex < args.length; argIndex += 1) copy.push(args[argIndex]);
+        var copied = {};
+        for (var key in options) {
+          if (Object.prototype.hasOwnProperty.call(options, key)) copied[key] = options[key];
+        }
+        copied.onError = (function (listener, convert) {
+          return function (failure) { return listener(convert(failure)); };
+        })(options.onError, convertError);
+        copy[index] = copied;
+        return copy;
+      }
+    }
+    return args;
+  }
+  function wrapPageApi(api, convert, warnId) {
+    var wrap = function (value, path) {
+      if (typeof value === "function") {
+        var call = value;
+        return function () {
+          var args = Array.prototype.slice.call(arguments);
+          if (warnId) warnDeprecated(warnId, "window.miniapp.");
+          var convertedArgs = convertCallbackOptions(args, function (error) {
+            return convert(path, error);
+          });
+          try {
+            var result = call.apply(this, convertedArgs);
+            if (result && typeof result.then === "function") {
+              return result.then(undefined, function (error) {
+                return Promise.reject(convert(path, error));
+              });
+            }
+            return result;
+          } catch (error) {
+            throw convert(path, error);
+          }
+        };
+      }
+      if (!value || typeof value !== "object") return value;
+      var copy = {};
+      for (var key in value) {
+        if (Object.prototype.hasOwnProperty.call(value, key)) copy[key] = wrap(value[key], path.concat([key]));
+      }
+      return copy;
+    };
+    return wrap(api, []);
+  }
+  function exposePageApi(api) {
+    var current = wrapPageApi(api, function (_path, error) { return pageFailureFrom(error); });
+    var legacyApi = {};
+    for (var key in api) {
+      if (Object.prototype.hasOwnProperty.call(api, key)) legacyApi[key] = api[key];
+    }
+    legacyApi.capabilities = {
+      has: function (name) {
+        if (typeof name !== "string") return false;
+        // The legacy WebUI shell also keeps the old tools.* probe names alive.
+        if (name === "tools.list" || name === "tools.request" || name === "tools.call") return true;
+        return ANY_CAPABILITIES.indexOf(name) !== -1;
+      }
+    };
+    var wrapLegacy = function (value, path) {
+      if (typeof value === "function") {
+        var call = value;
+        return function () {
+          warnDeprecated("MINIAPP-DEP-006", "window.miniapp.");
+          var args = Array.prototype.slice.call(arguments);
+          var convertedArgs = convertCallbackOptions(args, function (error) {
+            return legacyFailureFrom(path, error);
+          });
+          try {
+            var result = call.apply(this, convertedArgs);
+            if (result && typeof result.then === "function") {
+              return result.then(undefined, function (error) {
+                return Promise.reject(legacyFailureFrom(path, error));
+              });
+            }
+            return result;
+          } catch (error) {
+            throw legacyFailureFrom(path, error);
+          }
+        };
+      }
+      if (!value || typeof value !== "object") return value;
+      var copy = {};
+      for (var key in value) {
+        if (Object.prototype.hasOwnProperty.call(value, key)) copy[key] = wrapLegacy(value[key], path.concat([key]));
+      }
+      return copy;
+    };
+    var legacy = wrapLegacy(legacyApi, []);
+    window.miniapp = current;
+    var existing = window.mcode && typeof window.mcode === "object" ? window.mcode : {};
+    existing.miniapp = legacy;
+    window.mcode = existing;
+  }
+  var mcode = { miniapp: {} };
+  mcode.miniapp.capabilities = {
+    has: function (name) {
+      return typeof name === "string" && PAGE_CAPABILITIES.indexOf(name) !== -1;
+    }
   };
-  mcode.miniapp.message = mcode.miniapp.message || {};
-  mcode.miniapp.message.append = append;
+  mcode.miniapp.message = {};
+  mcode.miniapp.message.append = function (text) {
+    warnDeprecated("MINIAPP-DEP-005", "window.miniapp.");
+    return appendDraft(text);
+  };
   // ---------------------------------------------------------------------
   // The agent block: window.mcode.miniapp.agent.
   //
@@ -231,6 +391,38 @@ const SCRIPT = `(function () {
       else ended.reject(new Error(typeof data.code === "string" ? data.code : "result_unknown"));
     }
   });
+  function listAgents() {
+    return agentRequest("agents", {});
+  }
+  function listAgentSessions() {
+    return agentRequest("sessions", {});
+  }
+  function getAgentSession(sessionId) {
+    return agentRequest("session", sessionId === undefined ? {} : { sessionId: sessionId });
+  }
+  function observeAgent(input, options) {
+    var request = input && typeof input === "object" ? input : {};
+    var listener = options && typeof options.onEvent === "function" ? options.onEvent : null;
+    if (!listener) return Promise.reject(new Error("invalid_request"));
+    var all = request.all === true;
+    if (!all && (typeof request.sessionId !== "string" || request.sessionId.length === 0)) {
+      return Promise.reject(new Error("invalid_request"));
+    }
+    agentWatchSequence += 1;
+    var requestId = "watch-" + Date.now().toString(36) + "-" + agentWatchSequence;
+    return new Promise(function (resolve, reject) {
+      agentWatches.set(requestId, { onEvent: listener, resolve: resolve, reject: reject });
+      var message = { type: AGENT_OBSERVE, requestId: requestId };
+      if (all) message.all = true;
+      else message.sessionId = request.sessionId;
+      try {
+        window.parent.postMessage(message, "*");
+      } catch (error) {
+        agentWatches.delete(requestId);
+        reject(error);
+      }
+    });
+  }
   mcode.miniapp.agent = {
     run: function (input, options) {
       return agentRequest("run", input, options);
@@ -247,40 +439,27 @@ const SCRIPT = `(function () {
     models: function () {
       return agentRequest("models", {});
     },
+    list: function () {
+      return listAgents();
+    },
     agents: function () {
-      return agentRequest("agents", {});
+      warnDeprecated("MINIAPP-DEP-001", "window.miniapp.");
+      return listAgents();
     },
     sessions: function () {
-      return agentRequest("sessions", {});
+      warnDeprecated("MINIAPP-DEP-002", "window.miniapp.");
+      return listAgentSessions();
     },
     session: function (sessionId) {
-      return agentRequest("session", sessionId === undefined ? {} : { sessionId: sessionId });
+      warnDeprecated("MINIAPP-DEP-003", "window.miniapp.");
+      return getAgentSession(sessionId);
     },
     create: function (input) {
       return agentRequest("create", input);
     },
     observe: function (input, options) {
-      var request = input && typeof input === "object" ? input : {};
-      var listener = options && typeof options.onEvent === "function" ? options.onEvent : null;
-      if (!listener) return Promise.reject(new Error("invalid_request"));
-      var all = request.all === true;
-      if (!all && (typeof request.sessionId !== "string" || request.sessionId.length === 0)) {
-        return Promise.reject(new Error("invalid_request"));
-      }
-      agentWatchSequence += 1;
-      var requestId = "watch-" + Date.now().toString(36) + "-" + agentWatchSequence;
-      return new Promise(function (resolve, reject) {
-        agentWatches.set(requestId, { onEvent: listener, resolve: resolve, reject: reject });
-        var message = { type: AGENT_OBSERVE, requestId: requestId };
-        if (all) message.all = true;
-        else message.sessionId = request.sessionId;
-        try {
-          window.parent.postMessage(message, "*");
-        } catch (error) {
-          agentWatches.delete(requestId);
-          reject(error);
-        }
-      });
+      warnDeprecated("MINIAPP-DEP-004", "window.miniapp.");
+      return observeAgent(input, options);
     },
     cancel: function (requestId) {
       if (typeof requestId !== "string") return;
@@ -309,6 +488,20 @@ const SCRIPT = `(function () {
       } catch (ignored) {
         // The document is going away; there is nothing left to cancel.
       }
+    }
+  };
+  // The current spelling of the conversation namespace. The legacy "agent"
+  // namespace above stays because packages wrote against it; both reach the same
+  // host channel and the same permission.
+  mcode.miniapp.session = {
+    list: function () {
+      return listAgentSessions();
+    },
+    get: function (sessionId) {
+      return getAgentSession(sessionId);
+    },
+    observe: function (input, options) {
+      return observeAgent(input, options);
     }
   };
   // ---------------------------------------------------------------------
@@ -376,6 +569,388 @@ const SCRIPT = `(function () {
       return toolRequest("call", { name: name, arguments: input });
     }
   };
+  // The current page-side tool surface: one approval-gated request, no listing
+  // or call. The legacy "tools" namespace above keeps its broader old shape.
+  mcode.miniapp.tool = {
+    request: function (names) {
+      return mcode.miniapp.tools.request(names);
+    }
+  };
+  // ---------------------------------------------------------------------
+  // The Host channel: window.miniapp.host.*
+  //
+  // UI preferences and navigation state come from the shell that framed the
+  // page. Navigation observation requires host:navigation.read; opening a
+  // destination requires a user gesture. Requests are correlated by id and
+  // subscriptions carry a revision so a replayed or stale state is ignored.
+  // ---------------------------------------------------------------------
+  var HOST_REQUEST = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_HOST_REQUEST)};
+  var HOST_RESULT = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_HOST_RESULT)};
+  var HOST_EVENT = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_HOST_EVENT)};
+  var hostEnded = false;
+  var hostSequence = 0;
+  var hostWriteSequence = 0;
+  var hostPending = new Map();
+  var hostSubscriptions = new Map();
+  function hostSetTimer(handler, ms) {
+    return typeof setTimeout === "function" ? setTimeout(handler, ms) : null;
+  }
+  function hostClearTimer(timer) {
+    if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
+  }
+  function hostRequestId(prefix) {
+    hostSequence += 1;
+    return prefix + "-" + Date.now().toString(36) + "-" + hostSequence;
+  }
+  function hostPost(message) {
+    try {
+      window.parent.postMessage(message, "*");
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+  function hostSend(method, payload, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      if (hostEnded) {
+        reject(new Error("host_unavailable"));
+        return;
+      }
+      var requestId = hostRequestId("host");
+      var timer = null;
+      function settle(result) {
+        if (!hostPending.has(requestId)) return;
+        hostPending.delete(requestId);
+        if (timer !== null) hostClearTimer(timer);
+        if (result && result.success === true) resolve(result);
+        else reject(new Error(result && typeof result.code === "string" ? result.code : "result_unknown"));
+      }
+      hostPending.set(requestId, settle);
+      if (typeof timeoutMs === "number" && timeoutMs > 0) {
+        timer = hostSetTimer(function () {
+          if (!hostPending.has(requestId)) return;
+          settle({ success: false, code: "result_unknown" });
+        }, timeoutMs);
+      }
+      var message = { type: HOST_REQUEST, requestId: requestId, method: method };
+      if (payload && typeof payload === "object") {
+        for (var key in payload) {
+          if (Object.prototype.hasOwnProperty.call(payload, key)) message[key] = payload[key];
+        }
+      }
+      if (!hostPost(message)) settle({ success: false, code: "result_unknown" });
+    });
+  }
+  function hostPostUnsubscribe(method, subscriptionId) {
+    hostWriteSequence += 1;
+    hostPost({
+      type: HOST_REQUEST,
+      requestId: "host-unsub-" + Date.now().toString(36) + "-" + hostWriteSequence,
+      method: method,
+      subscriptionId: subscriptionId
+    });
+  }
+  function isHostUiState(value) {
+    return !!value && typeof value === "object" &&
+      (value.theme === "light" || value.theme === "dark") &&
+      typeof value.language === "string" && value.language.length > 0;
+  }
+  function isHostNavigationState(value) {
+    if (!value || typeof value !== "object") return false;
+    if (typeof value.key !== "string" || value.key.length === 0 || value.key.length > 256) return false;
+    if (["home", "conversation", "plugins", "schedule", "other"].indexOf(value.view) === -1) return false;
+    return value.overlay === null || (!!value.overlay && typeof value.overlay === "object" && value.overlay.type === "settings");
+  }
+  function hostLogError(message, value) {
+    if (typeof console !== "undefined" && console && typeof console.error === "function") {
+      console.error(message, value);
+    }
+  }
+  window.addEventListener("message", function (event) {
+    if (event.source !== window.parent) return;
+    var data = event.data;
+    if (!data || typeof data !== "object") return;
+    if (data.type === HOST_RESULT) {
+      if (typeof data.requestId !== "string") return;
+      var settle = hostPending.get(data.requestId);
+      if (settle) settle(data.result);
+      return;
+    }
+    if (data.type !== HOST_EVENT) return;
+    if (typeof data.subscriptionId !== "string") return;
+    var entry = hostSubscriptions.get(data.subscriptionId);
+    if (!entry) return;
+    if (data.error && typeof data.error === "object") {
+      entry.terminate(typeof data.error.code === "string" ? data.error.code : "result_unknown");
+      return;
+    }
+    if (!(typeof data.revision === "number" && data.revision >= 0 && Math.floor(data.revision) === data.revision)) {
+      entry.terminate("result_unknown");
+      return;
+    }
+    if (data.revision <= entry.revision) return;
+    var state = data.state;
+    var valid = entry.module === "ui" ? isHostUiState(state) : isHostNavigationState(state);
+    if (!valid) {
+      entry.terminate("result_unknown");
+      return;
+    }
+    entry.revision = data.revision;
+    entry.clearBaseline();
+    try {
+      entry.listener(state);
+    } catch (error) {
+      hostLogError("[miniapp] Host state listener threw", error);
+    }
+  });
+  function hostSubscribe(module, validate, listener, options) {
+    var invalid = typeof listener !== "function" ||
+      (options !== undefined &&
+        (!options || typeof options !== "object" ||
+          (options.onError !== undefined && typeof options.onError !== "function")));
+    var onError = options && typeof options.onError === "function" ? options.onError : undefined;
+    if (invalid || hostEnded) {
+      var immediate = invalid ? "invalid_request" : "host_unavailable";
+      Promise.resolve().then(function () {
+        try {
+          if (onError) onError(new Error(immediate));
+          else hostLogError("[miniapp] Host subscription ended:", immediate);
+        } catch (error) {
+          hostLogError("[miniapp] Host onError handler threw", error);
+        }
+      });
+      return { dispose: function () {} };
+    }
+    var subscriptionId = hostRequestId("host-sub");
+    var disposed = false;
+    var registered = false;
+    var revision = -1;
+    var baselineTimer = null;
+    var entry = {
+      module: module,
+      listener: listener,
+      revision: -1,
+      clearBaseline: function () {
+        if (baselineTimer !== null) {
+          hostClearTimer(baselineTimer);
+          baselineTimer = null;
+        }
+      },
+      terminate: function (code) {
+        if (disposed) return;
+        dispose();
+        try {
+          if (onError) onError(new Error(code));
+          else hostLogError("[miniapp] Host subscription ended:", code);
+        } catch (error) {
+          hostLogError("[miniapp] Host onError handler threw", error);
+        }
+      }
+    };
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      entry.clearBaseline();
+      hostSubscriptions.delete(subscriptionId);
+      if (typeof window.removeEventListener === "function") {
+        window.removeEventListener("message", receive);
+      }
+      if (registered && !hostEnded) hostPostUnsubscribe(module + ".unsubscribe", subscriptionId);
+    }
+    function receive() {}
+    hostSubscriptions.set(subscriptionId, entry);
+    registered = true;
+    baselineTimer = hostSetTimer(function () {
+      entry.terminate("result_unknown");
+    }, 10000);
+    hostSend(module + ".subscribe", { subscriptionId: subscriptionId }, 10000).then(function (result) {
+      if (disposed) return;
+      if (result && result.paused === true) entry.clearBaseline();
+    }, function (error) {
+      entry.terminate(error && typeof error.message === "string" ? error.message : "result_unknown");
+    });
+    return { dispose: dispose };
+  }
+  mcode.miniapp.host = {
+    composer: {
+      append: function (text) {
+        if (typeof text !== "string") return Promise.reject(new Error("invalid_request"));
+        if (text.length > MAX_TEXT) return Promise.reject(new Error("text_too_large"));
+        return hostSend("composer.append", { text: text }).then(function () { return undefined; });
+      }
+    },
+    ui: {
+      getState: function () {
+        if (hostEnded) return Promise.reject(new Error("host_unavailable"));
+        return hostSend("ui.getState", {}, 10000).then(function (result) {
+          if (!isHostUiState(result.state)) throw new Error("result_unknown");
+          return result.state;
+        });
+      },
+      subscribe: function (listener, options) {
+        return hostSubscribe("ui", isHostUiState, listener, options);
+      }
+    },
+    navigation: {
+      getState: function () {
+        if (hostEnded) return Promise.reject(new Error("host_unavailable"));
+        return hostSend("navigation.getState", {}, 10000).then(function (result) {
+          if (!isHostNavigationState(result.state)) throw new Error("result_unknown");
+          return result.state;
+        });
+      },
+      subscribe: function (listener, options) {
+        return hostSubscribe("navigation", isHostNavigationState, listener, options);
+      },
+      open: function (target) {
+        if (hostEnded) return Promise.reject(new Error("host_unavailable"));
+        return hostSend("navigation.open", { target: target }, 65000).then(function (result) {
+          return result.result;
+        });
+      }
+    }
+  };
+  // ---------------------------------------------------------------------
+  // The Files channel: window.miniapp.files.subscribe(listener, { onError }).
+  //
+  // One host subscription per document is shared by every page listener; the
+  // first listener registers, the last dispose unregisters. The host replays
+  // opens queued before the document subscribed.
+  // ---------------------------------------------------------------------
+  var FILES_REQUEST = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_FILES_REQUEST)};
+  var FILES_RESULT = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_FILES_RESULT)};
+  var FILES_EVENT = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_FILES_EVENT)};
+  var filesEnded = false;
+  var filesSequence = 0;
+  var filesRegistration = 0;
+  var filesRegistered = false;
+  var filesSubscriptionId = undefined;
+  var filesEntries = [];
+  var filesPending = new Map();
+  function filesPost(message) {
+    try {
+      window.parent.postMessage(message, "*");
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+  window.addEventListener("message", function (event) {
+    if (event.source !== window.parent) return;
+    var data = event.data;
+    if (!data || typeof data !== "object") return;
+    if (data.type === FILES_RESULT) {
+      if (typeof data.requestId !== "string") return;
+      var settle = filesPending.get(data.requestId);
+      if (settle) {
+        filesPending.delete(data.requestId);
+        settle(data.result);
+      }
+      return;
+    }
+    if (data.type === FILES_EVENT) {
+      var open = data.open;
+      if (!open || typeof open !== "object" || typeof open.handlerId !== "string" ||
+          !Array.isArray(open.files) || open.files.length === 0) return;
+      var current = filesEntries.slice();
+      for (var index = 0; index < current.length; index += 1) {
+        try {
+          current[index].listener(open);
+        } catch (error) {
+          hostLogError("[miniapp] files listener threw", error);
+        }
+      }
+    }
+  });
+  function filesUnregister() {
+    if (!filesRegistered) return;
+    filesRegistered = false;
+    var subscriptionId = filesSubscriptionId;
+    filesSubscriptionId = undefined;
+    if (subscriptionId && !filesEnded) {
+      filesSequence += 1;
+      filesPost({
+        type: FILES_REQUEST,
+        requestId: "files-unsub-" + Date.now().toString(36) + "-" + filesSequence,
+        method: "unsubscribe",
+        subscriptionId: subscriptionId
+      });
+    }
+  }
+  function filesTerminateAll(code) {
+    var current = filesEntries.slice();
+    filesEntries = [];
+    filesUnregister();
+    for (var index = 0; index < current.length; index += 1) {
+      try {
+        if (current[index].onError) current[index].onError(new Error(code));
+        else hostLogError("[miniapp] files subscription ended:", code);
+      } catch (error) {
+        hostLogError("[miniapp] files onError handler threw", error);
+      }
+    }
+  }
+  function filesRegister() {
+    var generation = ++filesRegistration;
+    filesRegistered = true;
+    filesSequence += 1;
+    filesSubscriptionId = "files-" + Date.now().toString(36) + "-" + filesSequence;
+    var requestId = "files-sub-" + Date.now().toString(36) + "-" + filesSequence;
+    var subscriptionId = filesSubscriptionId;
+    if (!filesPost({
+      type: FILES_REQUEST,
+      requestId: requestId,
+      method: "subscribe",
+      subscriptionId: subscriptionId
+    })) {
+      filesTerminateAll("result_unknown");
+      return;
+    }
+    filesPending.set(requestId, function (result) {
+      if (!filesRegistered || generation !== filesRegistration) return;
+      if (result && result.success === true) return;
+      filesTerminateAll(result && typeof result.code === "string" ? result.code : "result_unknown");
+    });
+  }
+  mcode.miniapp.files = {
+    subscribe: function (listener, options) {
+      var invalid = typeof listener !== "function" ||
+        (options !== undefined &&
+          (!options || typeof options !== "object" ||
+            (options.onError !== undefined && typeof options.onError !== "function")));
+      var onError = options && typeof options.onError === "function" ? options.onError : undefined;
+      if (invalid || filesEnded) {
+        var immediate = invalid ? "invalid_request" : "host_unavailable";
+        Promise.resolve().then(function () {
+          try {
+            if (onError) onError(new Error(immediate));
+            else hostLogError("[miniapp] files subscription ended:", immediate);
+          } catch (error) {
+            hostLogError("[miniapp] files onError handler threw", error);
+          }
+        });
+        return { dispose: function () {} };
+      }
+      var entry = { listener: listener, onError: onError };
+      filesEntries.push(entry);
+      if (!filesRegistered) filesRegister();
+      return {
+        dispose: function () {
+          var at = filesEntries.indexOf(entry);
+          if (at === -1) return;
+          filesEntries.splice(at, 1);
+          if (filesEntries.length === 0) filesUnregister();
+        }
+      };
+    }
+  };
+  window.addEventListener("pagehide", function () {
+    hostEnded = true;
+    for (var entry of Array.from(hostSubscriptions.values())) entry.terminate("host_unavailable");
+    filesEnded = true;
+    filesTerminateAll("host_unavailable");
+  });
+
   // ---------------------------------------------------------------------
   // The box this page is shown in.
   //
@@ -489,6 +1064,96 @@ const SCRIPT = `(function () {
       };
     }
   };
+  // ---------------------------------------------------------------------
+  // Speech: window.mcode.miniapp.speech.transcribe(pcm, options).
+  //
+  // The upload is the page's own recording: 16-bit PCM at 16 kHz, one utterance.
+  // The proxy owns the Host route; this half only frames the request and reads
+  // the partial/final SSE frames back. Partial text reaches onPartial, the
+  // promise resolves with the final transcript.
+  // ---------------------------------------------------------------------
+  var SPEECH_PATH = "__WEBUI_SPEECH_PATH__";
+  var speechController = null;
+  function speechFailure(code) {
+    var error = new Error(code);
+    error.code = code;
+    return error;
+  }
+  mcode.miniapp.speech = {
+    transcribe: function (audio, options) {
+      var setting = options || {};
+      if (!audio || typeof audio.byteLength !== "number" || audio.byteLength === 0)
+        return Promise.reject(speechFailure("invalid_request"));
+      if (speechController) return Promise.reject(speechFailure("busy"));
+      var controller = typeof AbortController === "function" ? new AbortController() : null;
+      speechController = controller;
+      if (setting.signal) {
+        if (setting.signal.aborted) {
+          speechController = null;
+          return Promise.reject(speechFailure("transcription_failed"));
+        }
+        setting.signal.addEventListener(
+          "abort",
+          function () {
+            if (controller) controller.abort();
+          },
+          { once: true }
+        );
+      }
+      return fetch(SPEECH_PATH, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: audio,
+        ...(controller ? { signal: controller.signal } : {})
+      })
+        .then(function (response) {
+          if (!response.ok || !response.body)
+            throw speechFailure(response.status === 413 ? "audio_too_large" : "transcription_failed");
+          var reader = response.body.getReader();
+          var decoder = new TextDecoder();
+          var buffer = "";
+          var finalText = "";
+          function feed(line) {
+            var trimmed = line.trim();
+            if (!trimmed || trimmed.indexOf("data:") !== 0) return;
+            var payload;
+            try {
+              payload = JSON.parse(trimmed.slice(5).trim());
+            } catch (ignored) {
+              return;
+            }
+            if (payload && payload.error) throw speechFailure(payload.error.code || "transcription_failed");
+            if (payload && typeof payload.text === "string") {
+              finalText = payload.text;
+              if (payload.final === true) return;
+              if (typeof setting.onPartial === "function") setting.onPartial(payload.text);
+            }
+          }
+          function pump() {
+            return reader.read().then(function (result) {
+              if (result.done) {
+                buffer += decoder.decode();
+                if (buffer.trim()) feed(buffer);
+                return finalText;
+              }
+              buffer += decoder.decode(result.value, { stream: true });
+              var lines = buffer.split(/\\r?\\n/);
+              buffer = lines.pop() || "";
+              for (var index = 0; index < lines.length; index += 1) feed(lines[index]);
+              return pump();
+            });
+          }
+          return pump();
+        })
+        .finally(function () {
+          if (speechController === controller) speechController = null;
+      });
+    }
+  };
+  // window.miniapp is the current spelling; window.mcode.miniapp is the
+  // compatibility shell with its own capability table, failure shape and
+  // deprecation warning.
+  exposePageApi(mcode.miniapp);
 })();
 `;
 
@@ -501,8 +1166,14 @@ const SCRIPT = `(function () {
  * The shim comes first, so it is in place before the page's own scripts run.
  */
 export function miniAppPageBridge(pluginId: string): MiniAppPageBridge {
+  const speechPath = `/__miniapp/${encodeURIComponent(pluginId)}/speech/transcribe`;
+  const bridgeScript = SCRIPT.replace("__WEBUI_SPEECH_PATH__", speechPath);
   return {
     path: webuiMiniAppBridgePath(pluginId),
-    script: `${miniAppRouteShim(pluginId)}\n${SCRIPT}`,
+    script: `${miniAppRouteShim(pluginId)}\n${bridgeScript}`,
+    // A per-app hostname origin already has the browser's origin boundary; the
+    // page still needs the bridge and the title reporter, not the shared-origin
+    // route/storage shim.
+    perAppOriginScript: `${miniAppRouteShim(pluginId, { perAppOrigin: true })}\n${bridgeScript}`,
   };
 }

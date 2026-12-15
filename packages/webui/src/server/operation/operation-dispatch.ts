@@ -146,6 +146,10 @@ export async function dispatchWebuiFrame(
           signal?.removeEventListener("abort", close);
           await finalise();
         }
+        // A stream opted into end-of-stream close (for example an observation
+        // whose permission was revoked) has no more frames to send, and the
+        // client learns of the normal end from the close.
+        if (entry.operation.closesStreamOnEnd && ws.readyState === ws.OPEN) ws.close();
         return;
       }
       sendFrame(ws, responseFrame(parsed.requestId, result.body));

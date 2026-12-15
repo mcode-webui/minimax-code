@@ -252,7 +252,7 @@ describe('Mini App Node runtime Agent channel', () => {
   it('opens the shared channel for an agent-only allowlist and forwards the declared policy', async () => {
     const agentPolicy = {
       kind: 'allowlist',
-      capabilities: ['session.run'],
+      capabilities: ['agent.run'],
       maxConcurrent: 7,
     } as const;
     const harness = await prepare({ policy: denyAll, agentPolicy });

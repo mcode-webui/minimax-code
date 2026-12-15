@@ -391,7 +391,18 @@ it.each(["transcript", "cross-client", "external-active-mutation", "external-act
       const latestUserMessage = [...(parsed.messages ?? [])].reverse().find((message) => message.role === "user");
       const latestUserContent = JSON.stringify(latestUserMessage?.content ?? "");
       const serializedMessages = JSON.stringify(parsed.messages ?? []);
-      if (latestUserContent.includes("Retry this synthetic turn after a model failure.")) {
+      if (latestUserContent.includes("Suggest one concrete next action the user can request")) {
+        // The runtime's next-message suggestion is a second, autonomous model
+        // call after a turn settles. This fixture models no suggestion: answer
+        // with an abstention so it never duplicates a transcript response or
+        // clears the composer placeholder mid-journey.
+        response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+        response.write(frame({ role: "assistant", content: "无" }));
+        response.write(frame({}, "stop"));
+        response.write("data: [DONE]\n\n");
+        response.end();
+        return;
+      } else if (latestUserContent.includes("Retry this synthetic turn after a model failure.")) {
         retryModelAttempts += 1;
         if (!allowModelRetryRecovery) {
           response.writeHead(400, { "content-type": "application/json" });
@@ -762,7 +773,11 @@ it.each(["transcript", "cross-client", "external-active-mutation", "external-act
     await browserExpect.poll(() => requests.some((request) => request.operation === "watchEvents"),
       { timeout: FIRST_SCREEN_TIMEOUT_MS })
       .toBe(true);
-    const composer = page.getByPlaceholder("输入消息…（输入 / 唤起命令）");
+    // The composer's stable hook, not its placeholder: when the runtime offers a
+    // next-message suggestion the composer clears its placeholder by design
+    // (`placeholder={promptSuggestionVisible ? "" : ...}`), so a placeholder
+    // locator would stop matching mid-session even though the input is present.
+    const composer = page.locator("[data-webui-composer-input]");
     // The composer's own send button.
     //
     // `getByRole("button", { name: "发送" })` matches by substring, so it also

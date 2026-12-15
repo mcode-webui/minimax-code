@@ -1,4 +1,9 @@
 import type {
+  MiniAppLaunchpadResponse,
+  MiniAppSuggestionReviewResponse,
+} from '@mavis/shared/miniapp-launchpad';
+
+import type {
   GlobalEvent,
   GlobalThreadGoal,
 } from "@mavis/shared/global-events";
@@ -45,7 +50,10 @@ import type {
   RemovePluginMarketplaceInput as RemovePluginMarketplaceReq,
   RemovePluginMarketplaceResult as RemovePluginMarketplaceResp,
 } from "@mavis/protocol/local";
-import type { MiniAppSurfaceSummary } from "@mavis/shared/miniapp-surface";
+import type {
+  MiniAppSurfaceSummary,
+  MiniAppVisibleSurface,
+} from "@mavis/shared/miniapp-surface";
 import type {
   MiniAppAgentAgents,
   MiniAppAgentModels,
@@ -309,6 +317,13 @@ export interface LocalRuntimeApplication {
   readonly miniApps?: {
     list(): Promise<{ readonly miniApps: readonly MiniAppSurfaceSummary[] }>;
     /**
+     * Full snapshot of the Mini App tabs the WebUI's clients report as visible
+     * or hidden. The runtime protects visible backends from being slept.
+     */
+    reportSurfaces(input: {
+      readonly tabs: readonly MiniAppVisibleSurface[];
+    }): void;
+    /**
      * The same rows, including a package that is installed but disabled.
      *
      * `list` answers what the runtime can start; this answers what is installed,
@@ -335,6 +350,23 @@ export interface LocalRuntimeApplication {
       readonly source: 'local' | 'official';
       readonly items: readonly { readonly id: string; readonly enabled: boolean }[];
     }>;
+    /**
+     * Watches one package's permission list.
+     *
+     * Emits the list as it stands when the watch starts, then once for every
+     * stored switch that actually changes. The callback shape is the same
+     * list `listPermissions` answers, so a watcher never has to merge a delta
+     * onto a stale copy.
+     */
+    watchPermissions(
+      pluginId: string,
+      onChange: (list: {
+        readonly pluginId: string;
+        readonly source: 'local' | 'official';
+        readonly items: readonly { readonly id: string; readonly enabled: boolean }[];
+      }) => void,
+      onFailure?: (error: Error) => void,
+    ): () => void;
     /**
      * One request from a framed page's tool channel.
      *
@@ -378,10 +410,74 @@ export interface LocalRuntimeApplication {
       readonly pluginId: string;
       readonly signal?: AbortSignal;
     }): Promise<ProcessLocalMiniAppLaunch>;
+    /** Restart one Mini App in place; a stopped app starts, a running one is replaced. */
+    restart(input: {
+      readonly pluginId: string;
+      readonly signal?: AbortSignal;
+    }): Promise<void>;
+    /**
+     * Apply the newest available package to an accepted Mini App.
+     *
+     * Refused with the runtime's own code when there is no pending update, so a
+     * caller can tell "updated" from "already current".
+     */
+    update(input: {
+      readonly pluginId: string;
+      readonly signal?: AbortSignal;
+    }): Promise<void>;
     stop(input: {
       readonly pluginId: string;
       readonly signal?: AbortSignal;
     }): Promise<void>;
+    /**
+     * Transcribe one PCM utterance for a framed Mini App.
+     *
+     * The page records 16 kHz PCM; the Host checks `device:microphone`, enforces
+     * the size ceiling and talks to the cloud proxy. Partial text reaches the
+     * callback; the promise settles with the final transcript.
+     */
+    transcribeSpeech(input: {
+      readonly pluginId: string;
+      readonly pcm: Uint8Array;
+      readonly signal?: AbortSignal;
+      readonly onPartial?: (text: string) => void;
+    }): Promise<string>;
+  };
+  /**
+   * The Launchpad's creation records.
+   *
+   * Optional: a host that composes no Launchpad has no records to list, and the
+   * WebUI operation refuses rather than answering an empty history.
+   */
+  readonly miniAppLaunchpad?: {
+    list(): Promise<MiniAppLaunchpadResponse>;
+    get(input: {
+      readonly creationId?: string;
+      readonly sessionId?: string;
+    }): Promise<MiniAppLaunchpadResponse>;
+    start(input: {
+      readonly requestId: string;
+      readonly requirements: string;
+      readonly workspaceDir?: string;
+      readonly sourceSessionId?: string;
+      readonly sourceSummary?: string;
+      readonly recommendationId?: string;
+    }): Promise<MiniAppLaunchpadResponse>;
+    stop(creationId: string): Promise<MiniAppLaunchpadResponse>;
+    remove(creationId: string): Promise<MiniAppLaunchpadResponse>;
+    suggestIdeas(language: 'zh' | 'en'): Promise<MiniAppLaunchpadResponse>;
+    maintain(input: {
+      readonly pluginId: string;
+      readonly recover: boolean;
+    }): Promise<MiniAppLaunchpadResponse>;
+    reviewSuggestion(input: {
+      readonly requestId: string;
+      readonly sessionId: string;
+      readonly sourceMessageId: string;
+      readonly prepareOnly?: boolean;
+    }): Promise<MiniAppSuggestionReviewResponse>;
+    dismissSuggestion(requestId: string): Promise<MiniAppLaunchpadResponse>;
+    cancelSuggestion(requestId: string): Promise<MiniAppLaunchpadResponse>;
   };
   /**
    * Page-path entry for the Mini App Agent API. The Host resolves `caller` from the tab that sent
@@ -690,6 +786,10 @@ export interface LocalRuntimeApplication {
     getPromptSuggestionEnabled?(): Promise<boolean>;
     /** Persists `promptSuggestion.enabled` in config.yaml and returns the effective value. */
     setPromptSuggestionEnabled?(input: { enabled: boolean }): Promise<boolean>;
+    /** Effective Mini App creation suggestion switch (account preference over config file). */
+    getMiniAppSuggestionEnabled?(): Promise<boolean>;
+    /** Persists the signed-in account's Mini App suggestion choice, or the config file when signed out. */
+    setMiniAppSuggestionEnabled?(input: { enabled: boolean }): Promise<boolean>;
     /** Effective `beta.ptc` for Sessions created (or compacted) from now on. */
     getPtcEnabled?(): Promise<boolean>;
     /** Persists `beta.ptc` in config.yaml and returns the effective value. */

@@ -1,6 +1,7 @@
 import { capturedCompletion, completionText, isTextCompletion } from './captured-completion.js';
 import { isTurnClosedByTerminatingTools } from '@mavis/agent-core/tools';
 import { readNextStepCard } from '@mavis/shared/next-step';
+import { TASK_SUGGESTION_TOOL_NAME } from '@mavis/shared/task-suggestions';
 import {
   type LLMModelConfig,
   type PiAfterLlmCallHookInput,
@@ -130,6 +131,8 @@ export interface PromptSuggestionCapture {
   readonly nextStepCard?: boolean;
   /** The final assistant message called tools and every result ended the Turn on purpose. */
   readonly closedByTerminatingTool?: boolean;
+  /** Titles of task suggestion cards saved anywhere in the Turn. */
+  readonly taskSuggestionTitles?: readonly string[];
   readonly resolved: LLMModelConfig;
   readonly prepared: PiLlmCallPreparedHookInput;
   readonly finalAssistant: AssistantMessage;
@@ -146,6 +149,8 @@ export function createPromptSuggestionCapture(
   let prepared: PiLlmCallPreparedHookInput | undefined;
   let finalAssistant: AssistantMessage | undefined;
   let nextStepCard = false;
+  /** Saved anywhere in the Turn, so earlier model calls keep them. */
+  const taskSuggestionTitles: string[] = [];
   /** Tool results of the final assistant message only; a newer message resets them. */
   let finalToolResults: { toolCallId: string; details: unknown }[] = [];
   return {
@@ -171,6 +176,10 @@ export function createPromptSuggestionCapture(
       if (input.toolCall.name === 'wrap_up' && !input.isError) {
         nextStepCard = Boolean(readNextStepCard(input.result)?.ask);
       }
+      if (input.toolCall.name === TASK_SUGGESTION_TOOL_NAME && !input.isError) {
+        const title = savedTaskSuggestionTitle(input.result);
+        if (title) taskSuggestionTitles.push(title);
+      }
       return undefined;
     },
     read(): PromptSuggestionCapture | undefined {
@@ -181,6 +190,9 @@ export function createPromptSuggestionCapture(
             finalAssistant,
             payloadFactory,
             nextStepCard,
+            ...(taskSuggestionTitles.length
+              ? { taskSuggestionTitles: [...taskSuggestionTitles] }
+              : {}),
             closedByTerminatingTool: isTurnClosedByTerminatingTools(
               finalAssistant,
               finalToolResults,
@@ -196,6 +208,20 @@ function resultDetails(result: unknown): unknown {
   return typeof result === 'object' && result !== null
     ? (result as { details?: unknown }).details
     : undefined;
+}
+
+/**
+ * A call whose work is in a card carries that card's title in its details: the
+ * card it saved, or the card that already held the same work. A call that
+ * saved nothing has none.
+ */
+function savedTaskSuggestionTitle(result: unknown): string | undefined {
+  const details = resultDetails(result);
+  const title =
+    typeof details === 'object' && details !== null
+      ? (details as { title?: unknown }).title
+      : undefined;
+  return typeof title === 'string' && title.trim() ? title : undefined;
 }
 
 /** Owns independent requests; nothing here is awaited by the main turn. */
@@ -724,6 +750,7 @@ async function generatePromptSuggestion(
           capture.prepared.messages,
           capture.finalAssistant,
           instruction,
+          capture.taskSuggestionTitles,
         ),
         timestamp: Date.now(),
       },

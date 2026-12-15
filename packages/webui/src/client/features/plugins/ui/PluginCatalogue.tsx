@@ -127,18 +127,29 @@ const sameSelection = (
 const PERMISSION_LABELS: Readonly<Record<string, string>> = {
   // Desktop's own copy for these ids (`plugin_detail.miniapp_permissions.*` in its
   // i18n catalogue), so a switch reads the same words on both clients.
+  "agent:run": "发起 Agent 任务",
   "agent.session.run": "发起 Agent 任务",
+  "session:read": "读取你的对话",
   "agent.session.read": "读取你的对话",
+  "host:navigation.read": "感知 Host 页面切换",
   "host.navigation.read": "感知 Host 页面切换",
   "host.navigation": "感知 Host 页面切换",
+  "tool:call": "调用你安装的工具",
   "tool.call": "调用你安装的工具",
   "connector.use": "使用连接器",
+  "device:microphone": "使用麦克风",
   "device.microphone": "使用麦克风",
+  "device:camera": "使用摄像头",
   "device.camera": "使用摄像头",
+  "device:notifications": "发送系统通知",
   "device.notifications": "发送系统通知",
 };
 
 function permissionLabel(id: string): string {
+  if (id.startsWith("connector:")) {
+    const provider = id.slice("connector:".length);
+    if (provider) return `使用连接器（${provider}）`;
+  }
   return PERMISSION_LABELS[id] ?? id;
 }
 
@@ -231,8 +242,16 @@ export function PluginCatalogue({
   const [detailError, setDetailError] = useState("");
   /** A failed 试用/案例 prepare, shown in the dialog rather than after it closed. */
   const [detailTrialError, setDetailTrialError] = useState("");
-  /** The app row whose Connector detail is open over the plugin detail. */
-  const [connectorAppProvider, setConnectorAppProvider] = useState<string | undefined>();
+  /** The Connector detail opened over the plugin detail or the Mini App tab. */
+  const [connectorAppTarget, setConnectorAppTarget] = useState<
+    | {
+        readonly provider: string;
+        readonly origin: "management" | "plugin";
+        readonly pluginName?: string;
+        readonly pluginDisplayName?: string;
+      }
+    | undefined
+  >();
   const [skillTarget, setSkillTarget] = useState<
     { readonly skillName: string; readonly locationUri?: string; readonly installUrl?: string; readonly added: boolean } | null
   >(null);
@@ -480,7 +499,7 @@ export function PluginCatalogue({
   };
   const closePluginDetail = (): void => {
     pluginPreviewRequestRef.current += 1;
-    setConnectorAppProvider(undefined);
+    setConnectorAppTarget(undefined);
     setDetailTarget(null);
     setDetail(undefined);
     setDetailError("");
@@ -1318,6 +1337,9 @@ export function PluginCatalogue({
           selectedSessionId={selectedSessionId}
           installedPlugins={installedMiniApps}
           query={query}
+          onOpenConnector={(provider) =>
+            setConnectorAppTarget({ provider, origin: "management" })
+          }
         />
       ) : (
         <>
@@ -1372,12 +1394,16 @@ export function PluginCatalogue({
           onClose={detachItemDialog}
         />
       <WebuiConnectorAppDetailDialog
-        provider={connectorAppProvider}
-        open={connectorAppProvider !== undefined}
-        origin="plugin"
-        {...(detail ? { pluginName: detail.name } : {})}
-        {...(detail ? { pluginDisplayName: detail.displayName } : {})}
-        onClose={() => setConnectorAppProvider(undefined)}
+        provider={connectorAppTarget?.provider}
+        open={connectorAppTarget !== undefined}
+        origin={connectorAppTarget?.origin ?? "plugin"}
+        {...(connectorAppTarget?.pluginName
+          ? { pluginName: connectorAppTarget.pluginName }
+          : {})}
+        {...(connectorAppTarget?.pluginDisplayName
+          ? { pluginDisplayName: connectorAppTarget.pluginDisplayName }
+          : {})}
+        onClose={() => setConnectorAppTarget(undefined)}
       />
       <WebuiConnectorWriteHost />
       <PluginDetailDialog
@@ -1402,7 +1428,15 @@ export function PluginCatalogue({
           const pluginId = detail?.miniapp?.pluginId;
           if (pluginId) void miniAppWorkflows?.loadPermissions(pluginId);
         }}
-        onOpenApp={(app) => setConnectorAppProvider(app.provider)}
+        onOpenApp={(app) =>
+          setConnectorAppTarget({
+            provider: app.provider,
+            origin: "plugin",
+            ...(detail
+              ? { pluginName: detail.name, pluginDisplayName: detail.displayName }
+              : {}),
+          })
+        }
         onClose={closePluginDetail}
         {...(detailTrialError ? { trialError: detailTrialError } : {})}
         onRetry={() => {

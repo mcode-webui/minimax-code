@@ -65,7 +65,7 @@ const INIT: MiniAppRunnerInitMessage = {
   hostConnectorPolicy: { kind: 'deny-all' },
   agentPolicy: { kind: 'deny-all' },
 };
-const allowlist = (maxConcurrent: unknown, capabilities = ['session.run']) => ({
+const allowlist = (maxConcurrent: unknown, capabilities = ['agent.run']) => ({
   kind: 'allowlist',
   capabilities,
   maxConcurrent,
@@ -98,7 +98,7 @@ describe('Mini App runner init validation', () => {
     { policy: { kind: 'deny-all', capabilities: [] }, valid: false },
     { policy: { kind: 'deny-all' }, valid: true },
     { policy: allowlist(4, ['session.write']), valid: false },
-    { policy: { kind: 'allowlist', capabilities: ['session.run'] }, valid: false },
+    { policy: { kind: 'allowlist', capabilities: ['agent.run'] }, valid: false },
     ...[0, 33, 2.5, '4', null].map((maxConcurrent) => ({
       policy: allowlist(maxConcurrent),
       valid: false,
@@ -120,7 +120,7 @@ describe('Mini App child runner Agent context', () => {
     {
       name: 'agent-only access',
       hostConnectorPolicy: { kind: 'deny-all' },
-      agentPolicy: { kind: 'allowlist', capabilities: ['session.run'], maxConcurrent: 4 },
+      agentPolicy: { kind: 'allowlist', capabilities: ['agent.run'], maxConcurrent: 4 },
       expected: { agent: true, hostConnector: false, channel: true },
     },
     {
@@ -186,7 +186,7 @@ describe('Mini App child runner Agent context', () => {
       startMiniAppModule(
         {
           ...INIT,
-          agentPolicy: { kind: 'allowlist', capabilities: ['session.run'], maxConcurrent: 4 },
+          agentPolicy: { kind: 'allowlist', capabilities: ['agent.run'], maxConcurrent: 4 },
         },
         {
           resolveRealPath: async (target) => target,

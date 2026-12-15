@@ -25,7 +25,7 @@ import type {
 } from "./contracts.js";
 import { PluginSystemError } from "./errors.js";
 import { createPluginMcpAuthPort, PluginMcpCredentials } from "./mcp/oauth.js";
-import { PluginMcpRuntime } from "./mcp/runtime.js";
+import { PluginMcpRuntime, type ManagedMiniAppToolCall } from "./mcp/runtime.js";
 import { GithubPluginImporter } from "./plugin/import/github-plugin-importer.js";
 import { createPluginMarketplaceService } from "./plugin/marketplace/marketplace-service.js";
 import { PluginDesktopFacade } from "./plugin/runtime/desktop-facade.js";
@@ -86,6 +86,7 @@ export function initializePluginService(
   compatibility: PluginServiceCompatibility,
   turnCapabilities: Pick<AgentHostTurnCapabilityLifecycle, "attach">,
   onPluginDeactivated?: (pluginName: string) => void,
+  onManagedMiniAppToolCall?: (call: ManagedMiniAppToolCall) => void,
 ): InitializedPluginService & MiniAppPluginPublicationCapability {
   const metricTags = {
     incr: (name: string, tags?: Record<string, string>) =>
@@ -124,6 +125,7 @@ export function initializePluginService(
       names: compatibility.mcp.getRuntimeNameRegistry(),
       resolveMiniAppTokenOverrides: (server) =>
         miniAppTokenOverrides(miniAppSupervisor, server.pluginName, server.managedIdentity),
+      ...(onManagedMiniAppToolCall ? { onManagedMiniAppToolCall } : {}),
       ...(mcpCredentials ? { auth: mcpCredentials } : {}),
       logger: {
         info: (message, fields) =>
@@ -339,6 +341,8 @@ export function initializePluginService(
     listMiniAppPermissions: (pluginId) =>
       system.miniAppPublication.permissionList(pluginId),
     setMiniAppPermission: (input) => system.miniAppPublication.setPermission(input),
+    watchMiniAppPermissionChanges: (listener) =>
+      system.miniAppPublication.permissionSwitches.subscribe(listener),
     /** The switches the Mini App service reads; a stored change reaches the gateways through it. */
     miniAppPermissionSwitches: system.miniAppPublication.permissionSwitches,
     activateMiniApp: (input) => system.miniAppPublication.activate(input),
@@ -347,6 +351,7 @@ export function initializePluginService(
     publishWorkspaceMiniApp: (input) =>
       system.miniAppPublication.publishWorkspace(input),
     restartMiniApp: (input) => system.miniAppPublication.restart(input),
+    applyUpdateMiniApp: (input) => system.miniAppPublication.applyUpdate(input),
     stopMiniApp: (input) => system.miniAppPublication.stop(input),
     verifyMiniAppCandidate: (candidate) =>
       system.miniAppPublication.verifyCandidate(candidate),
@@ -390,7 +395,7 @@ export function initializePluginService(
   };
 }
 
-function resolveCloudBaseUrl(): string {
+export function resolveCloudBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_DOMAIN_URL?.trim();
   if (configured) return configured;
   const region = getRuntimeRegion();

@@ -83,6 +83,7 @@ export const watchMiniAppAgentObservationsOperation: WebuiOperation<WebuiMiniApp
       };
     },
     acknowledgesStream: false,
+    closesStreamOnEnd: true,
   };
 
 /** One short call. Its refusal is the body's `ok: false`, not a wire error. */

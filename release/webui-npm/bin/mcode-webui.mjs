@@ -25,6 +25,10 @@ Start the MiniMax Code WebUI. Configuration is read from environment variables:
   WEBUI_HOST          Bind address (default: 127.0.0.1)
   WEBUI_SERVER_PORT   WebUI port (default: 2233)
   WEBUI_MINIAPP_PORT  Mini App port (default: 49152)
+  WEBUI_MINIAPP_ORIGIN_ISOLATION  auto, per-app or shared (default: auto)
+  WEBUI_MINIAPP_ORIGIN_DOMAIN     Wildcard base domain for per-app origins
+  WEBUI_MINIAPP_ORIGIN_SCHEME     http or https (default: https with a domain, else http)
+  WEBUI_MINIAPP_ORIGIN_PORT       Public port for per-app origins when not 443/80
   WEBUI_DESKTOP_HOST  Set to 1 when a local desktop host embeds the page
   WEBUI_LAUNCH_URL_FILE  Absolute path for the private launch URL handoff
 
@@ -47,6 +51,8 @@ const {
   BrowserBridgeServer,
   WebuiBrowserExtensionPackage,
   createMiniAppProxyRegistry,
+  parseMiniAppOriginOptions,
+  resolveMiniAppOrigin,
   createMiniAppPresenter,
   createWebuiCredential,
   createFileOpenAuditSink,
@@ -66,8 +72,10 @@ if (!Number.isInteger(tcpPort) || tcpPort < 1 || tcpPort > 65535) {
 // The port every Mini App is published on.
 //
 // One port for all of them: a Mini App that arrives in the store does not ask
-// the deployment for another firewall rule and another port forward. The Mini
-// Apps are told apart by the path they are served under.
+// the deployment for another firewall rule and another port forward. On a
+// loopback bind each Mini App gets its own `.localhost` hostname origin on this
+// port; a published bind requires a configured wildcard origin domain or an
+// explicit shared opt-in.
 const miniappPortValue = process.env.WEBUI_MINIAPP_PORT?.trim() || "49152";
 const miniappPort = Number(miniappPortValue);
 if (!Number.isInteger(miniappPort) || miniappPort < 1 || miniappPort > 65535) {
@@ -228,11 +236,20 @@ const miniAppPresenter = createMiniAppPresenter({});
 // service, which issues it, and the Mini App proxies, which ask for it when
 // they are bound beyond loopback (ADR 0031).
 const credential = createWebuiCredential();
+const miniappOriginOptions = parseMiniAppOriginOptions(process.env);
+const miniappOrigin = resolveMiniAppOrigin(bindHost, miniappOriginOptions);
+for (const warning of miniappOrigin.warnings) {
+  console.warn(`[mcode-webui] ${warning}`);
+}
 const miniappProxies = createMiniAppProxyRegistry({
   host: bindHost,
   port: miniappPort,
   credential,
   fullAccess: args["full-access"],
+  originIsolation: miniappOrigin.mode,
+  originScheme: miniappOrigin.scheme,
+  ...(miniappOrigin.domain !== undefined ? { originDomain: miniappOrigin.domain } : {}),
+  ...(miniappOrigin.port !== undefined ? { originPort: miniappOrigin.port } : {}),
 });
 const assembled = await createWebuiRuntimeHost({
   dataDir,

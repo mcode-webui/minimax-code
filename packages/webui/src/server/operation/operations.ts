@@ -64,9 +64,26 @@ export {
   writeSshTerminalOperation,
 } from "./ssh.js";
 export {
+  cancelMiniAppSuggestionOperation,
+  dismissMiniAppSuggestionOperation,
+  getMiniAppCreationOperation,
+  listMiniAppLaunchpadOperation,
+  maintainMiniAppCreationOperation,
+  removeMiniAppCreationOperation,
+  reviewMiniAppSuggestionOperation,
+  startMiniAppCreationOperation,
+  stopMiniAppCreationOperation,
+  suggestMiniAppCreationIdeasOperation,
+} from "./miniapp-launchpad.js";
+export {
   listMiniAppsOperation,
+  listMiniAppPermissionsOperation,
   openMiniAppOperation,
+  restartMiniAppOperation,
+  setMiniAppPermissionOperation,
   stopMiniAppOperation,
+  updateMiniAppOperation,
+  watchMiniAppPermissionsOperation,
   watchMiniAppPresentationOperation,
   watchMiniAppPresenterOperation,
 } from "./miniapp.js";
@@ -84,6 +101,7 @@ import {
 import { createWorkspaceHandlerEntries } from "./handlers/workspace.js";
 import { createSkillPackageContentHandlerEntries } from "./handlers/skill-package-content.js";
 import { createMiniAppHandlerEntries } from "./handlers/miniapp.js";
+import { createMiniAppLaunchpadHandlerEntries } from "./handlers/miniapp-launchpad.js";
 import { createMiniAppAgentHandlerEntries } from "./handlers/miniapp-agent.js";
 import { createMiniAppAgentConnections } from "../miniapp/agent-connections.js";
 import { createMiniAppAgentPanels } from "../miniapp/agent-panels.js";
@@ -190,6 +208,7 @@ export function createOperationRegistry(
     ...createMessageHandlerEntries(port),
     ...createUiRequestHandlerEntries(port),
     ...createOpenExternalHandlerEntries(openExternal),
+    ...createMiniAppLaunchpadHandlerEntries(port),
     ...createMiniAppHandlerEntries(port, {
       ...(miniAppProxies ? { proxies: miniAppProxies } : {}),
       ...(miniAppPresenter ? { presenter: miniAppPresenter } : {}),
@@ -389,8 +408,13 @@ export function createOperationRegistry(
   registerOperation(registry, entry("listMiniApps"));
   registerOperation(registry, entry("openMiniApp"));
   registerOperation(registry, entry("stopMiniApp"));
+  registerOperation(registry, entry("restartMiniApp"));
+  registerOperation(registry, entry("updateMiniApp"));
+  registerOperation(registry, entry("listMiniAppPermissions"));
+  registerOperation(registry, entry("setMiniAppPermission"));
   registerOperation(registry, entry("watchMiniAppPresentation"));
   registerOperation(registry, entry("watchMiniAppPresenter"));
+  registerOperation(registry, entry("watchMiniAppPermissions"));
   // The page bridge, appended so the registry order before it is unchanged.
   registerOperation(registry, entry("watchMiniAppAgentTurn"));
   registerOperation(registry, entry("miniAppAgentCall"));
@@ -458,6 +482,7 @@ export function createOperationRegistry(
   registerOperation(registry, entry("setSidebarSessionOrder"));
   registerOperation(registry, entry("setSidebarPinnedOrder"));
   registerOperation(registry, entry("renameProject"));
+  registerOperation(registry, entry("reportMiniAppSurfaces"));
   return registry;
 }
 

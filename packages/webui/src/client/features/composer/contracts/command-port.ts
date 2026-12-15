@@ -12,6 +12,11 @@ import type {
   WebuiEnqueueMessageResult,
   WebuiQueueItem,
 } from "../../../../shared/contracts/queue.js";
+import type {
+  WebuiCancelPromptSuggestionResult,
+  WebuiPromptSuggestionRequest,
+  WebuiPromptSuggestionResult,
+} from "../../../../shared/contracts/suggestions.js";
 
 export type WebuiClientMessageEnqueuer = (
   request: WebuiEnqueueMessageRequest,
@@ -41,4 +46,10 @@ export interface ComposerPort {
     readonly id: string;
     readonly itemId: string;
   }) => Promise<{ readonly success?: boolean; readonly queueItemId?: string; readonly turnId?: string }>;
+  readonly getPromptSuggestion?: (
+    request: WebuiPromptSuggestionRequest,
+  ) => Promise<WebuiPromptSuggestionResult>;
+  readonly cancelPromptSuggestion?: (
+    request: WebuiPromptSuggestionRequest,
+  ) => Promise<WebuiCancelPromptSuggestionResult>;
 }

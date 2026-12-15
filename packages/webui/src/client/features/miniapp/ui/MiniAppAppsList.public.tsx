@@ -2,12 +2,15 @@
 // state. Plugin metadata owns identity and icon projection; Mini App workflows
 // own lifecycle state and actions, the same runtime rows the launcher reads.
 
-import { useState, type ReactElement } from "react";
+import { Fragment, useState, type ReactElement } from "react";
+import { MiniAppLaunchpadSection } from "./MiniAppLaunchpad.public.js";
 import {
   IconDots,
+  IconDownload,
   IconExternalLink,
   IconPlayerPlay,
   IconPlayerStop,
+  IconRefresh,
   IconShieldLock,
   IconTrash,
 } from "@tabler/icons-react";
@@ -19,6 +22,8 @@ import {
 } from "../bindings/use-miniapp-workflows.js";
 import {
   webuiMiniAppFailureCodeText,
+  webuiMiniAppConnectorPermissionProvider,
+  webuiMiniAppPermissionNote,
   webuiMiniAppRefusalText,
   webuiMiniAppWindowName,
   type WebuiMiniAppRow,
@@ -56,6 +61,8 @@ export interface MiniAppAppsListProps {
   readonly query?: string;
   /** The session the standalone Mini App page should present. */
   readonly selectedSessionId?: string;
+  /** Open the Connector account detail for one provider this app may use. */
+  readonly onOpenConnector?: (provider: string) => void;
 }
 
 /**
@@ -79,6 +86,7 @@ export function MiniAppAppsList({
   installedPlugins = [],
   query = "",
   selectedSessionId,
+  onOpenConnector,
 }: MiniAppAppsListProps): ReactElement {
   const workflows = useWebuiMiniAppWorkflows();
   const state = useWebuiMiniAppWorkflowsState();
@@ -163,6 +171,7 @@ export function MiniAppAppsList({
   return (
     <WebuiSkeletonProjection>
       <div className="webui-miniapp-apps" data-testid="miniapp-apps">
+        <MiniAppLaunchpadSection />
         {listingRows.length === 0 ? (
           <FeedbackEmpty
             className="webui-plugin-empty"
@@ -322,6 +331,40 @@ export function MiniAppAppsList({
                           停止
                         </WebuiMenuItem>
                         <WebuiMenuItem
+                          icon={<IconRefresh size={18} stroke={1.7} />}
+                          data-testid={`miniapp-app-restart-${row.pluginId}`}
+                          disabled={row.ownedElsewhere || state.opening === row.pluginId}
+                          title={
+                            row.ownedElsewhere
+                              ? `另一个客户端${row.ownerClient ? `（${row.ownerClient}）` : ""}正在运行此 Mini App`
+                              : undefined
+                          }
+                          onClick={() => {
+                            setOpenMenuKey(undefined);
+                            void workflows?.restart(row.pluginId);
+                          }}
+                        >
+                          重启
+                        </WebuiMenuItem>
+                        {row.updateAvailable ? (
+                          <WebuiMenuItem
+                            icon={<IconDownload size={18} stroke={1.7} />}
+                            data-testid={`miniapp-app-update-${row.pluginId}`}
+                            disabled={row.ownedElsewhere || state.opening === row.pluginId}
+                            onClick={() => {
+                              setOpenMenuKey(undefined);
+                              if (
+                                window.confirm(
+                                  `更新并重启「${item.name}」？其他会话中打开的页面需要手动刷新，未保存的内容和进行中的任务可能中断。`,
+                                )
+                              )
+                                void workflows?.update(row.pluginId);
+                            }}
+                          >
+                            更新
+                          </WebuiMenuItem>
+                        ) : null}
+                        <WebuiMenuItem
                           icon={<IconShieldLock size={18} stroke={1.7} />}
                           data-testid={`miniapp-app-permissions-${row.pluginId}`}
                           onClick={() => {
@@ -363,18 +406,42 @@ export function MiniAppAppsList({
               的权限
             </h3>
             {permissionSlice.items.length > 0 ? (
-              permissionSlice.items.map((permission) => (
-                <ToggleSwitch
-                  key={permission.id}
-                  checked={permission.enabled}
-                  label={permission.id}
-                  testId={`miniapp-permission-${permission.id}`}
-                  loading={permissionSlice.saving === permission.id}
-                  onChange={(next) => {
-                    void workflows?.setPermission(permissionsPluginId, permission.id, next);
-                  }}
-                />
-              ))
+              permissionSlice.items.map((permission) => {
+                const note = webuiMiniAppPermissionNote(permission.id);
+                const connectorProvider =
+                  webuiMiniAppConnectorPermissionProvider(permission.id);
+                return (
+                  <Fragment key={permission.id}>
+                    <ToggleSwitch
+                      checked={permission.enabled}
+                      label={permission.id}
+                      testId={`miniapp-permission-${permission.id}`}
+                      loading={permissionSlice.saving === permission.id}
+                      onChange={(next) => {
+                        void workflows?.setPermission(permissionsPluginId, permission.id, next);
+                      }}
+                    />
+                    {note ? (
+                      <p
+                        className="webui-miniapp-permission-note"
+                        data-testid={`miniapp-permission-note-${permission.id}`}
+                      >
+                        {note}
+                      </p>
+                    ) : null}
+                    {connectorProvider && onOpenConnector ? (
+                      <WebuiButton
+                        variant="secondary"
+                        size="compact"
+                        data-testid={`miniapp-permission-connect-${connectorProvider}`}
+                        onClick={() => onOpenConnector(connectorProvider)}
+                      >
+                        连接账号
+                      </WebuiButton>
+                    ) : null}
+                  </Fragment>
+                );
+              })
             ) : permissionSlice.loading ? (
               <FeedbackBusy label="加载中…" />
             ) : (

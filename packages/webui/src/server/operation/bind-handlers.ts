@@ -159,6 +159,14 @@ import {
   getPtcSwitchOperation,
   setPtcSwitchOperation,
 } from "./ptc-settings.js";
+import {
+  getPromptSuggestionOperation,
+  cancelPromptSuggestionOperation,
+  getPromptSuggestionEnabledOperation,
+  setPromptSuggestionEnabledOperation,
+  getMiniAppSuggestionEnabledOperation,
+  setMiniAppSuggestionEnabledOperation,
+} from "./prompt-suggestion.js";
 import { archiveSessionOperation, deleteSessionOperation, updateSessionOperation, getSessionForkOptionsOperation, forkSessionOperation } from "./session.js";
 import { toWebuiModelProviderViews } from "../projections/model-provider.js";
 import { listUserModelProvidersOperation, createUserModelProviderOperation, updateUserModelProviderOperation, deleteUserModelProviderOperation, testUserModelProviderOperation, testUserModelOperation, discoverUserModelsCandidateOperation, saveUserModelProviderCandidateOperation, listProviderPresetsOperation, getMiniMaxApiKeyStatusOperation, upsertMiniMaxApiKeyOperation, getCodexOAuthStatusOperation, getMiniMaxModelSourceOperation, setMiniMaxModelSourceOperation, testUserModelCandidateOperation, revealModelProviderApiKeyOperation, startCodexOAuthLoginOperation, cancelCodexOAuthLoginOperation, refreshModelsOperation } from "./provider.js";
@@ -953,6 +961,60 @@ export const WEBUI_OPERATION_BINDINGS = {
       "runtime host does not expose PTC switch updates",
     ),
   }),
+  getPromptSuggestion: bind("execution")("getPromptSuggestion")("getPromptSuggestion")({
+    operation: getPromptSuggestionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "getPromptSuggestion",
+      "runtime host does not expose prompt suggestion reads",
+    ),
+  }),
+  cancelPromptSuggestion: bind("execution")("cancelPromptSuggestion")("cancelPromptSuggestion")({
+    operation: cancelPromptSuggestionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "cancelPromptSuggestion",
+      "runtime host does not expose prompt suggestion cancellation",
+    ),
+  }),
+  getPromptSuggestionEnabled: bind("settings")("getPromptSuggestionEnabled")("getPromptSuggestionEnabled")({
+    operation: getPromptSuggestionEnabledOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "getPromptSuggestionEnabled",
+      "runtime host does not expose the prompt suggestion switch",
+    ),
+  }),
+  setPromptSuggestionEnabled: bind("settings")("setPromptSuggestionEnabled")("setPromptSuggestionEnabled")({
+    operation: setPromptSuggestionEnabledOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setPromptSuggestionEnabled",
+      "runtime host does not expose the prompt suggestion switch",
+    ),
+  }),
+  getMiniAppSuggestionEnabled: bind("settings")("getMiniAppSuggestionEnabled")("getMiniAppSuggestionEnabled")({
+    operation: getMiniAppSuggestionEnabledOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "getMiniAppSuggestionEnabled",
+      "runtime host does not expose the Mini App suggestion switch",
+    ),
+  }),
+  setMiniAppSuggestionEnabled: bind("settings")("setMiniAppSuggestionEnabled")("setMiniAppSuggestionEnabled")({
+    operation: setMiniAppSuggestionEnabledOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setMiniAppSuggestionEnabled",
+      "runtime host does not expose the Mini App suggestion switch",
+    ),
+  }),
 
   // account
   getSessionUsage: bind("account")("getSessionUsage")("getSessionUsage")({
@@ -1179,6 +1241,7 @@ export const DEDICATED_OPERATION_NAMES = [
   "listMiniApps",
   "openMiniApp",
   "stopMiniApp",
+  "reportMiniAppSurfaces",
   "watchMiniAppAgentTurn",
   "miniAppAgentCall",
   // The two host-side streams: the phone link's live state and the remote

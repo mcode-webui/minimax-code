@@ -1085,7 +1085,7 @@ test("a refused fourth start names the running Mini Apps and frees a slot from t
   await picker.getByTestId("miniapp-picker-row-demo.fourth").getByRole("button", { name: "打开" }).click();
   // The capacity refusal is an event, so it is said through the shared notice
   // host (ADR 0030) rather than drawn inside the picker.
-  const capacity = page.locator('[data-webui-toast="true"]').filter({ hasText: "同时最多运行 3 个 Mini App" });
+  const capacity = page.locator('[data-webui-toast="true"]').filter({ hasText: "同时运行的 Mini App 已达上限" });
   await expect(capacity).toBeVisible();
   await expect(capacity).toContainText("看板、笔记、画板");
   await expect(capacity).toContainText("请先停止一个再打开");

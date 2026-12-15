@@ -81,6 +81,31 @@ export function isReusableGeneration(
   );
 }
 
+/**
+ * What a candidate change means for a running root.
+ *
+ * `reuse`: only ordinary package content moved (root/digest); a running root keeps
+ * serving. `restart`: the process contract, client assets or surface changed; a
+ * running root must be replaced, which a marketplace sync never does on its own.
+ * This is the fact the catalogue's update flag is allowed to report, so it lives
+ * beside the reuse rule rather than being re-derived by a second comparison.
+ */
+export type MiniAppCandidateChange = 'none' | 'reuse' | 'restart';
+
+export function classifyMiniAppCandidateChange(
+  current: MiniAppCandidate,
+  candidate: MiniAppCandidate,
+): MiniAppCandidateChange {
+  if (JSON.stringify(current) === JSON.stringify(candidate)) return 'none';
+  if (
+    sameProcessContract(current, candidate) &&
+    current.clientDigest === candidate.clientDigest &&
+    current.surfacePath === candidate.surfacePath
+  )
+    return 'reuse';
+  return 'restart';
+}
+
 export function assertReusableRuntimeCurrent(
   active: ReadonlyMap<string, MiniAppGeneration>,
   candidate: MiniAppCandidate,
@@ -133,7 +158,10 @@ function sameProcessContract(current: MiniAppCandidate, candidate: MiniAppCandid
     current.nodeDigest === candidate.nodeDigest &&
     current.nodeEntry === candidate.nodeEntry &&
     canonicalMcpEndpoints(current) === canonicalMcpEndpoints(candidate) &&
-    canonicalHostConnectorPolicy(current) === canonicalHostConnectorPolicy(candidate)
+    canonicalHostConnectorPolicy(current) === canonicalHostConnectorPolicy(candidate) &&
+    // The agent policy is baked into the running root at start; a grant or
+    // concurrency change needs a replacement root, not the old one serving.
+    canonicalAgentPolicy(current) === canonicalAgentPolicy(candidate)
   );
 }
 
@@ -152,6 +180,13 @@ function canonicalMcpEndpoints(candidate: MiniAppCandidate): string {
       .map((endpoint) => [endpoint.id, endpoint.path] as const)
       .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
   );
+}
+
+function canonicalAgentPolicy(candidate: MiniAppCandidate): string {
+  const policy = candidate.agentPolicy ?? { kind: 'deny-all' };
+  return policy.kind === 'deny-all'
+    ? policy.kind
+    : JSON.stringify([policy.kind, [...policy.capabilities].sort(), policy.maxConcurrent]);
 }
 
 function canonicalHostConnectorPolicy(candidate: MiniAppCandidate): string {

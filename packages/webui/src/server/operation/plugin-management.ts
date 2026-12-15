@@ -89,10 +89,6 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
         skillLimit: "number",
       },
     },
-    getMarketplacePlugin: {
-      required: { pluginName: "string" },
-      optional: { source: "number", marketplace: "string" },
-    },
     listInstalledPlugins: { optional: queryFields },
     installPlugin: {
       required: { pluginName: "string" },

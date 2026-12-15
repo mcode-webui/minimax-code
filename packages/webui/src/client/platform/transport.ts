@@ -176,6 +176,12 @@ import {
   SET_GLOBAL_INSTRUCTIONS_OPERATION_NAME,
   SET_MEMORY_SETTINGS_OPERATION_NAME,
   SET_PTC_SWITCH_OPERATION_NAME,
+  GET_PROMPT_SUGGESTION_OPERATION_NAME,
+  CANCEL_PROMPT_SUGGESTION_OPERATION_NAME,
+  GET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME,
+  SET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME,
+  GET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME,
+  SET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME,
   SET_MINIMAX_MODEL_SOURCE_OPERATION_NAME,
   SET_PERMISSION_MODE_OPERATION_NAME,
   SET_USER_PROFILE_OPERATION_NAME,
@@ -203,14 +209,28 @@ import {
   LIST_BROWSER_CAPABILITIES_OPERATION_NAME,
   GET_BROWSER_INSTALLATION_KEY_OPERATION_NAME,
   LIST_MINI_APPS_OPERATION_NAME,
+  MAINTAIN_MINI_APP_CREATION_OPERATION_NAME,
+  REVIEW_MINI_APP_SUGGESTION_OPERATION_NAME,
+  GET_MINI_APP_CREATION_OPERATION_NAME,
+  LIST_MINI_APP_LAUNCHPAD_OPERATION_NAME,
+  REMOVE_MINI_APP_CREATION_OPERATION_NAME,
+  START_MINI_APP_CREATION_OPERATION_NAME,
+  STOP_MINI_APP_CREATION_OPERATION_NAME,
+  SUGGEST_MINI_APP_CREATION_IDEAS_OPERATION_NAME,
+  DISMISS_MINI_APP_SUGGESTION_OPERATION_NAME,
+  CANCEL_MINI_APP_SUGGESTION_OPERATION_NAME,
   OPEN_MINI_APP_OPERATION_NAME,
+  REPORT_MINI_APP_SURFACES_OPERATION_NAME,
+  RESTART_MINI_APP_OPERATION_NAME,
   STOP_MINI_APP_OPERATION_NAME,
+  UPDATE_MINI_APP_OPERATION_NAME,
   LIST_MINI_APP_PERMISSIONS_OPERATION_NAME,
   SET_MINI_APP_PERMISSION_OPERATION_NAME,
   CALL_MINI_APP_TOOL_OPERATION_NAME,
   WATCH_MINI_APP_TOOL_APPROVALS_OPERATION_NAME,
   REPLY_MINI_APP_TOOL_APPROVAL_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTATION_OPERATION_NAME,
+  WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTER_OPERATION_NAME,
   WATCH_MINI_APP_AGENT_OBSERVATIONS_OPERATION_NAME,
   WATCH_MINI_APP_AGENT_TURN_OPERATION_NAME,
@@ -239,6 +259,7 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     watchBrowserFrames,
     watchBrowserWebTabs,
     watchMiniAppPresentation,
+    watchMiniAppPermissions,
     watchMiniAppPresenter,
     watchMiniAppToolApprovals,
     watchMiniAppAgentTurn,
@@ -433,11 +454,31 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     getBrowserInstallationKey: (body) =>
       request(GET_BROWSER_INSTALLATION_KEY_OPERATION_NAME, body),
     listMiniApps: () => request(LIST_MINI_APPS_OPERATION_NAME, undefined),
+    listMiniAppLaunchpad: () => request(LIST_MINI_APP_LAUNCHPAD_OPERATION_NAME, undefined),
+    getMiniAppCreation: (body) => request(GET_MINI_APP_CREATION_OPERATION_NAME, body),
+    startMiniAppCreation: (body) => request(START_MINI_APP_CREATION_OPERATION_NAME, body),
+    stopMiniAppCreation: (body) => request(STOP_MINI_APP_CREATION_OPERATION_NAME, body),
+    removeMiniAppCreation: (body) => request(REMOVE_MINI_APP_CREATION_OPERATION_NAME, body),
+    suggestMiniAppCreationIdeas: (body) =>
+      request(SUGGEST_MINI_APP_CREATION_IDEAS_OPERATION_NAME, body),
+    maintainMiniAppCreation: (body) =>
+      request(MAINTAIN_MINI_APP_CREATION_OPERATION_NAME, body),
+    reviewMiniAppSuggestion: (body) =>
+      request(REVIEW_MINI_APP_SUGGESTION_OPERATION_NAME, body),
+    dismissMiniAppSuggestion: (body) =>
+      request(DISMISS_MINI_APP_SUGGESTION_OPERATION_NAME, body),
+    cancelMiniAppSuggestion: (body) =>
+      request(CANCEL_MINI_APP_SUGGESTION_OPERATION_NAME, body),
     openMiniApp: (body) => request(OPEN_MINI_APP_OPERATION_NAME, body),
     stopMiniApp: (body) => request(STOP_MINI_APP_OPERATION_NAME, body),
+    reportMiniAppSurfaces: (body) => request(REPORT_MINI_APP_SURFACES_OPERATION_NAME, body),
+    restartMiniApp: (body) => request(RESTART_MINI_APP_OPERATION_NAME, body),
+    updateMiniApp: (body) => request(UPDATE_MINI_APP_OPERATION_NAME, body),
     listMiniAppPermissions: (pluginId) =>
       request(LIST_MINI_APP_PERMISSIONS_OPERATION_NAME, { pluginId }),
     setMiniAppPermission: (body) => request(SET_MINI_APP_PERMISSION_OPERATION_NAME, body),
+    watchMiniAppPermissions: (body, onFrame, onFailure) =>
+      watchMiniAppPermissions(WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME, body, onFrame, onFailure),
     watchMiniAppPresentation: (body, onFrame, onFailure) =>
       watchMiniAppPresentation(WATCH_MINI_APP_PRESENTATION_OPERATION_NAME, body, onFrame, onFailure),
     watchMiniAppPresenter: (onFrame, onFailure) =>
@@ -475,6 +516,10 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     replyQuestionnaire: (body) => request(REPLY_QUESTIONNAIRE_OPERATION_NAME, body),
     dismissQuestionnaire: (body) => request(DISMISS_QUESTIONNAIRE_OPERATION_NAME, body),
     abortSession: (body) => request(ABORT_SESSION_OPERATION_NAME, body),
+    getPromptSuggestion: (body) =>
+      request(GET_PROMPT_SUGGESTION_OPERATION_NAME, body),
+    cancelPromptSuggestion: (body) =>
+      request(CANCEL_PROMPT_SUGGESTION_OPERATION_NAME, body),
     listQueueMessages: (body) => request(LIST_QUEUE_MESSAGES_OPERATION_NAME, body),
     deleteQueueItem: (body) => request(DELETE_QUEUE_ITEM_OPERATION_NAME, body),
     steerQueueItem: (body) => request(STEER_QUEUE_ITEM_OPERATION_NAME, body),
@@ -545,6 +590,14 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     setMemorySettings: (body) => request(SET_MEMORY_SETTINGS_OPERATION_NAME, body),
     getPtcSwitch: () => request(GET_PTC_SWITCH_OPERATION_NAME, undefined),
     setPtcSwitch: (body) => request(SET_PTC_SWITCH_OPERATION_NAME, body),
+    getPromptSuggestionEnabled: () =>
+      request(GET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME, undefined),
+    setPromptSuggestionEnabled: (body) =>
+      request(SET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME, body),
+    getMiniAppSuggestionEnabled: () =>
+      request(GET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME, undefined),
+    setMiniAppSuggestionEnabled: (body) =>
+      request(SET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME, body),
     selectModel: (body) => request(SELECT_MODEL_OPERATION_NAME, body),
     getSessionUsage: (body) => request(GET_SESSION_USAGE_OPERATION_NAME, body),
     getUsageQuota: (body) => request(GET_USAGE_QUOTA_OPERATION_NAME, body ?? {}),

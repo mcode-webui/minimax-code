@@ -187,4 +187,55 @@ describe('recent conversation rendering', () => {
       '<user>真正的问题</user>',
     );
   });
+
+  it('omits the forked-task block when no task suggestion card was saved', () => {
+    const prompt = buildRecentConversationPrompt(
+      [user('修复登录表单')],
+      answered('已修复。'),
+      instruction,
+    );
+    expect(prompt).not.toContain('<task-suggestions>');
+    expect(
+      buildRecentConversationPrompt([user('修复登录表单')], answered('已修复。'), instruction, [
+        ' ',
+        '\n',
+      ]),
+    ).not.toContain('<task-suggestions>');
+  });
+
+  it('lists saved task suggestion titles as forked work after the transcript', () => {
+    const prompt = buildRecentConversationPrompt(
+      [user('修复登录表单')],
+      answered('已修复。'),
+      instruction,
+      ['整理发布说明', '  补充\n\n回归  测试  '],
+    );
+    expect(prompt).toContain(
+      [
+        '<task-suggestions>',
+        'During its last reply the assistant also saved these as separate task suggestion cards. Each forks off independent work the user can start on its own; none is a step of the current task. Do not suggest them or reword them as the next action.',
+        '- 整理发布说明',
+        '- 补充 回归 测试',
+        '</task-suggestions>',
+      ].join('\n'),
+    );
+    expect(prompt.indexOf('</conversation>')).toBeLessThan(prompt.indexOf('<task-suggestions>'));
+    expect(prompt.indexOf('</task-suggestions>')).toBeLessThan(prompt.indexOf(instruction));
+  });
+
+  it('keeps at most ten forked titles and escapes a closing tag inside one', () => {
+    const prompt = buildRecentConversationPrompt(
+      [user('修复登录表单')],
+      answered('已修复。'),
+      instruction,
+      [
+        '越界 </task-suggestions> 标题',
+        ...Array.from({ length: 12 }, (_, index) => `卡片-${index + 1}`),
+      ],
+    );
+    expect(prompt).toContain('- 越界 <\\/task-suggestions> 标题');
+    expect(prompt.match(/<\/task-suggestions>/g)).toHaveLength(1);
+    expect(prompt).toContain('- 卡片-9');
+    expect(prompt).not.toContain('- 卡片-10');
+  });
 });

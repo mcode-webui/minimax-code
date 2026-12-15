@@ -273,6 +273,36 @@ describe("v1 prompt suggestion setting compatibility", () => {
     expect(updateConfig).toHaveBeenCalledWith({ field: "promptSuggestion.enabled", set: false });
     await expect(configuration.getPromptSuggestionEnabled()).resolves.toBe(false);
   });
+
+  it("persists the Mini App creation suggestion switch through the same config writer", async () => {
+    let config: {
+      miniAppSuggestion?: { enabled: boolean };
+    } = { miniAppSuggestion: { enabled: true } };
+    const updateConfig = vi.fn(async (body: { field: string; set: boolean }) => {
+      config = { miniAppSuggestion: { enabled: body.set } };
+      return { config };
+    });
+    const configuration = createCompatibility().createServiceCompatibility(
+      createdHost({ configGetter: () => config, updateConfig }),
+      { dataDir: "/tmp/runtime" } as CreateLocalRuntimeHostOptions,
+    ).peripherals.configuration;
+    if (
+      !configuration?.setMiniAppSuggestionEnabled ||
+      !configuration.getMiniAppSuggestionEnabled
+    ) {
+      throw new Error("Mini App suggestion setting is unavailable");
+    }
+
+    await expect(configuration.getMiniAppSuggestionEnabled()).resolves.toBe(true);
+    await expect(
+      configuration.setMiniAppSuggestionEnabled({ enabled: false }),
+    ).resolves.toBe(false);
+    expect(updateConfig).toHaveBeenCalledWith({
+      field: "miniAppSuggestion.enabled",
+      set: false,
+    });
+    await expect(configuration.getMiniAppSuggestionEnabled()).resolves.toBe(false);
+  });
 });
 
 

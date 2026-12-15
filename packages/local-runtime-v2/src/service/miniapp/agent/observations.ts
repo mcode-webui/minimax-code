@@ -47,6 +47,8 @@ export interface MiniAppAgentObservations {
   ): Promise<void>;
   /** Ends the watch this plugin opened under this id. False when there is none. */
   cancel(pluginId: string, requestId: string): boolean;
+  /** Ends every watch this plugin opened; a revoked `session.read` stops them all. */
+  cancelAll(pluginId: string): void;
   publish(settlement: MiniAppAgentTurnSettlement): void;
   /** How many watches are live. For the runtime's own teardown check. */
   count(): number;
@@ -94,6 +96,12 @@ export function createMiniAppAgentObservations(): MiniAppAgentObservations {
       if (!watch || watch.target.pluginId !== pluginId) return false;
       watch.settle();
       return true;
+    },
+
+    cancelAll(pluginId) {
+      for (const watch of [...watches.values()]) {
+        if (watch.target.pluginId === pluginId) watch.settle();
+      }
     },
 
     publish(settlement) {

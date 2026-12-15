@@ -32,6 +32,11 @@ import {
   type WebuiMiniAppPortSlice,
 } from "../../src/client/features/miniapp/application/miniapp-workflows.js";
 import { MiniAppAppsList } from "../../src/client/features/miniapp/ui/MiniAppAppsList.public.js";
+import {
+  webuiMiniAppConnectorPermissionProvider,
+  webuiMiniAppPermissionLabel,
+  webuiMiniAppPermissionNote,
+} from "../../src/client/features/miniapp/projection/miniapp-view.js";
 import { MiniAppPicker } from "../../src/client/features/miniapp/ui/MiniAppPicker.public.js";
 import { MiniAppView } from "../../src/client/features/miniapp/ui/MiniAppView.public.js";
 import { MiniAppStandalone } from "../../src/client/features/miniapp/ui/MiniAppStandalone.public.js";
@@ -98,6 +103,24 @@ function render(element: ReactElement, workflows: ReturnType<typeof createWebuiM
 }
 
 describe("the plugin catalogue's apps area", () => {
+  it("explains that the notification switch cannot deliver native browser notifications", () => {
+    const note = webuiMiniAppPermissionNote("device:notifications");
+    expect(note).toContain("浏览器");
+    expect(note).toContain("系统原生通知");
+    expect(note).toContain("不会触发系统通知");
+    expect(webuiMiniAppPermissionNote("host:navigation.read")).toBeUndefined();
+    expect(webuiMiniAppPermissionNote("device:microphone")).toBeUndefined();
+  });
+
+  it("labels the current permission ids and routes connector permissions to their provider", () => {
+    expect(webuiMiniAppPermissionLabel("device:microphone")).toBe("使用麦克风");
+    expect(webuiMiniAppPermissionLabel("agent:run")).toBe("发起 Agent 任务");
+    expect(webuiMiniAppPermissionLabel("connector:matrix")).toBe("使用连接器（matrix）");
+    expect(webuiMiniAppConnectorPermissionProvider("connector:matrix")).toBe("matrix");
+    expect(webuiMiniAppConnectorPermissionProvider("device:microphone")).toBeUndefined();
+    expect(webuiMiniAppPermissionNote("connector:matrix")).toContain("「应用」");
+  });
+
   it("shows an opening state while the runtime starts a Mini App", async () => {
     let finishOpen!: (value: { pluginId: string; viewUrl: string }) => void;
     const workflows = createWebuiMiniAppWorkflows({
@@ -359,6 +382,32 @@ describe("the launcher's picker", () => {
     expect(render(createElement(MiniAppPicker, { onOpened: () => undefined }), empty)).toContain(
       "暂无已安装的 Mini App",
     );
+  });
+
+  it("routes the picker's create action to Launchpad instead of management", async () => {
+    const workflows = createWebuiMiniAppWorkflows({ port: port({ miniApps: [] }) });
+    await workflows.loadListing();
+    const markup = render(
+      createElement(MiniAppPicker, {
+        onOpened: () => undefined,
+        onManage: () => undefined,
+        onCreate: () => undefined,
+      }),
+      workflows,
+    );
+    expect(markup).toContain("创建 Mini App");
+    const createAt = markup.indexOf("webui-miniapp-picker-create");
+    const createTag = markup.slice(
+      markup.lastIndexOf("<", createAt),
+      markup.indexOf(">", createAt) + 1,
+    );
+    expect(createTag).toMatch(/type="button"/u);
+    expect(createTag).not.toMatch(/\sdisabled(?:=|\s|>)/u);
+    const source = readFileSync(
+      new URL("../../src/client/features/miniapp/ui/MiniAppPicker.public.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(source).toContain('onClick={onCreate ?? onManage}');
   });
 });
 
@@ -705,7 +754,7 @@ describe("the proxy registry", () => {
     expect(registry.running()).toHaveLength(1);
 
     const body = await new Promise<string>((resolve, reject) => {
-      http.get(`${proxy.viewUrl}/`, (response) => {
+      http.get(proxy.viewUrl, (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
         response.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
@@ -729,6 +778,39 @@ describe("the proxy registry", () => {
     });
     await new Promise<void>((resolve) => rebound.close(() => resolve()));
     await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  });
+  it("keeps the shared path layout when per-app origin isolation is disabled", async () => {
+    const upstream = http.createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end("<html><head></head><body>shared fallback</body></html>");
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", () => resolve()));
+    const address = upstream.address();
+    const upstreamPort = typeof address === "object" && address ? address.port : 0;
+    const registry = createMiniAppProxyRegistry({ port: 0, originIsolation: "shared" });
+    try {
+      expect(registry.originIsolation()).toBe("shared");
+      const proxy = await registry.start({
+        target: {
+          pluginId: "shared.fallback",
+          upstreamOrigin: `http://127.0.0.1:${upstreamPort}`,
+          surfacePath: "/page",
+          credential: "credential-value",
+          credentialHeader: "x-mavis-miniapp-token",
+        },
+        bridge: miniAppPageBridge("shared.fallback"),
+      });
+      expect(new URL(proxy.viewUrl).hostname).toBe("127.0.0.1");
+      expect(new URL(proxy.viewUrl).pathname).toBe("/shared.fallback/page");
+      const response = await fetch(proxy.viewUrl);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("shared fallback");
+      // The shared layout keeps the shim for storage/route compatibility.
+      expect(proxy.viewUrl).not.toContain(".localhost");
+    } finally {
+      await registry.closeAll();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
   });
 });
 
@@ -993,6 +1075,32 @@ describe("the device access a Mini App is framed with", () => {
     expect(markup).toContain('allow="microphone"');
   });
 
+  it("frames the page with the camera when that switch is on", async () => {
+    const markup = await framed(list([{ id: "device:camera", enabled: true }]));
+
+    expect(markup).toContain("miniapp-view-frame");
+    expect(markup).toContain('allow="camera"');
+  });
+
+  it("frames both camera and microphone when both switches are on", async () => {
+    const markup = await framed(
+      list([
+        { id: "device:microphone", enabled: true },
+        { id: "device:camera", enabled: true },
+      ]),
+    );
+
+    expect(markup).toContain('allow="microphone; camera"');
+  });
+
+  it("does not invent a browser allow entry for notifications", async () => {
+    const markup = await framed(list([{ id: "device:notifications", enabled: true }]));
+
+    expect(markup).toContain("miniapp-view-frame");
+    expect(markup).not.toContain("allow=");
+    expect(markup).not.toContain("notifications");
+  });
+
   it("frames it without the microphone once the switch is off", async () => {
     const markup = await framed(list([{ id: "device:microphone", enabled: false }]));
 
@@ -1001,7 +1109,7 @@ describe("the device access a Mini App is framed with", () => {
   });
 
   it("asks for nothing when the package declares no device", async () => {
-    const markup = await framed(list([{ id: "agent:session.run", enabled: true }]));
+    const markup = await framed(list([{ id: "agent:run", enabled: true }]));
 
     expect(markup).toContain("miniapp-view-frame");
     expect(markup).not.toContain("microphone");

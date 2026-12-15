@@ -21,9 +21,22 @@ import type {
   WebuiMiniAppCatalogue,
   WebuiMiniAppPermissionList,
   WebuiMiniAppPresentationState,
+  WebuiMiniAppRestartResult,
   WebuiMiniAppPresentationIntent,
+  WebuiMiniAppSurfaceReport,
   WebuiMiniAppView,
 } from "../../../../shared/contracts/miniapp.js";
+import type {
+  WebuiMiniAppCreation,
+  WebuiMiniAppCreationMaintenanceInput,
+  WebuiMiniAppCreationLookup,
+  WebuiMiniAppCreationMutation,
+  WebuiMiniAppIdeasResult,
+  WebuiMiniAppLaunchpadState,
+  WebuiMiniAppSuggestionMutation,
+  WebuiMiniAppSuggestionReviewRequest,
+  WebuiMiniAppSuggestionReviewResult,
+} from "../../../../shared/contracts/miniapp-launchpad.js";
 import type {
   WebuiMiniAppAgentCallRequest,
   WebuiMiniAppAgentCallResponse,
@@ -54,6 +67,52 @@ export interface MiniAppPort {
    */
   readonly listMiniApps?: () => Promise<WebuiMiniAppCatalogue>;
   /**
+   * The Launchpad's creation records for the signed-in account.
+   *
+   * A read only: creation runs as a Session, and this client cannot start one
+   * from here. Absent means the host composes no Launchpad.
+   */
+  readonly listMiniAppLaunchpad?: () => Promise<WebuiMiniAppLaunchpadState>;
+  /** One creation record, by id or by the Session it authorises. */
+  readonly getMiniAppCreation?: (
+    request: WebuiMiniAppCreationLookup,
+  ) => Promise<WebuiMiniAppCreation>;
+  /** Starts one authoring Session; the runtime owns the Session and its turn. */
+  readonly startMiniAppCreation?: (request: {
+    readonly requestId: string;
+    readonly requirements: string;
+    readonly workspaceDir?: string;
+    readonly sourceSessionId?: string;
+    readonly sourceSummary?: string;
+    readonly recommendationId?: string;
+  }) => Promise<WebuiMiniAppCreation>;
+  /** Stops the authoring turn; the record becomes interrupted. */
+  readonly stopMiniAppCreation?: (request: {
+    readonly creationId: string;
+  }) => Promise<WebuiMiniAppCreationMutation>;
+  /** Drops the record; the runtime refuses a finished creation. */
+  readonly removeMiniAppCreation?: (request: {
+    readonly creationId: string;
+  }) => Promise<WebuiMiniAppCreationMutation>;
+  /** Proposes up to two ideas from recent conversations. */
+  readonly suggestMiniAppCreationIdeas?: (request: {
+    readonly language: "zh" | "en";
+  }) => Promise<WebuiMiniAppIdeasResult>;
+  /** Opens or recovers the maintenance conversation of one local app. */
+  readonly maintainMiniAppCreation?: (
+    request: WebuiMiniAppCreationMaintenanceInput,
+  ) => Promise<WebuiMiniAppCreation>;
+  /** Reviews and admits one suggestion card. */
+  readonly reviewMiniAppSuggestion?: (
+    request: WebuiMiniAppSuggestionReviewRequest,
+  ) => Promise<WebuiMiniAppSuggestionReviewResult>;
+  readonly dismissMiniAppSuggestion?: (
+    request: { readonly requestId: string },
+  ) => Promise<WebuiMiniAppSuggestionMutation>;
+  readonly cancelMiniAppSuggestion?: (
+    request: { readonly requestId: string },
+  ) => Promise<WebuiMiniAppSuggestionMutation>;
+  /**
    * One package's declared Mini App permissions with the stored switches.
    *
    * Optional with the rest of the cell. The items come from the installed manifest,
@@ -71,6 +130,17 @@ export interface MiniAppPort {
     readonly permission: string;
     readonly enabled: boolean;
   }) => Promise<WebuiMiniAppPermissionList>;
+  /**
+   * One package's permission list as it changes on any client.
+   *
+   * The first frame is the current list; a revocation from another client
+   * reaches this one through this stream without a poll.
+   */
+  readonly watchMiniAppPermissions?: (
+    request: { readonly pluginId: string },
+    onFrame: (list: WebuiMiniAppPermissionList) => void,
+    onFailure?: (error: Error) => void,
+  ) => () => void;
   /**
    * Starts one Mini App and answers with the loopback URL the panel frames.
    *
@@ -93,6 +163,29 @@ export interface MiniAppPort {
   readonly stopMiniApp?: (request: {
     readonly pluginId: string;
   }) => Promise<{ readonly success: true }>;
+  /** Replace this document's visible/hidden Mini App tabs for Host memory protection. */
+  readonly reportMiniAppSurfaces?: (
+    request: WebuiMiniAppSurfaceReport,
+  ) => Promise<{ readonly success: true }>;
+  /**
+   * Restarts one Mini App in place.
+   *
+   * The answer is a fresh view: the replacement is a new runtime generation, and
+   * the server re-opens the proxy so the frame the client shows carries a URL the
+   * new generation accepts.
+   */
+  readonly restartMiniApp?: (request: {
+    readonly pluginId: string;
+  }) => Promise<WebuiMiniAppRestartResult>;
+  /**
+   * Applies a pending package update and answers with the view on the new package.
+   *
+   * The runtime refuses `MINIAPP_NO_UPDATE` when nothing is pending; the business
+   * reports that code instead of pretending it updated.
+   */
+  readonly updateMiniApp?: (request: {
+    readonly pluginId: string;
+  }) => Promise<WebuiMiniAppRestartResult>;
   /**
    * Declares this document as the standalone presentation of one Mini App, and
    * holds the lease until the returned function is called.

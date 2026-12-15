@@ -763,6 +763,42 @@ export interface AbortSessionResult {
   success?: boolean;
 }
 
+export type PromptSuggestionReadStatus =
+  | "ready"
+  | "absent"
+  | "cancelled"
+  | "expired"
+  | "disabled"
+  | "other_account";
+
+export interface GetPromptSuggestionInput {
+  id: string;
+  turnId: string;
+}
+
+export interface PromptSuggestionUsageView {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface GetPromptSuggestionResult {
+  status: PromptSuggestionReadStatus;
+  suggestion?: string;
+  promptVersion?: string;
+  generatedAt?: number;
+  elapsedMs?: number;
+  usage?: PromptSuggestionUsageView;
+}
+
+export interface CancelPromptSuggestionInput {
+  id: string;
+  turnId: string;
+}
+
+export interface CancelPromptSuggestionResult {
+  cancelled: boolean;
+}
+
 export interface SteerSessionInput {
   id: string;
   queueItemId?: string;

@@ -93,6 +93,8 @@ function connectedOutsideModalFocus(ownerDocument: Document): HTMLElement | null
 
 export interface WebuiBrowserDom {
   readonly portalTarget: () => HTMLElement | null;
+  /** Whether a modal dialog or dropdown layer is currently open in the page. */
+  readonly isDialogOpen: () => boolean;
   readonly listenForMouseDown: (listener: (event: MouseEvent) => void) => () => void;
   readonly listenForPointerDown: (listener: (event: PointerEvent) => void, capture?: boolean) => () => void;
   /**
@@ -159,6 +161,8 @@ export interface WebuiBrowserDom {
   /** Makes a modal surface exclusive to keyboard and assistive technology. */
   readonly activateModalSurface: (surface: HTMLElement, mask: HTMLElement, allowedPortalLayerIds: () => ReadonlySet<string>) => () => void;
   readonly updateDocumentAppearance: (theme: "dark" | "light", language: string) => void;
+  /** The BCP-47 language the document is currently showing. */
+  readonly readDocumentLanguage: () => string;
   /**
    * The theme the document is currently showing.
    *
@@ -183,6 +187,15 @@ export interface WebuiBrowserDom {
    * keeps the theme it last read.
    */
   readonly subscribeDocumentTheme: (listener: (theme: "dark" | "light") => void) => () => void;
+  /**
+   * Sets the browser tab's title for the document that is showing one Mini App.
+   *
+   * The title is document state, so it goes through this platform port rather
+   * than a component reaching for `document` (the dependency gate confines
+   * ambient DOM access to the platform layer). A platform with no document
+   * makes this a no-op.
+   */
+  readonly setDocumentTitle: (title: string) => void;
   readonly dispatchContextWindowUsageChange: () => void;
   readonly copyTextFallback: (text: string) => void;
   /**
@@ -247,6 +260,11 @@ export function createWebuiBrowserDom(
 
   return {
     portalTarget: () => documentObject?.body ?? null,
+    isDialogOpen: () =>
+      documentObject?.querySelector(
+        'dialog[open], [role="dialog"][aria-modal="true"], [aria-modal="true"]',
+      ) !== null &&
+      documentObject !== undefined,
     listenForMouseDown: (listener) => listen("mousedown", listener),
     listenForPointerDown: (listener, capture) => listen("pointerdown", listener, capture),
     listenForClick: (listener, capture) => listen("click", listener, capture),
@@ -365,6 +383,10 @@ export function createWebuiBrowserDom(
       documentObject.documentElement.classList.toggle("light", theme !== "dark");
       documentObject.documentElement.lang = language.startsWith("zh") ? "zh-CN" : "en";
     },
+    readDocumentLanguage: () => {
+      const language = documentObject?.documentElement.lang;
+      return typeof language === "string" && language.length > 0 ? language : "en";
+    },
     readDocumentTheme: () =>
       documentObject?.documentElement.classList.contains("dark") ? "dark" : "light",
     subscribeDocumentTheme: (listener) => {
@@ -377,6 +399,9 @@ export function createWebuiBrowserDom(
         attributeFilter: ["class"],
       });
       return () => observer.disconnect();
+    },
+    setDocumentTitle: (title) => {
+      if (documentObject) documentObject.title = title;
     },
     dispatchContextWindowUsageChange: () => {
       if (windowObject) windowObject.dispatchEvent(new Event("webui-context-window-usage-change"));

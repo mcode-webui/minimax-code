@@ -28,6 +28,7 @@ import {
   miniAppCandidateFromPackage,
   sameMiniAppCandidate,
   type AcceptedMiniApp,
+  type MiniAppDefinition,
   type PluginMiniAppCandidate,
 } from './candidate.js';
 import {
@@ -42,12 +43,14 @@ import {
   createMiniAppPermissionSwitches,
   findMiniAppPermissionTarget,
   miniAppPermissionList,
+  type MiniAppPermissionDenial,
   type MiniAppPermissionListResult,
   type MiniAppPermissionSwitches,
   type MiniAppPermissionTarget,
 } from './permissions.js';
 import type { MiniAppPermissionSource } from '../repository.js';
 import { restartSupervisedMiniAppPublication, type MiniAppRestartInput } from './restart.js';
+import { classifyMiniAppCandidateChange } from '../../../../miniapp/index.js';
 
 interface PluginMiniAppPublicationHost {
   readonly currentSnapshot: PluginSnapshot;
@@ -99,6 +102,8 @@ export class PluginMiniAppPublicationController {
           pluginId: string,
           source: MiniAppPermissionSource,
         ): ReadonlySet<string>;
+        /** Present on the SQLite store: another runtime's writes become visible through it. */
+        listMiniAppPermissionDenials?(): readonly MiniAppPermissionDenial[];
         setMiniAppPermissionEnabled(
           pluginId: string,
           source: MiniAppPermissionSource,
@@ -118,10 +123,17 @@ export class PluginMiniAppPublicationController {
       store: options.miniAppPermissions,
       snapshots: () => [options.host.currentSnapshot],
     });
+    if (typeof options.miniAppPermissions.listMiniAppPermissionDenials === 'function') {
+      this.permissionDenials = this.readPermissionDenials();
+      this.permissionPoll = setInterval(() => this.pollPermissionChanges(), 250);
+      this.permissionPoll.unref?.();
+    }
   }
 
   private readonly nameReservation: PluginNameReservation;
   private readonly permissionSwitchesValue: MiniAppPermissionSwitches;
+  private permissionDenials: Map<string, MiniAppPermissionDenial> | undefined;
+  private permissionPoll: ReturnType<typeof setInterval> | undefined;
 
   /** The switches every gateway reads; a change published here reaches them all. */
   get permissionSwitches(): MiniAppPermissionSwitches {
@@ -150,6 +162,42 @@ export class PluginMiniAppPublicationController {
       currentSnapshot: () => host.currentSnapshot,
       setDesiredSnapshot: this.options.setDesiredSnapshot,
       prepare: (snapshot, options) => this.prepareSnapshotPublication(snapshot, options),
+    });
+  }
+
+  /**
+   * Restarts an accepted official Mini App on the newest available package.
+   *
+   * `activate` already resolves the newest package; this method's job is to say
+   * *no* when there is nothing to update, so a client can tell "updated" from
+   * "was already current" instead of restarting a running app on the same files.
+   */
+  async applyUpdate(input: MiniAppRestartInput): Promise<void> {
+    this.requireParticipant();
+    input.signal?.throwIfAborted();
+    const accepted = this.listAcceptedMiniApps().find(
+      ({ candidate }) => candidate.pluginId === input.pluginId,
+    );
+    const available = (await this.listAvailableDefinitions()).find(
+      ({ candidate }) => candidate.pluginId === input.pluginId,
+    );
+    if (!available) {
+      throw new PluginSystemError(
+        'MINIAPP_NOT_AVAILABLE',
+        'Enabled MiniApp definition is not available',
+      );
+    }
+    if (
+      !accepted ||
+      accepted.source !== 'official' ||
+      available.source !== 'official' ||
+      sameMiniAppCandidate(accepted.candidate, available.candidate)
+    ) {
+      throw new PluginSystemError('MINIAPP_NO_UPDATE', 'Mini App has no pending update');
+    }
+    await this.activate({
+      pluginId: input.pluginId,
+      ...(input.signal ? { signal: input.signal } : {}),
     });
   }
 
@@ -202,6 +250,14 @@ export class PluginMiniAppPublicationController {
         input.permission,
         input.enabled,
       );
+      this.recordPermissionDenial(
+        {
+          pluginId: target.pluginId,
+          source: target.source,
+          permission: input.permission,
+        },
+        input.enabled,
+      );
       this.permissionSwitchesValue.publish({
         pluginId: target.pluginId,
         permission: input.permission,
@@ -214,6 +270,67 @@ export class PluginMiniAppPublicationController {
   /** Called after an explicit uninstall: a reinstalled package starts with every item enabled. */
   forgetPermissions(pluginId: string, source: MiniAppPermissionSource): void {
     this.options.miniAppPermissions.deleteMiniAppPermissions(pluginId, source);
+    if (this.permissionDenials) {
+      for (const [key, entry] of this.permissionDenials) {
+        if (entry.pluginId === pluginId && entry.source === source) {
+          this.permissionDenials.delete(key);
+        }
+      }
+    }
+  }
+
+  private readPermissionDenials(): Map<string, MiniAppPermissionDenial> | undefined {
+    const list = this.options.miniAppPermissions.listMiniAppPermissionDenials;
+    if (typeof list !== 'function') return undefined;
+    try {
+      return new Map(
+        list
+          .call(this.options.miniAppPermissions)
+          .map((entry) => [permissionDenialKey(entry), entry]),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Publishes permission decisions another runtime committed to the shared database.
+   *
+   * The in-process `publish` is synchronous; only a database reader sees a second runtime's write.
+   * Comparing the whole denial set avoids replaying a decision this runtime already published
+   * itself and emits one enable/disable change for each switch that actually moved.
+   */
+  private pollPermissionChanges(): void {
+    if (this.permissionDenials === undefined) return;
+    const next = this.readPermissionDenials();
+    if (!next) return;
+    const previous = this.permissionDenials;
+    this.permissionDenials = next;
+    const changes: MiniAppPermissionDenial[] = [];
+    for (const [key, entry] of next) {
+      if (!previous.has(key)) changes.push(entry);
+    }
+    for (const [key, entry] of previous) {
+      if (!next.has(key)) changes.push(entry);
+    }
+    for (const entry of changes) {
+      const denied = next.has(permissionDenialKey(entry));
+      this.permissionSwitchesValue.publish({
+        pluginId: entry.pluginId,
+        permission: entry.permission,
+        enabled: !denied,
+      });
+    }
+  }
+
+  private recordPermissionDenial(
+    entry: MiniAppPermissionDenial,
+    enabled: boolean,
+  ): void {
+    if (!this.permissionDenials) return;
+    const key = permissionDenialKey(entry);
+    if (enabled) this.permissionDenials.delete(key);
+    else this.permissionDenials.set(key, entry);
   }
 
   private permissionListFor(target: MiniAppPermissionTarget): MiniAppPermissionListResult {
@@ -348,28 +465,90 @@ export class PluginMiniAppPublicationController {
     });
   }
 
-  async listAvailableMiniApps(): Promise<readonly AvailableMiniAppDefinition[]> {
+  private async listInstalledDefinitions(): Promise<
+    readonly (MiniAppDefinition & { readonly enabled: boolean })[]
+  > {
     await this.options.host.initialize();
     this.options.host.assertUsable();
     return this.options.host.runExclusive(async () =>
-      listEnabledMiniAppDefinitions(await this.options.readAvailableSnapshot()).map(
-        ({ candidate, ...metadata }) => ({ pluginId: candidate.pluginId, ...metadata }),
-      ),
+      listInstalledMiniAppDefinitions(await this.options.readAvailableSnapshot()),
     );
   }
 
-  async listInstalledMiniApps(): Promise<readonly AvailableMiniAppDefinition[]> {
-    await this.options.host.initialize();
-    this.options.host.assertUsable();
-    return this.options.host.runExclusive(async () =>
-      listInstalledMiniAppDefinitions(await this.options.readAvailableSnapshot()).map(
-        ({ candidate, enabled, ...metadata }) => ({
-          pluginId: candidate.pluginId,
-          enabled,
-          ...metadata,
-        }),
-      ),
+  private async listAvailableDefinitions(): Promise<
+    readonly (MiniAppDefinition & { readonly enabled: true })[]
+  > {
+    return (await this.listInstalledDefinitions()).filter(
+      (definition): definition is MiniAppDefinition & { readonly enabled: true } =>
+        definition.enabled,
     );
+  }
+
+  /**
+   * The update flag each row carries.
+   *
+   * An accepted package whose available candidate differs is one the marketplace
+   * already replaced on disk: the row can offer "update" because the runtime has
+   * somewhere to go. A package this client never accepted is not an update — it
+   * is simply installed — and an accepted one with no available candidate is
+   * current.
+   */
+  private updateAvailableFor(
+    candidate: PluginMiniAppCandidate,
+    accepted: ReadonlyMap<
+      string,
+      { readonly candidate: PluginMiniAppCandidate; readonly source: 'official' | 'local' }
+    >,
+    eligible: boolean,
+  ): { readonly updateAvailable?: true } {
+    const current = accepted.get(candidate.pluginId);
+    if (!current || current.source !== 'official' || !eligible) return {};
+    // A running root only needs replacing when the process contract, client
+    // assets or surface moved. A reuse-class change keeps serving the same root,
+    // so offering "update" would restart it for nothing.
+    return classifyMiniAppCandidateChange(current.candidate, candidate) === 'restart'
+      ? { updateAvailable: true }
+      : {};
+  }
+
+  private acceptedCandidates(): ReadonlyMap<
+    string,
+    { readonly candidate: PluginMiniAppCandidate; readonly source: 'official' | 'local' }
+  > {
+    return new Map(
+      this.listAcceptedMiniApps().map(({ candidate, source }) => [
+        candidate.pluginId,
+        { candidate, source },
+      ]),
+    );
+  }
+
+  async listAvailableMiniApps(): Promise<readonly AvailableMiniAppDefinition[]> {
+    const definitions = await this.listAvailableDefinitions();
+    const accepted = this.acceptedCandidates();
+    return definitions.map(({ candidate, enabled: _enabled, ...metadata }) => ({
+      pluginId: candidate.pluginId,
+      ...metadata,
+      ...this.updateAvailableFor(
+        candidate,
+        accepted,
+        metadata.source === 'official' && this.isAcceptedMiniAppRunning(candidate.pluginId),
+      ),
+    }));
+  }
+
+  async listInstalledMiniApps(): Promise<readonly AvailableMiniAppDefinition[]> {
+    const definitions = await this.listInstalledDefinitions();
+    const accepted = this.acceptedCandidates();
+    return definitions.map(({ candidate, ...metadata }) => ({
+      pluginId: candidate.pluginId,
+      ...metadata,
+      ...this.updateAvailableFor(
+        candidate,
+        accepted,
+        metadata.source === 'official' && this.isAcceptedMiniAppRunning(candidate.pluginId),
+      ),
+    }));
   }
 
   async activate(input: MiniAppActivationInput): Promise<void> {
@@ -514,8 +693,21 @@ export class PluginMiniAppPublicationController {
   }
 
   async close(): Promise<void> {
+    if (this.permissionPoll !== undefined) {
+      clearInterval(this.permissionPoll);
+      this.permissionPoll = undefined;
+    }
+    this.permissionDenials = undefined;
     await this.participantValue?.close();
   }
+}
+
+function permissionDenialKey(entry: {
+  readonly pluginId: string;
+  readonly source: MiniAppPermissionSource;
+  readonly permission: string;
+}): string {
+  return `${entry.source}\0${entry.pluginId}\0${entry.permission}`;
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {

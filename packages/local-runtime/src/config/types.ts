@@ -105,6 +105,7 @@ export interface LocalRuntimeConfig {
   promptConfig?: Config['promptConfig'];
   runawayGuard?: Config['runawayGuard'];
   promptSuggestion?: Config['promptSuggestion'];
+  miniAppSuggestion?: Config['miniAppSuggestion'];
   toolResultCompaction?: Config['toolResultCompaction'];
   mcp?: {
     nativeToolAllowlist?: string[];

@@ -1,4 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
+
+import { hasMiniAppCapability } from '@mavis/shared/miniapp-surface';
 import { realpath } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -111,6 +113,8 @@ interface MiniAppStartContext {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
     error(message: string, fields?: Readonly<Record<string, unknown>>): void;
   };
+  /** Fixed per Host version; answers nothing about this package's manifest or grants. */
+  readonly capabilities: { has(name: unknown): boolean };
   readonly hostConnector?: HostConnectorClient;
   readonly agent?: MiniAppAgentClient;
 }
@@ -158,6 +162,7 @@ export async function startMiniAppModule(
     listen: Object.freeze({ ...init.listen }),
     signal: abortController.signal,
     logger,
+    capabilities: Object.freeze({ has: (name: unknown) => hasMiniAppCapability('node', name) }),
     ...(hostConnector ? { hostConnector } : {}),
     ...(agent ? { agent } : {}),
   });
@@ -588,7 +593,9 @@ function isAgentPolicy(value: unknown): value is MiniAppAgentPolicy {
     : value.kind === 'allowlist' &&
         hasExactKeys(value, ['kind', 'capabilities', 'maxConcurrent']) &&
         Array.isArray(value.capabilities) &&
-        value.capabilities.every((capability) => capability === 'session.run' || capability === 'session.read') &&
+        value.capabilities.every(
+          (capability) => capability === 'agent.run' || capability === 'session.read',
+        ) &&
         isAgentConcurrency(value.maxConcurrent);
 }
 

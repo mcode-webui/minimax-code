@@ -20,6 +20,7 @@ import { absoluteFileLocation } from "../projection/common/paths.js";
 import type {
   WebuiMiniAppPresentationIntent,
   WebuiMiniAppPresentationState,
+  WebuiMiniAppPermissionList,
 } from "../../shared/contracts/miniapp.js";
 import type {
   WebuiMiniAppAgentTurnFrame,
@@ -221,6 +222,18 @@ export interface WebuiWire {
     operation: string,
     requestBody: { readonly pluginId: string; readonly sessionId?: string },
     onFrame: (state: WebuiMiniAppPresentationState) => void,
+    onFailure?: (error: Error) => void,
+  ): () => void;
+  /**
+   * One package's permission list as another client changes it.
+   *
+   * A request body and a reconnecting stream: closing the socket stops the
+   * subscription, and the stream's next first frame is the list as it now stands.
+   */
+  watchMiniAppPermissions(
+    operation: string,
+    requestBody: { readonly pluginId: string },
+    onFrame: (list: WebuiMiniAppPermissionList) => void,
     onFailure?: (error: Error) => void,
   ): () => void;
   /**
@@ -677,6 +690,24 @@ export function createWebuiWire({
     onFrame: (state: WebuiMiniAppPresentationState) => void,
     onFailure?: (error: Error) => void,
   ): () => void {
+    return watchMiniAppState(operation, requestBody, onFrame, onFailure);
+  }
+
+  function watchMiniAppPermissions(
+    operation: string,
+    requestBody: { readonly pluginId: string },
+    onFrame: (list: WebuiMiniAppPermissionList) => void,
+    onFailure?: (error: Error) => void,
+  ): () => void {
+    return watchMiniAppState(operation, requestBody, onFrame, onFailure);
+  }
+
+  function watchMiniAppState<T>(
+    operation: string,
+    requestBody: { readonly pluginId: string; readonly sessionId?: string },
+    onFrame: (frame: T) => void,
+    onFailure?: (error: Error) => void,
+  ): () => void {
     let stopped = false;
     let session: WebuiWireSession | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -725,7 +756,7 @@ export function createWebuiWire({
           stableTimer = undefined;
           retryDelayMs = 250;
         }, 10_000);
-        onFrame(frame.body as WebuiMiniAppPresentationState);
+        onFrame(frame.body as T);
       },
       invalidFrame: (currentSession, reason) => {
         reconnect(currentSession, rejectionError(reason, operation));
@@ -990,6 +1021,7 @@ export function createWebuiWire({
     watchBrowserFrames,
     watchBrowserWebTabs,
     watchMiniAppPresentation,
+    watchMiniAppPermissions,
     watchMiniAppPresenter,
     watchMiniAppToolApprovals,
     watchMiniAppAgentTurn,

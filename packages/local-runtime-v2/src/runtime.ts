@@ -5,11 +5,14 @@ import {
   createDeferredLocalAgentRuntimePort,
   createLocalRuntimeHost as createLocalRuntimeHostV1,
   ensureCurrentLocalRuntimeDataMigratedToV2OrThrow,
+  getDefaultLocalRuntimeConfig,
   isLocalRuntimeStartupExecutionEnabled,
   resolveAgentBashEnvPolicy,
   resolveRuntimeOwnerPolicy,
+  updateLocalConfigFile,
   type DeferredLocalAgentRuntimePort,
   type CreatedLocalRuntimeHost as V1CreatedLocalRuntimeHost,
+  type LocalRuntimeConfig,
 } from "@mavis/local-runtime";
 import { logger } from "@mavis/shared/local-runtime-logging";
 
@@ -18,6 +21,8 @@ import {
   type BackgroundRuntime,
 } from "./background-runtime.js";
 import { traceRuntimeShutdownPhase } from "./infra/shutdown-diagnostics.js";
+import { withEffectiveMiniAppSuggestionConfig } from "./infra/config/effective-miniapp-suggestion.js";
+import { withEffectivePromptSuggestionConfig } from "./infra/config/effective-prompt-suggestion.js";
 import {
   cleanupFailedV1Startup,
   createDeferredAgentRuntimeTelemetry,
@@ -630,9 +635,13 @@ async function createLocalRuntimeHostV2Internal(
       ? prepareRuntimeServices({
           db: database.db,
           runtimeOwnerKind: options.runtimeOwnerKind,
+          ...(options.authContextGetter
+            ? { authContextGetter: options.authContextGetter }
+            : {}),
+          ...(options.nowMs ? { nowMs: options.nowMs } : {}),
         })
       : undefined;
-    const configuredOptions = configureV1HostOptions(
+    const rawConfiguredOptions = configureV1HostOptions(
       options,
       compatibility,
       agentRuntimePort,
@@ -641,6 +650,30 @@ async function createLocalRuntimeHostV2Internal(
         prepared: preparedServices,
       },
     );
+    const promptSuggestionBoundary = withEffectivePromptSuggestionConfig({
+      configGetter:
+        rawConfiguredOptions.configGetter ??
+        (() => getDefaultLocalRuntimeConfig() as LocalRuntimeConfig),
+      configUpdater:
+        rawConfiguredOptions.configUpdater ?? updateLocalConfigFile,
+      ...(options.getPromptSuggestionPolicy
+        ? { getPromptSuggestionPolicy: options.getPromptSuggestionPolicy }
+        : {}),
+    });
+    const effectiveConfigBoundary = withEffectiveMiniAppSuggestionConfig({
+      ...promptSuggestionBoundary,
+      ...(preparedServices
+        ? {
+            accountPreference:
+              preparedServices.v1.miniAppSuggestionAccountPreference,
+          }
+        : {}),
+    });
+    const configuredOptions = {
+      ...rawConfiguredOptions,
+      configGetter: effectiveConfigBoundary.configGetter,
+      configUpdater: effectiveConfigBoundary.configUpdater,
+    };
     (configuredOptions as { ptcWebuiDefault?: () => unknown }).ptcWebuiDefault =
       () => ptcWebuiDefaultSurface;
     Object.defineProperty(

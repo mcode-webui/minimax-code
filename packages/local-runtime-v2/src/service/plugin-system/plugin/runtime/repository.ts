@@ -1,10 +1,15 @@
 import path from 'node:path';
 
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, or } from 'drizzle-orm';
 import {
   PluginInstallationPolicy,
   type PluginInstallationPolicy as PluginInstallationPolicyType,
 } from '@mavis/protocol/local';
+import {
+  currentMiniAppPermissionId,
+  parseMiniAppPermissionId,
+  storedMiniAppPermissionKey,
+} from '@mavis/shared/miniapp-surface';
 
 import type { AppDb } from '../../../../infra/db/client.js';
 import {
@@ -258,9 +263,42 @@ export class SqlitePluginRepository {
         if (typeof row.permission !== 'string') {
           fail('STATE_CORRUPT', 'Mini App permission row has an invalid permission id');
         }
-        return row.permission;
+        return currentMiniAppPermissionId(row.permission);
       }),
     );
+  }
+
+  /**
+   * Every stored Mini App permission denial, across packages.
+   *
+   * Another runtime sharing this data directory can change the same rows; reading them all lets
+   * a running Host notice a revocation made elsewhere and publish it to its own gateways.
+   */
+  listMiniAppPermissionDenials(): readonly {
+    readonly pluginId: string;
+    readonly source: MiniAppPermissionSource;
+    readonly permission: string;
+  }[] {
+    const rows = this.db
+      .select({
+        pluginId: pluginMiniAppPermissions.pluginId,
+        pluginSource: pluginMiniAppPermissions.pluginSource,
+        permission: pluginMiniAppPermissions.permission,
+      })
+      .from(pluginMiniAppPermissions)
+      .where(eq(pluginMiniAppPermissions.enabled, 0))
+      .all();
+    return rows.map((row) => {
+      if (typeof row.permission !== 'string') {
+        fail('STATE_CORRUPT', 'Mini App permission row has an invalid permission id');
+      }
+      assertMiniAppPermissionSource(row.pluginSource);
+      return {
+        pluginId: row.pluginId,
+        source: row.pluginSource,
+        permission: currentMiniAppPermissionId(row.permission),
+      };
+    });
   }
 
   /**
@@ -277,23 +315,37 @@ export class SqlitePluginRepository {
     enabled: boolean,
   ): void {
     assertMiniAppPermissionSource(source);
+    const parsed = parseMiniAppPermissionId(permission);
+    if (!parsed) {
+      fail('STATE_CORRUPT', 'Mini App permission is invalid');
+    }
+    const publicId = parsed.id;
+    const storedKey = storedMiniAppPermissionKey(publicId);
     const updatedAtMs = this.nowMs();
+    // Both spellings name one switch: an intermediate branch briefly wrote the public id, while
+    // older Hosts wrote the stored key. Remove both before writing the decision.
+    this.db
+      .delete(pluginMiniAppPermissions)
+      .where(
+        and(
+          eq(pluginMiniAppPermissions.pluginId, pluginId),
+          eq(pluginMiniAppPermissions.pluginSource, source),
+          or(
+            eq(pluginMiniAppPermissions.permission, storedKey),
+            eq(pluginMiniAppPermissions.permission, publicId),
+          ),
+        ),
+      )
+      .run();
+    if (enabled) return;
     this.db
       .insert(pluginMiniAppPermissions)
       .values({
         pluginId,
         pluginSource: source,
-        permission,
-        enabled: enabled ? 1 : 0,
+        permission: storedKey,
+        enabled: 0,
         updatedAtMs,
-      })
-      .onConflictDoUpdate({
-        target: [
-          pluginMiniAppPermissions.pluginId,
-          pluginMiniAppPermissions.pluginSource,
-          pluginMiniAppPermissions.permission,
-        ],
-        set: { enabled: enabled ? 1 : 0, updatedAtMs },
       })
       .run();
   }

@@ -197,9 +197,6 @@ export interface WebuiPluginWorkflows {
   readonly refreshPlugins: () => Promise<unknown>;
   readonly listEnabledPlugins: () => Promise<unknown>;
   readonly listPluginMarketplaces: () => Promise<unknown>;
-  readonly getMarketplacePlugin: (
-    input: WebuiPluginActionInputs["getMarketplacePlugin"],
-  ) => Promise<unknown>;
   readonly listMarketplacePlugins: (
     input: WebuiPluginActionInputs["listMarketplacePlugins"],
   ) => Promise<unknown>;
@@ -815,7 +812,6 @@ export function createWebuiPluginWorkflows(deps: {
     refreshPlugins: () => mutate("refreshPlugins", undefined),
     listEnabledPlugins: () => call("listEnabledPlugins"),
     listPluginMarketplaces: () => call("listPluginMarketplaces"),
-    getMarketplacePlugin: (input) => call("getMarketplacePlugin", input),
     listMarketplacePlugins: (input) => call("listMarketplacePlugins", input),
     addPluginMarketplace: (input) => mutate("addPluginMarketplace", input),
     refreshPluginMarketplaces: (input) => mutate("refreshPluginMarketplaces", input),

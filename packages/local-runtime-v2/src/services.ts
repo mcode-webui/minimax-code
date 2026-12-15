@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -9,7 +10,12 @@ import {
   type PtcScriptRoots,
   type PtcSkillRootInput,
 } from "@mavis/agent-tools";
-import { readConfiguredSkillRoots, type LocalRuntimeConfig } from "@mavis/local-runtime";
+import {
+  isCommandLineRuntimeOwner,
+  readConfiguredSkillRoots,
+  type LocalRuntimeAuthContext,
+  type LocalRuntimeConfig,
+} from "@mavis/local-runtime";
 import { logger as runtimeLogger } from "@mavis/shared/local-runtime-logging";
 import {
   ManagedSkillReceipts,
@@ -51,6 +57,7 @@ import type {
 } from "@mavis/config";
 import {
   currentBetaResolutionContext,
+  getRuntimeBuildEnv,
   getRuntimeRegion,
   isLocalSourceProvenanceEnabled,
   resolveBetaFeature,
@@ -102,6 +109,8 @@ import {
   createRuntimeServicesLifecycle,
   createRuntimeSkillApplication,
   initializeApplications,
+  MiniAppLaunchpadApplication,
+  MiniAppCreationWorkflow,
   ModelProviderApplication,
   type ForkWorktreePort,
   type GoalSubagentVerifierRuntime,
@@ -180,6 +189,7 @@ import {
 } from "./service/channel-system/index.js";
 import {
   initializeContentSafetyService,
+  SAFETY_SCENE,
   type ContentSafetyService,
 } from "./service/content-safety/index.js";
 import {
@@ -205,6 +215,26 @@ import {
   type McpSettingsService,
 } from "./service/mcp/index.js";
 import { createMiniAppToolRulePort } from "./service/miniapp/tool-rules.js";
+import { AmadeusAsrClient } from "./service/miniapp/speech/index.js";
+import {
+  createMiniAppMemoryHooks,
+  type MiniAppMemoryHooksBinding,
+} from "./service/miniapp/memory/index.js";
+import {
+  initializeMiniAppLaunchpad,
+  MiniAppIdeas,
+  miniAppIdeasSystemPrompt,
+} from "./service/miniapp-launchpad/index.js";
+import {
+  createMiniAppSuggestionAccountPreference,
+  initializeMiniAppSuggestion,
+  miniAppReviewMaterial,
+  MiniAppSuggestionService,
+  SuggestionQualityGate,
+  type MiniAppReviewMessage,
+  type MiniAppSuggestionQualityPort,
+  type MiniAppSuggestionReviewSourceReader,
+} from "./service/miniapp-suggestion/index.js";
 import {
   composeMiniAppRuntimeCapability,
   createDeferredRuntimeOwnersLifecycle,
@@ -232,6 +262,7 @@ import {
 import {
   createPluginNameReservations,
   initializePluginService,
+  resolveCloudBaseUrl,
   SkillEnabledState,
   type InitializedPluginService,
   type PluginServiceLogger,
@@ -269,6 +300,9 @@ import {
   composeTurnSubmissionPreparations,
   createGoalTurnSubmissionPreparation,
   createLocalAgentHost,
+  createMiniAppQualityReviewer,
+  createProductionModelTextCompletion,
+  createPromptSuggestionService,
   createSessionLLMRetryEventObserver,
   contextResetSessions,
   normalizePtcScriptSpecifier,
@@ -287,6 +321,7 @@ import {
   requireAgentRuntime,
   requireTurnSystem,
   type LocalTurnMiniAppApprovalRouter,
+  type PromptSuggestionTurnPort,
   type ToolResultCompactionConfig,
   type TurnSystemOwner,
   type SystemPromptOverrides,
@@ -378,6 +413,10 @@ export interface RuntimeServicesTestOverrides {
   /** @internal Read-only observation seam for native AgentHost capability integration tests. */
   readonly inspectTurnCapabilities?: (
     lifecycle: AgentHostTurnCapabilityLifecycle,
+  ) => void;
+  /** @internal Observation seam for the production prompt-suggestion wiring. */
+  readonly inspectPromptSuggestion?: (
+    service: ReturnType<typeof createPromptSuggestionService>,
   ) => void;
   readonly sandbox?: {
     readonly descriptors?: Parameters<
@@ -486,6 +525,9 @@ export interface PreparedRuntimeServices {
     readonly skillEnabledState: SkillEnabledState;
     readonly runLegacyImCredentialMigration: LegacyCredentialMigrationReceipt["run"];
     readonly cliSunsetNotice: CliSunsetNotice;
+    readonly miniAppSuggestionAccountPreference: ReturnType<
+      typeof createMiniAppSuggestionAccountPreference
+    >;
   };
 }
 
@@ -493,6 +535,8 @@ export function prepareRuntimeServices(options: {
   readonly db: AppDb;
   readonly runtimeOwnerKind?: string;
   readonly logger?: { warn(fields: Record<string, unknown>, message: string): void };
+  readonly authContextGetter?: () => LocalRuntimeAuthContext | undefined;
+  readonly nowMs?: () => number;
 }): PreparedRuntimeServices {
   const ptcStoreBinding = createRuntimePtcStoreBinding(options.logger);
   const skillEnabledState = new SkillEnabledState(options.db);
@@ -500,6 +544,15 @@ export function prepareRuntimeServices(options: {
     options.db,
   );
   const cliSunsetNotice = new CliSunsetNotice(options.db);
+  const miniAppSuggestionAccountPreference = createMiniAppSuggestionAccountPreference(
+    options.db,
+    {
+      ...(options.authContextGetter
+        ? { authContextGetter: options.authContextGetter }
+        : {}),
+      ...(options.nowMs ? { nowMs: options.nowMs } : {}),
+    },
+  );
   return {
     ptcStoreBinding,
     skillEnabledState,
@@ -510,6 +563,7 @@ export function prepareRuntimeServices(options: {
       runLegacyImCredentialMigration: (action) =>
         legacyCredentialMigrationReceipt.run(action),
       cliSunsetNotice,
+      miniAppSuggestionAccountPreference,
     },
   };
 }
@@ -567,7 +621,17 @@ export async function createRuntimeServices(
     ...options,
     ownerPolicy: options.ownerPolicy,
   });
-  const prepared = options.prepared ?? prepareRuntimeServices(options);
+  const prepared =
+    options.prepared ??
+    prepareRuntimeServices({
+      db: options.db,
+      runtimeOwnerKind: options.runtimeOwnerKind,
+      ...(options.logger ? { logger: options.logger } : {}),
+      ...(options.compatibility.plugin.authContextGetter
+        ? { authContextGetter: options.compatibility.plugin.authContextGetter }
+        : {}),
+      ...(options.nowMs ? { nowMs: options.nowMs } : {}),
+    });
   const optionsWithPrepared: ResolvedCreateRuntimeServicesOptions = {
     ...options,
     prepared,
@@ -687,6 +751,40 @@ export async function createRuntimeServices(
     product.preparation.configBuilder.config,
   );
   const canvas = initializeRuntimeCanvas(options, sessionSystem);
+  const miniAppMemoryHooks = createMiniAppMemoryHooks();
+  // Desktop composes the Launchpad only on hosts that own the surface. WebUI is
+  // that surface here; Electron keeps parity; a CLI/TUI runtime must not expose a
+  // creation history it has no page for.
+  const ownsMiniAppLaunchpad =
+    options.ownerPolicy.kind === "webui" || options.ownerPolicy.kind === "electron";
+  const miniAppDeployment = `${getRuntimeRegion()}-${getRuntimeBuildEnv()}`;
+  const readMiniAppAccountId = () => {
+    const auth = options.compatibility.plugin.authContextGetter?.();
+    if (auth?.authState === 'pending' || auth?.authState === 'logged_out') return undefined;
+    return auth?.realUserID?.trim() || undefined;
+  };
+  const miniAppSuggestionStore = ownsMiniAppLaunchpad
+    ? initializeMiniAppSuggestion(options.db, miniAppDeployment, nowMs)
+    : undefined;
+  const miniAppSuggestionPreference = ownsMiniAppLaunchpad
+    ? prepared.v1.miniAppSuggestionAccountPreference
+    : undefined;
+  // The quality reviewer keeps only the latest main-turn model lease, so a
+  // suggestion can be reviewed by the same model without a second request.
+  const miniAppQualityReviewer = ownsMiniAppLaunchpad
+    ? createMiniAppQualityReviewer({
+        enabled: () => readAgentHostConfig().miniAppSuggestion?.enabled !== false,
+        identity: () => readMiniAppAccountId(),
+        onCandidate: (sessionId) => {
+          const accountId = readMiniAppAccountId();
+          if (!accountId || !miniAppSuggestionStore) return;
+          void miniAppSuggestionStore
+            .recordGeneration(accountId, sessionId)
+            .catch(() => undefined);
+        },
+        log: (fields) => serviceLogger.info(fields, "Mini App suggestion review"),
+      })
+    : undefined;
   const promptBoundOwners = await initializePromptBoundRuntimeServiceOwners({
     ...lateBunny.ports,
     bunnyDb,
@@ -715,6 +813,8 @@ export async function createRuntimeServices(
     inspector,
     promptSupport,
     enableChannel: options.ownerPolicy.wiring.channelService,
+    miniAppMemoryHooks,
+    ...(miniAppQualityReviewer ? { miniAppQuality: miniAppQualityReviewer } : {}),
     readyOwners: ownerLifecycle.ready,
     closeOwners: ownerLifecycle.close,
   });
@@ -730,6 +830,191 @@ export async function createRuntimeServices(
     nowMs,
     createSkillApplication: createRuntimeSkillApplication,
   });
+  /**
+   * Creation runs as an ordinary visible Session. The workflow gets the same
+   * Session, turn and plugin facts a person's own session would, not a second
+   * facade: the authoring prompt, the stream and the published package are the
+   * runtime's, and this class only records what happened.
+   */
+  // The Launchpad's records are partitioned by account and deployment, like
+  // Plugin state; the account is read per request because sign-in can change.
+  // A committed change is published so another surface can refresh without
+  // polling; the UI keeps its poll as the fallback.
+  const miniAppLaunchpadStore = initializeMiniAppLaunchpad(
+    options.db,
+    miniAppDeployment,
+    (accountId) => {
+      try {
+        writeGlobalEvent({
+          type: "miniapp.launchpad.updated",
+          payload: { accountId },
+        });
+      } catch {
+        // A closed event channel must not fail the record write.
+      }
+    },
+  );
+  // A creation waiting on a clarification is `waiting`, not `building`; the
+  // questionnaire owner is the only party that knows, so the workflow asks it.
+  const miniAppQuestionnaires = ownsMiniAppLaunchpad
+    ? options.compatibility.questionnaires.createService()
+    : undefined;
+  // Page speech uses the managed cloud ASR proxy; the account token is read per
+  // utterance because sign-in can change while a page stays open.
+  const miniAppSpeech = new AmadeusAsrClient({
+    baseUrl: resolveCloudBaseUrl(),
+    accessToken: () => options.compatibility.plugin.authContextGetter?.()?.accessToken,
+    region: getRuntimeRegion() === "cn" ? "cn" : "global",
+  });
+  const miniAppSuggestionService =
+    ownsMiniAppLaunchpad &&
+    miniAppSuggestionStore &&
+    miniAppSuggestionPreference &&
+    miniAppQualityReviewer
+      ? new MiniAppSuggestionService({
+          store: miniAppSuggestionStore,
+          preference: miniAppSuggestionPreference,
+          enabled: () => readAgentHostConfig().miniAppSuggestion?.enabled !== false,
+          qualityGate: new SuggestionQualityGate(30_000, nowMs),
+          qualityPort: miniAppQualityReviewer.port,
+          sourceReader: createMiniAppSuggestionSourceReader((request) =>
+            owners.applications.session.content.getMessages({}, request),
+          ),
+          nowMs,
+        })
+      : undefined;
+  const miniAppIdeaCompletion = ownsMiniAppLaunchpad
+    ? createProductionModelTextCompletion(
+        { agents: product.agents, preparation },
+        nowMs,
+      )
+    : undefined;
+  const miniAppIdeas =
+    ownsMiniAppLaunchpad && miniAppIdeaCompletion
+      ? new MiniAppIdeas({
+          listSessions: (input) =>
+            owners.applications.session.query.listSessions({}, input),
+          complete: async (sessionId, context, language) => {
+            const session = await sessionSystem.repositories.sessions.get(sessionId);
+            if (!session) throw new Error("unavailable");
+            return miniAppIdeaCompletion({
+              session,
+              turnId: `miniapp-ideas-${randomUUID()}`,
+              systemPrompt: miniAppIdeasSystemPrompt(language),
+              userPrompt: context,
+              maxTokens: 700,
+              timeoutMs: 15_000,
+            });
+          },
+          readUserInputs: (sessionId, input) =>
+            sessionSystem.messages.query.recentUserInputs(sessionId, input),
+          readExcludedSessionIds: (accountId, candidates) =>
+            Promise.resolve(
+              miniAppLaunchpadStore.linkedSessionIds(accountId, candidates),
+            ),
+          nowMs,
+        })
+      : undefined;
+  const miniAppLaunchpad = ownsMiniAppLaunchpad
+    ? new MiniAppLaunchpadApplication(
+    miniAppLaunchpadStore,
+    readMiniAppAccountId,
+    new MiniAppCreationWorkflow(miniAppLaunchpadStore, {
+      createSession: async ({ title, workspaceDir }) => {
+        const created = await owners.applications.session.lifecycle.createSession(
+          {},
+          {
+            name: "mavis",
+            title,
+            visibility: "visible",
+            purpose: "miniapp-authoring",
+            teamModeOff: true,
+            ...(workspaceDir ? { workspaceDir } : {}),
+          },
+        );
+        const sessionId = created.sessionId ?? created.session?.sessionId;
+        if (!sessionId) throw new Error("invalid_request");
+        return sessionId;
+      },
+      getSession: async (sessionId) => {
+        const { session } = await owners.applications.session.query.getSession(
+          {},
+          { id: sessionId },
+        );
+        if (!session) return undefined;
+        return {
+          sessionId: session.sessionId ?? sessionId,
+          ...(session.title !== undefined ? { title: session.title } : {}),
+          ...(session.purpose !== undefined ? { purpose: session.purpose } : {}),
+          ...(session.archived !== undefined ? { archived: session.archived } : {}),
+          ...(session.status?.statusType !== undefined
+            ? { statusType: session.status.statusType }
+            : {}),
+        };
+      },
+      readMessages: async (sessionId, before) => {
+        const page = await owners.applications.session.content.getMessages(
+          {},
+          { id: sessionId, limit: 100, ...(before ? { before } : {}) },
+        );
+        return {
+          messages: (page.messages ?? []).map((message) => ({
+            ...(message.role !== undefined ? { role: message.role } : {}),
+            ...(message.msgContent !== undefined ? { text: message.msgContent } : {}),
+          })),
+          ...(page.hasMore !== undefined ? { hasMore: page.hasMore } : {}),
+          ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+        };
+      },
+      sendMessage: async (sessionId, input) => {
+        const result = await conversation.sendMessage({}, {
+          id: sessionId,
+          content: input.content,
+          displayContent: input.displayContent,
+        });
+        if (!result.ok) return { ok: false as const };
+        return { ok: true as const, source: frameStream(result.source) };
+      },
+      abortSession: async (sessionId) => {
+        await conversation.abortSession({}, { id: sessionId, reason: "user_stop" });
+      },
+      getActiveTurn: (sessionId) => conversation.getActiveTurn(sessionId),
+      archiveSession: async (sessionId) => {
+        await owners.applications.session.lifecycle.archiveSession(
+          {},
+          { id: sessionId, archived: false },
+        );
+      },
+      listAvailableApps: () => owners.plugin.listAvailableMiniApps(),
+      ...(miniAppSuggestionService
+        ? {
+            suggestionReference: (accountId: string, sessionId: string, recommendationId: string) =>
+              miniAppSuggestionService.referenceForCreation(
+                accountId,
+                sessionId,
+                recommendationId,
+              ),
+          }
+        : {}),
+      ...(miniAppQuestionnaires
+        ? {
+            hasPendingQuestion: async (sessionId: string) => {
+              const pending = await miniAppQuestionnaires.getPending({
+                agentName: "mavis",
+                sessionId,
+              });
+              return pending !== null;
+            },
+          }
+        : {}),
+      nowMs: options.nowMs ?? Date.now,
+    }),
+    {
+      ...(miniAppIdeas ? { ideas: miniAppIdeas } : {}),
+      ...(miniAppSuggestionService ? { suggestions: miniAppSuggestionService } : {}),
+    },
+      )
+    : undefined;
   const application = composeProcessLocalApplication({
     eventBus: options.eventBus,
     usageCommits: sessionSystem.usage.commits,
@@ -741,8 +1026,11 @@ export async function createRuntimeServices(
     miniApp: owners.miniAppComposition.services.miniApp,
     miniAppTools: owners.miniAppComposition.services.miniAppTools,
     miniAppApprovals: owners.miniAppComposition.services.miniAppToolApprovals,
+    miniAppSpeech,
+    miniAppMemoryHooks,
     // The composed facade carries the client-facing agent operations, never the gateway itself.
     miniAppAgent: owners.miniAppAgent,
+    ...(miniAppLaunchpad ? { miniAppLaunchpad } : {}),
     planEntryEnabled,
     sessionReports: sessionSystem.reporting,
     instructions: {
@@ -902,6 +1190,8 @@ export async function createRuntimeServices(
     },
     close: () => {
       closePromise ??= (async () => {
+        await miniAppLaunchpad?.close();
+        miniAppQualityReviewer?.close();
         await recovery.close();
         bunnyStore.close();
       })();
@@ -989,6 +1279,12 @@ async function initializeRuntimeServiceOwners(
       },
       input.turnCapabilities,
       (pluginName) => turnSystem?.pluginHooks?.deactivatePlugin(pluginName),
+      (call) => {
+        input.miniAppMemoryHooks?.holdForTurn({
+          turnId: call.turnId,
+          pluginIds: [call.pluginName],
+        });
+      },
     );
     const pluginHooks = createRuntimePluginHookConfig(input, plugin, () => turnSystem);
     if (plugin.mcpAuthPort) mcp.bindPluginAuthPort(plugin.mcpAuthPort);
@@ -1238,6 +1534,7 @@ type PromptBoundRuntimeServiceOwnerInput = Omit<
 > & {
   readonly promptSupport: RuntimePromptSupport;
   readonly enableChannel: boolean;
+  readonly miniAppMemoryHooks: MiniAppMemoryHooksBinding;
 };
 
 async function initializePromptBoundRuntimeServiceOwners(
@@ -1263,6 +1560,7 @@ async function initializePromptBoundRuntimeServiceOwners(
       input.sessionSystem,
       channelSystem,
       queryCollapseKeys,
+      input.miniAppMemoryHooks,
     );
     const turnLifecycleEvents = createSessionTurnLifecycleEvents({
       sessions: input.sessionSystem.sessions.repository,
@@ -1273,6 +1571,7 @@ async function initializePromptBoundRuntimeServiceOwners(
         goalIdForTurn: () => undefined,
         takeDetachedTurn: () => false,
       },
+      onTurnSettled: (turn) => input.miniAppMemoryHooks.releaseTurn(turn.turnId),
       terminals: [input.bunnyTurnSilence],
     });
     const owners = await initializeRuntimeServiceOwners({
@@ -1310,6 +1609,10 @@ interface RuntimeServiceOwnerInitializationInput
   readonly internalTurnPromptReads: InternalTurnPromptReadRegistry;
   readonly writeGlobalEvent: (event: GlobalEventInput) => void;
   readonly nowMs: () => number;
+  /** Turn-scoped Mini App memory protection, shared with turn delivery/lifecycle. */
+  readonly miniAppMemoryHooks?: MiniAppMemoryHooksBinding;
+  /** Latest-Mini-App-suggestion reviewer shared with the Turn capture port. */
+  readonly miniAppQuality?: ReturnType<typeof createMiniAppQualityReviewer>;
   readonly enableCron: boolean;
   readonly runtimeOwnerIdentity: RuntimeOwnerIdentity;
   readonly planEntryEnabled: () => boolean;
@@ -1434,6 +1737,87 @@ async function initializeRuntimeTurnSystem(
     input.product.preparation.configBuilder.config().beta?.ptcScripts,
     currentBetaResolutionContext(),
   );
+  // Remote rollout policy (Apollo `agent_config.prompt_suggestion`), read fresh
+  // on every admission so a kill switch stops the feature without a restart.
+  // No remote value keeps the feature available to users who opted in.
+  const promptSuggestionPolicy = () => {
+    const remote = input.options.getPromptSuggestionPolicy?.() ?? {};
+    return {
+      killSwitch: remote.killSwitch === true,
+      sampleRate: remote.sampleRate ?? 1,
+    };
+  };
+  // Keep credentials private to the auth adapter; the suggestion service only
+  // sees a process-local epoch that changes on logout or token rotation.
+  type PromptSuggestionAuth = {
+    readonly accessToken?: string;
+    readonly loginEpoch?: string;
+    readonly realUserID?: string;
+  };
+  const readPromptSuggestionAuth = () =>
+    input.options.compatibility.plugin.authContextGetter?.() as
+      | PromptSuggestionAuth
+      | undefined;
+  let promptSuggestionAuth = readPromptSuggestionAuth();
+  let promptSuggestionAuthEpoch = 0;
+  const promptSuggestionIdentity = {
+    identity: () => {
+      const next = readPromptSuggestionAuth();
+      if (
+        next?.accessToken !== promptSuggestionAuth?.accessToken ||
+        next?.loginEpoch !== promptSuggestionAuth?.loginEpoch ||
+        next?.realUserID !== promptSuggestionAuth?.realUserID
+      ) {
+        promptSuggestionAuth = next;
+        promptSuggestionAuthEpoch += 1;
+      }
+      return next?.accessToken?.trim() || next?.realUserID?.trim()
+        ? String(promptSuggestionAuthEpoch)
+        : undefined;
+    },
+  };
+  // Only a host that can show the suggestion pays for it. Headless command-line
+  // owners have no composer; the interactive TUI opts in explicitly.
+  const hasSuggestionSurface =
+    input.options.promptSuggestionSurface ??
+    !isCommandLineRuntimeOwner(input.options.runtimeOwnerKind);
+  const promptSuggestions = createPromptSuggestionService({
+    // `enabled` is already the effective opt-in: the host's config read boundary
+    // fills in the explicit choice, else the remote default (on when absent).
+    enabled: () =>
+      hasSuggestionSurface &&
+      input.product.preparation.configBuilder.config().promptSuggestion?.enabled === true,
+    publish: input.writeGlobalEvent,
+    hasPendingInput: async (sessionId) =>
+      (await input.sessionSystem.queue.committed.list(sessionId)).length > 0,
+    policy: promptSuggestionPolicy,
+    identity: promptSuggestionIdentity,
+    review: async (text) =>
+      !(await input.safety.blocks(text, SAFETY_SCENE.MessageOutput)),
+    log: (fields) =>
+      input.options.logger?.info(fields, "[prompt-suggestion]"),
+  });
+  input.options.overrides?.inspectPromptSuggestion?.(promptSuggestions);
+  const miniAppQuality = input.miniAppQuality;
+  const promptSuggestionPort: PromptSuggestionTurnPort = {
+    enabled: () =>
+      promptSuggestions.isEnabled() || (miniAppQuality?.enabled() ?? false),
+    turnStarted: (sessionId) => {
+      promptSuggestions.cancel(sessionId);
+      miniAppQuality?.turnStarted(sessionId);
+    },
+    committed: (scope, capture) => {
+      if (promptSuggestions.isEnabled()) {
+        promptSuggestions.schedule(
+          scope.sessionId,
+          scope.turnId,
+          capture,
+          scope.messageId,
+        );
+      }
+      miniAppQuality?.capture(scope, capture);
+    },
+  };
   let agentHost: LocalAgentHostComposition | undefined;
   input.options.compatibility.backgroundTasks.bindRuntimeOwner({
     ownerId: input.runtimeOwnerIdentity.createOwnerId("background-task"),
@@ -1498,6 +1882,7 @@ async function initializeRuntimeTurnSystem(
         ...(await ptcScriptHostOptions(input, ptcScriptsEnabled)),
         turnCapabilities: input.turnCapabilities,
         ...(miniAppApprovals ? { miniAppApprovals } : {}),
+        promptSuggestion: promptSuggestionPort,
         // `sessionTitle.enabled: false` disables title generation: wire a
         // no-op so no title model request is issued. Read from the injected
         // config source (same as beta/custom_provider above), default on.
@@ -1688,6 +2073,16 @@ async function initializeRuntimeTurnSystem(
     ...baseTurnSystem,
     pluginHooks: harness.pluginHooks,
     closeHarness,
+    turns: {
+      ...baseTurnSystem.turns,
+      ...(miniAppQuality ? { miniAppQuality: miniAppQuality.port } : {}),
+      promptSuggestion: {
+        cancel: (sessionId, turnId) =>
+          promptSuggestions.cancelTurn(sessionId, turnId),
+        read: (sessionId, turnId) =>
+          promptSuggestions.read(sessionId, turnId),
+      },
+    },
     close: async () => {
       let failure: unknown;
       try {
@@ -1695,6 +2090,7 @@ async function initializeRuntimeTurnSystem(
       } catch (error) {
         failure = error;
       }
+      promptSuggestions.close();
       try {
         await closeHarness();
       } catch (error) {
@@ -2190,4 +2586,101 @@ async function readRuntimeCoordinatorRoster(
       },
     };
   }
+}
+
+/**
+ * Reads the complete persisted message history for source review.
+ *
+ * The quality gate refuses incomplete text histories; more than 10 pages is
+ * treated as unavailable rather than silently truncated audit evidence.
+ */
+function createMiniAppSuggestionSourceReader(
+  getMessages: (request: {
+    readonly id: string;
+    readonly limit: number;
+    readonly before?: string;
+  }) => Promise<{
+    readonly messages?: readonly {
+      readonly msgId?: string;
+      readonly role?: string;
+      readonly msgContent?: string;
+      readonly turnId?: string;
+      readonly finishReason?: string;
+      readonly toolCalls?: readonly {
+        readonly toolName?: string;
+        readonly toolCallStatus?: number;
+        readonly toolCallResultData?: string;
+      }[];
+    }[];
+    readonly hasMore?: boolean;
+    readonly nextCursor?: string;
+  }>,
+): MiniAppSuggestionReviewSourceReader {
+  return {
+    async read(_accountId, input, signal) {
+      const messages: MiniAppReviewMessage[] = [];
+      const cursors = new Set<string>();
+      let before: string | undefined;
+      let found = false;
+      for (let pageIndex = 0; pageIndex < 10; pageIndex += 1) {
+        if (signal.aborted) return undefined;
+        const page = await getMessages({
+          id: input.sessionId,
+          limit: 100,
+          ...(before ? { before } : {}),
+        });
+        const mapped: MiniAppReviewMessage[] = (page.messages ?? []).map(
+          (message) => ({
+            ...(message.msgId !== undefined ? { msgId: message.msgId } : {}),
+            ...(message.role !== undefined ? { role: message.role } : {}),
+            ...(message.msgContent !== undefined
+              ? { msgContent: message.msgContent }
+              : {}),
+            ...(message.turnId !== undefined ? { turnId: message.turnId } : {}),
+            ...(message.finishReason !== undefined
+              ? { finishReason: message.finishReason }
+              : {}),
+            ...(message.toolCalls !== undefined
+              ? {
+                  toolCalls: message.toolCalls.map((call) => ({
+                    ...(call.toolName !== undefined
+                      ? { toolName: call.toolName }
+                      : {}),
+                    ...(call.toolCallStatus !== undefined
+                      ? { toolCallStatus: call.toolCallStatus }
+                      : {}),
+                    ...(call.toolCallResultData !== undefined
+                      ? { toolCallResultData: call.toolCallResultData }
+                      : {}),
+                  })),
+                }
+              : {}),
+          }),
+        );
+        messages.unshift(...mapped);
+        if (mapped.some((message) => message.msgId === input.sourceMessageId)) {
+          found = true;
+        }
+        if (!page.hasMore) {
+          if (!found) return undefined;
+          const index = messages.findIndex(
+            (message) => message.msgId === input.sourceMessageId,
+          );
+          if (index < 0) return undefined;
+          return miniAppReviewMaterial(messages.slice(0, index + 1));
+        }
+        if (!page.nextCursor || cursors.has(page.nextCursor)) return undefined;
+        cursors.add(page.nextCursor);
+        before = page.nextCursor;
+      }
+      return undefined;
+    },
+  };
+}
+
+/** The conversation stream may be sync or async; the creation observer reads both. */
+async function* frameStream(
+  source: AsyncIterable<{ readonly dataJson?: string }> | Iterable<{ readonly dataJson?: string }>,
+): AsyncIterable<{ readonly dataJson?: string }> {
+  yield* source;
 }

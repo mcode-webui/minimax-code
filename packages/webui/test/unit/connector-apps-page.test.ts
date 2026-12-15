@@ -69,7 +69,12 @@ describe("the plugin detail's App row", () => {
 
   it("mounts the Connector detail dialog from the catalogue with the live provider", () => {
     expect(catalogue).toContain("WebuiConnectorAppDetailDialog");
-    expect(catalogue).toContain("onOpenApp={(app) => setConnectorAppProvider(app.provider)}");
-    expect(catalogue).toContain("provider={connectorAppProvider}");
+    expect(catalogue).toMatch(/onOpenApp=\{\(app\)\s*=>/);
+    expect(catalogue).toContain("provider={connectorAppTarget?.provider}");
+    expect(catalogue).toContain('origin={connectorAppTarget?.origin ?? "plugin"}');
+    // The Mini App permission panel reaches the same Connector detail through
+    // the management origin, so OAuth/credential writes are allowed there.
+    expect(catalogue).toContain("onOpenConnector={(provider) =>");
+    expect(catalogue).toContain('origin: "management"');
   });
 });

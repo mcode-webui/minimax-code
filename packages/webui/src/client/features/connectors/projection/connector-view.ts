@@ -180,20 +180,21 @@ export function projectConnectorStatus(
 
 function readApp(value: unknown): ConnectorAppRow | undefined {
   const item = record(value);
-  const provider = str(item?.provider);
+  if (!item) return undefined;
+  const provider = str(item.provider);
   if (!provider) return undefined;
-  const connection = readConnection(item?.connection);
-  const actions = readActions(item?.actions);
+  const connection = readConnection(item.connection);
+  const actions = readActions(item.actions);
   return {
     provider,
-    ...optional("displayName", str(item?.displayName)),
-    ...optional("logoUrl", str(item?.logoUrl)),
-    ...optional("darkLogoUrl", str(item?.darkLogoUrl)),
-    ...optional("description", str(item?.description)),
-    ...optional("status", str(item?.status)),
+    ...optional("displayName", str(item.displayName)),
+    ...optional("logoUrl", str(item.logoUrl)),
+    ...optional("darkLogoUrl", str(item.darkLogoUrl)),
+    ...optional("description", str(item.description)),
+    ...optional("status", str(item.status)),
     ...(connection ? { connection } : {}),
     ...(actions ? { actions } : {}),
-    ...optional("authType", str(item?.authType)),
+    ...optional("authType", str(item.authType)),
     ...credentialFields(item),
     ...permissions(item),
   };

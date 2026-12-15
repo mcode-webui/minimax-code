@@ -174,7 +174,9 @@ export async function serveHttpRequest(
     // route of its own (`/miniapp?plugin=&session=`) and the shell decides what
     // it renders. Mapping it here is what makes the deep link a page rather than
     // a 404.
-    url.pathname === "/miniapp" || url.pathname === "/design"
+    url.pathname === "/miniapp" ||
+    url.pathname === "/design" ||
+    url.pathname === "/launchpad"
       ? "index.html"
       : url.pathname === "/client.js"
         ? "client.js"

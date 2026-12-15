@@ -109,11 +109,3 @@ export function appendWebuiComposerDraft(draft: string, text: string): string {
   if (draft === "") return text;
   return draft.endsWith("\n") ? `${draft}${text}` : `${draft}\n${text}`;
 }
-
-export function isWebuiComposerDialogOpen(): boolean {
-  if (typeof document === "undefined") return false;
-  const dialog = document.querySelector(
-    'dialog[open], [role="dialog"][aria-modal="true"], [aria-modal="true"]',
-  );
-  return dialog !== null;
-}

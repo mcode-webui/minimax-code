@@ -107,11 +107,6 @@ export interface WebuiPluginActionInputs {
     readonly offset?: number;
     readonly keyword?: string;
   };
-  getMarketplacePlugin: {
-    readonly pluginName: string;
-    readonly source?: number;
-    readonly marketplace?: string;
-  };
   previewGithubPlugin: { readonly url: string };
   importGithubPlugin: { readonly source: WebuiPluginGithubSource };
   installPlugin: {

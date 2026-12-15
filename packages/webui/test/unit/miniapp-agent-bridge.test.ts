@@ -45,6 +45,8 @@ import { createMiniAppHandlerEntries } from "../../src/server/operation/handlers
 import { createWebuiMiniAppWorkflows } from "../../src/client/features/miniapp/application/miniapp-workflows.js";
 import type {
   WebuiMiniAppAgentCallRequest,
+  WebuiMiniAppAgentObserveFrame,
+  WebuiMiniAppAgentObserveRequest,
   WebuiMiniAppAgentTurnFrame,
   WebuiMiniAppAgentTurnRequest,
 } from "../../src/shared/contracts/miniapp-agent.js";
@@ -160,6 +162,7 @@ interface Harness {
   readonly hostFrames: Record<string, unknown>[];
   readonly calls: WebuiMiniAppAgentCallRequest[];
   readonly turns: WebuiMiniAppAgentTurnRequest[];
+  readonly observations: WebuiMiniAppAgentObserveRequest[];
 }
 
 /** One page, one host, with scripted commands whose behaviour a case varies. */
@@ -170,12 +173,18 @@ function bridgeHarness(
       onFrame: (frame: WebuiMiniAppAgentTurnFrame) => void,
       onFailure: (error: Error) => void,
     ) => (() => void) | "sync-failure";
+    readonly onWatchObservations?: (
+      request: WebuiMiniAppAgentObserveRequest,
+      onFrame: (frame: WebuiMiniAppAgentObserveFrame) => void,
+      onFailure: (error: Error) => void,
+    ) => () => void;
   } = {},
 ): Harness {
   const page = openPage();
   const hostFrames: Record<string, unknown>[] = [];
   const calls: WebuiMiniAppAgentCallRequest[] = [];
   const turns: WebuiMiniAppAgentTurnRequest[] = [];
+  const observations: WebuiMiniAppAgentObserveRequest[] = [];
   const host = createWebuiMiniAppAgentBridge({
     pluginId: PLUGIN,
     hostSessionId: HOST_SESSION,
@@ -201,9 +210,13 @@ function bridgeHarness(
         }
         return watch ?? (() => undefined);
       },
+      watchObservations: (request, onFrame, onFailure) => {
+        observations.push(request);
+        return options.onWatchObservations?.(request, onFrame, onFailure) ?? (() => undefined);
+      },
     },
   });
-  return { page, host, hostFrames, calls, turns };
+  return { page, host, hostFrames, calls, turns, observations };
 }
 
 function agentPort(overrides: Partial<Record<string, unknown>> = {}): WebuiHarnessPort {
@@ -283,6 +296,27 @@ describe("the page bridge's agent block", () => {
     expect(harness.turns[0]?.connection).toBe(1);
     expect(seen.map((event) => event.type)).toEqual(["turn.started", "text.delta"]);
     expect(result).toMatchObject({ sessionId: MINI_SESSION, status: "finished", text: "done" });
+  });
+
+  it("settles an observe cleanly when the runtime closes its stream", async () => {
+    let closeStream!: (error: Error) => void;
+    const harness = bridgeHarness({
+      onWatchObservations: (_request, _onFrame, onFailure) => {
+        closeStream = onFailure;
+        return () => undefined;
+      },
+    });
+    const watching = harness.page.agent.observe(
+      { all: true },
+      { onEvent: () => undefined },
+    );
+    deliver(harness.page, harness.host);
+    await settle();
+    expect(harness.observations).toHaveLength(1);
+    expect(harness.observations[0]?.all).toBe(true);
+
+    closeStream(Object.assign(new Error("watch ended"), { code: "stream_closed" }));
+    await expect(watching).resolves.toBeUndefined();
   });
 
   it("ignores a message that did not come from the frame this view framed", () => {
@@ -1080,7 +1114,7 @@ describe("the approval rule the runtime applies", () => {
     gateway.registerArena({
       pluginId: PLUGIN,
       processGeneration: "gen-1",
-      policy: { kind: "allowlist", capabilities: ["session.run"], maxConcurrent: 1 },
+      policy: { kind: "allowlist", capabilities: ["agent.run"], maxConcurrent: 1 },
     });
     return gateway;
   }

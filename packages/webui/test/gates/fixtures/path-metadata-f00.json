@@ -2,7 +2,7 @@
   "baseline": "f00b1268c28ad15054a8882620c3fb08beb86d58",
   "sourceSha256": "46b86b658adc1611f3531d8dc9844612f7e9ee3de0eec4a532aeec44b5de0a12",
   "nativeDesignDelta": "Adds the native Design feature across its existing application, binding, contract, projection and UI roles, with runtime-owned storage and execution, server adapters, and shared DTOs. Layer rules, role rules and the frozen direction matrix are unchanged.",
-  "declaredDelta": "Public marker preserves the original layer and adds only the published- role prefix; publication legality has separate positive/negative fixtures. Post-baseline additions: platform/native-directory-picker remains infrastructure, server/http/native-directory remains outside the client, conversation/pagination remains a mechanism, platform/transport-origin remains infrastructure, runtime/ssh/authentication remains outside the client, bindings/use-webui-shutdown remains a binding, platform/webui-shutdown remains infrastructure, server/http/shutdown remains outside the client, and client/styles/brand-font remains a stylesheet.",
+  "declaredDelta": "Public marker preserves the original layer and adds only the published- role prefix; publication legality has separate positive/negative fixtures. The Launchpad read adds four outside files (runtime harness, server operation, its handler, shared DTO) that import across no new layer edge. Post-baseline additions: platform/native-directory-picker remains infrastructure, server/http/native-directory remains outside the client, conversation/pagination remains a mechanism, platform/transport-origin remains infrastructure, runtime/ssh/authentication remains outside the client, bindings/use-webui-shutdown remains a binding, platform/webui-shutdown remains infrastructure, server/http/shutdown remains outside the client, and client/styles/brand-font remains a stylesheet.",
   "cases": [
     {
       "path": "client/application/create-application.ts",
@@ -635,6 +635,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/composer/application/prompt-suggestion.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "composer",
+      "home": "target"
+    },
+    {
       "path": "client/features/composer/application/queue-send-workflow.ts",
       "layers": [
         "application"
@@ -708,6 +717,15 @@
     },
     {
       "path": "client/features/composer/bindings/use-composer-permission-mode.ts",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-bindings",
+      "business": "composer",
+      "home": "target"
+    },
+    {
+      "path": "client/features/composer/bindings/use-composer-prompt-suggestion.ts",
       "layers": [
         "bindings"
       ],
@@ -842,6 +860,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/composer/projection/prompt-suggestion-visibility.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "composer",
+      "home": "target"
+    },
+    {
       "path": "client/features/composer/projection/seed-application.ts",
       "layers": [
         "view"
@@ -915,6 +942,15 @@
     },
     {
       "path": "client/features/composer/ui/ComposerProjectRow.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "composer",
+      "home": "target"
+    },
+    {
+      "path": "client/features/composer/ui/ComposerPromptSuggestion.tsx",
       "layers": [
         "bindings"
       ],
@@ -1274,6 +1310,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/extension/application/composer-port.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "extension",
+      "home": "target"
+    },
+    {
       "path": "client/features/extension/application/extension-owner.ts",
       "layers": [
         "application"
@@ -1288,6 +1333,15 @@
         "contracts"
       ],
       "role": "feature-contracts",
+      "business": "extension",
+      "home": "target"
+    },
+    {
+      "path": "client/features/extension/ui/extension-markdown.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
       "business": "extension",
       "home": "target"
     },
@@ -1562,6 +1616,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/miniapp/application/launchpad-events.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "miniapp",
+      "home": "target"
+    },
+    {
       "path": "client/features/miniapp/application/miniapp-agent-bridge.ts",
       "layers": [
         "application"
@@ -1572,6 +1635,24 @@
     },
     {
       "path": "client/features/miniapp/application/miniapp-bridge.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "miniapp",
+      "home": "target"
+    },
+    {
+      "path": "client/features/miniapp/application/miniapp-files-bridge.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "miniapp",
+      "home": "target"
+    },
+    {
+      "path": "client/features/miniapp/application/miniapp-host-bridge.ts",
       "layers": [
         "application"
       ],
@@ -1608,6 +1689,15 @@
     },
     {
       "path": "client/features/miniapp/bindings/use-miniapp-catalogue.public.ts",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-bindings",
+      "business": "miniapp",
+      "home": "target"
+    },
+    {
+      "path": "client/features/miniapp/bindings/use-miniapp-launchpad.ts",
       "layers": [
         "bindings"
       ],
@@ -1653,6 +1743,24 @@
     },
     {
       "path": "client/features/miniapp/ui/MiniAppAppsList.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "miniapp",
+      "home": "target"
+    },
+    {
+      "path": "client/features/miniapp/ui/MiniAppLaunchpad.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "miniapp",
+      "home": "target"
+    },
+    {
+      "path": "client/features/miniapp/ui/MiniAppLaunchpadPage.public.tsx",
       "layers": [
         "bindings"
       ],
@@ -3002,6 +3110,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/settings/ui/SuggestionPreferencesSection.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "settings",
+      "home": "target"
+    },
+    {
       "path": "client/features/settings/ui/UsageHeatmap.tsx",
       "layers": [
         "bindings"
@@ -3353,6 +3470,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/transcript/projection/miniapp-suggestion.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "transcript",
+      "home": "target"
+    },
+    {
       "path": "client/features/transcript/projection/ptc-parts.ts",
       "layers": [
         "view"
@@ -3471,6 +3597,15 @@
     },
     {
       "path": "client/features/transcript/ui/MessageItem.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "transcript",
+      "home": "target"
+    },
+    {
+      "path": "client/features/transcript/ui/MiniAppSuggestionCard.tsx",
       "layers": [
         "bindings"
       ],
@@ -4109,6 +4244,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/workspace/ui/WorkspaceFileFallbackAction.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "workspace",
+      "home": "target"
+    },
+    {
       "path": "client/features/workspace/ui/WorkspaceFilePreview.tsx",
       "layers": [
         "bindings"
@@ -4560,6 +4704,15 @@
     },
     {
       "path": "client/shell/icons.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "shell",
+      "business": null,
+      "home": "target"
+    },
+    {
+      "path": "client/shell/miniapp-host-navigation.ts",
       "layers": [
         "bindings"
       ],
@@ -5370,6 +5523,15 @@
     },
     {
       "path": "runtime/harness/miniapp-agent.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "runtime/harness/miniapp-launchpad.ts",
       "layers": [
         "runtime"
       ],
@@ -6557,6 +6719,15 @@
       "home": "outside"
     },
     {
+      "path": "server/operation/handlers/miniapp-launchpad.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "server/operation/handlers/miniapp.ts",
       "layers": [
         "server"
@@ -6674,6 +6845,15 @@
       "home": "outside"
     },
     {
+      "path": "server/operation/miniapp-launchpad.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "server/operation/miniapp.ts",
       "layers": [
         "server"
@@ -6729,6 +6909,15 @@
     },
     {
       "path": "server/operation/plugin-management.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "server/operation/prompt-suggestion.ts",
       "layers": [
         "server"
       ],
@@ -7097,6 +7286,33 @@
       "home": "outside"
     },
     {
+      "path": "shared/contracts/miniapp-files.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "shared/contracts/miniapp-host.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "shared/contracts/miniapp-launchpad.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "shared/contracts/miniapp-tools.ts",
       "layers": [
         "shared"
@@ -7232,6 +7448,15 @@
       "home": "outside"
     },
     {
+      "path": "shared/contracts/suggestions.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "shared/contracts/terminal.ts",
       "layers": [
         "shared"
@@ -7278,6 +7503,15 @@
     },
     {
       "path": "shared/envelope.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "shared/miniapp-links.ts",
       "layers": [
         "shared"
       ],

@@ -68,12 +68,23 @@ const EXPECTED: Record<
   ],
   design: ["version", "getDesignState", "applyDesignAction", "designStandaloneUrl", "designAssetUrl", "designSessionUrl"],
   miniapp: [
-    "listMiniApps", "openMiniApp", "stopMiniApp",
+    "listMiniApps", "listMiniAppLaunchpad", "getMiniAppCreation",
+    "startMiniAppCreation", "stopMiniAppCreation", "removeMiniAppCreation",
+    "suggestMiniAppCreationIdeas", "maintainMiniAppCreation",
+    "reviewMiniAppSuggestion", "dismissMiniAppSuggestion",
+    "cancelMiniAppSuggestion",
+    "openMiniApp", "stopMiniApp",
+    // The permission panel and cross-client revocation: read, write, and the
+    // stream that keeps every open document converged.
+    "listMiniAppPermissions", "setMiniAppPermission", "watchMiniAppPermissions",
+    "reportMiniAppSurfaces",
+    // Restart and update are lifecycle mutations of the framed package: the same
+    // business that opens a page owns replacing the process behind it.
+    "restartMiniApp", "updateMiniApp",
     // ADR 0020's standalone presentation: the lease this document holds, and the
     // deep link that opens one. Both belong to this business because both are
     // Mini App presentation facts, not layout ones.
     "watchMiniAppPresentation", "miniappStandaloneUrl",
-    "listMiniAppPermissions", "setMiniAppPermission",
     // The presenter's asks come back to this client as a stream: the host
     // decides to show a Mini App's session, and the client enacts it.
     "watchMiniAppPresenter",
@@ -87,6 +98,7 @@ const EXPECTED: Record<
   ],
   composer: [
     "runCommand", "enqueueMessage", "listQueueMessages", "deleteQueueItem", "steerQueueItem",
+    "getPromptSuggestion", "cancelPromptSuggestion",
   ],
   interactions: [
     "listPendingPermissions", "getPendingQuestionnaire", "replyPermission",
@@ -108,6 +120,8 @@ const EXPECTED: Record<
     "setGlobalInstructions", "getAgentMemory", "setAgentMemory", "getUserProfile",
     "setUserProfile", "getMemorySettings", "setMemorySettings",
     "getPtcSwitch", "setPtcSwitch",
+    "getPromptSuggestionEnabled", "setPromptSuggestionEnabled",
+    "getMiniAppSuggestionEnabled", "setMiniAppSuggestionEnabled",
     "getMiniMaxApiKeyStatus", "getCodexOAuthStatus", "getMiniMaxModelSource",
     "setMiniMaxModelSource", "startCodexOAuthLogin", "cancelCodexOAuthLogin",
   ],

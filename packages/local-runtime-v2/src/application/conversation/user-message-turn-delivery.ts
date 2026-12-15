@@ -89,6 +89,15 @@ export interface UserMessageTurnDeliveryServiceOptions {
     readonly turnId: string;
     readonly provenance: SubmitTurnSubmission['provenance'];
   }) => void | Promise<void>;
+  /**
+   * The plugins this Turn's accepted user message depends on, so their running
+   * Mini App backends are held for the Turn's lifetime. Best effort.
+   */
+  readonly onTurnHold?: (input: {
+    readonly sessionId: string;
+    readonly turnId: string;
+    readonly pluginIds: readonly string[];
+  }) => void;
   readonly makeTurnId?: () => string;
 }
 
@@ -135,6 +144,20 @@ export class UserMessageTurnDeliveryService implements UserMessageTurnDelivery {
       ...(input.message.createdAt !== undefined ? { timestamp: input.message.createdAt } : {}),
     });
     projectCommitted(this.options, commit);
+    const steeredPluginIds = [
+      ...new Set(parsePluginMentions(input.message.message.text).map((mention) => mention.pluginId)),
+    ];
+    if (steeredPluginIds.length > 0) {
+      try {
+        this.options.onTurnHold?.({
+          sessionId: input.sessionId,
+          turnId: input.turnId,
+          pluginIds: steeredPluginIds,
+        });
+      } catch {
+        // Memory protection is best effort and must not fail a committed steer.
+      }
+    }
   }
 }
 
@@ -169,6 +192,18 @@ async function executeDelivery(
       return result;
     }
     accepted = result;
+    const pluginIds = mentionedPluginIds(input.input);
+    if (pluginIds.length > 0) {
+      try {
+        options.onTurnHold?.({
+          sessionId: input.sessionId,
+          turnId: result.turnId,
+          pluginIds,
+        });
+      } catch {
+        // Memory protection is best effort and must not fail an accepted Turn.
+      }
+    }
     await completeAcceptedDelivery(options, input, result, visibleQuery);
     start.release();
     return result;
@@ -183,6 +218,15 @@ async function executeDelivery(
     }
     return handleDeliveryFailure(error, accepted, start);
   }
+}
+
+function mentionedPluginIds(
+  input: UserMessageTurnDeliveryInput['input'],
+): readonly string[] {
+  const texts = [input.text, ...(input.queuedMessages ?? []).map((message) => message.text)];
+  return [
+    ...new Set(texts.flatMap((text) => parsePluginMentions(text).map((mention) => mention.pluginId))),
+  ];
 }
 
 async function repairDuplicateMessage(

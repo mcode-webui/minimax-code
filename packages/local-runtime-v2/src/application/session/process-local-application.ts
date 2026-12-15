@@ -30,6 +30,7 @@ export interface ProcessLocalApplicationOptions {
   readonly skills: LocalRuntimeApplication['skills'];
   readonly plugins: LocalRuntimeApplication['plugins'];
   readonly miniApps?: LocalRuntimeApplication['miniApps'];
+  readonly miniAppLaunchpad?: LocalRuntimeApplication['miniAppLaunchpad'];
   readonly workspace: NonNullable<LocalRuntimeApplication['workspace']>;
   readonly plan: NonNullable<LocalRuntimeApplication['plan']>;
   readonly sessionReports?: SessionReportCapability;
@@ -94,6 +95,7 @@ export function createProcessLocalApplication(
     },
     plugins: options.plugins,
     ...(options.miniApps ? { miniApps: options.miniApps } : {}),
+    ...(options.miniAppLaunchpad ? { miniAppLaunchpad: options.miniAppLaunchpad } : {}),
     mcp: options.peripherals.mcp,
     goals: options.peripherals.goals,
     questionnaires: options.peripherals.questionnaires,

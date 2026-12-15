@@ -1002,6 +1002,7 @@ export function installFixtureTransport() {
     if (operation === "setMiniAppPermission") {
       return { ok: true };
     }
+    if (operation === "listMiniAppLaunchpad") return { creations: [] };
     if (operation === "pluginManagement") {
       const action = typeof body?.action === "string" ? body.action : "";
       return pluginManagementResults[action] ?? {};

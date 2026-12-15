@@ -55,7 +55,7 @@ export interface PluginSystemCloudTransportOptions {
 }
 
 export interface PluginSystemCloudRequest {
-  readonly method: 'GET' | 'POST';
+  readonly method: 'GET' | 'POST' | 'DELETE';
   readonly path: string;
   readonly query?: Readonly<Record<string, string | number | boolean | undefined>>;
   readonly body?: Readonly<Record<string, unknown>>;

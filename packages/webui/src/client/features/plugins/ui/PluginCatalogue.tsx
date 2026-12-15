@@ -46,6 +46,9 @@ import type {
   WebuiPluginIntent,
 } from "../contracts/plugin-actions.js";
 import { MiniAppAppsList } from "../../miniapp/ui/MiniAppAppsList.public.js";
+import { WebuiConnectorAppsPage } from "../../connectors/ui/ConnectorAppsPage.public.js";
+import { WebuiConnectorAppDetailDialog } from "../../connectors/ui/ConnectorAppDetailDialog.public.js";
+import { WebuiConnectorWriteHost } from "../../connectors/ui/ConnectorWriteHost.public.js";
 import { useWebuiMiniAppCatalogueSummary } from "../../miniapp/bindings/use-miniapp-catalogue.public.js";
 import {
   FeedbackBusy,
@@ -56,7 +59,7 @@ import { WebuiPage } from "../../../ui/page.js";
 import { WebuiSegmentedControl } from "../../../ui/segmented-control.js";
 import { scrollWebuiContainerTo } from "../../../bindings/browser-effects.js";
 
-type Area = "plugins" | "skills" | "apps" | "mcp" | "agents";
+type Area = "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
 type PluginCatalogueSelection = {
   readonly area: Area;
   readonly view: "market" | "personal";
@@ -182,6 +185,8 @@ export function PluginCatalogue({
   const [detailError, setDetailError] = useState("");
   /** A failed 试用/案例 prepare, shown in the dialog rather than after it closed. */
   const [detailTrialError, setDetailTrialError] = useState("");
+  /** The app row whose Connector detail is open over the plugin detail. */
+  const [connectorAppProvider, setConnectorAppProvider] = useState<string | undefined>();
   const [skillTarget, setSkillTarget] = useState<
     { readonly skillName: string; readonly locationUri?: string; readonly installUrl?: string; readonly added: boolean } | null
   >(null);
@@ -238,7 +243,8 @@ export function PluginCatalogue({
    * catalogue keeps its rows. */
   useWebuiToastError(error, { testId: "plugin-catalogue-error" });
   const reload = async (): Promise<void> => {
-    if (area === "apps") {
+    if (area === "connectors") return;
+    if (area === "miniapps") {
       await Promise.all([
         workflows?.loadListing({ area: "plugins", view: "personal", query, category: "" }),
         miniAppCatalogue.refresh(),
@@ -246,7 +252,8 @@ export function PluginCatalogue({
     } else await workflows?.loadListing({ area, view, query, category: "" });
   };
   useEffect(() => {
-    if (area === "apps") {
+    if (area === "connectors") return;
+    if (area === "miniapps") {
       void workflows?.loadListing({ area: "plugins", view: "personal", query, category: "" });
       return;
     }
@@ -344,9 +351,11 @@ export function PluginCatalogue({
         ? "搜索技能"
         : area === "agents"
           ? "搜索Agent"
-          : area === "apps"
+          : area === "connectors"
             ? "搜索应用"
-            : "搜索插件"
+            : area === "miniapps"
+              ? "搜索 Mini App"
+              : "搜索插件"
     : isMarketCatalogue
       ? area === "skills"
         ? "搜索技能"
@@ -414,6 +423,7 @@ export function PluginCatalogue({
   };
   const closePluginDetail = (): void => {
     pluginPreviewRequestRef.current += 1;
+    setConnectorAppProvider(undefined);
     setDetailTarget(null);
     setDetail(undefined);
     setDetailError("");
@@ -859,7 +869,13 @@ export function PluginCatalogue({
         ) : managementOpen ? (
           <PluginManagementFilters
             area={area}
-            rowCount={area === "apps" ? installedMiniApps.length : data.length}
+            rowCount={
+              area === "miniapps"
+                ? installedMiniApps.length
+                : area === "connectors"
+                  ? undefined
+                  : data.length
+            }
             onAreaChange={(nextArea) => {
               setLocalError("");
               setArea(nextArea);
@@ -1013,7 +1029,11 @@ export function PluginCatalogue({
             onOpenDetail={openRowDetail}
           />
         </>
-      ) : area === "apps" ? (
+      ) : area === "connectors" ? (
+        /* Desktop's 应用 tab: the Connector applications, read-only. The
+           business owns its own reads; this page only supplies the search text. */
+        <WebuiConnectorAppsPage query={query} />
+      ) : area === "miniapps" ? (
         /* The installed plugin catalogue supplies Mini App identity and icons;
            the Mini App business supplies runtime state and lifecycle actions. */
         <MiniAppAppsList
@@ -1040,6 +1060,15 @@ export function PluginCatalogue({
           {...(onChatWithAgent ? { onChatWithAgent } : {})}
           onClose={detachItemDialog}
         />
+      <WebuiConnectorAppDetailDialog
+        provider={connectorAppProvider}
+        open={connectorAppProvider !== undefined}
+        origin="plugin"
+        {...(detail ? { pluginName: detail.name } : {})}
+        {...(detail ? { pluginDisplayName: detail.displayName } : {})}
+        onClose={() => setConnectorAppProvider(undefined)}
+      />
+      <WebuiConnectorWriteHost />
       <PluginDetailDialog
         open={detailTarget !== null}
         loading={detailLoading}
@@ -1062,6 +1091,7 @@ export function PluginCatalogue({
           const pluginId = detail?.miniapp?.pluginId;
           if (pluginId) void miniAppWorkflows?.loadPermissions(pluginId);
         }}
+        onOpenApp={(app) => setConnectorAppProvider(app.provider)}
         onClose={closePluginDetail}
         {...(detailTrialError ? { trialError: detailTrialError } : {})}
         onRetry={() => {

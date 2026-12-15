@@ -44,10 +44,10 @@ function deterministicPort(): WebuiHarnessPort {
 describe("WebUI operation bindings", () => {
   it("covers every operation exactly once as a binding or a dedicated handler", () => {
     const bindingNames = Object.keys(WEBUI_OPERATION_BINDINGS);
-    expect(bindingNames).toHaveLength(136);
+    expect(bindingNames).toHaveLength(137);
     expect(DEDICATED_OPERATION_NAMES).toHaveLength(20);
     const all = new Set<string>([...bindingNames, ...DEDICATED_OPERATION_NAMES]);
-    expect(all.size).toBe(156);
+    expect(all.size).toBe(157);
     for (const dedicated of DEDICATED_OPERATION_NAMES)
       expect(bindingNames).not.toContain(dedicated);
   });
@@ -91,7 +91,7 @@ describe("WebUI operation bindings", () => {
 
   it("materialises every binding into a registry entry keyed by operation name", () => {
     const entries = createBindingEntries(deterministicPort());
-    expect(entries.size).toBe(136);
+    expect(entries.size).toBe(137);
     expect(entries.has("archiveSession")).toBe(true);
     expect(entries.has("sendMessage")).toBe(false);
     for (const entry of entries.values())

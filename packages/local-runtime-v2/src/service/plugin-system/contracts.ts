@@ -5,6 +5,11 @@ import type {
   LocalSkillService,
 } from "@mavis/local-runtime";
 import type {
+  ConnectorAppInfo,
+  ConnectorAppStatus,
+  ConnectorConnectOutcome,
+  ConnectorDisconnectOutcome,
+  ConnectorToolInfo,
   GetMarketplacePluginInput,
   GetMarketplacePluginResult,
   ListEnabledPluginsInput,
@@ -24,6 +29,10 @@ import type {
 import type { AppDb } from "../../infra/db/client.js";
 import type { HostProcessConnectorGateway } from "../host-connector-system/index.js";
 import type { ConnectorRuntimePort } from "./app/runtime.js";
+import type {
+  ConnectorConnectInput,
+  ConnectorConnectWithCredentialsInput,
+} from "./app/cloud-client.js";
 import type { PluginMcpRuntimePort } from "./mcp/runtime.js";
 import type { PluginMcpAuthRequiredEvent, PluginMcpCredentialCleanup } from "./mcp/oauth.js";
 import type { GithubPluginImporter } from "./plugin/import/github-plugin-importer.js";
@@ -190,6 +199,32 @@ interface PluginServiceFacade {
   importGithubPlugin(
     req: ImportGithubPluginInput,
   ): Promise<ImportGithubPluginResult>;
+  /**
+   * The Connector application reads, forwarded to the same facade the plugin
+   * detail uses. Kept on this view because the composition root composes the
+   * process-local application from it; the reads stay read-only here.
+   */
+  listConnectedConnectorApps(input?: {
+    readonly keyword?: string;
+  }): Promise<readonly ConnectorAppInfo[]>;
+  getConnectorApp(provider: string): Promise<ConnectorAppInfo>;
+  getConnectorAppStatus(provider: string): Promise<ConnectorAppStatus>;
+  listConnectorAppTools(
+    provider: string,
+    input?: { readonly includeDisabled?: boolean },
+  ): Promise<readonly ConnectorToolInfo[]>;
+  /**
+   * The write half: start a connection, submit credential fields, or end one.
+   *
+   * The OAuth completion URL is built server-side from the configured console
+   * base; the browser names only the origin/plugin context. Disconnect keeps
+   * Desktop's github/gitlab rule that the answer must report disconnected.
+   */
+  connectConnectorApp(input: ConnectorConnectInput): Promise<ConnectorConnectOutcome>;
+  connectConnectorAppWithCredentials(
+    input: ConnectorConnectWithCredentialsInput,
+  ): Promise<ConnectorConnectOutcome>;
+  disconnectConnectorApp(provider: string): Promise<ConnectorDisconnectOutcome>;
 }
 
 export interface EnabledPluginSkillSummary {
@@ -228,6 +263,36 @@ export interface ConnectorAppSummary {
  */
 export interface ConnectorAppCatalog {
   listConnectors(): Promise<readonly ConnectorAppSummary[]>;
+}
+
+/**
+ * The Connector application surface the management page owns: the four reads
+ * and the three writes (start, credential submission, end). The browser names
+ * the context; the runtime builds the OAuth completion URL server-side and
+ * keeps all cloud credentials out of the page.
+ */
+export interface ConnectorAppsClient {
+  /** The account's connected applications, filtered server-side by `keyword`. */
+  listConnected(input?: {
+    readonly keyword?: string;
+  }): Promise<readonly ConnectorAppInfo[]>;
+  /** One provider's detail: branding, connection, auth method and fields. */
+  getDetail(provider: string): Promise<ConnectorAppInfo>;
+  /** One provider's connection status; an unstated status reads as `unknown`. */
+  getStatus(provider: string): Promise<ConnectorAppStatus>;
+  /** The tools the provider exposes, for the read-only detail. */
+  listTools(
+    provider: string,
+    input?: { readonly includeDisabled?: boolean },
+  ): Promise<readonly ConnectorToolInfo[]>;
+  /** Start a connection; the OAuth completion URL is built by the runtime. */
+  connect(input: ConnectorConnectInput): Promise<ConnectorConnectOutcome>;
+  /** Submit credential fields; values are validated and normalised server-side. */
+  connectWithCredentials(
+    input: ConnectorConnectWithCredentialsInput,
+  ): Promise<ConnectorConnectOutcome>;
+  /** End a connection; github/gitlab must report `disconnected`. */
+  disconnect(provider: string): Promise<ConnectorDisconnectOutcome>;
 }
 
 /** Enabled, validated package definition; it does not imply an accepted runtime generation. */

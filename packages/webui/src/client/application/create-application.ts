@@ -42,6 +42,7 @@ import { createWebuiAccountWorkflows } from "../features/account/application/acc
 import { createWebuiModelsWorkflows } from "../features/models/application/models-workflows.js";
 import { createWebuiSettingsWorkflows } from "../features/settings/application/settings-workflows.js";
 import { createWebuiPluginWorkflows } from "../features/plugins/application/plugin-workflows.js";
+import { createWebuiConnectorWorkflows } from "../features/connectors/application/connector-workflows.js";
 import { createWebuiSchedulingOwner } from "../features/scheduling/application/scheduling-owner.js";
 import { createWebuiRemoteOwner } from "../features/remote/application/remote-owner.js";
 import { createWebuiChannelOwner } from "../features/channel/application/channel-owner.js";
@@ -391,6 +392,8 @@ export interface WebuiApplication {
   readonly modelsWorkflows: ReturnType<typeof createWebuiModelsWorkflows>;
   /** The plugin manager's owner. */
   readonly pluginWorkflows: ReturnType<typeof createWebuiPluginWorkflows>;
+  /** The Connector applications owner: the read-only 应用 page. */
+  readonly connectorWorkflows: ReturnType<typeof createWebuiConnectorWorkflows>;
   /** The Mini App business's owner: catalogue, presentations and refusals. */
   readonly miniAppWorkflows: ReturnType<typeof createWebuiMiniAppWorkflows>;
   readonly miniAppPresenter: ReturnType<typeof createWebuiMiniAppPresenterCoordinator>;
@@ -941,6 +944,7 @@ export function createWebuiApplication(
   // The Mini App business's owner. It reads the Mini App capability and the
   // package lifecycle, because the catalogue's apps area performs both: a Mini App
   // is a plugin, so enabling or uninstalling one is a plugin write.
+  const connectorWorkflows = createWebuiConnectorWorkflows({ port: slices.plugins });
   const miniAppWorkflows = createWebuiMiniAppWorkflows({
     port: slices.miniapp,
     // The store is the shell's selection owner: a rail click, a fork and a delete
@@ -1120,6 +1124,7 @@ export function createWebuiApplication(
     settingsWorkflows,
     modelsWorkflows,
     pluginWorkflows,
+    connectorWorkflows,
     miniAppWorkflows,
     miniAppPresenter,
     design,

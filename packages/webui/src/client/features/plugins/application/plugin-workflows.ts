@@ -42,7 +42,7 @@ import {
 /** The transport method this owner drives. Absent means "not wired". */
 export type WebuiPluginPortSlice = Pick<PluginPort, "pluginManagement" | "readSkillPackageContent">;
 
-export type WebuiPluginArea = "plugins" | "skills" | "apps" | "mcp" | "agents";
+export type WebuiPluginArea = "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
 export type WebuiPluginView = "market" | "personal";
 
 export interface WebuiPluginSelection {
@@ -98,7 +98,8 @@ export const initialWebuiPluginWorkflowsState: WebuiPluginWorkflowsState = {
 const LISTING_ROW_KEY: Readonly<Record<WebuiPluginArea, string>> = {
   plugins: "plugins",
   skills: "skills",
-  apps: "miniApps",
+  miniapps: "miniApps",
+  connectors: "connectors",
   mcp: "servers",
   agents: "agents",
 };
@@ -577,8 +578,12 @@ export function createWebuiPluginWorkflows(deps: {
       }, { label: "Manageable skills", isCurrent });
       return { rows: skills, skillTotal: null };
     }
-    if (area === "apps") {
+    if (area === "miniapps") {
       return { rows: webuiPluginRows(await call("listApps"), "miniApps") };
+    }
+    if (area === "connectors") {
+      // The Connector business owns these reads; this listing never serves them.
+      return { rows: [] };
     }
     if (area === "mcp") {
       return { rows: webuiPluginRows(await call("listMcpServers", { keyword: query || undefined }), "servers") };

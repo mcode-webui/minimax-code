@@ -1,0 +1,491 @@
+// The Connector owner: generation fencing, empty vs unavailable, and the three
+// detail reads landing independently. No React: the owner is driven directly.
+
+import { describe, expect, it } from "vitest";
+
+import { createWebuiConnectorWorkflows } from "../../src/client/features/connectors/application/connector-workflows.js";
+import {
+  CONNECTOR_POLL_DELAYS_MS,
+  type ConnectorPollEnvironment,
+} from "../../src/client/features/connectors/application/connector-workflows.js";
+import type { WebuiConnectorAppsRequest } from "../../src/shared/connector-apps.js";
+
+function deferred<T>(): {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (reason: unknown) => void;
+} {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("the connected application listing", () => {
+  it("reports unavailable when this host has no Connector client", async () => {
+    const owner = createWebuiConnectorWorkflows({ port: {} });
+    await owner.loadApps();
+    expect(owner.getSnapshot().listing).toEqual({
+      state: "unavailable",
+      apps: [],
+      keyword: "",
+    });
+  });
+
+  it("loads rows and passes the trimmed search keyword", async () => {
+    const requests: WebuiConnectorAppsRequest[] = [];
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          requests.push(request);
+          return { apps: [{ provider: "github", status: "connected" }] };
+        },
+      },
+    });
+    await owner.loadApps({ keyword: "  git  " });
+    expect(requests).toEqual([{ action: "listConnected", input: { keyword: "git" } }]);
+    expect(owner.getSnapshot().listing).toMatchObject({
+      state: "ready",
+      keyword: "git",
+      apps: [{ provider: "github", status: "connected" }],
+    });
+  });
+
+  it("keeps a failed read as a failed read, not an empty account", async () => {
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async () => {
+          throw new Error("cloud unavailable");
+        },
+      },
+    });
+    await owner.loadApps();
+    expect(owner.getSnapshot().listing.state).toBe("error");
+    expect(owner.getSnapshot().listing.error).toBeTruthy();
+  });
+
+  it("drops an answer that a later search superseded", async () => {
+    const first = deferred<unknown>();
+    const second = deferred<unknown>();
+    const queue = [first.promise, second.promise];
+    let call = 0;
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async () => queue[call++] as Promise<unknown>,
+      },
+    });
+    const firstLoad = owner.loadApps({ keyword: "git" });
+    const secondLoad = owner.loadApps({ keyword: "notion" });
+    second.resolve({ apps: [{ provider: "notion", status: "connected" }] });
+    await secondLoad;
+    first.resolve({ apps: [{ provider: "github", status: "connected" }] });
+    await firstLoad;
+    expect(owner.getSnapshot().listing.apps.map((app) => app.provider)).toEqual(["notion"]);
+  });
+});
+
+describe("one application's detail", () => {
+  it("reads detail, status and tools, keeping an unstated status unknown", async () => {
+    const actions: string[] = [];
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          actions.push(request.action);
+          if (request.action === "getDetail") {
+            return { app: { provider: "github", displayName: "GitHub", authType: "oauth_mcp" } };
+          }
+          if (request.action === "getStatus") return {};
+          return { tools: [{ name: "search" }] };
+        },
+      },
+    });
+    await owner.openDetail("github");
+    expect(actions).toEqual(["getDetail", "getStatus", "listTools"]);
+    expect(owner.getSnapshot().detail).toMatchObject({
+      provider: "github",
+      state: "ready",
+      app: { provider: "github", displayName: "GitHub", authType: "oauth_mcp" },
+      status: { key: "unknown", label: "状态未知" },
+      tools: [{ name: "search" }],
+      toolsState: "ready",
+    });
+    expect(owner.getSnapshot().detail?.toolsError).toBeUndefined();
+  });
+
+  it("records a failed tool read as a tools error rather than an empty tool list", async () => {
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "getDetail") {
+            return { app: { provider: "github", displayName: "GitHub" } };
+          }
+          if (request.action === "getStatus") return { status: "connected" };
+          throw new Error("tools failed");
+        },
+      },
+    });
+    await owner.openDetail("github");
+    const detail = owner.getSnapshot().detail;
+    expect(detail).toMatchObject({
+      provider: "github",
+      state: "ready",
+      tools: [],
+      toolsState: "error",
+    });
+    expect(detail?.toolsError).toBeTruthy();
+  });
+
+  it("clears the tool error when the retry succeeds", async () => {
+    let toolsFail = true;
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "getDetail") return { app: { provider: "github" } };
+          if (request.action === "getStatus") return { status: "connected" };
+          if (toolsFail) throw new Error("tools failed");
+          return { tools: [{ name: "search" }] };
+        },
+      },
+    });
+    await owner.openDetail("github");
+    expect(owner.getSnapshot().detail?.toolsState).toBe("error");
+    toolsFail = false;
+    await owner.openDetail("github");
+    expect(owner.getSnapshot().detail).toMatchObject({
+      toolsState: "ready",
+      tools: [{ name: "search" }],
+    });
+    expect(owner.getSnapshot().detail?.toolsError).toBeUndefined();
+  });
+
+  it("keeps a failed detail as an error while still recording the tool outcome", async () => {
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "getDetail") throw new Error("detail failed");
+          if (request.action === "getStatus") throw new Error("status failed");
+          throw new Error("tools failed");
+        },
+      },
+    });
+    await owner.openDetail("github");
+    expect(owner.getSnapshot().detail).toMatchObject({
+      provider: "github",
+      state: "error",
+      tools: [],
+      toolsState: "error",
+    });
+    expect(owner.getSnapshot().detail?.error).toBeTruthy();
+    expect(owner.getSnapshot().detail?.toolsError).toBeTruthy();
+  });
+
+  it("does not reopen a detail whose dialog was closed while the read was in flight", async () => {
+    const pending = deferred<unknown>();
+    const owner = createWebuiConnectorWorkflows({
+      port: { connectorApps: async () => pending.promise },
+    });
+    const opening = owner.openDetail("github");
+    owner.closeDetail();
+    pending.resolve({ app: { provider: "github" } });
+    await opening;
+    expect(owner.getSnapshot().detail).toBeUndefined();
+  });
+});
+
+
+function fakePollEnvironment() {
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map<number, { at: number; cb: () => void }>();
+  const flush = async (): Promise<void> => {
+    for (let index = 0; index < 6; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  };
+  const env: ConnectorPollEnvironment = {
+    setTimeout: (cb, ms) => {
+      const id = nextId++;
+      timers.set(id, { at: now + ms, cb });
+      return id;
+    },
+    clearTimeout: (handle) => {
+      timers.delete(handle as number);
+    },
+    now: () => now,
+  };
+  return {
+    env,
+    dueAt: () => [...timers.values()].map((timer) => timer.at).sort((a, b) => a - b),
+    async advance(ms: number): Promise<void> {
+      now += ms;
+      await flush();
+      for (;;) {
+        const due = [...timers.entries()]
+          .filter(([, timer]) => timer.at <= now)
+          .sort((a, b) => a[1].at - b[1].at);
+        if (due.length === 0) break;
+        for (const [id, timer] of due) {
+          if (!timers.has(id)) continue;
+          timers.delete(id);
+          timer.cb();
+          await flush();
+        }
+      }
+    },
+  };
+}
+
+const GITHUB_ROW = { provider: "github", displayName: "GitHub", status: "disconnected" };
+const GITHUB_CONNECTED = { provider: "github", displayName: "GitHub", status: "connected" };
+
+describe("starting a connection", () => {
+  it("opens the server-issued OAuth URL and polls status to connected", async () => {
+    const clock = fakePollEnvironment();
+    const actions: string[] = [];
+    let statusCalls = 0;
+    let listCalls = 0;
+    const owner = createWebuiConnectorWorkflows({
+      pollEnvironment: clock.env,
+      newRequestId: () => "req-1",
+      port: {
+        connectorApps: async (request) => {
+          actions.push(request.action);
+          if (request.action === "connect") {
+            return {
+              kind: "oauth",
+              authorizationUrl: "https://example.invalid/auth",
+              status: "connecting",
+            };
+          }
+          if (request.action === "getStatus") {
+            statusCalls += 1;
+            return { status: statusCalls === 1 ? "connecting" : "connected" };
+          }
+          if (request.action === "listConnected") {
+            listCalls += 1;
+            return { apps: [listCalls === 1 ? GITHUB_ROW : GITHUB_CONNECTED] };
+          }
+          return {};
+        },
+      },
+    });
+    await owner.loadApps();
+    await owner.beginConnect({ provider: "github", origin: "management", appDisplayName: "GitHub" });
+    expect(actions).toContain("connect");
+    expect(owner.getSnapshot().write).toMatchObject({
+      provider: "github",
+      state: "polling",
+      clientRequestId: "req-1",
+      authorizationUrl: "https://example.invalid/auth",
+    });
+    // Desktop waits the first delay before the first status read.
+    expect(clock.dueAt()).toEqual([1_000]);
+    await clock.advance(1_000);
+    expect(statusCalls).toBe(1);
+    expect(owner.getSnapshot().write.state).toBe("polling");
+    expect(clock.dueAt()).toEqual([3_000]);
+    await clock.advance(2_000);
+    expect(statusCalls).toBe(2);
+    expect(owner.getSnapshot().write).toMatchObject({ provider: "github", state: "succeeded" });
+    expect(owner.getSnapshot().listing.apps[0]).toMatchObject({ status: "connected" });
+  });
+
+  it("times out after the eight scheduled attempts", async () => {
+    const clock = fakePollEnvironment();
+    let statusCalls = 0;
+    const owner = createWebuiConnectorWorkflows({
+      pollEnvironment: clock.env,
+      newRequestId: () => "req-1",
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "connect") {
+            return { kind: "oauth", authorizationUrl: "https://example.invalid/auth" };
+          }
+          if (request.action === "getStatus") {
+            statusCalls += 1;
+            return { status: "connecting" };
+          }
+          return { apps: [] };
+        },
+      },
+    });
+    await owner.beginConnect({ provider: "github", origin: "management", appDisplayName: "GitHub" });
+    for (const delay of CONNECTOR_POLL_DELAYS_MS) await clock.advance(delay);
+    expect(statusCalls).toBe(CONNECTOR_POLL_DELAYS_MS.length);
+    expect(owner.getSnapshot().write).toMatchObject({ state: "failed" });
+    expect(owner.getSnapshot().write.error).toContain("授权超时");
+  });
+
+  it("probes immediately on focus and times out after three resumed probes", async () => {
+    const clock = fakePollEnvironment();
+    let statusCalls = 0;
+    const owner = createWebuiConnectorWorkflows({
+      pollEnvironment: clock.env,
+      newRequestId: () => "req-1",
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "connect") {
+            return { kind: "oauth", authorizationUrl: "https://example.invalid/auth" };
+          }
+          if (request.action === "getStatus") {
+            statusCalls += 1;
+            return { status: "connecting" };
+          }
+          return { apps: [] };
+        },
+      },
+    });
+    await owner.beginConnect({ provider: "github", origin: "management", appDisplayName: "GitHub" });
+    await clock.advance(1_000);
+    expect(statusCalls).toBe(1);
+    owner.notifyResume();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(statusCalls).toBe(2);
+    owner.notifyResume();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(statusCalls).toBe(3);
+    owner.notifyResume();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(statusCalls).toBe(4);
+    expect(owner.getSnapshot().write.state).toBe("failed");
+  });
+
+  it("stops polling when the write is cleared", async () => {
+    const clock = fakePollEnvironment();
+    let statusCalls = 0;
+    const owner = createWebuiConnectorWorkflows({
+      pollEnvironment: clock.env,
+      newRequestId: () => "req-1",
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "connect") {
+            return { kind: "oauth", authorizationUrl: "https://example.invalid/auth" };
+          }
+          if (request.action === "getStatus") {
+            statusCalls += 1;
+            return { status: "connected" };
+          }
+          return { apps: [] };
+        },
+      },
+    });
+    await owner.beginConnect({ provider: "github", origin: "management", appDisplayName: "GitHub" });
+    owner.clearWrite();
+    expect(owner.getSnapshot().write.state).toBe("idle");
+    await clock.advance(30_000);
+    expect(statusCalls).toBe(0);
+  });
+
+  it("stops at the credential step and submits fields without storing the values", async () => {
+    const requests: unknown[] = [];
+    const owner = createWebuiConnectorWorkflows({
+      newRequestId: () => "req-2",
+      port: {
+        connectorApps: async (request) => {
+          requests.push(request);
+          if (request.action === "connect") {
+            return {
+              kind: "credential_required",
+              connector: {
+                provider: "gitlab",
+                authType: "credential_mcp",
+                credentialFields: [
+                  { name: "GITLAB_API_URL", label: "GitLab API URL", required: true },
+                  { name: "TOKEN", label: "Token", required: true },
+                ],
+              },
+            };
+          }
+          if (request.action === "connectWithCredentials") {
+            return { kind: "credential", status: "connected" };
+          }
+          return { apps: [] };
+        },
+      },
+    });
+    await owner.beginConnect({ provider: "gitlab", origin: "management", appDisplayName: "GitLab" });
+    const write = owner.getSnapshot().write;
+    expect(write.state).toBe("credential");
+    expect(write.credential?.fields.map((field) => field.name)).toEqual([
+      "GITLAB_API_URL",
+      "TOKEN",
+    ]);
+    expect(requests.some((request) => (request as { action?: string }).action === "connectWithCredentials")).toBe(false);
+    await owner.submitCredentials({
+      provider: "gitlab",
+      clientRequestId: "req-2",
+      credentials: [
+        { name: "GITLAB_API_URL", value: "https://gitlab.example.com" },
+        { name: "TOKEN", value: "synthetic-secret-value" },
+      ],
+    });
+    expect(owner.getSnapshot().write).toMatchObject({ provider: "gitlab", state: "succeeded" });
+    expect(JSON.stringify(owner.getSnapshot())).not.toContain("synthetic-secret-value");
+    const submitted = requests.find(
+      (request) => (request as { action?: string }).action === "connectWithCredentials",
+    ) as { input?: { credentials?: unknown } };
+    expect(submitted.input?.credentials).toEqual([
+      { name: "GITLAB_API_URL", value: "https://gitlab.example.com" },
+      { name: "TOKEN", value: "synthetic-secret-value" },
+    ]);
+  });
+
+  it("accepts a platform-managed status directly", async () => {
+    const actions: string[] = [];
+    const owner = createWebuiConnectorWorkflows({
+      newRequestId: () => "req-3",
+      port: {
+        connectorApps: async (request) => {
+          actions.push(request.action);
+          if (request.action === "connect") {
+            return { kind: "platform_managed", status: "connected" };
+          }
+          return { apps: [] };
+        },
+      },
+    });
+    await owner.beginConnect({ provider: "github", origin: "management", appDisplayName: "GitHub" });
+    expect(owner.getSnapshot().write.state).toBe("succeeded");
+    expect(actions).toEqual(["connect", "listConnected"]);
+  });
+});
+
+describe("disconnecting", () => {
+  it("ends the connection, reloads the list and reports an incomplete GitHub revocation", async () => {
+    let listCalls = 0;
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "disconnect") return { status: "disconnected", revoked: false };
+          if (request.action === "listConnected") {
+            listCalls += 1;
+            return { apps: [listCalls === 1 ? GITHUB_CONNECTED : GITHUB_ROW] };
+          }
+          return {};
+        },
+      },
+    });
+    await owner.loadApps();
+    await owner.disconnect("github");
+    expect(owner.getSnapshot().write).toMatchObject({ provider: "github", state: "succeeded" });
+    expect(owner.getSnapshot().write.notice).toContain("GitHub");
+    expect(owner.getSnapshot().listing.apps[0]).toMatchObject({ status: "disconnected" });
+  });
+
+  it("keeps a failure visible when the cloud did not report disconnected", async () => {
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "disconnect") return { status: "connected" };
+          return { apps: [] };
+        },
+      },
+    });
+    await owner.disconnect("github");
+    expect(owner.getSnapshot().write).toMatchObject({ state: "failed" });
+    expect(owner.getSnapshot().write.error).toContain("断开未完成");
+  });
+});

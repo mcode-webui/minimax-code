@@ -19,12 +19,13 @@ import {
 import { webuiPluginIconSource } from "./PluginIconSource.public.js";
 
 export type PluginManagementArea =
-  "plugins" | "skills" | "apps" | "mcp" | "agents";
+  "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
 type Area = Exclude<PluginManagementArea, "agents">;
 const categories: readonly { id: PluginManagementArea; label: string }[] = [
   { id: "plugins", label: "插件" },
   { id: "skills", label: "技能" },
-  { id: "apps", label: "应用" },
+  { id: "miniapps", label: "Mini App" },
+  { id: "connectors", label: "应用" },
   { id: "mcp", label: "MCP" },
   { id: "agents", label: "Agents" },
 ];
@@ -35,7 +36,8 @@ export function PluginManagementFilters({
   onAreaChange,
 }: {
   readonly area: PluginManagementArea;
-  readonly rowCount: number;
+  /** Omitted when the active area's count is owned by another business (Connectors). */
+  readonly rowCount?: number;
   readonly onAreaChange: (area: PluginManagementArea) => void;
 }): ReactElement {
   return (
@@ -49,7 +51,7 @@ export function PluginManagementFilters({
           onClick={() => onAreaChange(item.id)}
         >
           <span>{item.label}</span>
-          {area === item.id ? (
+          {area === item.id && rowCount !== undefined ? (
             <span className="webui-plugin-count">{rowCount}</span>
           ) : null}
         </WebuiButton>
@@ -194,7 +196,7 @@ export function PluginManagementList({
                 </h2>
                 <p>{row.description || read(item, "transport")}</p>
               </PluginRowCopy>
-              {area === "apps" ? (
+              {area === "miniapps" ? (
                 <span className="text-text_default_tertiary">
                   {row.appStatus}
                 </span>

@@ -1187,6 +1187,12 @@ export class CliService {
     return this.options.management.pluginManagement(request);
   }
 
+  connectorApps(
+    request: Parameters<CliManagementApplication["connectorApps"]>[0],
+  ) {
+    return this.options.management.connectorApps(request);
+  }
+
   getPermissionMode() {
     return this.requireCapability(
       "configuration",

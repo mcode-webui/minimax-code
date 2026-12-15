@@ -49,7 +49,7 @@ async function openApplications(page: Page): Promise<void> {
   await page.getByRole("button", { name: "插件" }).first().click();
   await page.getByTestId("plugin-manage-trigger").click();
   await page
-    .locator('.webui-plugin-category-filter[aria-label="插件管理分类"] button', { hasText: "应用" })
+    .locator('.webui-plugin-category-filter[aria-label="插件管理分类"] button', { hasText: "Mini App" })
     .click();
   await browserExpect(page.getByTestId(`miniapp-app-${PLUGIN}`)).toBeVisible();
 }

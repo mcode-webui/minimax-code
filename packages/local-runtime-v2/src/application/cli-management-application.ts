@@ -46,8 +46,30 @@ export interface CliPluginManagementRequest {
   readonly input?: Record<string, unknown>;
 }
 
+/**
+ * The Connector application surface the management page owns.
+ *
+ * Reads plus the writes Desktop performs first-party: start a connection (the
+ * runtime builds the OAuth completion URL), submit credential fields, and end
+ * a connection. The browser never names a cloud origin or holds a credential.
+ */
+export type CliConnectorAppsAction =
+  | "listConnected"
+  | "getDetail"
+  | "getStatus"
+  | "listTools"
+  | "connect"
+  | "connectWithCredentials"
+  | "disconnect";
+
+export interface CliConnectorAppsRequest {
+  readonly action: CliConnectorAppsAction;
+  readonly input?: Record<string, unknown>;
+}
+
 export interface CliManagementApplication {
   pluginManagement(request: CliPluginManagementRequest): Promise<unknown>;
+  connectorApps(request: CliConnectorAppsRequest): Promise<unknown>;
   readWorkspaceFile(input: {
     workspaceDir: string;
     path: string;
@@ -66,6 +88,7 @@ export function createCliManagementApplication(options: {
 }): CliManagementApplication {
   return {
     pluginManagement: (request) => pluginManagement(options, request),
+    connectorApps: (request) => connectorApps(options, request),
     readWorkspaceFile: ({ workspaceDir, path }) =>
       readWorkspaceFile(workspaceDir, path),
     readCanvas: (input) => options.canvas.read(input),
@@ -73,7 +96,7 @@ export function createCliManagementApplication(options: {
   };
 }
 
-type FieldKind = "string" | "number" | "boolean" | "object";
+type FieldKind = "string" | "number" | "boolean" | "object" | "array";
 interface InputShape {
   readonly required?: Readonly<Record<string, FieldKind>>;
   readonly optional?: Readonly<Record<string, FieldKind>>;
@@ -498,6 +521,158 @@ function projectSkillFileContent(
   return content === undefined ? {} : { content };
 }
 
+const connectorInputShapes: Readonly<
+  Record<CliConnectorAppsAction, InputShape>
+> = {
+  listConnected: { optional: { keyword: "string" } },
+  getDetail: { required: { provider: "string" } },
+  getStatus: { required: { provider: "string" } },
+  listTools: {
+    required: { provider: "string" },
+    optional: { includeDisabled: "boolean" },
+  },
+  connect: {
+    required: {
+      provider: "string",
+      origin: "string",
+      appDisplayName: "string",
+      clientRequestId: "string",
+    },
+    optional: { pluginName: "string", pluginDisplayName: "string" },
+  },
+  connectWithCredentials: {
+    required: { provider: "string", clientRequestId: "string", credentials: "array" },
+  },
+  disconnect: { required: { provider: "string" } },
+};
+
+async function connectorApps(
+  options: Parameters<typeof createCliManagementApplication>[0],
+  request: CliConnectorAppsRequest,
+): Promise<unknown> {
+  const input = validateConnectorRequest(request);
+  const plugins = options.application.plugins;
+  switch (request.action) {
+    case "listConnected": {
+      const keyword = input.keyword;
+      return {
+        apps: await plugins.listConnectedConnectorApps(
+          typeof keyword === "string" && keyword.trim() ? { keyword: keyword.trim() } : {},
+        ),
+      };
+    }
+    case "getDetail":
+      return { app: await plugins.getConnectorApp(requiredString(input, "provider")) };
+    case "getStatus":
+      return plugins.getConnectorAppStatus(requiredString(input, "provider"));
+    case "listTools":
+      return {
+        tools: await plugins.listConnectorAppTools(requiredString(input, "provider"), {
+          ...(typeof input.includeDisabled === "boolean"
+            ? { includeDisabled: input.includeDisabled }
+            : {}),
+        }),
+      };
+    case "connect":
+      return plugins.connectConnectorApp({
+        provider: requiredString(input, "provider"),
+        origin: requiredString(input, "origin") as "management" | "plugin",
+        appDisplayName: requiredString(input, "appDisplayName"),
+        ...(typeof input.pluginName === "string" ? { pluginName: input.pluginName } : {}),
+        ...(typeof input.pluginDisplayName === "string"
+          ? { pluginDisplayName: input.pluginDisplayName }
+          : {}),
+        clientRequestId: requiredString(input, "clientRequestId"),
+      });
+    case "connectWithCredentials": {
+      const credentials = (input.credentials as unknown[]).map((entry) => {
+        const record = entry as Record<string, unknown>;
+        return { name: record.name as string, value: record.value as string };
+      });
+      return plugins.connectConnectorAppWithCredentials({
+        provider: requiredString(input, "provider"),
+        clientRequestId: requiredString(input, "clientRequestId"),
+        credentials,
+      });
+    }
+    case "disconnect":
+      return plugins.disconnectConnectorApp(requiredString(input, "provider"));
+  }
+}
+
+const CONNECTOR_CLIENT_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/u;
+
+function matchesConnectorKind(value: unknown, kind: FieldKind): boolean {
+  if (kind === "array") return Array.isArray(value);
+  if (kind === "object") return isRecord(value);
+  return typeof value === kind;
+}
+
+function validateConnectorRequest(
+  request: CliConnectorAppsRequest,
+): Record<string, unknown> {
+  if (!request || !Object.hasOwn(connectorInputShapes, request.action)) {
+    throw new Error("Unsupported connector apps action.");
+  }
+  const input = request.input ?? {};
+  if (!isRecord(input)) throw new Error("Connector apps input must be an object.");
+  const shape = connectorInputShapes[request.action];
+  const allowed = { ...shape.required, ...shape.optional } as Record<
+    string,
+    FieldKind
+  >;
+  for (const [key, value] of Object.entries(input)) {
+    const kind = allowed[key];
+    if (!kind || !matchesConnectorKind(value, kind)) {
+      throw new Error(`Connector apps input is invalid for ${request.action}.`);
+    }
+  }
+  for (const [key, kind] of Object.entries(shape.required ?? {})) {
+    const value = input[key];
+    if (
+      !(key in input) ||
+      !matchesConnectorKind(value, kind) ||
+      (kind === "string" && !(value as string).trim())
+    ) {
+      throw new Error(
+        `Connector apps input requires ${key} for ${request.action}.`,
+      );
+    }
+  }
+  if (request.action === "connect") {
+    const origin = input.origin;
+    if (origin !== "management" && origin !== "plugin") {
+      throw new Error("Connector apps connect origin is invalid.");
+    }
+    if (origin === "plugin" && typeof input.pluginName !== "string")
+      throw new Error("Connector apps connect from a plugin needs pluginName.");
+    if (!CONNECTOR_CLIENT_REQUEST_ID.test(input.clientRequestId as string))
+      throw new Error("Connector apps clientRequestId is invalid.");
+  }
+  if (request.action === "connectWithCredentials") {
+    if (!CONNECTOR_CLIENT_REQUEST_ID.test(input.clientRequestId as string))
+      throw new Error("Connector apps clientRequestId is invalid.");
+    const credentials = input.credentials as unknown[];
+    if (credentials.length === 0)
+      throw new Error("Connector apps credentials must not be empty.");
+    for (const entry of credentials) {
+      if (
+        !isRecord(entry) ||
+        typeof entry.name !== "string" ||
+        !entry.name.trim() ||
+        typeof entry.value !== "string"
+      ) {
+        throw new Error("Connector apps credential entry is invalid.");
+      }
+    }
+  }
+  return input;
+}
+
+function requiredString(input: Record<string, unknown>, key: string): string {
+  return input[key] as string;
+}
+
 function validateRequest(
   request: CliPluginManagementRequest,
 ): Record<string, unknown> {
@@ -516,7 +691,11 @@ function validateRequest(
     const kind = allowed[key];
     if (
       !kind ||
-      (kind === "object" ? !isRecord(value) : typeof value !== kind)
+      (kind === "array"
+        ? !Array.isArray(value)
+        : kind === "object"
+          ? !isRecord(value)
+          : typeof value !== kind)
     ) {
       throw new Error(
         `Plugin management input is invalid for ${request.action}.`,
@@ -527,7 +706,11 @@ function validateRequest(
     const value = input[key];
     if (
       !(key in input) ||
-      (kind === "object" ? !isRecord(value) : typeof value !== kind) ||
+      (kind === "array"
+        ? !Array.isArray(value)
+        : kind === "object"
+          ? !isRecord(value)
+          : typeof value !== kind) ||
       (kind === "string" && !(value as string).trim())
     ) {
       throw new Error(`Plugin management input is missing ${key}.`);

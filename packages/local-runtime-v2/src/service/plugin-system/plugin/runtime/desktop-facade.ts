@@ -2,6 +2,11 @@ import {
   InstalledPluginSource,
   MarketplaceCategory,
   PluginInstallationPolicy,
+  type ConnectorAppInfo,
+  type ConnectorAppStatus,
+  type ConnectorConnectOutcome,
+  type ConnectorDisconnectOutcome,
+  type ConnectorToolInfo,
   type GetMarketplacePluginInput,
   type GetMarketplacePluginResult,
   type ImportGithubPluginInput,
@@ -30,9 +35,14 @@ import type {
 } from '../../plugin-system.js';
 import type {
   ConnectorAppCatalog,
+  ConnectorAppsClient,
   EnabledPluginSkillSummary,
   PluginServiceMetrics,
 } from '../../contracts.js';
+import type {
+  ConnectorConnectInput,
+  ConnectorConnectWithCredentialsInput,
+} from '../../app/cloud-client.js';
 import { withConnectorCatalog } from '../../app/plugin-apps.js';
 import type { OfficialPluginInstallationRecord } from './repository.js';
 import type { PluginSnapshot } from './snapshot-builder.js';
@@ -81,6 +91,14 @@ export interface PluginDesktopFacadeOptions {
    * that has not wired one keeps every App row as its bare declaration.
    */
   readonly connectorCatalog?: ConnectorAppCatalog;
+  /**
+   * The Connector application reads the management surface owns.
+   *
+   * Optional for the same reason as the catalogue: a host that has not wired the
+   * Connector client answers `CONNECTOR_APPS_UNAVAILABLE` rather than an empty
+   * application list, so "not wired" never reads as "no connections".
+   */
+  readonly connectorApps?: ConnectorAppsClient;
 }
 
 export class PluginDesktopFacadeError extends Error {
@@ -104,6 +122,60 @@ export class PluginDesktopFacade {
 
   uninstallLocalPlugin(name: string): Promise<LocalPluginMutationResult> {
     return this.options.system.uninstallLocalPlugin(name);
+  }
+
+  /**
+   * The account's connected Connector applications.
+   *
+   * A management read, not the App decoration: the page lists these rows with
+   * their own connection state, and the server-side `keyword` filter is the same
+   * one its search box uses.
+   */
+  listConnectedConnectorApps(input: {
+    readonly keyword?: string;
+  } = {}): Promise<readonly ConnectorAppInfo[]> {
+    return this.connectorApps().listConnected(input);
+  }
+
+  /** One provider's detail, including its sign-in method and credential fields. */
+  getConnectorApp(provider: string): Promise<ConnectorAppInfo> {
+    return this.connectorApps().getDetail(provider);
+  }
+
+  /** One provider's connection status; an unstated status stays `unknown`. */
+  getConnectorAppStatus(provider: string): Promise<ConnectorAppStatus> {
+    return this.connectorApps().getStatus(provider);
+  }
+
+  /** The tools a provider exposes, for the read-only detail. */
+  listConnectorAppTools(
+    provider: string,
+    input: { readonly includeDisabled?: boolean } = {},
+  ): Promise<readonly ConnectorToolInfo[]> {
+    return this.connectorApps().listTools(provider, input);
+  }
+
+  /** Start a connection; the OAuth return URL is built by the runtime, not the browser. */
+  connectConnectorApp(input: ConnectorConnectInput): Promise<ConnectorConnectOutcome> {
+    return this.connectorApps().connect(input);
+  }
+
+  /** Submit credential fields for a credential provider. */
+  connectConnectorAppWithCredentials(
+    input: ConnectorConnectWithCredentialsInput,
+  ): Promise<ConnectorConnectOutcome> {
+    return this.connectorApps().connectWithCredentials(input);
+  }
+
+  /** End a connection (`DELETE /connectors/{provider}`). */
+  disconnectConnectorApp(provider: string): Promise<ConnectorDisconnectOutcome> {
+    return this.connectorApps().disconnect(provider);
+  }
+
+  private connectorApps(): ConnectorAppsClient {
+    const client = this.options.connectorApps;
+    if (!client) throw new PluginDesktopFacadeError('CONNECTOR_APPS_UNAVAILABLE');
+    return client;
   }
 
   async listMarketplacePlugins(

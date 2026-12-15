@@ -211,6 +211,7 @@ const MODELS_KEYS = [
 
 const PLUGINS_KEYS = [
   "pluginManagement",
+  "connectorApps",
   "listSkills",
   "readSkillPackageContent",
 ] as const satisfies readonly (keyof PluginPort)[];

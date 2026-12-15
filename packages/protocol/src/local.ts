@@ -1178,6 +1178,96 @@ export interface ConnectorConnectionView {
   statusReason?: string;
 }
 
+/**
+ * One Connector application as the management surface reads it.
+ *
+ * Wider than {@link PluginAppInfo} (the decoration an App row joins by
+ * `provider`): the detail adds the sign-in method and, for a credential
+ * provider, the fields its form is built from. Absent fields stay absent —
+ * "not stated by the read" is not the same as "false".
+ */
+export interface ConnectorAppInfo {
+  provider: string;
+  displayName?: string;
+  logoUrl?: string;
+  darkLogoUrl?: string;
+  description?: string;
+  /** `connected` | `needs_reconnect` | `error` | any provider-owned state. */
+  status?: string;
+  connection?: ConnectorConnectionView;
+  actions?: ConnectorActionState;
+  /** `oauth_mcp` | `platform_managed` | `credential_mcp`. */
+  authType?: string;
+  credentialFields?: readonly ConnectorCredentialField[];
+  permissions?: readonly string[];
+}
+
+export interface ConnectorCredentialField {
+  name: string;
+  label?: string;
+  type?: string;
+  required?: boolean;
+  placeholder?: string;
+}
+
+/** One credential field value a person submits to connect a credential provider. */
+export interface ConnectorCredentialEntry {
+  name: string;
+  value: string;
+}
+
+/**
+ * Starting a connection. The server builds the OAuth completion `return_url`
+ * from its own console base; the browser only names the context the completion
+ * page records (`origin`, plugin identity when opened from a plugin detail).
+ */
+export interface ConnectorConnectRequest {
+  provider: string;
+  origin: 'management' | 'plugin';
+  appDisplayName: string;
+  pluginName?: string;
+  pluginDisplayName?: string;
+  clientRequestId: string;
+}
+
+/**
+ * The connect answer, keyed by what the cloud's answer says the caller must do
+ * next: fill credential fields, open `authorizationUrl` and poll, or accept a
+ * platform-managed status directly.
+ */
+export interface ConnectorConnectOutcome {
+  kind: 'credential_required' | 'oauth' | 'platform_managed' | 'credential';
+  connector?: ConnectorAppInfo;
+  authorizationUrl?: string;
+  status?: string;
+  connection?: ConnectorConnectionView;
+  actions?: ConnectorActionState;
+}
+
+/** The disconnect answer; `revoked` is the GitHub provider's grant revocation verdict. */
+export interface ConnectorDisconnectOutcome {
+  status: string;
+  revoked?: boolean;
+  connection?: ConnectorConnectionView;
+  actions?: ConnectorActionState;
+}
+
+/** The status read: a connection state, without the surrounding app detail. */
+export interface ConnectorAppStatus {
+  status: string;
+  connection?: ConnectorConnectionView;
+  actions?: ConnectorActionState;
+  statusReason?: string;
+}
+
+/** One tool a provider exposes, as the read-only detail lists it. */
+export interface ConnectorToolInfo {
+  name: string;
+  displayName?: string;
+  description?: string;
+  inputSchemaJson?: string;
+}
+
 export interface ReviewRequest {
   scope: string;
 }

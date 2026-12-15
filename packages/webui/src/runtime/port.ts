@@ -10,6 +10,7 @@ import type {
 } from "@mavis/shared/miniapp-surface";
 import type { AskQuestionnaireReplyAnswer } from "@mavis/shared/questionnaire";
 import type { WebuiPluginManagementRequest } from "../shared/plugin-management.js";
+import type { WebuiConnectorAppsRequest } from "../shared/connector-apps.js";
 import type { WebuiSessionImportRecovery } from "../shared/session-transfer-format.js";
 import type {
   WebuiCronRun,
@@ -453,6 +454,12 @@ export interface WebuiHarnessPort {
     readonly agentName?: string;
   }): Promise<{ readonly skills: readonly WebuiSkillEntry[] }>;
   pluginManagement?(request: WebuiPluginManagementRequest): Promise<unknown>;
+  /**
+   * The read-only Connector application surface: connected apps, one provider's
+   * detail/status, and its tools. Absent means this host has no Connector client,
+   * and the page then says so instead of rendering an empty list.
+   */
+  connectorApps?(request: WebuiConnectorAppsRequest): Promise<unknown>;
   getPermissionMode?(): Promise<unknown>;
   setPermissionMode?(request: {
     readonly mode: "default" | "auto" | "bypassPermissions";

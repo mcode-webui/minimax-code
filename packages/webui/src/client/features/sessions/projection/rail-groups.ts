@@ -12,6 +12,7 @@
 
 import type { WebuiClientSession } from "../contracts/session-view.js";
 import { workspaceProjectName } from "../../workspace/projection/workspace-name.public.js";
+import type { WebuiSidebarSectionsState } from "../../../../shared/contracts/session.js";
 
 export const PROJECT_SESSION_BATCH_SIZE = 6;
 export const PROJECT_GROUP_BATCH_SIZE = 6;
@@ -118,6 +119,125 @@ export function resolveDefaultExpandedProjectKey(
   if (selectedSessionId) return undefined;
   if (expansionTouched) return undefined;
   return projects[0]?.key;
+}
+
+/** One runtime sidebar section projected into the rail's own groups. */
+export interface WebuiRailSectionGroup {
+  readonly sectionId: string;
+  readonly name: string;
+  readonly collapsed: boolean;
+  readonly projects: readonly WebuiProjectGroup[];
+  readonly sessions: readonly WebuiClientSession[];
+}
+
+export interface WebuiRailSectionPartition {
+  readonly sections: readonly WebuiRailSectionGroup[];
+  /** Projects not assigned to a section (their session lists drop section chats). */
+  readonly projects: readonly WebuiProjectGroup[];
+}
+
+function normalizedWorkspaceKey(value: string): string {
+  const trimmed = value.trim();
+  return trimmed.length > 1 ? trimmed.replace(/\/+$/u, "") : trimmed;
+}
+
+/**
+ * Project the runtime sidebar-sections state onto the rail.
+ *
+ * Pinned items win over a section membership (the runtime keeps the two
+ * exclusive, and a stale assignment must not hide a pinned row). Chats and
+ * projects assigned to a section are removed from the ordinary project list so
+ * they appear once, under their section; a project in a section keeps its
+ * project row, while chats assigned directly to the section render as section
+ * session rows.
+ */
+export function buildWebuiRailSections(input: {
+  readonly sections?: WebuiSidebarSectionsState;
+  readonly projects: readonly WebuiProjectGroup[];
+  readonly sessions: readonly WebuiClientSession[];
+  readonly pinnedSessions?: Readonly<Record<string, boolean>>;
+  readonly pinnedProjects?: Readonly<Record<string, boolean>>;
+}): WebuiRailSectionPartition {
+  const state = input.sections;
+  if (!state || state.sections.length === 0) {
+    return { sections: [], projects: input.projects };
+  }
+  const sessionById = new Map(
+    input.sessions.map((session) => [session.sessionId, session]),
+  );
+  const sectionById = new Map(
+    state.sections.map((section) => [section.id, section]),
+  );
+  const pinnedSession = (id: string): boolean =>
+    Boolean(input.pinnedSessions?.[id]);
+  const pinnedProject = (project: WebuiProjectGroup): boolean =>
+    Boolean(input.pinnedProjects?.[project.key] ?? project.pinned);
+  // Section-assigned session ids (pinned ones excluded): removed from project
+  // rows so they render once, in their section.
+  const assignedSessionIds = new Set<string>();
+  const projectByNormalizedKey = new Map(
+    input.projects.map((project) => [
+      normalizedWorkspaceKey(project.key),
+      project,
+    ]),
+  );
+  const assignedProjectKeys = new Set<string>();
+  const sectionIdByProjectKey = new Map<string, string>();
+  for (const [sessionId, sectionId] of Object.entries(state.assignments)) {
+    if (sectionById.has(sectionId) && !pinnedSession(sessionId)) {
+      assignedSessionIds.add(sessionId);
+    }
+  }
+  for (const [projectKey, sectionId] of Object.entries(state.projectAssignments)) {
+    const project = projectByNormalizedKey.get(normalizedWorkspaceKey(projectKey));
+    if (project && sectionById.has(sectionId) && !pinnedProject(project)) {
+      assignedProjectKeys.add(project.key);
+      sectionIdByProjectKey.set(project.key, sectionId);
+    }
+  }
+  const orderedSectionIds = [
+    ...state.blockOrder.filter((id) => id !== "pinned" && sectionById.has(id)),
+    ...state.sections.map((section) => section.id).filter((id) => !state.blockOrder.includes(id)),
+  ];
+  const sections: WebuiRailSectionGroup[] = [];
+  for (const sectionId of orderedSectionIds) {
+    const section = sectionById.get(sectionId);
+    if (!section) continue;
+    const projectsInSection = input.projects.filter(
+      (project) => sectionIdByProjectKey.get(project.key) === sectionId,
+    );
+    const assignedIds = Object.entries(state.assignments)
+      .filter(
+        ([sessionId, assigned]) =>
+          assigned === sectionId && !pinnedSession(sessionId),
+      )
+      .map(([sessionId]) => sessionId);
+    const recordedOrder = state.sessionOrder[sectionId] ?? [];
+    const orderedIds = [
+      ...recordedOrder.filter((id) => assignedIds.includes(id)),
+      ...assignedIds.filter((id) => !recordedOrder.includes(id)),
+    ];
+    const sessionsInSection = orderedIds.flatMap((sessionId) => {
+      const session = sessionById.get(sessionId);
+      return session ? [session] : [];
+    });
+    sections.push({
+      sectionId,
+      name: section.name,
+      collapsed: state.collapsed[sectionId] === true,
+      projects: projectsInSection,
+      sessions: sessionsInSection,
+    });
+  }
+  const projects = input.projects
+    .filter((project) => !assignedProjectKeys.has(project.key))
+    .map((project) => ({
+      ...project,
+      sessionIds: project.sessionIds.filter(
+        (sessionId) => !assignedSessionIds.has(sessionId),
+      ),
+    }));
+  return { sections, projects };
 }
 
 /**

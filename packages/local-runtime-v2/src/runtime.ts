@@ -33,7 +33,10 @@ import {
   type DatabaseInitializationResult,
 } from "./infra/db/initialize.js";
 import { createCliService } from "./local/app.js";
-import { createWebuiDesktopToolAdapters } from "./service/desktop-agent-tools/index.js";
+import {
+  createWebuiDesktopToolAdapters,
+  createWebuiSidebarSectionsService,
+} from "./service/desktop-agent-tools/index.js";
 import type {
   CreateLocalRuntimeHostOptions,
   CreatedLocalRuntimeHost,
@@ -131,6 +134,7 @@ async function createLocalRuntimeHostV2Internal(
   let v1: V1CreatedLocalRuntimeHost | undefined;
   let legacyClose: (() => Promise<void>) | undefined;
   let ownerRuntime: InitializedOwnerRuntime | undefined;
+  let sidebarSections: ReturnType<typeof createWebuiSidebarSectionsService> | undefined;
   const agentRuntimePort: DeferredLocalAgentRuntimePort = createDeferredLocalAgentRuntimePort();
   const getConfig = () => v1?.apiHost.configGetter() ?? options.configGetter?.();
   const sandboxOperationsFactory = createDeferredLocalSandboxBashOperationsFactory(
@@ -313,6 +317,11 @@ async function createLocalRuntimeHostV2Internal(
       // V2 Turn system exists. V1-only hosts (and partial test graphs) keep
       // the probe unset, which means never suppress.
       bindAskUserSuppressionProbe(v1.apiHost, ownerRuntime.services.turnSystem);
+      sidebarSections = createWebuiSidebarSectionsService({
+        db: ownerRuntime.database.db,
+        sessionSystem: ownerRuntime.services.sessionSystem,
+        pinService: ownerRuntime.services.pinService,
+      });
       if (options.runtimeOwnerKind === "webui" && ownerRuntime) {
         const ownerServices = ownerRuntime.services;
         const desktopToolAdapters = createWebuiDesktopToolAdapters({
@@ -328,6 +337,7 @@ async function createLocalRuntimeHostV2Internal(
           subscribeGlobalEvents: (subscriber) =>
             ownerServices.globalEvents.subscribe({ next: subscriber }),
           logger,
+          sidebarSections,
         });
         resolvedV1.apiHost.bindDesktopToolAdapters(desktopToolAdapters);
       }
@@ -335,6 +345,7 @@ async function createLocalRuntimeHostV2Internal(
     const cliService = ownerRuntime
       ? createCliService({
           ...ownerRuntime.services,
+          ...(sidebarSections ? { sidebarSections } : {}),
           management: createCliManagementApplication({
             application: ownerRuntime.services.application,
             canvas: ownerRuntime.services.canvas,
@@ -399,7 +410,7 @@ async function createLocalRuntimeHostV2Internal(
     ownerCompromiseGuard.publish();
     ownerRuntime?.background.startMaintenance();
 
-    return createStartedHost(v1, ownerRuntime, v1.ready);
+    return createStartedHost(v1, ownerRuntime, v1.ready, sidebarSections);
   } catch (error) {
     compatibility?.failConversation(error);
     await cleanupFailedStartup({
@@ -476,10 +487,12 @@ function createStartedHost(
   v1: V1CreatedLocalRuntimeHost,
   ownerRuntime: InitializedOwnerRuntime | undefined,
   ready: Promise<void>,
+  sidebarSections?: ReturnType<typeof createWebuiSidebarSectionsService>,
 ): CreatedLocalRuntimeHost {
   const cliService = ownerRuntime
     ? createCliService({
         ...ownerRuntime.services,
+        ...(sidebarSections ? { sidebarSections } : {}),
         management: createCliManagementApplication({
           application: ownerRuntime.services.application,
           canvas: ownerRuntime.services.canvas,

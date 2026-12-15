@@ -99,6 +99,63 @@ export interface WebuiProjectRecord {
   readonly displayName?: string | null;
 }
 
+/** One runtime-pinned sidebar item, as the WebUI rail needs it. */
+export interface WebuiSidebarPinItem {
+  readonly item_type: "session" | "project" | "agent";
+  readonly id: string;
+  readonly workspace_dir?: string;
+}
+
+export interface WebuiSidebarSectionRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly createdAt: number;
+}
+
+/** The runtime sidebar-sections state the rail renders from. */
+export interface WebuiSidebarSectionsState {
+  readonly sections: readonly WebuiSidebarSectionRecord[];
+  readonly assignments: Readonly<Record<string, string>>;
+  readonly projectAssignments: Readonly<Record<string, string>>;
+  readonly collapsed: Readonly<Record<string, boolean>>;
+  readonly sessionOrder: Readonly<Record<string, readonly string[]>>;
+  readonly pinnedFrom: {
+    readonly sessions: Readonly<Record<string, string>>;
+    readonly projects: Readonly<Record<string, string>>;
+  };
+  readonly blockOrder: readonly string[];
+  readonly imported: boolean;
+}
+
+export interface WebuiSidebarState {
+  readonly pins: readonly WebuiSidebarPinItem[];
+  readonly sections: WebuiSidebarSectionsState;
+}
+
+export interface WebuiSidebarPinRequest {
+  readonly item_type: "session" | "project";
+  readonly id: string;
+  readonly pinned: boolean;
+}
+
+export interface WebuiSidebarPinResult {
+  readonly success: true;
+  readonly item_type: "session" | "project";
+  readonly id: string;
+  readonly pinned: boolean;
+}
+
+export interface WebuiSidebarSectionUpdateRequest {
+  readonly section: string;
+  readonly collapsed: boolean;
+}
+
+export interface WebuiSidebarSectionUpdateResult {
+  readonly section_id: string;
+  readonly name: string;
+  readonly collapsed: boolean;
+}
+
 export interface WebuiSessionTreeRequest {
   readonly name: string;
   readonly limit?: number;

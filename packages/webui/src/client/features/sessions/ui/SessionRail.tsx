@@ -44,9 +44,11 @@ import {
   filterWebuiSessionsByQuery,
   filterWebuiProjectsByQuery,
   groupWebuiSessionsByWorkspace,
+  buildWebuiRailSections,
   resolveDefaultExpandedProjectKey,
   type WebuiProjectGroup,
 } from "../projection/rail-groups.js";
+import type { WebuiSidebarSectionsState } from "../../../../shared/contracts/session.js";
 import {
   webuiRailMenuFor,
   type WebuiRailMenuEntry,
@@ -99,10 +101,12 @@ function WebuiProjectListView({
   projectLoadError,
   pinnedSessions,
   pinnedProjects,
+  sidebarSections,
   projectNames,
   teamModeLabel,
   onRenameProject,
   onToggleProjectPin,
+  onToggleSectionCollapsed,
   onArchiveProject,
   onRenameSession,
   onToggleSessionPin,
@@ -127,9 +131,11 @@ function WebuiProjectListView({
   readonly projectLoadError?: string;
   readonly pinnedSessions?: Readonly<Record<string, boolean>>;
   readonly pinnedProjects?: Readonly<Record<string, boolean>>;
+  readonly sidebarSections?: WebuiSidebarSectionsState;
   readonly projectNames?: Readonly<Record<string, string>>;
   readonly onRenameProject?: (project: WebuiProjectGroup) => void;
   readonly onToggleProjectPin?: (project: WebuiProjectGroup) => void;
+  readonly onToggleSectionCollapsed?: (sectionId: string, collapsed: boolean) => void;
   readonly onArchiveProject?: (project: WebuiProjectGroup) => void;
   readonly onRenameSession?: (session: WebuiClientSession) => void;
   readonly onToggleSessionPin?: (session: WebuiClientSession) => void;
@@ -206,21 +212,36 @@ function WebuiProjectListView({
       (left, right) => right.updatedAt - left.updatedAt,
     );
   }, [page.sessions, projectRecords, projectNames, query]);
+  const { sections: railSections, projects: remainingProjects } = useMemo(
+    () =>
+      buildWebuiRailSections({
+        ...(sidebarSections ? { sections: sidebarSections } : {}),
+        projects,
+        sessions: page.sessions,
+        ...(pinnedSessions ? { pinnedSessions } : {}),
+        ...(pinnedProjects ? { pinnedProjects } : {}),
+      }),
+    [sidebarSections, projects, page.sessions, pinnedSessions, pinnedProjects],
+  );
+  const sectionSessionIds = useMemo(
+    () => new Set(railSections.flatMap((section) => section.sessions.map((session) => session.sessionId))),
+    [railSections],
+  );
   const pinnedProjectGroups = useMemo(
-    () => projects.filter((project) => Boolean(pinnedProjects?.[project.key] ?? project.pinned)),
-    [projects, pinnedProjects],
+    () => remainingProjects.filter((project) => Boolean(pinnedProjects?.[project.key] ?? project.pinned)),
+    [remainingProjects, pinnedProjects],
   );
   const regularProjectGroups = useMemo(
-    () => projects.filter((project) => !Boolean(pinnedProjects?.[project.key] ?? project.pinned)),
-    [projects, pinnedProjects],
+    () => remainingProjects.filter((project) => !Boolean(pinnedProjects?.[project.key] ?? project.pinned)),
+    [remainingProjects, pinnedProjects],
   );
   const pinnedSessionRows = useMemo(
     () =>
       [...filterWebuiSessionsByQuery(
-        page.sessions.filter((session) => Boolean(pinnedSessions?.[session.sessionId])),
+        page.sessions.filter((session) => Boolean(pinnedSessions?.[session.sessionId]) && !sectionSessionIds.has(session.sessionId)),
         query ?? "",
       )].sort((left, right) => right.updatedAt - left.updatedAt),
-    [page.sessions, pinnedSessions, query],
+    [page.sessions, pinnedSessions, query, sectionSessionIds],
   );
   const [pinnedSectionExpanded, setPinnedSectionExpanded] = useState(true);
   const [projectSectionExpanded, setProjectSectionExpanded] = useState(true);
@@ -460,7 +481,7 @@ function WebuiProjectListView({
 
   useEffect(() => {
     const key = resolveDefaultExpandedProjectKey(
-      projects,
+      remainingProjects,
       selectedSessionId,
       projectExpansionTouched.current,
     );
@@ -469,11 +490,11 @@ function WebuiProjectListView({
       if (current.has(key)) return current;
       return new Set(current).add(key);
     });
-  }, [projects, selectedSessionId]);
+  }, [remainingProjects, selectedSessionId]);
 
   useEffect(() => {
     if (!selectedSessionId) return;
-    const activeProject = projects.find((project) =>
+    const activeProject = remainingProjects.find((project) =>
       project.sessionIds.includes(selectedSessionId),
     );
     if (!activeProject) return;
@@ -481,7 +502,7 @@ function WebuiProjectListView({
       if (current.has(activeProject.key)) return current;
       return new Set(current).add(activeProject.key);
     });
-  }, [projects, selectedSessionId]);
+  }, [remainingProjects, selectedSessionId]);
 
   useEffect(() => {
     if (!selectedSessionId || !treePage) return;
@@ -500,8 +521,8 @@ function WebuiProjectListView({
   // rows. Waiting for the effects below paints the project closed first, then
   // opens it on the next frame, which looks like a flash during rail startup.
   const autoExpandedProjectKey = selectedSessionId
-    ? projects.find((project) => project.sessionIds.includes(selectedSessionId))?.key
-    : resolveDefaultExpandedProjectKey(projects, undefined, projectExpansionTouched.current);
+    ? remainingProjects.find((project) => project.sessionIds.includes(selectedSessionId))?.key
+    : resolveDefaultExpandedProjectKey(remainingProjects, undefined, projectExpansionTouched.current);
   const expandedProjectsForRender =
     !projectExpansionTouched.current &&
     autoExpandedProjectKey &&
@@ -514,7 +535,7 @@ function WebuiProjectListView({
   // the cursor so a failed request does not cause an automatic retry loop.
   useEffect(() => {
     if (loading || !page.hasMore || !page.nextCursor || !onLoadMore || query?.trim()) return;
-    const needsPage = projects.some((project) =>
+    const needsPage = remainingProjects.some((project) =>
       requestedProjects.has(project.key) && expandedProjects.has(project.key) &&
       project.sessionIds.filter((id) => !pinnedSessions?.[id]).length < PROJECT_SESSION_BATCH_SIZE,
     );
@@ -532,7 +553,7 @@ function WebuiProjectListView({
     }
     requestedCursor.current = cursor;
     onLoadMore();
-  }, [error, expandedProjects, loading, onLoadMore, page.hasMore, page.nextCursor, pinnedSessions, projects, query, requestedProjects]);
+  }, [error, expandedProjects, loading, onLoadMore, page.hasMore, page.nextCursor, pinnedSessions, remainingProjects, query, requestedProjects]);
   const selectedChildParentId = selectedSessionId && treePage
     ? treePage.sessions.find((node) =>
         node.childSessions.some((child) => child.sessionId === selectedSessionId),
@@ -549,6 +570,7 @@ function WebuiProjectListView({
     <section data-webui-project-list="true" aria-busy={loading || undefined}>
       <ProjectList
         projects={regularProjectGroups}
+        sections={railSections}
         pinnedProjectGroups={pinnedProjectGroups}
         pinnedSessions={pinnedSessionRows}
         pinnedSectionExpanded={pinnedSectionExpanded}
@@ -561,6 +583,7 @@ function WebuiProjectListView({
         visibleProjectCount={visibleProjectCount}
         onTogglePinnedSection={() => setPinnedSectionExpanded((expanded) => !expanded)}
         onToggleProjectSection={() => setProjectSectionExpanded((expanded) => !expanded)}
+        onToggleSectionCollapsed={onToggleSectionCollapsed}
         onShowMoreProjects={() => {
           setVisibleProjectCount((current) => current + PROJECT_GROUP_BATCH_SIZE);
           if (page.hasMore) onLoadMore?.();

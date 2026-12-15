@@ -10,6 +10,10 @@
 // and the application opens nothing when it is absent.
 
 import type { WebuiRuntimeEvent } from "../../../../shared/contracts/stream.js";
+import type {
+  WebuiUiRequestReplyRequest,
+  WebuiUiRequestReplyResult,
+} from "../../../../shared/contracts/stream.js";
 
 export type WebuiClientEventWatcher = (
   onEvent: (event: WebuiRuntimeEvent) => void,
@@ -26,4 +30,11 @@ export type WebuiClientEventWatcher = (
 
 export interface ShellEventPort {
   readonly watchEvents?: WebuiClientEventWatcher;
+  /**
+   * The mounted shell's answer to one runtime `ui.request` event. The runtime
+   * tool waits for this reply instead of assuming the UI performed the request.
+   */
+  readonly replyUiRequest?: (
+    request: WebuiUiRequestReplyRequest,
+  ) => Promise<WebuiUiRequestReplyResult>;
 }

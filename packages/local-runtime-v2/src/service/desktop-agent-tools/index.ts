@@ -1,5 +1,6 @@
 export {
   createWebuiDesktopToolAdapters,
+  createWebuiSidebarSectionsService,
   type WebuiDesktopToolAdapterDependencies,
   type WebuiDesktopToolAdapters,
 } from './adapters.js';

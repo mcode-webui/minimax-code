@@ -3,7 +3,7 @@ import { WebuiButton } from "../../../ui/button.js";
 import { WebuiInline } from "../../../ui/layout-primitives.js";
 import { WebuiSearchField, WebuiTextInput } from "../../../ui/field.js";
 import { WebuiDisclosure, WebuiMotion, WebuiPage } from "../../../ui/page.js";
-import { IconAdjustmentsHorizontal, IconEdit, IconLayoutColumns, IconListCheck } from "@tabler/icons-react";
+import { IconAdjustmentsHorizontal, IconEdit, IconExternalLink, IconLayoutColumns, IconListCheck } from "@tabler/icons-react";
 import { basenamePath } from "../../../projection/common/paths.js";
 import { webuiPanelWidthBounds, webuiSurfaceTier, type WebuiSurfaceTier } from "../../../ui/layout-thresholds.js";
 // The browser panel is another business's published surface. The workspace
@@ -61,7 +61,7 @@ import { useWebuiPortSlice } from "../../../bindings/port-slices-context.js";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import { useWorkspaceTerminal } from "../bindings/use-workspace-terminal.js";
 import { FeedbackLiveRegion } from "../../../ui/feedback.js";
-import { useWebuiToastError } from "../../../ui/toast.js";
+import { useWebuiToast, useWebuiToastError } from "../../../ui/toast.js";
 import { FeedbackEmpty } from "../../../ui/feedback.js";
 import {
   projectWebuiDiffFile,
@@ -113,6 +113,7 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
   readonly onMiniAppToolbarTarget?: (target: HTMLDivElement | null) => void;
 }): ReactElement {
   const browserPort = useWebuiPortSlice("browser");
+  const toast = useWebuiToast();
   const [panelWidth, setPanelWidth] = useState<number>();
   const [panelClosing, setPanelClosing] = useState(false);
   const [expansionMotion, setExpansionMotion] = useState<"expand" | "collapse">();
@@ -250,6 +251,7 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
   const activeWorkspaceRef = useRef(activeWorkspace);
   activeWorkspaceRef.current = activeWorkspace;
   const activeFilePath = activeTab?.content.kind === "file-preview" ? activeTab.content.path : undefined;
+  const activeFilePreview = activeTab?.content.kind === "file-preview" ? activeTab.content : undefined;
   // The file results are keyed by what the tab is showing, not by which slot
   // it is: the id is stable and the content is not, so a cache keyed by the id
   // would hand the previous file's content to the new one.
@@ -525,6 +527,27 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
     setExpansionMotion(state.expanded ? "collapse" : "expand");
     dispatch({ type: "toggle-expanded" });
   };
+  const openWorkspaceFileExternally = async (
+    content: { readonly workspaceDir: string; readonly path: string },
+  ): Promise<void> => {
+    const result = await queries?.openExternal(content.workspaceDir, content.path);
+    if (!result) return;
+    if (!result.ok) {
+      toast.error(result.message);
+      return;
+    }
+    if (!result.opened && result.fallback === "browser") {
+      // No OS opener is available on this host: fall back to the in-browser
+      // preview/download route, which already serves the file safely.
+      const url = workspaceFileUrl?.({
+        workspaceDir: content.workspaceDir,
+        path: content.path,
+      });
+      if (url && typeof window !== "undefined") {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    }
+  };
   return <WebuiPage as="aside" kind="panel" present={!panelClosing} motion={{ kind: "panel", state: expansionMotion ?? "enter", direction: "right" }} ref={panelRef} className={`webui-workspace-panel ${state.expanded ? "is-expanded" : ""} ${panelClosing ? "is-closing" : ""}`} onExitComplete={handlePanelExitComplete} style={panelWidth !== undefined && !state.expanded && surfaceTier === "split" ? { width: `${panelWidth}px`, flex: `0 0 ${panelWidth}px`, "--webui-workspace-width": `${panelWidth}px` } as React.CSSProperties : undefined} data-testid="workspace-panel" data-active-tab={tab} data-webui-surface-tier={surfaceTier}>
     <div className="webui-workspace-panel-resize-handle" role="separator" aria-label="调整工作区面板宽度" aria-orientation="vertical" aria-valuenow={Math.round(panelWidth ?? 50)} tabIndex={state.expanded ? -1 : 0} onPointerDown={startPanelResize} onPointerMove={movePanelResize} onPointerUp={stopPanelResize} onPointerCancel={stopPanelResize} onKeyDown={nudgePanelResize} />
     <div className="webui-workspace-panel-header">
@@ -545,6 +568,7 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
         <WebuiButton variant="segmented" size="compact" className="webui-workspace-file-mode-button" aria-pressed={fileCodeMode} onClick={() => setFileCodeMode(true)}>代码</WebuiButton>
       </div> : null}
       {activeTab?.content.kind === "file-preview" ? <WebuiButton variant="quiet-action" size="inline" className="webui-workspace-panel-action" aria-label="编辑文件（暂未支持）" disabled><IconEdit aria-hidden="true" className="size-[18px]" size={18} stroke={1.7} /></WebuiButton> : null}
+      {activeFilePreview && activeFilePreview.content === undefined && queries?.canOpenExternal ? <WebuiButton variant="quiet-action" size="inline" className="webui-workspace-panel-action" aria-label="在系统中打开" title="在系统中打开" data-testid="workspace-open-external" onClick={() => openWorkspaceFileExternally({ workspaceDir: activeFilePreview.workspaceDir, path: activeFilePreview.path })}><IconExternalLink aria-hidden="true" className="size-[18px]" size={18} stroke={1.7} /></WebuiButton> : null}
       {hasMiniAppView ? <div className="webui-workspace-miniapp-toolbar" role="toolbar" aria-label="应用工具栏" ref={setMiniAppToolbarTarget} /> : tab === "review" ? <div className="webui-workspace-review-toolbar" role="toolbar" aria-label="差异工具栏">
         {activeTab?.content.kind === "review" && activeTab.content.source === "workspace" ? <WebuiSearchField className="webui-workspace-review-search-field" icon={<WebuiIconSearch className="size-4" />} label="搜索变更" value={reviewSearchQuery} onChange={(event) => { const query = event.currentTarget.value; setReviewSearchQuery(query); runReviewSearch(query); }} placeholder="搜索变更" /> : null}
         <WebuiButton variant="quiet-action" size="inline" className="webui-workspace-panel-action" type="button" disabled={!reviewFileCount} aria-label={reviewFilesExpanded ? "收起所有文件差异" : "展开所有文件差异"} aria-pressed={reviewFilesExpanded} title={reviewFilesExpanded ? "收起所有文件差异" : "展开所有文件差异"} data-testid="workspace-review-toolbar-expand" onClick={() => setReviewSectionsExpanded(!reviewFilesExpanded)}>

@@ -226,6 +226,9 @@ function WebuiClientRoot({
         // business owner from them, so the shell composes screens instead of
         // constructing owners.
         slices,
+        ...(transport.replyUiRequest
+          ? { uiRequestReply: transport.replyUiRequest }
+          : {}),
         // The session-file import the session workflows submit through: the
         // application layer may not reach into `platform/` itself.
         sessionImport: importWebuiSessionFile,

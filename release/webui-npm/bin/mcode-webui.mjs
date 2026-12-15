@@ -49,6 +49,7 @@ const {
   createMiniAppProxyRegistry,
   createMiniAppPresenter,
   createWebuiCredential,
+  createFileOpenAuditSink,
 } = await import("../server/server.js");
 const {
   WebuiTerminalManager,
@@ -272,7 +273,9 @@ const nativeDirectoryPicker = nativeDirectoryPickerEligible({
 const service = new WebuiService({
   nativeDirectoryPicker,
   port,
-  operations: createOperationRegistry(port, terminal, browser.port, browserBridge, miniappProxies, miniAppPresenter),
+  operations: createOperationRegistry(port, terminal, browser.port, browserBridge, miniappProxies, miniAppPresenter, {
+    audit: createFileOpenAuditSink(dataDir),
+  }),
   terminal,
   host: bindHost,
   tcpPort,

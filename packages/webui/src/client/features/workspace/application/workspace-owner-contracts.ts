@@ -30,6 +30,12 @@ export type { WebuiWorkspaceFilesPort };
 export interface WebuiWorkspaceFilesCommands {
   readonly canListFileTree: boolean;
   readonly canReadFile: boolean;
+  readonly canOpenExternal: boolean;
+  /** Ask the host to hand one workspace file to the OS default application. */
+  readonly openExternal: (
+    workspaceDir: string,
+    path: string,
+  ) => Promise<import("../../../../shared/contracts/workspace.js").WebuiOpenExternalResult | undefined>;
   readonly selectWorkspace: (workspaceDir: string | undefined) => void;
   readonly loadFileTree: (workspaceDir: string) => void;
   readonly loadDirectory: (workspaceDir: string, path: string) => Promise<WebuiWorkspaceDirLoad>;

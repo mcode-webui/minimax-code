@@ -66,6 +66,8 @@ export interface WebuiDesktopToolAdapterDependencies {
     subscriber: (event: GlobalEvent) => void,
   ) => () => void;
   readonly logger?: { warn(fields: Record<string, unknown>, message: string): void };
+  /** Shared with the runtime facade so the sidebar UI and tools read one copy. */
+  readonly sidebarSections?: SidebarSectionsService;
 }
 
 export interface WebuiDesktopToolAdapters {
@@ -85,13 +87,13 @@ export function createWebuiDesktopToolAdapters(
   deps: WebuiDesktopToolAdapterDependencies,
 ): WebuiDesktopToolAdapters {
   const projects = deps.sessionSystem.projects.service;
-  const sections = new SidebarSectionsService({
-    db: deps.db,
-    pins: {
-      isPinned: async (target) => isTargetPinned(deps, projects, target),
-      releasePin: async (target) => releaseTargetPin(deps, projects, target),
-    },
-  });
+  const sections =
+    deps.sidebarSections ??
+    createWebuiSidebarSectionsService({
+      db: deps.db,
+      sessionSystem: deps.sessionSystem,
+      pinService: deps.pinService,
+    });
   const publish = (
     scopes: readonly ('projects' | 'pins' | 'sections' | 'sessions')[],
   ): void => {
@@ -441,6 +443,28 @@ export function createWebuiDesktopToolAdapters(
   };
 }
 
+/**
+ * The one runtime sidebar-sections service for a WebUI data directory.
+ *
+ * The desktop namespace tools and the WebUI's sidebar read and write the same
+ * serialized copy, so both are built against this instance rather than each
+ * constructing their own write queue.
+ */
+export function createWebuiSidebarSectionsService(deps: {
+  readonly db: AppDb;
+  readonly sessionSystem: SessionSystemOwner;
+  readonly pinService: PinService;
+}): SidebarSectionsService {
+  const projects = deps.sessionSystem.projects.service;
+  return new SidebarSectionsService({
+    db: deps.db,
+    pins: {
+      isPinned: async (target) => isTargetPinned(deps, projects, target),
+      releasePin: async (target) => releaseTargetPin(deps, projects, target),
+    },
+  });
+}
+
 class SidebarSectionsToolsService {
   constructor(
     private readonly sections: SidebarSectionsService,
@@ -775,7 +799,7 @@ function agentPinKey(id: string): string {
 }
 
 async function isTargetPinned(
-  deps: WebuiDesktopToolAdapterDependencies,
+  deps: Pick<WebuiDesktopToolAdapterDependencies, "pinService">,
   projects: ProjectService,
   target: SidebarSectionTarget,
 ): Promise<boolean> {
@@ -798,7 +822,7 @@ async function isTargetPinned(
 }
 
 async function releaseTargetPin(
-  deps: WebuiDesktopToolAdapterDependencies,
+  deps: Pick<WebuiDesktopToolAdapterDependencies, "pinService">,
   projects: ProjectService,
   target: SidebarSectionTarget,
 ): Promise<boolean> {

@@ -1,28 +1,190 @@
+import { randomUUID } from "node:crypto";
+
 import type { GlobalEventInput } from "@mavis/shared/global-events";
+import type { WebuiUiRequestReply } from "../shared/contracts/stream.js";
 
 import type { WebuiUsageQuotaResult } from "../shared/contracts/usage-quota.js";
 import type {
+  WebuiUiRequestBroker,
   WebuiUiRequestAdapter,
   WebuiUiRequestInput,
   WebuiUiRequestResult,
 } from "./harness/host-contract.js";
+export type { WebuiUiRequestBroker } from "./harness/host-contract.js";
 
 /**
  * The WebUI's answer to the Runtime desktop tools' UI-dependent operations.
  *
  * The usage quota lives in the WebUI assembly (credential-backed), so this
- * adapter reads it through the same client the account page uses. The panel
- * and session navigation actions belong to whichever browser tab is showing
- * the app, so they are published on the runtime event channel as `ui.request`
- * events and the client performs them; nothing is mutated server-side.
+ * adapter reads it through the same client the account page uses. The panel and
+ * session navigation actions belong to whichever browser tab is showing the
+ * app, so they are published on the runtime event channel as `ui.request`
+ * events and the client performs them and replies through `replyUiRequest`.
+ * The tool therefore waits for the browser's real outcome — including
+ * `SESSION_NOT_ACTIVE` when the calling conversation is not the one on screen —
+ * instead of assuming the request was performed.
  */
+const DEFAULT_TIMEOUT_MS = 10_000;
+/** Operations that leave the renderer to reach a remote service. */
+const SLOW_TIMEOUT_MS = 30_000;
+const SLOW_OPERATIONS = new Set(["usage.get", "app.update_check"]);
+/** How many settled ids stay remembered so a late second reply is not "unknown". */
+const SETTLED_MEMORY = 200;
+
+const KNOWN_FAILURE_CODES = new Set([
+  "SKILL_REQUIRED",
+  "UI_UNAVAILABLE",
+  "UI_REQUEST_FAILED",
+  "SESSION_NOT_ACTIVE",
+  "CONTENT_BLOCKED",
+  "CONTENT_REVIEW_UNAVAILABLE",
+  "NOT_FOUND",
+  "INVALID_ARGUMENT",
+  "CONFLICT",
+  "INTERNAL",
+  "SESSION_CREATE_NO_CALLER",
+  "SESSION_CREATE_INVALID_CONTENT",
+  "SESSION_CREATE_INVALID_LOCATION",
+  "SESSION_CREATE_INVALID_ARGUMENT",
+  "SESSION_CREATE_INVALID_WORKSPACE",
+  "SESSION_CREATE_UNKNOWN_PROJECT",
+  "SESSION_CREATE_UNKNOWN_AGENT",
+  "SESSION_CREATE_MODEL_UNRESOLVED",
+  "SESSION_CREATE_ADMISSION_FAILED",
+  "SESSION_CREATE_UNEXPECTED_ERROR",
+]);
+
+export function defaultUiRequestTimeoutMs(operation: string): number {
+  return SLOW_OPERATIONS.has(operation) ? SLOW_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
+}
+
+export function createWebuiUiRequestBroker(options: {
+  readonly publishGlobalEvent: (event: GlobalEventInput) => void;
+  readonly newRequestId?: () => string;
+  readonly timeoutMsFor?: (operation: string) => number;
+}): WebuiUiRequestBroker {
+  interface Pending {
+    readonly operation: string;
+    readonly settle: (outcome: WebuiUiRequestResult) => void;
+    settled: boolean;
+    readonly timer: ReturnType<typeof setTimeout>;
+    readonly detachAbort: () => void;
+  }
+  const pending = new Map<string, Pending>();
+  const settled = new Set<string>();
+  const newRequestId = options.newRequestId ?? (() => `ui_${randomUUID()}`);
+  const timeoutMsFor = options.timeoutMsFor ?? defaultUiRequestTimeoutMs;
+
+  const finish = (requestId: string, outcome: WebuiUiRequestResult): void => {
+    const entry = pending.get(requestId);
+    if (!entry || entry.settled) return;
+    entry.settled = true;
+    clearTimeout(entry.timer);
+    entry.detachAbort();
+    pending.delete(requestId);
+    settled.add(requestId);
+    if (settled.size > SETTLED_MEMORY) {
+      const oldest = settled.values().next().value;
+      if (typeof oldest === "string") settled.delete(oldest);
+    }
+    entry.settle(outcome);
+  };
+
+  return {
+    request(input, signal) {
+      const requestId = newRequestId();
+      const timeoutMs = timeoutMsFor(input.operation);
+      return new Promise<WebuiUiRequestResult>((resolve) => {
+        const onAbort = () => {
+          finish(requestId, {
+            ok: false,
+            code: "UI_UNAVAILABLE",
+            message: `The turn ended before the WebUI window answered ${input.operation}.`,
+          });
+        };
+        const entry: Pending = {
+          operation: input.operation,
+          settle: resolve,
+          settled: false,
+          timer: setTimeout(() => {
+            finish(requestId, {
+              ok: false,
+              code: "UI_UNAVAILABLE",
+              message: `The WebUI window did not answer ${input.operation} within ${timeoutMs}ms.`,
+            });
+          }, timeoutMs),
+          detachAbort: () => signal?.removeEventListener("abort", onAbort),
+        };
+        pending.set(requestId, entry);
+        if (signal?.aborted === true) {
+          onAbort();
+          return;
+        }
+        signal?.addEventListener("abort", onAbort, { once: true });
+        try {
+          options.publishGlobalEvent({
+            type: "ui.request",
+            payload: {
+              requestId,
+              operation: input.operation,
+              sessionId: input.sessionId,
+              target: { ...(input.target as Record<string, unknown>) },
+            },
+          });
+        } catch (error) {
+          finish(requestId, {
+            ok: false,
+            code: "UI_UNAVAILABLE",
+            message:
+              error instanceof Error
+                ? error.message
+                : `The WebUI event channel could not publish ${input.operation}.`,
+          });
+        }
+      });
+    },
+    reply(requestId, reply) {
+      if (settled.has(requestId)) return "already-settled";
+      const entry = pending.get(requestId);
+      if (!entry) return "unknown";
+      if (entry.settled) return "already-settled";
+      finish(requestId, toOutcome(reply, entry.operation));
+      return "accepted";
+    },
+    pendingCount() {
+      return pending.size;
+    },
+  };
+}
+
+function toOutcome(
+  reply: WebuiUiRequestReply,
+  operation: string,
+): WebuiUiRequestResult {
+  if (reply.ok) return { ok: true, data: reply.data ?? {} };
+  const code = KNOWN_FAILURE_CODES.has(reply.code)
+    ? (reply.code as Extract<WebuiUiRequestResult, { ok: false }>["code"])
+    : "UI_REQUEST_FAILED";
+  return {
+    ok: false,
+    code,
+    message: reply.message ?? `The WebUI window could not run ${operation}.`,
+  };
+}
+
 export function createWebuiUiRequestAdapter(options: {
   readonly appVersion: () => string;
   readonly getUsageQuota?: () => Promise<WebuiUsageQuotaResult>;
   readonly publishGlobalEvent: (event: GlobalEventInput) => void;
+  readonly broker?: WebuiUiRequestBroker;
 }): WebuiUiRequestAdapter {
+  const broker =
+    options.broker ??
+    createWebuiUiRequestBroker({
+      publishGlobalEvent: options.publishGlobalEvent,
+    });
   return {
-    async request(input: WebuiUiRequestInput): Promise<WebuiUiRequestResult> {
+    async request(input, signal): Promise<WebuiUiRequestResult> {
       const target = input.target as Record<string, unknown>;
       switch (input.operation) {
         case "usage.get": {
@@ -61,7 +223,7 @@ export function createWebuiUiRequestAdapter(options: {
           };
         case "session.open": {
           const sessionId =
-            typeof target.sessionId === "string" ? target.sessionId : undefined;
+            typeof target.sessionId === "string" ? target.sessionId.trim() : "";
           if (!sessionId) {
             return {
               ok: false,
@@ -69,20 +231,21 @@ export function createWebuiUiRequestAdapter(options: {
               message: "session.open needs a target session id.",
             };
           }
-          publishUiRequest(options.publishGlobalEvent, input, target);
-          return { ok: true, data: { session_id: sessionId } };
+          return broker.request(input, signal);
         }
-        case "panel.open_file":
-        case "panel.open_review": {
-          publishUiRequest(options.publishGlobalEvent, input, target);
-          return {
-            ok: true,
-            data: {
-              ...(typeof target.path === "string" ? { path: target.path } : {}),
-              requested: true,
-            },
-          };
+        case "panel.open_file": {
+          const path = typeof target.path === "string" ? target.path.trim() : "";
+          if (!path) {
+            return {
+              ok: false,
+              code: "INVALID_ARGUMENT",
+              message: "panel.open_file needs a target path.",
+            };
+          }
+          return broker.request(input, signal);
         }
+        case "panel.open_review":
+          return broker.request(input, signal);
         case "session.mark_read":
           return {
             ok: false,
@@ -106,21 +269,6 @@ export function createWebuiUiRequestAdapter(options: {
       }
     },
   };
-}
-
-function publishUiRequest(
-  publishGlobalEvent: (event: GlobalEventInput) => void,
-  input: WebuiUiRequestInput,
-  target: Readonly<Record<string, unknown>>,
-): void {
-  publishGlobalEvent({
-    type: "ui.request",
-    payload: {
-      operation: input.operation,
-      sessionId: input.sessionId,
-      target: { ...target },
-    },
-  });
 }
 
 function toUsageData(

@@ -308,7 +308,7 @@
     "features/workspace/ui/WorkspaceHtmlPreview.tsx": "b5213c567925ba76",
     "features/workspace/ui/WorkspaceMediaPreview.tsx": "88900b0901158b08",
     "features/workspace/ui/WorkspacePanelControls.tsx": "36d3cfa00459a60a",
-    "features/workspace/ui/WorkspacePanels.tsx": "fe57a439373aaa11",
+    "features/workspace/ui/WorkspacePanels.tsx": "5cffb560d6c175d4",
     "features/workspace/ui/WorkspaceProgressPanel.tsx": "25c1c64cc874243c",
     "shell/ArchonPage.tsx": "ce4b452ba9bb68ac",
     "shell/ArchonShell.tsx": "3dfc406588433f84",

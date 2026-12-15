@@ -645,6 +645,10 @@ export function WebuiClientFoundationApp(
       )
     : [];
   const composerTeamModeOff = teamModeOffFor(selectedSessionId);
+  const [sidebarRefreshToken, setSidebarRefreshToken] = useState(0);
+  useEffect(() => application.sidebarEvents.subscribe(() => {
+    setSidebarRefreshToken((current) => current + 1);
+  }), [application]);
   const {
     railCollapsed,
     setRailCollapsed,
@@ -662,6 +666,8 @@ export function WebuiClientFoundationApp(
     pinnedSessions,
     pinnedProjects,
     projectNames,
+    sidebarSections,
+    onToggleSectionCollapsed,
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,
     onArchiveProject: handleArchiveProject,
@@ -682,6 +688,14 @@ export function WebuiClientFoundationApp(
     selectedSession,
     selectSession,
     setPageError,
+    sidebarRuntime: portSlices.sessions,
+    sidebarRefreshToken,
+    onSidebarChanged: () => {
+      void Promise.allSettled([
+        sessionWorkflows.refresh(),
+        sessionWorkflows.loadProjects(),
+      ]);
+    },
   });
   const pluginManagementArea = webuiPluginManagementArea(shellSurface);
   const pluginManagementOpen = isPluginManagementSurface(shellSurface);
@@ -910,12 +924,18 @@ export function WebuiClientFoundationApp(
   });
   // Runtime UI requests (`ui.request`): the Agent names a conversation, file
   // or review view; the mounted shell performs it for the conversation on
-  // screen. The panel belongs to the whole window, so a request from another
-  // conversation is ignored rather than switching the user's chat.
+  // screen and replies through `replyUiRequest`. The panel belongs to the whole
+  // window, so a panel request from another conversation is refused with
+  // `SESSION_NOT_ACTIVE` rather than switching the user's chat.
   useEffect(() => application.uiRequests.subscribe((event) => {
     if (event.type !== "ui.request") return;
     const payload = event.payload;
     const operation = typeof payload.operation === "string" ? payload.operation : "";
+    const requestId = typeof payload.requestId === "string" ? payload.requestId : undefined;
+    const reply = (value: import("../../shared/contracts/stream.js").WebuiUiRequestReply) => {
+      if (!requestId || !application.uiRequests.reply) return;
+      void application.uiRequests.reply(requestId, value).catch(() => undefined);
+    };
     const callerSessionId = typeof payload.sessionId === "string" ? payload.sessionId : undefined;
     const rawTarget = payload.target;
     const target = rawTarget && typeof rawTarget === "object" && !Array.isArray(rawTarget)
@@ -923,14 +943,37 @@ export function WebuiClientFoundationApp(
       : {};
     if (operation === "session.open") {
       const sessionId = typeof target.sessionId === "string" ? target.sessionId : undefined;
-      if (sessionId) selectSession(sessionId);
+      if (!sessionId) {
+        reply({ ok: false, code: "INVALID_ARGUMENT", message: "session.open needs a target session id." });
+        return;
+      }
+      selectSession(sessionId);
+      reply({ ok: true, data: { session_id: sessionId } });
       return;
     }
-    if (!callerSessionId || callerSessionId !== selectedSessionId || !selectedSession?.workspaceDir) return;
+    if (!callerSessionId || callerSessionId !== selectedSessionId) {
+      reply({
+        ok: false,
+        code: "SESSION_NOT_ACTIVE",
+        message: "That conversation is not the one on screen, so the panel was left untouched.",
+      });
+      return;
+    }
+    if (!selectedSession?.workspaceDir) {
+      reply({
+        ok: false,
+        code: "SESSION_NOT_ACTIVE",
+        message: "That conversation has no workspace to read from.",
+      });
+      return;
+    }
     const workspaceDir = selectedSession.workspaceDir;
     if (operation === "panel.open_file") {
       const path = typeof target.path === "string" ? target.path : undefined;
-      if (!path) return;
+      if (!path) {
+        reply({ ok: false, code: "INVALID_ARGUMENT", message: "panel.open_file needs a target path." });
+        return;
+      }
       const line = typeof target.line === "number" ? target.line : undefined;
       const lineEnd = typeof target.lineEnd === "number" ? target.lineEnd : undefined;
       dispatchWorkspacePanel({
@@ -941,6 +984,7 @@ export function WebuiClientFoundationApp(
         ...(line !== undefined ? { lineStart: line } : {}),
         ...(lineEnd !== undefined ? { lineEnd } : {}),
       });
+      reply({ ok: true, data: { opened: "file", path } });
       return;
     }
     if (operation === "panel.open_review") {
@@ -951,6 +995,7 @@ export function WebuiClientFoundationApp(
         workspaceDir,
         ...(path !== undefined ? { selectedPath: path } : {}),
       });
+      reply({ ok: true, data: { opened: "review", ...(path !== undefined ? { path } : {}) } });
     }
   }), [application, selectedSessionId, selectedSession?.workspaceDir, selectSession, dispatchWorkspacePanel]);
   const [floatingMiniApp, setFloatingMiniApp] = useState<{ readonly pluginId: string; readonly sessionId?: string }>();
@@ -1202,6 +1247,8 @@ export function WebuiClientFoundationApp(
                 loading, onLoadMore: loadMore, selectedSessionId, activity: sessionActivity,
                 now: activityNow, onCreateTaskInProject: createTaskInProject,
                 error: pageError, pinnedSessions, pinnedProjects, projectNames,
+                ...(sidebarSections ? { sidebarSections } : {}),
+                onToggleSectionCollapsed,
                 onRenameProject: handleRenameProject, onToggleProjectPin: handleToggleProjectPin,
                 onArchiveProject: handleArchiveProject, onRenameSession: handleRenameSession,
                 onToggleSessionPin: handleToggleSessionPin,

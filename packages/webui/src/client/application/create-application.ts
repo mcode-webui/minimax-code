@@ -132,7 +132,12 @@ import type {
   WebuiClientMessageLoader,
   WebuiClientMessagePage,
 } from "../features/transcript/contracts/message-view.js";
-import type { WebuiRuntimeEvent } from "../../shared/contracts/stream.js";
+import type {
+  WebuiRuntimeEvent,
+  WebuiUiRequestReply,
+  WebuiUiRequestReplyRequest,
+  WebuiUiRequestReplyResult,
+} from "../../shared/contracts/stream.js";
 import type { WebuiTranscriptCommands } from "../features/transcript/contracts/session-read-port.js";
 import type { WebuiStreamState } from "../features/turn/projection/stream-state.js";
 import {
@@ -251,6 +256,13 @@ export interface WebuiApplicationDeps {
    * navigation, so it belongs to the composition root's platform layer.
    */
   readonly sessionExport?: Parameters<typeof createWebuiSessionWorkflows>[0]["exportSession"];
+  /**
+   * The browser's answer to one runtime `ui.request` event. Supplied by the
+   * composition root from the transport's `replyUiRequest` operation.
+   */
+  readonly uiRequestReply?: (
+    request: WebuiUiRequestReplyRequest,
+  ) => Promise<WebuiUiRequestReplyResult>;
 }
 
 /**
@@ -320,6 +332,15 @@ export interface WebuiApplication {
     readonly subscribe: (
       listener: (event: WebuiRuntimeEvent) => void,
     ) => () => void;
+    /** Answer one `ui.request` event; absent when the host wires no reply channel. */
+    readonly reply?: (
+      requestId: string,
+      reply: WebuiUiRequestReply,
+    ) => Promise<WebuiUiRequestReplyResult | undefined>;
+  };
+  /** Runtime-owned sidebar writes (`sidebar.changed`) for the rail to reload. */
+  readonly sidebarEvents: {
+    readonly subscribe: (listener: () => void) => () => void;
   };
   readonly select: (sessionId: string | undefined) => void;
   readonly store: WebuiSessionStore;
@@ -608,6 +629,7 @@ export function createWebuiApplication(
     void goals.owner(sessionId).refreshGoal();
   };
   const uiRequestListeners = new Set<(event: WebuiRuntimeEvent) => void>();
+  const sidebarChangedListeners = new Set<() => void>();
   const events = createWebuiEventCoordinator({
     store,
     leases,
@@ -693,6 +715,13 @@ export function createWebuiApplication(
           }
         } catch {
           // A refresh failure must not break event ingress.
+        }
+        for (const listener of [...sidebarChangedListeners]) {
+          try {
+            listener();
+          } catch {
+            // A rail reload failure must not break event ingress.
+          }
         }
       },
     },
@@ -1128,6 +1157,18 @@ export function createWebuiApplication(
         uiRequestListeners.add(listener);
         return () => {
           uiRequestListeners.delete(listener);
+        };
+      },
+      reply: async (requestId, reply) => {
+        if (!deps.uiRequestReply) return undefined;
+        return deps.uiRequestReply({ requestId, reply });
+      },
+    },
+    sidebarEvents: {
+      subscribe: (listener) => {
+        sidebarChangedListeners.add(listener);
+        return () => {
+          sidebarChangedListeners.delete(listener);
         };
       },
     },

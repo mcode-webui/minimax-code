@@ -148,6 +148,14 @@ type HostResult<K extends keyof CliService> = CliService[K] extends (...args: ne
 
 export interface WebuiRuntimeCliService {
   listVisibleProjects?(limit?: number): Promise<readonly WebuiProjectRecord[]>;
+  /** Runtime pins plus the sidebar-sections state the rail renders from. */
+  getSidebarState(): Promise<HostResult<"getSidebarState">>;
+  pinSidebarItem(
+    request: WebuiHostRequest<"pinSidebarItem">,
+  ): Promise<HostResult<"pinSidebarItem">>;
+  updateSidebarSection(
+    request: WebuiHostRequest<"updateSidebarSection">,
+  ): Promise<HostResult<"updateSidebarSection">>;
   /**
    * The projects together with the sessions under them.
    *
@@ -738,6 +746,25 @@ export type WebuiUiRequestInput = {
   readonly sessionId: string;
 } & import("@mavis/shared/global-events").GlobalUiRequestTarget;
 
+/**
+ * The pending-request broker behind the runtime desktop tools.
+ *
+ * `request` publishes one `ui.request` event and settles when the mounted
+ * browser answers; `reply` is the browser's answer coming back through the
+ * `replyUiRequest` operation.
+ */
+export interface WebuiUiRequestBroker {
+  request(
+    input: WebuiUiRequestInput,
+    signal?: AbortSignal,
+  ): Promise<WebuiUiRequestResult>;
+  reply(
+    requestId: string,
+    reply: import("../../shared/contracts/stream.js").WebuiUiRequestReply,
+  ): "accepted" | "already-settled" | "unknown";
+  pendingCount(): number;
+}
+
 export type WebuiUiRequestResult =
   | { readonly ok: true; readonly data: Readonly<Record<string, unknown>> }
   | {
@@ -775,6 +802,12 @@ export interface WebuiUiRequestAdapter {
 }
 
 export interface WebuiRuntimeHostHandle {
+  /**
+   * The pending `ui.request` broker. The mounted shell answers through the
+   * `replyUiRequest` operation, and the waiting desktop tool receives that
+   * exact reply instead of an unconditional "requested" acknowledgement.
+   */
+  readonly uiRequestBroker?: WebuiUiRequestBroker;
   readonly designExecution?: NativeDesignExecution;
   readonly design?: WebuiDesignService;
   /** Register a process resource with the assembly's close owner. */

@@ -25,6 +25,9 @@ import {
   versionOperation,
   listSessionsOperation,
   listVisibleProjectsOperation,
+  getSidebarStateOperation,
+  pinSidebarItemOperation,
+  updateSidebarSectionOperation,
   getSessionTreeOperation,
   createSessionOperation,
   getSessionOperation,
@@ -219,6 +222,33 @@ export const WEBUI_OPERATION_BINDINGS = {
     missing: optionalPolicy(
       "listVisibleProjects",
       "runtime host does not expose project listing",
+    ),
+  }),
+  getSidebarState: bind("sessions")("getSidebarState")("getSidebarState")({
+    operation: getSidebarStateOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "getSidebarState",
+      "runtime host does not expose sidebar state",
+    ),
+  }),
+  pinSidebarItem: bind("sessions")("pinSidebarItem")("pinSidebarItem")({
+    operation: pinSidebarItemOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "pinSidebarItem",
+      "runtime host does not expose sidebar pinning",
+    ),
+  }),
+  updateSidebarSection: bind("sessions")("updateSidebarSection")("updateSidebarSection")({
+    operation: updateSidebarSectionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "updateSidebarSection",
+      "runtime host does not expose sidebar sections",
     ),
   }),
   getSessionTree: bind("sessions")("getSessionTree")("getSessionTree")({
@@ -1057,6 +1087,8 @@ export const DEDICATED_OPERATION_NAMES = [
   // terminal's output. Both return a `{ stream }` envelope rather than a body.
   "watchRemoteControlStatus",
   "watchSshTerminal",
+  "replyUiRequest",
+  "openExternal",
 ] as const;
 
 type AnyBinding = WebuiOperationBinding<

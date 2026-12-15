@@ -61,6 +61,9 @@ export function createSessionsAdapter(
   WebuiHarnessPort,
   | "listSessions"
   | "listVisibleProjects"
+  | "getSidebarState"
+  | "pinSidebarItem"
+  | "updateSidebarSection"
   | "getSessionTree"
   | "archiveSession"
   | "deleteSession"
@@ -98,6 +101,23 @@ export function createSessionsAdapter(
         "project listing",
       );
       return listVisibleProjects.call(service, request.limit ?? 100);
+    },
+
+    async getSidebarState() {
+      const service = requireCliService(host);
+      const getSidebarState = requireHostSlot(
+        service.getSidebarState,
+        "sidebar state",
+      );
+      return getSidebarState.call(service);
+    },
+
+    async pinSidebarItem(request) {
+      return requireCliService(host).pinSidebarItem(request);
+    },
+
+    async updateSidebarSection(request) {
+      return requireCliService(host).updateSidebarSection(request);
     },
 
     async getSessionTree(request) {

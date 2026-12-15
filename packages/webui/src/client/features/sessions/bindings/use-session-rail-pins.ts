@@ -12,13 +12,22 @@
 // surface, so both moved here; the adapter arrives as the injected capability
 // the composition root supplies.
 //
-// The storage keys, the stored format and the normalization stay in the
-// platform adapter (`platform/storage.ts`) — they are the persisted
-// contract with earlier builds, not this feature's invention. What this module
-// states is the surface it needs, so neither it nor the shell names a platform
-// module. The behaviour is unchanged: a toggle writes through and returns the
-// whole map, and the state starts from what storage already holds.
-import { useCallback, useState } from "react";
+// Runtime pins and sidebar sections are the authority when the host exposes
+// them (`getSidebarState`/`pinSidebarItem`/`updateSidebarSection`): the rail
+// renders what the runtime stores and writes through it, so the Agent's
+// `sidebar_*` tools and the WebUI agree. Browser storage remains the fallback
+// for a host that wires no runtime sidebar state (the legacy overlay keys and
+// their normalization stay in `platform/storage.ts`).
+import { useCallback, useEffect, useState } from "react";
+
+import type {
+  WebuiSidebarPinRequest,
+  WebuiSidebarPinResult,
+  WebuiSidebarSectionUpdateRequest,
+  WebuiSidebarSectionUpdateResult,
+  WebuiSidebarSectionsState,
+  WebuiSidebarState,
+} from "../../../../shared/contracts/session.js";
 
 /** The per-session overlay retained by the rail. */
 export type WebuiSessionPinKind = "pins";
@@ -41,10 +50,23 @@ export interface WebuiRailPinStorage {
   ) => Record<string, string>;
 }
 
+/** The runtime sidebar capability the rail reads and writes when wired. */
+export interface WebuiRailSidebarRuntime {
+  readonly getSidebarState?: () => Promise<WebuiSidebarState>;
+  readonly pinSidebarItem?: (
+    request: WebuiSidebarPinRequest,
+  ) => Promise<WebuiSidebarPinResult>;
+  readonly updateSidebarSection?: (
+    request: WebuiSidebarSectionUpdateRequest,
+  ) => Promise<WebuiSidebarSectionUpdateResult>;
+}
+
 export interface SessionRailPins {
   readonly pinnedSessions: Record<string, boolean>;
   readonly pinnedProjects: Record<string, boolean>;
   readonly projectNames: Record<string, string>;
+  /** The runtime sidebar sections state, when the host exposes it. */
+  readonly sidebarSections?: WebuiSidebarSectionsState;
   /** Toggle one session's pin and take the persisted map as truth. */
   readonly toggleSessionPins: (
     kind: WebuiSessionPinKind,
@@ -53,11 +75,28 @@ export interface SessionRailPins {
   readonly toggleProjectPin: (projectKey: string) => void;
   /** Persist a project's display name. The prompt that asks for it stays UI. */
   readonly renameProject: (projectKey: string, name: string) => void;
+  /** Collapse or expand one runtime sidebar section. */
+  readonly toggleSectionCollapsed: (
+    sectionId: string,
+    collapsed: boolean,
+  ) => void;
 }
 
 export function useSessionRailPins(
   storage: WebuiRailPinStorage,
+  runtime?: WebuiRailSidebarRuntime,
+  options: {
+    readonly refreshToken?: number;
+    readonly onChanged?: () => void;
+  } = {},
 ): SessionRailPins {
+  const runtimeWired = Boolean(
+    runtime?.getSidebarState &&
+      runtime.pinSidebarItem &&
+      runtime.updateSidebarSection,
+  );
+  const [runtimeAvailable, setRuntimeAvailable] = useState(runtimeWired);
+  const runtimeEnabled = runtimeWired && runtimeAvailable;
   const [pinnedSessions, setPinnedSessions] = useState<Record<string, boolean>>(
     () => storage.readSessionPins("pins"),
   );
@@ -67,18 +106,76 @@ export function useSessionRailPins(
   const [projectNames, setProjectNames] = useState<Record<string, string>>(
     () => storage.readProjectNames(),
   );
+  const [sidebarSections, setSidebarSections] = useState<
+    WebuiSidebarSectionsState | undefined
+  >(undefined);
+  const refreshToken = options.refreshToken;
+
+  useEffect(() => {
+    if (!runtimeEnabled || !runtime?.getSidebarState) return;
+    let alive = true;
+    void runtime
+      .getSidebarState()
+      .then((state) => {
+        if (!alive) return;
+        setRuntimeAvailable(true);
+        setSidebarSections(state.sections);
+        setPinnedSessions(pinsOf(state, "session"));
+        setPinnedProjects(pinsOf(state, "project"));
+      })
+      .catch(() => {
+        // A host without runtime sidebar state falls back to browser storage.
+        if (alive) setRuntimeAvailable(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [runtimeEnabled, runtime?.getSidebarState, refreshToken]);
+
   const toggleSessionPins = useCallback(
     (kind: WebuiSessionPinKind, sessionId: string) => {
+      if (runtimeEnabled && runtime?.pinSidebarItem) {
+        const pinned = !Boolean(pinnedSessions[sessionId]);
+        setPinnedSessions((current) => {
+          const next = { ...current };
+          if (pinned) next[sessionId] = true;
+          else delete next[sessionId];
+          return next;
+        });
+        void runtime
+          .pinSidebarItem({ item_type: "session", id: sessionId, pinned })
+          .then(() => {
+            options.onChanged?.();
+          })
+          .catch(() => undefined);
+        return;
+      }
       const toggled = storage.toggleSessionPins(kind, sessionId);
       setPinnedSessions(toggled);
     },
-    [storage],
+    [runtimeEnabled, runtime?.pinSidebarItem, pinnedSessions, storage, options.onChanged],
   );
   const toggleProjectPin = useCallback(
     (projectKey: string) => {
+      if (runtimeEnabled && runtime?.pinSidebarItem) {
+        const pinned = !Boolean(pinnedProjects[projectKey]);
+        setPinnedProjects((current) => {
+          const next = { ...current };
+          if (pinned) next[projectKey] = true;
+          else delete next[projectKey];
+          return next;
+        });
+        void runtime
+          .pinSidebarItem({ item_type: "project", id: projectKey, pinned })
+          .then(() => {
+            options.onChanged?.();
+          })
+          .catch(() => undefined);
+        return;
+      }
       setPinnedProjects(storage.toggleProjectPin(projectKey));
     },
-    [storage],
+    [runtimeEnabled, runtime?.pinSidebarItem, pinnedProjects, storage, options.onChanged],
   );
   const renameProject = useCallback(
     (projectKey: string, name: string) => {
@@ -86,12 +183,52 @@ export function useSessionRailPins(
     },
     [storage],
   );
+  const toggleSectionCollapsed = useCallback(
+    (sectionId: string, collapsed: boolean) => {
+      if (!runtimeEnabled || !runtime?.updateSidebarSection) return;
+      setSidebarSections((current) =>
+        current
+          ? {
+              ...current,
+              collapsed: collapsed
+                ? { ...current.collapsed, [sectionId]: true }
+                : Object.fromEntries(
+                    Object.entries(current.collapsed).filter(
+                      ([id]) => id !== sectionId,
+                    ),
+                  ),
+            }
+          : current,
+      );
+      void runtime
+        .updateSidebarSection({ section: sectionId, collapsed })
+        .then(() => {
+          options.onChanged?.();
+        })
+        .catch(() => undefined);
+    },
+    [runtimeEnabled, runtime?.updateSidebarSection, options.onChanged],
+  );
   return {
     pinnedSessions,
     pinnedProjects,
     projectNames,
+    ...(sidebarSections ? { sidebarSections } : {}),
     toggleSessionPins,
     toggleProjectPin,
     renameProject,
+    toggleSectionCollapsed,
   };
+}
+
+function pinsOf(
+  state: WebuiSidebarState,
+  itemType: "session" | "project",
+): Record<string, boolean> {
+  const result: Record<string, boolean> = {};
+  for (const item of state.pins) {
+    if (item.item_type !== itemType) continue;
+    result[item.item_type === "project" ? item.workspace_dir ?? item.id : item.id] = true;
+  }
+  return result;
 }

@@ -144,6 +144,9 @@ import type {
 import type { CliManagementApplication } from "../application/cli-management-application.js";
 import type { SessionActivityApplication } from "../application/session/activity-application.js";
 import type { SessionCreateOptions } from "../application/session/lifecycle-application.js";
+import type { PinService } from "../service/pin/index.js";
+import type { SidebarSectionsService } from "../service/sidebar-sections/index.js";
+import { projectKey } from "../service/sidebar-sections/index.js";
 import type {
   McpAuthStartResult,
   McpAuthStateView,
@@ -185,6 +188,10 @@ export interface CliServiceOptions {
   readonly assignments?: CliBunnyAssignmentPort;
   readonly sessionSystem?: CliSessionSystemPort;
   readonly sessionActivity?: SessionActivityApplication;
+  /** Shared sidebar sections owner; present on hosts that compose owner state. */
+  readonly sidebarSections?: SidebarSectionsService;
+  /** Project pin owner used by the WebUI sidebar; absent on hosts without it. */
+  readonly pinService?: Pick<PinService, "pinProject">;
 }
 
 export type CliSendMessageReq = ConversationSendMessageRequest;
@@ -222,6 +229,97 @@ export class CliService {
 
   pinSession(input: { readonly sessionId: string; readonly pinned: boolean; readonly insertIndex?: number }) {
     return this.options.applications.session.pin.pinSession(input);
+  }
+
+  /**
+   * The WebUI sidebar's complete runtime state: pinned items plus the sidebar
+   * sections state (records, assignments, collapse, ordering, import marker).
+   */
+  async getSidebarState() {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const pins = await this.options.applications.session.pin.getOrder();
+    return {
+      pins: pins.items.map((item) => {
+        if (item.itemType === 3) {
+          const workspaceDir = item.desktopProject?.workspaceDir;
+          return {
+            item_type: "project" as const,
+            id: workspaceDir ?? item.id,
+            ...(workspaceDir ? { workspace_dir: workspaceDir } : {}),
+          };
+        }
+        if (item.itemType === 2) {
+          return { item_type: "agent" as const, id: item.id };
+        }
+        return { item_type: "session" as const, id: item.id };
+      }),
+      sections: { ...sections.read(), imported: sections.isImported() },
+    };
+  }
+
+  /**
+   * Pin or unpin one session or project from the WebUI sidebar. The pin state
+   * and the section membership rule stay together, exactly as the desktop
+   * `sidebar_pin` tool applies them.
+   */
+  async pinSidebarItem(input: {
+    readonly item_type: "session" | "project";
+    readonly id: string;
+    readonly pinned: boolean;
+  }) {
+    const sections = this.options.sidebarSections;
+    if (input.item_type === "session") {
+      const before = sections?.sectionOfTarget({ sessionId: input.id });
+      await this.options.applications.session.pin.pinSession({
+        sessionId: input.id,
+        pinned: input.pinned,
+      });
+      await sections?.commitPin({
+        item_type: "session",
+        id: input.id,
+        pinned: input.pinned,
+        section_before: before ?? null,
+      });
+      return {
+        success: true as const,
+        item_type: "session" as const,
+        id: input.id,
+        pinned: input.pinned,
+      };
+    }
+    const pin = this.options.pinService;
+    if (!pin) throw new Error("project pinning is unavailable on this host");
+    const workspaceDir = input.id.startsWith("workspace:")
+      ? input.id.slice("workspace:".length)
+      : input.id;
+    const key = projectKey(workspaceDir);
+    const before = sections?.sectionOfTarget({ projectKey: key });
+    await pin.pinProject({ workspaceDir }, input.pinned);
+    await sections?.commitPin({
+      item_type: "project",
+      id: key,
+      pinned: input.pinned,
+      section_before: before ?? null,
+    });
+    return {
+      success: true as const,
+      item_type: "project" as const,
+      id: input.id,
+      pinned: input.pinned,
+    };
+  }
+
+  updateSidebarSection(input: {
+    readonly section: string;
+    readonly collapsed: boolean;
+  }) {
+    const sections = this.options.sidebarSections;
+    if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    return sections.update({
+      section: input.section,
+      collapsed: input.collapsed,
+    });
   }
 
   listVisibleProjects(limit = 100) {

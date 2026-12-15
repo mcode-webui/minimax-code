@@ -27,8 +27,10 @@ import type {
 import type { selectWebuiCatalogTreePage } from "../features/sessions/application/session-catalog.public.js";
 import {
   useSessionRailPins,
+  type WebuiRailSidebarRuntime,
   type WebuiRailPinStorage,
 } from "../features/sessions/bindings/use-session-rail-pins.js";
+import type { WebuiSidebarSectionsState } from "../../shared/contracts/session.js";
 
 /** The tree page's shape, taken from the selector that builds it. */
 export type WebuiRailTreePage = ReturnType<typeof selectWebuiCatalogTreePage>;
@@ -69,6 +71,12 @@ export interface UseSessionRailActionsOptions {
   readonly selectedSession: WebuiClientSession | undefined;
   readonly selectSession: (sessionId: string | undefined) => void;
   readonly setPageError: (message: string) => void;
+  /** Runtime sidebar state when the host exposes it; storage is the fallback. */
+  readonly sidebarRuntime?: WebuiRailSidebarRuntime;
+  /** Bumped when the runtime reports `sidebar.changed` so the rail reloads. */
+  readonly sidebarRefreshToken?: number;
+  /** Called after a rail pin/section write so the owner can reload its lists. */
+  readonly onSidebarChanged?: () => void;
 }
 
 export interface SessionRailActions {
@@ -88,6 +96,8 @@ export interface SessionRailActions {
   readonly pinnedSessions: Record<string, boolean>;
   readonly pinnedProjects: Record<string, boolean>;
   readonly projectNames: Record<string, string>;
+  readonly sidebarSections?: WebuiSidebarSectionsState;
+  readonly onToggleSectionCollapsed: (sectionId: string, collapsed: boolean) => void;
   readonly onRenameProject: (project: WebuiProjectGroup) => void;
   readonly onToggleProjectPin: (project: WebuiProjectGroup) => void;
   readonly onArchiveProject: (project: WebuiProjectGroup) => void;
@@ -110,11 +120,17 @@ export function useSessionRailActions({
   selectedSession,
   selectSession,
   setPageError,
+  sidebarRuntime,
+  sidebarRefreshToken,
+  onSidebarChanged,
 }: UseSessionRailActionsOptions): SessionRailActions {
   // The overlay state itself belongs to Sessions and is read through that
   // feature's own binding; this hook keeps the rail's UI state and actions.
-  const overlays = useSessionRailPins(storage);
-  const { pinnedSessions, pinnedProjects, projectNames } = overlays;
+  const overlays = useSessionRailPins(storage, sidebarRuntime, {
+    ...(sidebarRefreshToken !== undefined ? { refreshToken: sidebarRefreshToken } : {}),
+    ...(onSidebarChanged ? { onChanged: onSidebarChanged } : {}),
+  });
+  const { pinnedSessions, pinnedProjects, projectNames, sidebarSections } = overlays;
   const [railCollapsed, setRailCollapsed] = useState(false);
   // Rail session search. `railSearchOpen` mirrors whether the input is
   // showing; `railSearchQuery` is the live filter. The query filters only the
@@ -275,6 +291,8 @@ export function useSessionRailActions({
     pinnedSessions,
     pinnedProjects,
     projectNames,
+    ...(sidebarSections ? { sidebarSections } : {}),
+    onToggleSectionCollapsed: overlays.toggleSectionCollapsed,
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,
     onArchiveProject: handleArchiveProject,

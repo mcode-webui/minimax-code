@@ -15,7 +15,10 @@ import type {
 } from "../contracts/session-view.js";
 import { sessionHash } from "../../../projection/common/router.js";
 import type { WebuiSessionActivityMap } from "../projection/session-activity.js";
-import type { WebuiProjectGroup } from "../projection/rail-groups.js";
+import type {
+  WebuiProjectGroup,
+  WebuiRailSectionGroup,
+} from "../projection/rail-groups.js";
 import {
   PROJECT_SESSION_BATCH_SIZE,
   sortWebuiProjectSessionIds,
@@ -38,6 +41,7 @@ import { FeedbackEmpty } from "../../../ui/feedback.js";
 /** Project rows consume rail-owned display state and return named view actions. */
 export function ProjectList({
   projects,
+  sections,
   pinnedProjectGroups,
   pinnedSessions,
   pinnedSessionState,
@@ -50,6 +54,7 @@ export function ProjectList({
   visibleProjectCount,
   onTogglePinnedSection,
   onToggleProjectSection,
+  onToggleSectionCollapsed,
   onShowMoreProjects,
   page,
   sessionsById,
@@ -77,6 +82,7 @@ export function ProjectList({
   projectLoadError,
 }: {
   readonly projects: readonly WebuiProjectGroup[];
+  readonly sections?: readonly WebuiRailSectionGroup[];
   readonly pinnedProjectGroups: readonly WebuiProjectGroup[];
   readonly pinnedSessions: readonly WebuiClientSession[];
   readonly pinnedSessionState?: Readonly<Record<string, boolean>>;
@@ -89,6 +95,7 @@ export function ProjectList({
   readonly visibleProjectCount: number;
   readonly onTogglePinnedSection: () => void;
   readonly onToggleProjectSection: () => void;
+  readonly onToggleSectionCollapsed?: (sectionId: string, collapsed: boolean) => void;
   readonly onShowMoreProjects: () => void;
   readonly page: WebuiClientSessionPage;
   readonly sessionsById: ReadonlyMap<string, WebuiClientSession>;
@@ -127,7 +134,11 @@ export function ProjectList({
 }): ReactElement {
   const visibleSessionsByProject = useMemo(() => {
     const result = new Map<string, { readonly sessionIds: readonly string[]; readonly hasMore: boolean }>();
-    for (const project of [...pinnedProjectGroups, ...projects]) {
+    for (const project of [
+      ...pinnedProjectGroups,
+      ...projects,
+      ...(sections ?? []).flatMap((section) => section.projects),
+    ]) {
       const orderedSessionIds = sortWebuiProjectSessionIds(
         page.sessions,
         pinnedSessionState ?? {},
@@ -140,7 +151,7 @@ export function ProjectList({
       });
     }
     return result;
-  }, [page.sessions, pinnedProjectGroups, pinnedSessionState, projects, visibleProjectSessionCounts]);
+  }, [page.sessions, pinnedProjectGroups, pinnedSessionState, projects, sections, visibleProjectSessionCounts]);
   // The two load failures are said once each, and they leave the rail's
   // layout alone: the list below is either drawn or empty, and a notice
   // that takes room from it is a state pretending to be a message.
@@ -251,6 +262,88 @@ export function ProjectList({
 
   return (
     <>
+      {(sections ?? []).map((section) => (
+        <div
+          key={section.sectionId}
+          className="webui-project-section"
+          data-webui-runtime-section={section.sectionId}
+        >
+          <RailSectionHeader
+            label={section.name}
+            expanded={!section.collapsed}
+            onToggle={() =>
+              onToggleSectionCollapsed?.(section.sectionId, !section.collapsed)
+            }
+            testId={section.sectionId}
+          />
+          <WebuiDisclosure
+            as="div"
+            open={!section.collapsed}
+            className="webui-project-section-content"
+            data-webui-section-expanded={!section.collapsed ? "true" : "false"}
+          >
+            <div
+              className="webui-project-section-content-inner"
+              data-webui-runtime-section-content={section.sectionId}
+            >
+              {section.sessions.length > 0 ? (
+                <WebuiStack
+                  as="ul"
+                  gap="hairline"
+                  data-webui-section-sessions={section.sectionId}
+                >
+                  {section.sessions.map((session) => (
+                    <li key={session.sessionId}>
+                      <div
+                        className="webui-pinned-session-row group/session"
+                        data-webui-session-active={
+                          selectedSessionId === session.sessionId
+                            ? "true"
+                            : "false"
+                        }
+                      >
+                        <a
+                          href={sessionHash(session.sessionId)}
+                          data-webui-session-link={session.sessionId}
+                          data-webui-session-active={
+                            selectedSessionId === session.sessionId
+                              ? "true"
+                              : "false"
+                          }
+                          title={session.workspaceDir ?? undefined}
+                          onContextMenu={(event) =>
+                            onSessionContextMenu(event, session)
+                          }
+                          className="webui-pinned-session-card text-text_default_primary"
+                        >
+                          <WebuiIconSession className="flex-shrink-0" />
+                          <WebuiMotionSlot kind="feedback-padding">
+                            <span className="min-w-0 flex-1 truncate">
+                              {sessionLabel(session)}
+                            </span>
+                          </WebuiMotionSlot>
+                          <SessionActivityMeta
+                            session={session}
+                            activity={activity}
+                            now={now}
+                          />
+                        </a>
+                      </div>
+                    </li>
+                  ))}
+                </WebuiStack>
+              ) : null}
+              {renderProjects(section.projects)}
+              {section.sessions.length === 0 &&
+              section.projects.length === 0 ? (
+                <p className="webui-project-empty">
+                  <span>此分区暂无会话</span>
+                </p>
+              ) : null}
+            </div>
+          </WebuiDisclosure>
+        </div>
+      ))}
       <div className="webui-project-sections">
         <RailSectionHeader
           label="置顶"

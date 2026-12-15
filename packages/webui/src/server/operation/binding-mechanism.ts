@@ -38,6 +38,9 @@ export type WebuiOperationPort = Pick<
   | "version"
   | "listSessions"
   | "listVisibleProjects"
+  | "getSidebarState"
+  | "pinSidebarItem"
+  | "updateSidebarSection"
   | "getSessionTree"
   | "archiveSession"
   | "deleteSession"
@@ -200,6 +203,7 @@ export type WebuiOperationPort = Pick<
   | "resizeSshTerminal"
   | "closeSshTerminal"
   | "watchSshTerminal"
+  | "replyUiRequest"
 >;
 
 export type MethodKeys<T> = {
@@ -219,6 +223,9 @@ export interface RuntimeGroups {
   readonly sessions: Pick<
     WebuiHarnessPort,
     | "listVisibleProjects"
+    | "getSidebarState"
+    | "pinSidebarItem"
+    | "updateSidebarSection"
     | "listSessions"
     | "getSessionTree"
     | "archiveSession"

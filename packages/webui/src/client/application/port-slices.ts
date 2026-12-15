@@ -101,6 +101,9 @@ export interface WebuiPortSliceSource
 // build instead of silently dropping out of a slice.
 const SESSIONS_KEYS = [
   "loadProjects",
+  "getSidebarState",
+  "pinSidebarItem",
+  "updateSidebarSection",
   "listArchivedSessions",
   "loadSessions",
   "loadSessionTree",
@@ -129,6 +132,7 @@ const WORKSPACE_KEYS = [
   "listWorkspaceFileTree",
   "browseWorkspaceDirs",
   "readWorkspaceFile",
+  "openExternal",
   "getWorkspaceEnvironment",
   "mutateWorkspaceGit",
   "getWorkspaceReviewSummary",

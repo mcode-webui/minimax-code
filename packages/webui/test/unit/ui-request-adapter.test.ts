@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createWebuiUiRequestAdapter } from "../../src/runtime/ui-request-adapter.js";
+import {
+  createWebuiUiRequestAdapter,
+  createWebuiUiRequestBroker,
+} from "../../src/runtime/ui-request-adapter.js";
 
 describe("createWebuiUiRequestAdapter", () => {
   it("answers usage.get from the WebUI account client and update check as unsupported", async () => {
@@ -44,43 +47,104 @@ describe("createWebuiUiRequestAdapter", () => {
     });
   });
 
-  it("publishes panel and navigation requests for the mounted browser shell", async () => {
+  it("waits for the mounted shell to settle panel and navigation requests", async () => {
     const publish = vi.fn();
+    let nextId = 0;
+    const broker = createWebuiUiRequestBroker({
+      publishGlobalEvent: publish,
+      newRequestId: () => `ui_${++nextId}`,
+    });
     const adapter = createWebuiUiRequestAdapter({
       appVersion: () => "1.2.3",
       publishGlobalEvent: publish,
+      broker,
     });
-    await expect(
-      adapter.request({
-        sessionId: "caller",
-        operation: "panel.open_file",
-        target: { path: "src/a.ts", line: 12, lineEnd: 14 },
-      }),
-    ).resolves.toMatchObject({ ok: true, data: { path: "src/a.ts", requested: true } });
+    const panelRequest = adapter.request({
+      sessionId: "caller",
+      operation: "panel.open_file",
+      target: { path: "src/a.ts", line: 12, lineEnd: 14 },
+    });
     expect(publish).toHaveBeenCalledWith({
       type: "ui.request",
       payload: {
+        requestId: "ui_1",
         operation: "panel.open_file",
         sessionId: "caller",
         target: { path: "src/a.ts", line: 12, lineEnd: 14 },
       },
+    });
+    expect(
+      broker.reply("ui_1", {
+        ok: false,
+        code: "SESSION_NOT_ACTIVE",
+        message: "That conversation is not the one on screen, so the panel was left untouched.",
+      }),
+    ).toBe("accepted");
+    await expect(panelRequest).resolves.toMatchObject({
+      ok: false,
+      code: "SESSION_NOT_ACTIVE",
+      message: "That conversation is not the one on screen, so the panel was left untouched.",
     });
     publish.mockClear();
-    await expect(
-      adapter.request({
-        sessionId: "caller",
-        operation: "session.open",
-        target: { sessionId: "target-chat" },
-      }),
-    ).resolves.toMatchObject({ ok: true, data: { session_id: "target-chat" } });
+    const openRequest = adapter.request({
+      sessionId: "caller",
+      operation: "session.open",
+      target: { sessionId: "target-chat" },
+    });
     expect(publish).toHaveBeenCalledWith({
       type: "ui.request",
       payload: {
+        requestId: "ui_2",
         operation: "session.open",
         sessionId: "caller",
         target: { sessionId: "target-chat" },
       },
     });
+    broker.reply("ui_2", { ok: true, data: { session_id: "target-chat" } });
+    await expect(openRequest).resolves.toMatchObject({
+      ok: true,
+      data: { session_id: "target-chat" },
+    });
+    expect(broker.pendingCount()).toBe(0);
+  });
+
+  it("times out as UI_UNAVAILABLE when no shell answers", async () => {
+    const adapter = createWebuiUiRequestAdapter({
+      appVersion: () => "1.2.3",
+      publishGlobalEvent: vi.fn(),
+      broker: createWebuiUiRequestBroker({
+        publishGlobalEvent: vi.fn(),
+        timeoutMsFor: () => 5,
+      }),
+    });
+    await expect(
+      adapter.request({
+        sessionId: "caller",
+        operation: "panel.open_review",
+        target: {},
+      }),
+    ).resolves.toMatchObject({ ok: false, code: "UI_UNAVAILABLE" });
+  });
+
+  it("rejects panel actions without a target and session.open without a session", async () => {
+    const adapter = createWebuiUiRequestAdapter({
+      appVersion: () => "1.2.3",
+      publishGlobalEvent: vi.fn(),
+    });
+    await expect(
+      adapter.request({
+        sessionId: "caller",
+        operation: "panel.open_file",
+        target: { path: "   " },
+      }),
+    ).resolves.toMatchObject({ ok: false, code: "INVALID_ARGUMENT" });
+    await expect(
+      adapter.request({
+        sessionId: "caller",
+        operation: "session.open",
+        target: { sessionId: "   " },
+      }),
+    ).resolves.toMatchObject({ ok: false, code: "INVALID_ARGUMENT" });
   });
 
   it("reports the two desktop-only sidebar controls as unavailable on WebUI", async () => {

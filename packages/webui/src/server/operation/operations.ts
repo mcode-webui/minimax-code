@@ -2,13 +2,14 @@
 // entry point. Nothing below references them by name: the registry is keyed by
 // the operation's string name and the handler maps are built in
 // `bind-handlers.ts` and `handlers/`.
-export { versionOperation, listSessionsOperation, listVisibleProjectsOperation, getSessionTreeOperation, createSessionOperation, getSessionOperation, getActiveTurnOperation, archiveSessionOperation, deleteSessionOperation, updateSessionOperation, getSessionForkOptionsOperation, forkSessionOperation } from "./session.js";
+export { versionOperation, listSessionsOperation, listVisibleProjectsOperation, getSidebarStateOperation, pinSidebarItemOperation, updateSidebarSectionOperation, getSessionTreeOperation, createSessionOperation, getSessionOperation, getActiveTurnOperation, archiveSessionOperation, deleteSessionOperation, updateSessionOperation, getSessionForkOptionsOperation, forkSessionOperation } from "./session.js";
 export { getDesignStateOperation, applyDesignActionOperation } from "./design.js";
-export { listWorkspaceFileTreeOperation, browseWorkspaceDirsOperation, readWorkspaceFileOperation, getWorkspaceEnvironmentOperation, mutateWorkspaceGitOperation, getWorkspaceReviewSummaryOperation, listWorkspaceReviewFileDiffsOperation, getWorkspaceReviewFileContentOperation, searchWorkspaceReviewDiffsOperation, readCanvasOperation, applyCanvasOperation, readWorkspaceArchiveOperation, extractWorkspaceArchiveOperation, createTerminalOperation, listTerminalsOperation, writeTerminalOperation, resizeTerminalOperation, disposeTerminalOperation, watchTerminalOperation } from "./workspace.js";
+export { listWorkspaceFileTreeOperation, browseWorkspaceDirsOperation, readWorkspaceFileOperation, openExternalOperation, getWorkspaceEnvironmentOperation, mutateWorkspaceGitOperation, getWorkspaceReviewSummaryOperation, listWorkspaceReviewFileDiffsOperation, getWorkspaceReviewFileContentOperation, searchWorkspaceReviewDiffsOperation, readCanvasOperation, applyCanvasOperation, readWorkspaceArchiveOperation, extractWorkspaceArchiveOperation, createTerminalOperation, listTerminalsOperation, writeTerminalOperation, resizeTerminalOperation, disposeTerminalOperation, watchTerminalOperation } from "./workspace.js";
 export { getMessagesOperation, getSessionDiffOperation, getTurnDiffOperation, revertTurnDiffOperation, reapplyTurnDiffOperation, getSessionRewindPreviewOperation, rewindSessionOperation, editSessionMessageOperation } from "./messages.js";
 export { isGoalEnabledOperation, getGoalOperation, createGoalOperation, patchGoalOperation, clearGoalOperation } from "./goal.js";
 export { sendMessageOperation, enqueueMessageOperation, resumeSessionOperation } from "./interaction.js";
 export { watchEventsOperation, listPendingPermissionsOperation, getPendingQuestionnaireOperation, replyPermissionOperation, replyQuestionnaireOperation, dismissQuestionnaireOperation } from "./questionnaire.js";
+export { replyUiRequestOperation } from "./ui-request.js";
 export { abortSessionOperation, listQueueMessagesOperation, deleteQueueItemOperation, steerQueueItemOperation, listModelsOperation, listSkillsOperation, selectModelOperation, getSessionUsageOperation } from "./queue.js";
 export {
   createCronTaskOperation,
@@ -94,6 +95,11 @@ import { createStreamHandlerEntries } from "./handlers/stream.js";
 import { createSshHandlerEntries } from "./handlers/ssh.js";
 import { createRemoteControlHandlerEntries } from "./handlers/remote-control.js";
 import { createMessageHandlerEntries } from "./handlers/messages.js";
+import { createUiRequestHandlerEntries } from "./handlers/ui-request.js";
+import {
+  createOpenExternalHandlerEntries,
+  type OpenExternalHandlerOptions,
+} from "./handlers/open-external.js";
 import type {
   WebuiOperationHandler,
   WebuiOperationRegistryEntry,
@@ -154,6 +160,8 @@ export function createOperationRegistry(
    */
   miniAppProxies?: MiniAppProxyRegistry,
   miniAppPresenter?: MiniAppPresenterView,
+  /** The OS external-open audit/opener wiring supplied by the composition root. */
+  openExternal?: OpenExternalHandlerOptions,
 ): ReadonlyMap<string, WebuiOperationRegistryEntry> {
   const registry = new Map<string, WebuiOperationRegistryEntry>();
   /**
@@ -175,6 +183,8 @@ export function createOperationRegistry(
     ...createSshHandlerEntries(port),
     ...createRemoteControlHandlerEntries(port),
     ...createMessageHandlerEntries(port),
+    ...createUiRequestHandlerEntries(port),
+    ...createOpenExternalHandlerEntries(openExternal),
     ...createMiniAppHandlerEntries(port, {
       ...(miniAppProxies ? { proxies: miniAppProxies } : {}),
       ...(miniAppPresenter ? { presenter: miniAppPresenter } : {}),
@@ -427,6 +437,11 @@ export function createOperationRegistry(
   registerOperation(registry, entry("steerQueueItem"));
   registerOperation(registry, entry("getDesignState"));
   registerOperation(registry, entry("applyDesignAction"));
+  registerOperation(registry, entry("replyUiRequest"));
+  registerOperation(registry, entry("openExternal"));
+  registerOperation(registry, entry("getSidebarState"));
+  registerOperation(registry, entry("pinSidebarItem"));
+  registerOperation(registry, entry("updateSidebarSection"));
   return registry;
 }
 

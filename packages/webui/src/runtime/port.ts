@@ -225,6 +225,19 @@ import type {
 // contracts private to the harness adapter.
 
 export interface WebuiHarnessPort {
+  /**
+   * Settle one pending runtime `ui.request` with the mounted browser's answer.
+   *
+   * Optional: a host assembled without a UI-request broker answers `unknown`
+   * from the dedicated handler instead of pretending the request succeeded.
+   */
+  replyUiRequest?(request: {
+    readonly requestId: string;
+    readonly reply: import("../shared/contracts/stream.js").WebuiUiRequestReply;
+  }): Promise<{
+    readonly accepted: boolean;
+    readonly reason: "accepted" | "already-settled" | "unknown";
+  }>;
   getDesignState(request: GetDesignStateRequest): Promise<DesignState>;
   applyDesignAction(request: ApplyDesignActionRequest): Promise<DesignState>;
   readDesignAsset(request: DesignAssetRequest): Promise<DesignAsset | null>;
@@ -232,6 +245,15 @@ export interface WebuiHarnessPort {
   listVisibleProjects?(request: {
     readonly limit?: number;
   }): Promise<readonly WebuiProjectRecord[]>;
+  getSidebarState?(): Promise<
+    import("../shared/contracts/session.js").WebuiSidebarState
+  >;
+  pinSidebarItem?(
+    request: import("../shared/contracts/session.js").WebuiSidebarPinRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarPinResult>;
+  updateSidebarSection?(
+    request: import("../shared/contracts/session.js").WebuiSidebarSectionUpdateRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarSectionUpdateResult>;
   listSessions(request: WebuiSessionListRequest): Promise<WebuiSessionPage>;
   getSessionTree(
     request: WebuiSessionTreeRequest,

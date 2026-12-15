@@ -75,10 +75,19 @@ export function createHarnessPortFromHost(
   /** One host release and outcome, shared by concurrent close callers. */
   let closePromise: Promise<void> | undefined;
   const resourceDisposers: (() => Promise<void>)[] = [];
+  const uiRequestBroker = host.uiRequestBroker;
   const port: Omit<WebuiHarnessPort, "runCommand" | "importSessionTransferWorkflow"> = {
     version() {
       return version;
     },
+    ...(uiRequestBroker
+      ? {
+          replyUiRequest: async (request) => {
+            const reason = uiRequestBroker.reply(request.requestId, request.reply);
+            return { accepted: reason === "accepted", reason };
+          },
+        }
+      : {}),
     async invalidateAuth() {
       host.invalidateAuth?.();
     },

@@ -9,6 +9,11 @@ import type {
   WebuiActiveTurnResult,
   WebuiCreateSessionRequest,
   WebuiCreateSessionResult,
+  WebuiSidebarPinRequest,
+  WebuiSidebarPinResult,
+  WebuiSidebarSectionUpdateRequest,
+  WebuiSidebarSectionUpdateResult,
+  WebuiSidebarState,
   WebuiSessionListRequest,
   WebuiSessionLookupRequest,
   WebuiSessionLookupResult,
@@ -16,7 +21,7 @@ import type {
   WebuiSessionTreePage,
 } from "../../shared/contracts/session.js";
 import { validateAbsoluteDirectory, validateSessionIdBody } from "./common.js";
-import { VERSION_OPERATION_NAME, LIST_SESSIONS_OPERATION_NAME, LIST_VISIBLE_PROJECTS_OPERATION_NAME, GET_SESSION_TREE_OPERATION_NAME, CREATE_SESSION_OPERATION_NAME, GET_SESSION_OPERATION_NAME, GET_ACTIVE_TURN_OPERATION_NAME, ARCHIVE_SESSION_OPERATION_NAME, DELETE_SESSION_OPERATION_NAME, UPDATE_SESSION_OPERATION_NAME, GET_SESSION_FORK_OPTIONS_OPERATION_NAME, FORK_SESSION_OPERATION_NAME } from "../../shared/operation-names.js";
+import { VERSION_OPERATION_NAME, LIST_SESSIONS_OPERATION_NAME, LIST_VISIBLE_PROJECTS_OPERATION_NAME, GET_SIDEBAR_STATE_OPERATION_NAME, PIN_SIDEBAR_ITEM_OPERATION_NAME, UPDATE_SIDEBAR_SECTION_OPERATION_NAME, GET_SESSION_TREE_OPERATION_NAME, CREATE_SESSION_OPERATION_NAME, GET_SESSION_OPERATION_NAME, GET_ACTIVE_TURN_OPERATION_NAME, ARCHIVE_SESSION_OPERATION_NAME, DELETE_SESSION_OPERATION_NAME, UPDATE_SESSION_OPERATION_NAME, GET_SESSION_FORK_OPTIONS_OPERATION_NAME, FORK_SESSION_OPERATION_NAME } from "../../shared/operation-names.js";
 type VersionRequestBody = undefined;
 
 function validateVersionRequestBody(
@@ -147,6 +152,60 @@ export const listVisibleProjectsOperation: WebuiOperation<
     if (limit !== undefined && (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > 100))
       return invalidBody("limit must be an integer between 1 and 100");
     return { ok: true, body: limit === undefined ? {} : { limit: limit as number } };
+  },
+};
+
+export const getSidebarStateOperation: WebuiOperation<undefined, WebuiSidebarState> = {
+  name: GET_SIDEBAR_STATE_OPERATION_NAME,
+  validate: (body) => {
+    if (body === undefined || (body !== null && typeof body === "object" && !Array.isArray(body) && Object.keys(body as Record<string, unknown>).length === 0)) {
+      return { ok: true, body: undefined };
+    }
+    return invalidBody("getSidebarState does not accept arguments");
+  },
+};
+
+export const pinSidebarItemOperation: WebuiOperation<
+  WebuiSidebarPinRequest,
+  WebuiSidebarPinResult
+> = {
+  name: PIN_SIDEBAR_ITEM_OPERATION_NAME,
+  validate: (body) => {
+    const record = requireRecord("pinSidebarItem", body);
+    if (!record.ok) return record;
+    const itemType = record.body.item_type;
+    const id = typeof record.body.id === "string" ? record.body.id.trim() : "";
+    if (itemType !== "session" && itemType !== "project") {
+      return invalidBody("pinSidebarItem item_type must be session or project");
+    }
+    if (!id) return invalidBody("pinSidebarItem requires a non-empty id");
+    if (typeof record.body.pinned !== "boolean") {
+      return invalidBody("pinSidebarItem pinned must be a boolean");
+    }
+    return {
+      ok: true,
+      body: { item_type: itemType, id, pinned: record.body.pinned },
+    };
+  },
+};
+
+export const updateSidebarSectionOperation: WebuiOperation<
+  WebuiSidebarSectionUpdateRequest,
+  WebuiSidebarSectionUpdateResult
+> = {
+  name: UPDATE_SIDEBAR_SECTION_OPERATION_NAME,
+  validate: (body) => {
+    const record = requireRecord("updateSidebarSection", body);
+    if (!record.ok) return record;
+    const section = typeof record.body.section === "string" ? record.body.section.trim() : "";
+    if (!section) return invalidBody("updateSidebarSection requires a non-empty section");
+    if (typeof record.body.collapsed !== "boolean") {
+      return invalidBody("updateSidebarSection collapsed must be a boolean");
+    }
+    return {
+      ok: true,
+      body: { section, collapsed: record.body.collapsed },
+    };
   },
 };
 

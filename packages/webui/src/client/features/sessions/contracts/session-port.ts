@@ -8,10 +8,18 @@
 // Every method stays optional — `undefined` means "the operation is not wired".
 
 import type { WebuiClientProject, WebuiClientSessionPage, WebuiClientSessionTreePage } from "./session-view.js";
-import type { WebuiForkSessionRequest, WebuiForkSessionResult, WebuiGetSessionForkOptionsRequest, WebuiGetSessionForkOptionsResult, WebuiUpdateSessionRequest, WebuiUpdateSessionResult, WebuiSessionLookupResult } from "../../../../shared/contracts/session.js";
+import type { WebuiForkSessionRequest, WebuiForkSessionResult, WebuiGetSessionForkOptionsRequest, WebuiGetSessionForkOptionsResult, WebuiUpdateSessionRequest, WebuiUpdateSessionResult, WebuiSessionLookupResult, WebuiSidebarState, WebuiSidebarPinRequest, WebuiSidebarPinResult, WebuiSidebarSectionUpdateRequest, WebuiSidebarSectionUpdateResult } from "../../../../shared/contracts/session.js";
 
 export interface SessionPort {
   readonly loadProjects?: () => Promise<readonly WebuiClientProject[]>;
+  /** Runtime pins plus sidebar-sections state; absent on hosts without it. */
+  readonly getSidebarState?: () => Promise<WebuiSidebarState>;
+  readonly pinSidebarItem?: (
+    request: WebuiSidebarPinRequest,
+  ) => Promise<WebuiSidebarPinResult>;
+  readonly updateSidebarSection?: (
+    request: WebuiSidebarSectionUpdateRequest,
+  ) => Promise<WebuiSidebarSectionUpdateResult>;
   readonly listArchivedSessions?: () => Promise<WebuiClientSessionPage>;
   readonly loadSessions?: WebuiClientSessionLoader;
   readonly loadSessionTree?: WebuiClientSessionTreeLoader;

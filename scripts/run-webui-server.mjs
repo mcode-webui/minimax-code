@@ -66,6 +66,7 @@ if (!process.env.WEBUI_SERVER_TSX) {
     createMiniAppProxyRegistry,
     createMiniAppPresenter,
     createWebuiCredential,
+    createFileOpenAuditSink,
   } = await import("../packages/webui/src/server/index.ts");
   const { BrowserBridgeServer, WebuiBrowserExtensionPackage } =
     await import("../packages/webui/src/server/browser-bridge/index.ts");
@@ -206,7 +207,9 @@ const port = createHarnessPortFromHost(assembled.host, {
   await browser.initialize();
   const service = new WebuiService({
     port,
-    operations: createOperationRegistry(port, terminal, browser.port, browserBridge, miniappProxies, miniAppPresenter),
+    operations: createOperationRegistry(port, terminal, browser.port, browserBridge, miniappProxies, miniAppPresenter, {
+      audit: createFileOpenAuditSink(dataDir),
+    }),
     terminal,
     host: bindHost,
     tcpPort,

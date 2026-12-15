@@ -211,6 +211,13 @@ import type {
 import type {
   WebuiPtcSwitchView,
 } from "../shared/contracts/ptc.js";
+import type {
+  WebuiSpaceContent,
+  WebuiSpaceRequest,
+  WebuiSpaceResponse,
+  WebuiSpaceUploadRequest,
+  WebuiSpaceUploadResult,
+} from "../shared/contracts/space.js";
 
 // Harness seam for the WebUI service.
 //
@@ -496,6 +503,16 @@ export interface WebuiHarnessPort {
     readonly agentName?: string;
   }): Promise<{ readonly skills: readonly WebuiSkillEntry[] }>;
   pluginManagement?(request: WebuiPluginManagementRequest): Promise<unknown>;
+  /** Space metadata and mutations the page sends over the wire. */
+  space?(request: WebuiSpaceRequest): Promise<WebuiSpaceResponse>;
+  /** File bytes for preview or download, fetched by the HTTP content route. */
+  spaceContent?(request: {
+    readonly nodeId: string;
+  }): Promise<WebuiSpaceContent>;
+  /** One uploaded file's bytes from the HTTP upload route. */
+  uploadSpaceFile?(
+    request: WebuiSpaceUploadRequest,
+  ): Promise<WebuiSpaceUploadResult>;
   getPermissionMode?(): Promise<unknown>;
   setPermissionMode?(request: {
     readonly mode: "default" | "auto" | "bypassPermissions";

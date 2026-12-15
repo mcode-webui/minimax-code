@@ -135,6 +135,7 @@ import {
   updateChannelMessageFilterOperation,
 } from "./channel.js";
 import { pluginManagementOperation } from "./plugin-management.js";
+import { spaceOperation } from "./space.js";
 import {
   getPermissionModeOperation,
   setPermissionModeOperation,
@@ -810,6 +811,14 @@ export const WEBUI_OPERATION_BINDINGS = {
       "pluginManagement",
       "runtime host does not expose plugin management",
     ),
+  }),
+
+  // space (资料空间)
+  space: bind("space")("space")("space")({
+    operation: spaceOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy("space", "runtime host does not expose Space"),
   }),
 
   // settings

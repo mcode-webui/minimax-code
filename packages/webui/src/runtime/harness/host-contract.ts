@@ -203,6 +203,7 @@ export interface WebuiRuntimeCliService {
   pluginManagement(
     request: import("../../shared/plugin-management.js").WebuiPluginManagementRequest,
   ): Promise<HostResult<"pluginManagement">>;
+  space?(request: WebuiHostRequest<"space">): Promise<HostResult<"space">>;
   /** Converted: see `listSessions`. */
   getSessionTree(
     request: WebuiSessionTreeRequest,

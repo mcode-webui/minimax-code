@@ -48,6 +48,7 @@ import {
 } from "../features/plugins/application/mcp-auth-attention.js";
 import { createWebuiSchedulingOwner } from "../features/scheduling/application/scheduling-owner.js";
 import { createWebuiRemoteOwner } from "../features/remote/application/remote-owner.js";
+import { createWebuiSpaceOwner } from "../features/space/application/space-owner.js";
 import { createWebuiChannelOwner } from "../features/channel/application/channel-owner.js";
 import { createWebuiRemoteControlOwner } from "../features/remote-control/application/remote-control-owner.js";
 import { createWebuiSshOwner } from "../features/ssh/application/ssh-owner.js";
@@ -164,6 +165,8 @@ export interface WebuiApplicationReads {
 export interface WebuiApplicationDeps {
   /** Opens the process-event channel. Called exactly once per instance. */
   readonly openEventChannel: WebuiOpenEventChannel;
+  /** Browser fetch injected by the root; the application may not read globalThis. */
+  readonly fetchImpl?: typeof fetch;
   /**
    * The one session store the instance owns. Supply it to bind the application
    * to a store created by the caller (the composition root creates exactly one
@@ -416,6 +419,8 @@ export interface WebuiApplication {
   readonly schedulingOwner: ReturnType<typeof createWebuiSchedulingOwner>;
   /** The 远程 page's tab owner: which of its two tabs is showing. */
   readonly remoteOwner: ReturnType<typeof createWebuiRemoteOwner>;
+  /** The 资料空间 page owner. */
+  readonly spaceOwner: ReturnType<typeof createWebuiSpaceOwner>;
   /** The 接入 IM business's owner. */
   readonly channelOwner: ReturnType<typeof createWebuiChannelOwner>;
   /** The 远程控制 business's owner. */
@@ -962,6 +967,10 @@ export function createWebuiApplication(
   // The 远程 page holds one fact: which of its two tabs is showing. Its tab bodies own their own
   // state, so the owner is the page's own and takes no port.
   const remoteOwner = createWebuiRemoteOwner();
+  const spaceOwner = createWebuiSpaceOwner({
+    port: slices.space,
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+  });
   // The two tab bodies and the SSH surface each get their business's slice, not the composed
   // transport: a business sees its own capabilities and nothing else.
   const channelOwner = createWebuiChannelOwner({ port: slices.channel });
@@ -1201,6 +1210,7 @@ export function createWebuiApplication(
     accountWorkflows,
     schedulingOwner,
     remoteOwner,
+    spaceOwner,
     channelOwner,
     remoteControlOwner,
     sshOwner,

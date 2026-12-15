@@ -767,7 +767,11 @@
       "packages/webui/test/unit/file-open.test.ts",
       "packages/webui/test/unit/rail-sections.test.ts",
       "packages/webui/test/unit/sidebar-ui-operations.test.ts",
-      "packages/webui/test/integration/sidebar-state-real-host.test.ts"
+      "packages/webui/test/integration/sidebar-state-real-host.test.ts",
+      "packages/local-runtime-v2/src/service/space/space.service.test.ts",
+      "packages/webui/test/unit/space-owner.test.ts",
+      "packages/webui/test/unit/space-http-route.test.ts",
+      "packages/webui/test/unit/space-harness-adapter.test.ts"
     ],
     "code-sdk": [
       "packages/code-sdk/test/args.test.ts",

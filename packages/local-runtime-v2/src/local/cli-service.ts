@@ -11,6 +11,11 @@ import { basename } from "node:path";
 import type { GlobalEventInput } from "@mavis/shared/global-events";
 import type { ProjectListInput } from "../service/session-system/projects/contracts.js";
 import type { ProjectService } from "../service/session-system/projects/service.js";
+import type {
+  SpaceServiceRequest,
+  SpaceServiceResponse,
+} from "../service/space/contracts.js";
+import type { SpaceService } from "../service/space/space.service.js";
 import type { MiniAppToolApprovalPending } from "../service/miniapp/tool-approvals.js";
 import type { MiniAppToolAnswer } from "../service/miniapp/tool-sessions.js";
 import type { SessionQueryApplication } from "../application/session/query-application.js";
@@ -204,6 +209,8 @@ export interface CliServiceOptions {
   readonly safety?: { readonly review: ContentSafetyChecker };
   /** Publishes `sidebar.changed` so other connected clients refresh. */
   readonly publishGlobalEvent?: (event: GlobalEventInput) => void;
+  /** Space drive service, present on hosts that own the managed Matrix identity. */
+  readonly space?: SpaceService;
 }
 
 export type CliSendMessageReq = ConversationSendMessageRequest;
@@ -229,6 +236,12 @@ export class CliService {
 
   searchSessions(req: SearchSessionsInput, ctx: ProcessLocalContext = {}) {
     return this.options.applications.session.query.searchSessions(ctx, req);
+  }
+
+  space(request: SpaceServiceRequest): Promise<SpaceServiceResponse> {
+    const space = this.options.space;
+    if (!space) throw new Error("runtime host does not expose Space");
+    return space.request(request);
   }
 
   getPinnedItemsOrder() {

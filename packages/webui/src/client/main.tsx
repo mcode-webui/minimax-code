@@ -200,6 +200,7 @@ function WebuiClientRoot({
   const application = React.useMemo(
     () =>
       createWebuiApplication({
+        fetchImpl: (input, init) => globalThis.fetch(input, init),
         // The live ingress: the transport's `watchEvents` watcher, adapted to
         // the application channel shape. It is opened by `start` below, not
         // here: construction stays dormant so an SSR-shaped or test render can

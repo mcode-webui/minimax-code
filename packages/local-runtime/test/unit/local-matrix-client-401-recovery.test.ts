@@ -84,4 +84,37 @@ describe('LocalMatrixClient 401 recovery', () => {
     ).rejects.toMatchObject({ statusCode: 401 });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
+
+  it('recovers a rejected gateway read once for Space and other GET callers', async () => {
+    stubManagedEndpoint();
+    let auth = { accessToken: 'stale-token', loginEpoch: 'login-1' };
+    const fetchImpl = vi
+      .fn()
+      .mockImplementationOnce(
+        async () => new Response(JSON.stringify({ code: 401 }), { status: 401 }),
+      )
+      .mockImplementationOnce(async () =>
+        Response.json({ used_bytes: 1, quota_bytes: 100 }),
+      );
+    const authContextInvalidator = vi.fn(async () => {
+      auth = { accessToken: 'fresh-token', loginEpoch: 'login-1' };
+    });
+    const client = new LocalMatrixClient({
+      authContextGetter: () => auth,
+      authContextInvalidator,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(
+      client.requestGatewayJson({
+        method: 'GET',
+        pathname: '/minimax-cloud/api/v1/drive/quota',
+      }),
+    ).resolves.toMatchObject({ used_bytes: 1, quota_bytes: 100 });
+
+    expect(authContextInvalidator).toHaveBeenCalledWith('stale-token', 'login-1');
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const [, second] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(new Headers(second.headers).get('authorization')).toBe('Bearer fresh-token');
+  });
 });

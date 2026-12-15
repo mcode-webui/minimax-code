@@ -100,6 +100,7 @@ const EXPECTED: Record<
     "revealModelProviderApiKey", "refreshModels",
   ],
   plugins: ["pluginManagement", "listSkills"],
+  space: ["space", "spaceContentUrl", "spaceUploadUrl"],
   settings: [
     "version", "getPermissionMode", "setPermissionMode", "getGlobalInstructions",
     "setGlobalInstructions", "getAgentMemory", "setAgentMemory", "getUserProfile",

@@ -17,6 +17,7 @@ import {
   initialWebuiShellSurface,
   isPluginManagementSurface,
   isSchedulingSurface,
+  isSpaceSurface,
   reduceWebuiShellSurface,
   webuiPluginManagementArea,
   type WebuiShellSurface,
@@ -101,7 +102,7 @@ describe("shell surface wiring", () => {
     // One root boundary meant a throw in the workspace panel unmounted the
     // composer, the transcript and the rail — losing an unsent draft because a
     // file tree failed to render. Each zone holds its own throw now.
-    for (const zone of ["composer", "transcript", "workspace", "plugins", "scheduling"]) {
+    for (const zone of ["composer", "transcript", "workspace", "plugins", "scheduling", "space"]) {
       expect(shell).toMatch(new RegExp(`<WebuiZoneBoundary\\s+zone="${zone}"`));
     }
   });
@@ -131,5 +132,19 @@ describe("shell surface wiring", () => {
     expect(shell).toContain('pluginManagementArea ? <WebuiZoneBoundary zone="plugins"><PluginCatalogue');
     expect(shell).not.toContain("setPluginManagementOpen");
     expect(shell).not.toContain("setPluginManagementArea");
+  });
+
+  it("opens the Space page as a surface of its own, and keeps it idempotent", () => {
+    const space = reduceWebuiShellSurface(initialWebuiShellSurface, { type: "open-space" });
+    expect(space).toEqual({ kind: "space" });
+    expect(isSpaceSurface(space)).toBe(true);
+    expect(isPluginManagementSurface(space)).toBe(false);
+    expect(isSchedulingSurface(space)).toBe(false);
+    expect(reduceWebuiShellSurface(space, { type: "open-space" })).toBe(space);
+    expect(reduceWebuiShellSurface(space, { type: "show-conversation" })).toEqual({
+      kind: "conversation",
+    });
+    expect(shell).toMatch(/spaceOpen\s*\?\s*<WebuiZoneBoundary zone="space">/);
+    expect(shell).toContain('openSpace');
   });
 });

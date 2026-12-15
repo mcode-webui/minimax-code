@@ -19,8 +19,8 @@ rather than by an assertion:
 
 Drop a port member without dropping its binding, or add one without reaching the registry, and
 `pnpm typecheck:webui` stops compiling. The current roster is pinned in
-`test/unit/webui-operation-binding.test.ts`: **146** bindings and **22** dedicated handlers, covering
-**168** operation names. A new operation breaks all three counts, so bump them in the same change —
+`test/unit/webui-operation-binding.test.ts`: **147** bindings and **22** dedicated handlers, covering
+**169** operation names. A new operation breaks all three counts, so bump them in the same change —
 after checking that the roster really grew.
 
 The twenty-two operations that keep a hand-written handler live in `server/operation/handlers/`

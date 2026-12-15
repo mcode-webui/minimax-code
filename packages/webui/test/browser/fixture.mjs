@@ -159,6 +159,156 @@ export function installFixtureTransport() {
       ],
     },
   };
+  // Space (资料空间) state for the page and its HTTP content/upload routes.
+  // Folders are keyed by their display path (`/`, `/Docs/`), which is also
+  // what the list response reports as `dir`.
+  let spaceFolders = { "/": [] };
+  let spaceQuota = {
+    usedBytes: 0,
+    quotaBytes: 1024 * 1024 * 1024,
+    availableBytes: 1024 * 1024 * 1024,
+    maxFileBytes: 20 * 1024 * 1024,
+  };
+  let spaceContents = new Map();
+  let spaceSeq = 0;
+  let spaceConfirmToken = "";
+  const spaceAllNodes = () => {
+    const seen = new Set();
+    const nodes = [];
+    for (const items of Object.values(spaceFolders)) {
+      for (const item of items ?? []) {
+        if (seen.has(item.nodeId)) continue;
+        seen.add(item.nodeId);
+        nodes.push(item);
+      }
+    }
+    return nodes;
+  };
+  const spaceFind = (nodeId) =>
+    spaceAllNodes().find((item) => item.nodeId === nodeId);
+  const spaceParentKey = (node) => {
+    if (node.type === "folder") return node.path ?? "/";
+    const path = node.path ?? "";
+    const slash = path.lastIndexOf("/");
+    return slash <= 0 ? "/" : path.slice(0, slash + 1);
+  };
+  const spaceNormalizePath = (value) => {
+    const segments = String(value ?? "/").split("/").filter(Boolean);
+    return segments.length === 0 ? "/" : `/${segments.join("/")}/`;
+  };
+  const spaceRemove = (nodeId) => {
+    for (const [key, items] of Object.entries(spaceFolders)) {
+      const index = items.findIndex((item) => item.nodeId === nodeId);
+      if (index >= 0) {
+        items.splice(index, 1);
+        spaceContents.delete(nodeId);
+        if (key !== "/") delete spaceFolders[key];
+        return true;
+      }
+    }
+    return false;
+  };
+  const spaceResponse = (body) => {
+    const action = String(body?.action ?? "");
+    if (action === "list") {
+      if (body?.favoriteOnly === true) {
+        return {
+          action: "list",
+          dir: null,
+          items: spaceAllNodes()
+            .filter((item) => item.favorited === true)
+            .map((item) => clone(item)),
+          hasMore: false,
+          nextOffset: 0,
+        };
+      }
+      let dir = spaceNormalizePath(body?.spacePath ?? "/");
+      if (body?.nodeId !== undefined) {
+        const folder = spaceFind(String(body.nodeId));
+        if (!folder || folder.type !== "folder") {
+          if (folder) {
+            const selected = clone(folder);
+            return { action: "list", dir: dir, items: [selected], hasMore: false, nextOffset: 1 };
+          }
+          return { action: "list", dir, items: [], hasMore: false, nextOffset: 0 };
+        }
+        dir = folder.path ?? "/";
+      }
+      const items = clone(spaceFolders[dir] ?? []);
+      return { action: "list", dir, items, hasMore: false, nextOffset: items.length };
+    }
+    if (action === "search") {
+      const keyword = String(body?.keyword ?? "").trim().toLowerCase();
+      const items = clone(
+        spaceAllNodes().filter((item) =>
+          item.name.toLowerCase().includes(keyword),
+        ),
+      );
+      return { action: "search", keyword: String(body?.keyword ?? ""), items, hasMore: false };
+    }
+    if (action === "quota") return { action: "quota", quota: clone(spaceQuota) };
+    if (action === "mkdir") {
+      const segments = String(body?.spacePath ?? "").split("/").filter(Boolean);
+      const name = segments.at(-1) ?? "新建文件夹";
+      const parentKey = segments.length > 1 ? `/${segments.slice(0, -1).join("/")}/` : "/";
+      const childPath = `/${segments.join("/")}/`;
+      const created = {
+        nodeId: `space-folder-${++spaceSeq}`,
+        path: childPath,
+        name,
+        type: "folder",
+        updatedAt: 1_700_000_000_000 + spaceSeq * 1000,
+        readonly: false,
+        favorited: false,
+      };
+      spaceFolders[parentKey] ??= [];
+      spaceFolders[parentKey].push(created);
+      spaceFolders[childPath] ??= [];
+      return { action: "mkdir", node: clone(created) };
+    }
+    if (action === "rename") {
+      const found = spaceFind(String(body?.nodeId ?? ""));
+      if (!found) return { action: "rename", node: {} };
+      const parentKey = spaceParentKey(found);
+      found.name = String(body?.newName ?? found.name);
+      found.path = `${parentKey}${found.name}`;
+      found.updatedAt = 1_700_000_000_000 + ++spaceSeq * 1000;
+      return { action: "rename", node: clone(found) };
+    }
+    if (action === "favorite") {
+      const found = spaceFind(String(body?.nodeId ?? ""));
+      if (found) found.favorited = body?.favorited === true;
+      return {
+        action: "favorite",
+        nodeId: String(body?.nodeId ?? ""),
+        favorited: body?.favorited === true,
+        updatedCount: found ? 1 : 0,
+      };
+    }
+    if (action === "deletePreview") {
+      const found = spaceFind(String(body?.nodeId ?? ""));
+      if (!found) return { action: "deletePreview", node: {}, confirmToken: "", expiresAt: 0 };
+      spaceConfirmToken = `fixture-space-token-${++spaceSeq}`;
+      return {
+        action: "deletePreview",
+        node: clone(found),
+        confirmToken: spaceConfirmToken,
+        expiresAt: 1_700_003_600_000,
+        affected: {
+          fileCount: found.type === "folder" ? 1 : 1,
+          sizeBytes: found.sizeBytes ?? 0,
+        },
+      };
+    }
+    if (action === "deleteConfirm") {
+      const found = spaceFind(String(body?.nodeId ?? ""));
+      if (!found) return { action: "deleteConfirm", node: {} };
+      const affected = { fileCount: 1, sizeBytes: found.sizeBytes ?? 0 };
+      spaceRemove(found.nodeId);
+      return { action: "deleteConfirm", node: clone(found), affected };
+    }
+    return {};
+  };
   // Account login state machine for the three login operations. `begin`
   // starts "pending" with a deterministic prompt; a test flips the state
   // (authenticated / error) with setAccountLoginState to drive the dialog's
@@ -803,6 +953,7 @@ export function installFixtureTransport() {
       const action = typeof body?.action === "string" ? body.action : "";
       return pluginManagementResults[action] ?? {};
     }
+    if (operation === "space") return spaceResponse(body);
     if (operation === "dismissQuestionnaire") return { ok: true };
     if (operation === "replyQuestionnaire") return { ok: true };
     if (operation === "listQueueMessages") return { items: [] };
@@ -1136,6 +1287,27 @@ export function installFixtureTransport() {
     setPluginManagementResult(action, result) {
       pluginManagementResults[action] = result === undefined ? undefined : clone(result);
     },
+    setSpaceState(next) {
+      spaceFolders = clone(next?.folders ?? { "/": [] });
+      if (next?.quota !== undefined) spaceQuota = clone(next.quota);
+      spaceContents = new Map();
+      for (const [nodeId, value] of Object.entries(next?.contents ?? {})) {
+        spaceContents.set(
+          nodeId,
+          typeof value === "string"
+            ? new TextEncoder().encode(value)
+            : Uint8Array.from(value),
+        );
+      }
+      spaceSeq = 0;
+      spaceConfirmToken = "";
+    },
+    spaceState() {
+      return {
+        folders: clone(spaceFolders),
+        quota: clone(spaceQuota),
+      };
+    },
     // Kill every live socket (the "server went away" moment) and/or decide
     // whether new connections may form. Between a dropAll() and reopening
     // the gate, the client is fully disconnected — with no turn running,
@@ -1257,6 +1429,139 @@ export function installFixtureTransport() {
     const published = { sessionId, patch, event };
     applyPublishedFact(published);
     window.localStorage.setItem(factsKey, JSON.stringify(published));
+  };
+  const fixtureFetch = window.fetch.bind(window);
+  const spaceMimeFor = (name) => {
+    const extension = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+    if (extension === "txt" || extension === "log") return "text/plain";
+    if (extension === "json") return "application/json";
+    if (extension === "md") return "text/markdown";
+    if (extension === "png") return "image/png";
+    if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
+    if (extension === "svg") return "image/svg+xml";
+    if (extension === "pdf") return "application/pdf";
+    return "application/octet-stream";
+  };
+  window.fetch = async (input, init) => {
+    const href =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    const url = new URL(href, window.location.origin);
+    if (url.pathname === "/space-content") {
+      const nodeId = url.searchParams.get("nodeId") ?? "";
+      const node = spaceFind(nodeId);
+      if (!node) {
+        return Response.json(
+          { code: "NOT_FOUND", message: "Space item not found" },
+          { status: 404 },
+        );
+      }
+      const bytes =
+        spaceContents.get(nodeId) ?? new TextEncoder().encode("");
+      const range = new Headers(init?.headers).get("range");
+      const match = range ? /^bytes=(\d+)-(\d*)$/u.exec(range) : null;
+      const headers = {
+        "content-type": node.mimeType ?? spaceMimeFor(node.name),
+        "content-length": String(bytes.byteLength),
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "sandbox",
+      };
+      if (match) {
+        const start = Number(match[1]);
+        const end = match[2] ? Math.min(Number(match[2]), bytes.byteLength - 1) : bytes.byteLength - 1;
+        if (start >= bytes.byteLength || end < start) {
+          return new Response(null, {
+            status: 416,
+            headers: { "content-range": `bytes */${bytes.byteLength}` },
+          });
+        }
+        const slice = bytes.slice(start, end + 1);
+        headers["content-length"] = String(slice.byteLength);
+        headers["content-range"] = `bytes ${start}-${end}/${bytes.byteLength}`;
+        return new Response(slice, { status: 206, headers });
+      }
+      return new Response(bytes, { status: 200, headers });
+    }
+    if (url.pathname === "/space-upload" && (init?.method ?? "GET").toUpperCase() === "POST") {
+      let bytes = new Uint8Array();
+      if (init?.body instanceof Blob) {
+        bytes = new Uint8Array(await init.body.arrayBuffer());
+      } else if (init?.body instanceof Uint8Array) {
+        bytes = new Uint8Array(init.body);
+      } else if (init?.body instanceof ArrayBuffer) {
+        bytes = new Uint8Array(init.body);
+      } else if (typeof init?.body === "string") {
+        bytes = new TextEncoder().encode(init.body);
+      }
+      const name = (url.searchParams.get("name") ?? "").trim();
+      if (!name) {
+        return Response.json({ code: "INVALID_ARGS", message: "Missing name" }, { status: 400 });
+      }
+      if (bytes.byteLength === 0) {
+        return Response.json(
+          { code: "INVALID_ARGS", message: "Space does not accept empty files." },
+          { status: 400 },
+        );
+      }
+      if (bytes.byteLength > spaceQuota.maxFileBytes) {
+        return Response.json(
+          { code: "TOO_LARGE", message: "File exceeds the size limit" },
+          { status: 413 },
+        );
+      }
+      const parentKey = spaceNormalizePath(url.searchParams.get("parentPath") ?? "/");
+      const items = (spaceFolders[parentKey] ??= []);
+      const overwriteId = url.searchParams.get("nodeId");
+      if (overwriteId) {
+        const existing = items.find((item) => item.nodeId === overwriteId);
+        if (!existing) {
+          return Response.json({ code: "NOT_FOUND", message: "missing" }, { status: 404 });
+        }
+        existing.sizeBytes = bytes.byteLength;
+        existing.mimeType = spaceMimeFor(existing.name);
+        existing.updatedAt = 1_700_000_000_000 + ++spaceSeq * 1000;
+        spaceContents.set(existing.nodeId, bytes);
+        spaceQuota = { ...spaceQuota, usedBytes: spaceQuota.usedBytes + bytes.byteLength };
+        return Response.json({ action: "upload", node: clone(existing), overwritten: true });
+      }
+      const conflict = items.find((item) => item.name === name);
+      let finalName = name;
+      if (conflict) {
+        if (url.searchParams.get("onConflict") !== "rename") {
+          return Response.json(
+            { code: "NAME_CONFLICT", message: "An item with this name already exists" },
+            { status: 409 },
+          );
+        }
+        const dot = name.lastIndexOf(".");
+        const base = dot > 0 ? name.slice(0, dot) : name;
+        const extension = dot > 0 ? name.slice(dot) : "";
+        let counter = 1;
+        while (items.some((item) => item.name === finalName)) {
+          finalName = `${base} (${counter})${extension}`;
+          counter += 1;
+        }
+      }
+      const created = {
+        nodeId: `space-upload-${++spaceSeq}`,
+        path: `${parentKey === "/" ? "/" : parentKey}${finalName}`,
+        name: finalName,
+        type: "file",
+        sizeBytes: bytes.byteLength,
+        mimeType: spaceMimeFor(finalName),
+        updatedAt: 1_700_000_000_000 + spaceSeq * 1000,
+        readonly: false,
+        favorited: false,
+      };
+      items.push(created);
+      spaceContents.set(created.nodeId, bytes);
+      spaceQuota = { ...spaceQuota, usedBytes: spaceQuota.usedBytes + bytes.byteLength };
+      return Response.json({ action: "upload", node: clone(created), overwritten: false });
+    }
+    return fixtureFetch(input, init);
   };
   window.WebSocket = FixtureWebSocket;
 }

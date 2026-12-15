@@ -22,6 +22,7 @@ import { handleSessionTransfer, handleSessionImport } from "./session-transfer.j
 import { handleWebuiShutdown } from "./shutdown.js";
 import { serveWorkspaceFile } from "./workspace-file.js";
 import { applyDesignMediaAction, serveDesignAsset } from "./design-assets.js";
+import { serveSpaceContent, uploadSpaceFile } from "./space.js";
 import type { WebuiHarnessPort } from "../../runtime/port.js";
 import type { WebuiBrowserExtensionPackage } from "../browser-bridge/extension-package.js";
 
@@ -97,6 +98,14 @@ export async function serveHttpRequest(
   if (designMediaAction) { await applyDesignMediaAction(request, response, context.port); return; }
   if (url.pathname.startsWith("/design-assets/")) {
     await serveDesignAsset(request, response, url, context.port);
+    return;
+  }
+  if (url.pathname === "/space-content") {
+    await serveSpaceContent(request, response, url, context.port);
+    return;
+  }
+  if (url.pathname === "/space-upload") {
+    await uploadSpaceFile(request, response, url, context.port);
     return;
   }
   const authorizeNativeDirectory = url.pathname === "/native-directory-picker/authorize";

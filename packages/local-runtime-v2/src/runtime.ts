@@ -37,6 +37,10 @@ import {
   createWebuiDesktopToolAdapters,
   createWebuiSidebarSectionsService,
 } from "./service/desktop-agent-tools/index.js";
+import {
+  createSpaceService,
+  type SpaceService,
+} from "./service/space/space.service.js";
 import type {
   CreateLocalRuntimeHostOptions,
   CreatedLocalRuntimeHost,
@@ -147,6 +151,18 @@ async function createLocalRuntimeHostV2Internal(
       ),
   );
   const agentTelemetry = createDeferredAgentRuntimeTelemetry();
+  const spaceService = createSpaceService({
+    ...(options.authContextGetter
+      ? { authContextGetter: options.authContextGetter }
+      : {}),
+    ...(options.authContextInvalidator
+      ? { authContextInvalidator: options.authContextInvalidator }
+      : {}),
+    ...(options.routingContextGetter
+      ? { routingContextGetter: options.routingContextGetter }
+      : {}),
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+  });
   let database: DatabaseClient | undefined;
   let preparedServices: PreparedRuntimeServices | undefined;
 
@@ -346,6 +362,7 @@ async function createLocalRuntimeHostV2Internal(
       ? createCliService({
           ...ownerRuntime.services,
           ...(sidebarSections ? { sidebarSections } : {}),
+          space: spaceService,
           projectService: ownerRuntime.services.sessionSystem.projects.service,
           safety: ownerRuntime.services.safety,
           publishGlobalEvent: (event) =>
@@ -414,7 +431,13 @@ async function createLocalRuntimeHostV2Internal(
     ownerCompromiseGuard.publish();
     ownerRuntime?.background.startMaintenance();
 
-    return createStartedHost(v1, ownerRuntime, v1.ready, sidebarSections);
+    return createStartedHost(
+      v1,
+      ownerRuntime,
+      v1.ready,
+      sidebarSections,
+      spaceService,
+    );
   } catch (error) {
     compatibility?.failConversation(error);
     await cleanupFailedStartup({
@@ -492,11 +515,13 @@ function createStartedHost(
   ownerRuntime: InitializedOwnerRuntime | undefined,
   ready: Promise<void>,
   sidebarSections?: ReturnType<typeof createWebuiSidebarSectionsService>,
+  spaceService?: SpaceService,
 ): CreatedLocalRuntimeHost {
   const cliService = ownerRuntime
     ? createCliService({
         ...ownerRuntime.services,
         ...(sidebarSections ? { sidebarSections } : {}),
+        ...(spaceService ? { space: spaceService } : {}),
         projectService: ownerRuntime.services.sessionSystem.projects.service,
         safety: ownerRuntime.services.safety,
         publishGlobalEvent: (event) =>

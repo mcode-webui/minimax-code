@@ -44,6 +44,7 @@ import {
   isPluginManagementSurface,
   isRemoteSurface,
   isSchedulingSurface,
+  isSpaceSurface,
   reduceWebuiShellSurface,
   webuiPluginManagementArea,
   type WebuiPluginManagementArea,
@@ -132,6 +133,7 @@ import { useNewTaskWorkspace } from "./use-new-task-workspace.js";
 import { useShellActivityWiring } from "./use-shell-activity-wiring.js";
 import { SchedulingPanel } from "../features/scheduling/ui/SchedulingPanel.public.js";
 import { RemotePage } from "../features/remote/ui/RemotePage.public.js";
+import { SpacePage } from "../features/space/ui/SpacePage.public.js";
 import { renderRemoteBody } from "../features/remote/ui/remote-tabs.js";
 import { useSessionRailActions } from "./use-session-rail-actions.js";
 import { WebuiZoneBoundary } from "./WebuiZoneBoundary.js";
@@ -736,6 +738,11 @@ export function WebuiClientFoundationApp(
     () => dispatchShellSurface({ type: "open-remote" }),
     [dispatchShellSurface],
   );
+  const spaceOpen = isSpaceSurface(shellSurface);
+  const openSpace = useCallback(
+    () => dispatchShellSurface({ type: "open-space" }),
+    [dispatchShellSurface],
+  );
   const openPluginManagement = useCallback((area: WebuiPluginManagementArea) => {
     dispatchShellSurface({ type: "open-plugin-management", area });
   }, [dispatchShellSurface]);
@@ -1257,6 +1264,8 @@ export function WebuiClientFoundationApp(
               openScheduling={openScheduling}
               remoteOpen={remoteOpen}
               openRemote={openRemote}
+              spaceOpen={spaceOpen}
+              openSpace={openSpace}
               openDesign={() => {
                 const href = application.design.standaloneUrl({ sessionId: selectedSessionId, documentId: application.design.getSnapshot().documentId });
                 if (href) openDesignTab(href);
@@ -1349,6 +1358,13 @@ export function WebuiClientFoundationApp(
                     selectSession(sessionId);
                     dispatchShellSurface({ type: "show-conversation" });
                   }}
+                />
+              </WebuiZoneBoundary>
+              : spaceOpen
+              ? <WebuiZoneBoundary zone="space">
+                <SpacePage
+                  owner={application.spaceOwner}
+                  onClose={() => dispatchShellSurface({ type: "show-conversation" })}
                 />
               </WebuiZoneBoundary>
               : pluginManagementArea ? <WebuiZoneBoundary zone="plugins"><PluginCatalogue

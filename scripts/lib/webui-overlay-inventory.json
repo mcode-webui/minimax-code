@@ -7,6 +7,10 @@
     "pending": "not migrated yet; the reason is recorded"
   },
   "files": {
+    "features/space/ui/SpacePage.public.tsx": {
+      "disposition": "managed",
+      "note": "name, delete and preview dialogs use WebuiDialog with the shared overlay coordinator and explicit Escape dismissal"
+    },
     "features/design/ui/DesignPrompt.tsx": {
       "disposition": "managed",
       "note": "the caret reference list uses the shared dropdown coordinator without stealing the editable prompt focus"

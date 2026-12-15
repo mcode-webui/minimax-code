@@ -21,6 +21,7 @@ import type { WebuiTransport } from "../contracts/transport.js";
 import { httpBaseFromWebsocketUrl } from "./transport-origin.js";
 import type { WebuiVersionInfo } from "../../shared/contracts/version.js";
 import type { DesignState } from "../../shared/contracts/design.js";
+import type { WebuiSpaceUploadUrlRequest } from "../features/space/contracts/space-port.js";
 import { DESIGN_MAX_KEEPALIVE_BYTES } from "../../shared/design-input.js";
 import {
   GET_DESIGN_STATE_OPERATION_NAME,
@@ -154,6 +155,7 @@ import {
   OPEN_EXTERNAL_OPERATION_NAME,
   REAPPLY_TURN_DIFF_OPERATION_NAME,
   REFRESH_MODELS_OPERATION_NAME,
+  SPACE_OPERATION_NAME,
   REPLY_PERMISSION_OPERATION_NAME,
   REPLY_QUESTIONNAIRE_OPERATION_NAME,
   RESIZE_TERMINAL_OPERATION_NAME,
@@ -280,6 +282,28 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     designAssetUrl: (value) => {
       if (!value.startsWith("/design-assets/")) return value;
       return `${httpBaseFromWebsocketUrl(options.websocketUrl)}${value}${value.includes("?") ? "&" : "?"}token=${encodeURIComponent(options.token)}`;
+    },
+    spaceContentUrl: (nodeId, urlOptions) => {
+      const url = new URL("/space-content", httpBaseFromWebsocketUrl(options.websocketUrl));
+      url.searchParams.set("token", options.token);
+      url.searchParams.set("nodeId", nodeId);
+      if (urlOptions?.download !== undefined) {
+        url.searchParams.set("download", urlOptions.download);
+      }
+      return url.toString();
+    },
+    spaceUploadUrl: (input: WebuiSpaceUploadUrlRequest) => {
+      const url = new URL("/space-upload", httpBaseFromWebsocketUrl(options.websocketUrl));
+      url.searchParams.set("token", options.token);
+      url.searchParams.set("name", input.name);
+      if (input.parentPath !== undefined) url.searchParams.set("parentPath", input.parentPath);
+      if (input.parentId !== undefined) url.searchParams.set("parentId", input.parentId);
+      if (input.onConflict !== undefined) url.searchParams.set("onConflict", input.onConflict);
+      if (input.nodeId !== undefined) url.searchParams.set("nodeId", input.nodeId);
+      if (input.expectUpdatedAt !== undefined) {
+        url.searchParams.set("expectUpdatedAt", String(input.expectUpdatedAt));
+      }
+      return url.toString();
     },
     designSessionUrl: (sessionId) => `${httpBaseFromWebsocketUrl(options.websocketUrl)}/?${new URLSearchParams({ token: options.token })}#${new URLSearchParams({ session: sessionId })}`,
     version: () => request(VERSION_OPERATION_NAME, undefined),
@@ -454,6 +478,7 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     listModels: (body) => request(LIST_MODELS_OPERATION_NAME, body ?? {}),
     listSkills: (body) => request(LIST_SKILLS_OPERATION_NAME, body ?? {}),
     pluginManagement: (body) => request(PLUGIN_MANAGEMENT_OPERATION_NAME, body),
+    space: (body) => request(SPACE_OPERATION_NAME, body),
     listCronTasks: (body) => request(LIST_CRON_TASKS_OPERATION_NAME, body ?? {}),
     createCronTask: (body) => request(CREATE_CRON_TASK_OPERATION_NAME, body),
     updateCronTask: (body) => request(UPDATE_CRON_TASK_OPERATION_NAME, body),

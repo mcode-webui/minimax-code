@@ -2,7 +2,7 @@
 
 import type { ReactElement } from "react";
 import {
-  IconAlertTriangle, IconApps, IconArchive, IconArrowUp, IconBell, IconBug, IconCirclePlus,
+  IconAlertTriangle, IconApps, IconArchive, IconArrowUp, IconBell, IconBug, IconCirclePlus, IconCloud,
   IconCalendarEvent, IconCaretRightFilled, IconChartBar, IconCheck, IconChevronDown, IconChevronLeft,
   IconChevronRight, IconClipboard, IconCode, IconCopy, IconDeviceMobile, IconDots,
   IconDownload, IconEdit, IconFile, IconFileCode, IconFileImport, IconFolder, IconFolderPlus,
@@ -58,6 +58,7 @@ export function WebuiIconAgent({ className }: WebuiIconProps): ReactElement {
 export function WebuiIconNewTask({ className }: WebuiIconProps): ReactElement { return glyph(IconCirclePlus, className); }
 export function WebuiIconApps({ className }: WebuiIconProps): ReactElement { return glyph(IconApps, className); }
 export function WebuiIconPlugins({ className }: WebuiIconProps): ReactElement { return glyph(IconPuzzle, className); }
+export function WebuiIconSpace({ className }: WebuiIconProps): ReactElement { return glyph(IconCloud, className); }
 export function WebuiIconSchedule({ className }: WebuiIconProps): ReactElement { return glyph(IconCalendarEvent, className); }
 export function WebuiIconSites({ className }: WebuiIconProps): ReactElement { return glyph(IconLayoutDashboard, className); }
 export function WebuiIconRemote({ className }: WebuiIconProps): ReactElement { return glyph(IconDeviceMobile, className); }

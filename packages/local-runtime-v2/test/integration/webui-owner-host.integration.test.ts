@@ -40,6 +40,9 @@ afterEach(async () => {
 type PromptSuggestionService = ReturnType<typeof createPromptSuggestionService>;
 
 interface BootWebuiHostOptions {
+  /** Reuse a data directory to run a second runtime over the same account records. */
+  readonly dataDir?: string;
+  readonly fetchImpl?: typeof fetch;
   readonly configure?: (dataDir: string) => {
     readonly configGetter?: () => LocalRuntimeConfig;
     readonly authContextGetter?: () => LocalRuntimeAuthContext | undefined;
@@ -56,8 +59,9 @@ interface BootWebuiHostOptions {
 async function bootWebuiHost(
   options: BootWebuiHostOptions = {},
 ): Promise<CreatedLocalRuntimeHost> {
-  const dataDir = await mkdtemp(join(tmpdir(), 'webui-owner-policy-'));
-  dataDirs.push(dataDir);
+  const dataDir =
+    options.dataDir ?? (await mkdtemp(join(tmpdir(), 'webui-owner-policy-')));
+  if (!options.dataDir) dataDirs.push(dataDir);
   // The v1 host reads its data directory from the config snapshot, not from the
   // constructor option, so the config has to carry it.
   await mkdir(join(dataDir, 'workspace'), { recursive: true });
@@ -81,7 +85,8 @@ async function bootWebuiHost(
         ? { getPromptSuggestionPolicy: configured.getPromptSuggestionPolicy }
         : {}),
       defaultWorkspaceDir: join(dataDir, 'workspace'),
-      fetchImpl: async () => Response.json({ errorCode: 0, action: 1 }),
+      fetchImpl:
+        options.fetchImpl ?? (async () => Response.json({ errorCode: 0, action: 1 })),
     },
     configured.inspectPromptSuggestion
       ? {
@@ -350,6 +355,102 @@ describe('suggestion preferences and prompt-suggestion wiring on a webui host', 
       await expect(
         host.cliService!.getMiniAppSuggestionEnabled(),
       ).resolves.toBe(false);
+    },
+    120_000,
+  );
+
+  it(
+    'coordinates creation status and stop across two runtimes sharing the account records',
+    async () => {
+      const dataDir = await mkdtemp(join(tmpdir(), 'webui-cross-runtime-'));
+      dataDirs.push(dataDir);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let fetchCalls = 0;
+      const hangingFetch: typeof fetch = async () => {
+        fetchCalls += 1;
+        await gate;
+        return Response.json({ errorCode: 0, action: 1 });
+      };
+      const auth = () => ({
+        realUserID: 'alice',
+        authState: 'authenticated' as const,
+        accessToken: 'test-token',
+      });
+      const config: LocalRuntimeConfig = {
+        dataDir,
+        defaultModel: 'test/model',
+        beta: { ptc: false },
+        provider: {
+          test: {
+            options: { apiKey: 'test-key', baseURL: 'https://provider.test/v1' },
+            models: {
+              model: { modalities: { input: ['text'], output: ['text'] } },
+            },
+          },
+        },
+      };
+      const owner = await bootWebuiHost({
+        dataDir,
+        fetchImpl: hangingFetch,
+        configure: () => ({
+          configGetter: () => config,
+          authContextGetter: auth,
+        }),
+      });
+      const other = await bootWebuiHost({
+        dataDir,
+        configure: () => ({
+          configGetter: () => config,
+          authContextGetter: auth,
+        }),
+      });
+      try {
+        const started = await owner.cliService!.startMiniAppCreation({
+          requestId: 'creation-cross-1',
+          requirements: '跨进程共享创建记录',
+        });
+        expect(started.ok).toBe(true);
+        if (!started.ok) return;
+        expect(started.creation.sessionId).toBeTruthy();
+        const sessionId = started.creation.sessionId!;
+
+        await vi.waitFor(
+          async () => {
+            expect(fetchCalls).toBeGreaterThan(0);
+            const active = await other.cliService!.getActiveTurn(sessionId);
+            expect(active).toMatchObject({ ownedByOtherRuntime: true });
+          },
+          { timeout: 15_000 },
+        );
+
+        await expect(other.cliService!.listMiniAppLaunchpad()).resolves.toMatchObject({
+          ok: true,
+          state: {
+            creations: [
+              expect.objectContaining({ id: 'creation-cross-1', status: 'building' }),
+            ],
+          },
+        });
+        await expect(
+          other.cliService!.stopMiniAppCreation('creation-cross-1'),
+        ).resolves.toEqual({ ok: false, code: 'busy' });
+        await expect(
+          other.cliService!.removeMiniAppCreation('creation-cross-1'),
+        ).resolves.toEqual({ ok: false, code: 'busy' });
+        await expect(other.cliService!.listMiniAppLaunchpad()).resolves.toMatchObject({
+          ok: true,
+          state: {
+            creations: [
+              expect.objectContaining({ id: 'creation-cross-1', status: 'building' }),
+            ],
+          },
+        });
+      } finally {
+        release();
+      }
     },
     120_000,
   );

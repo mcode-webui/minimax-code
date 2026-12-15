@@ -195,7 +195,13 @@ export function MiniAppLaunchpadSection({
       const state = await launchpad!.list();
       setCreations(state.creations);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "操作失败");
+      setError(
+        launchpadErrorCode(failure) === "busy"
+          ? "该创建正在另一个客户端运行，请在那里停止后再试。"
+          : failure instanceof Error
+            ? failure.message
+            : "操作失败",
+      );
     } finally {
       setBusy(undefined);
     }

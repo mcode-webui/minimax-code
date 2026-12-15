@@ -54,6 +54,13 @@ export interface MiniAppLaunchpadStorePort {
     options?: {
       readonly unobserved?: ReadonlySet<string>;
       readonly confirmed?: ReadonlySet<string>;
+      /**
+       * What to do when a row changed since this state was read by another
+       * process. `skip` keeps the newer row (reconciliation and stream
+       * updates); `throw` rejects with `BUSY` so a user action cannot report
+       * success for a write that lost a race.
+       */
+      readonly conflict?: 'skip' | 'throw';
     },
   ): Promise<void>;
   summaries(accountId: string): readonly MiniAppCreationSummary[];

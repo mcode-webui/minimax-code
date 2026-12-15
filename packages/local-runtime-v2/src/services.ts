@@ -727,8 +727,11 @@ export async function createRuntimeServices(
   const ownsMiniAppLaunchpad =
     options.ownerPolicy.kind === "webui" || options.ownerPolicy.kind === "electron";
   const miniAppDeployment = `${getRuntimeRegion()}-${getRuntimeBuildEnv()}`;
-  const readMiniAppAccountId = () =>
-    options.compatibility.plugin.authContextGetter?.()?.realUserID?.trim() || undefined;
+  const readMiniAppAccountId = () => {
+    const auth = options.compatibility.plugin.authContextGetter?.();
+    if (auth?.authState === 'pending' || auth?.authState === 'logged_out') return undefined;
+    return auth?.realUserID?.trim() || undefined;
+  };
   const miniAppSuggestionStore = ownsMiniAppLaunchpad
     ? initializeMiniAppSuggestion(options.db, miniAppDeployment, nowMs)
     : undefined;
@@ -883,7 +886,7 @@ export async function createRuntimeServices(
   const miniAppLaunchpad = ownsMiniAppLaunchpad
     ? new MiniAppLaunchpadApplication(
     miniAppLaunchpadStore,
-    () => options.compatibility.plugin.authContextGetter?.()?.realUserID,
+    readMiniAppAccountId,
     new MiniAppCreationWorkflow(miniAppLaunchpadStore, {
       createSession: async ({ title, workspaceDir }) => {
         const created = await owners.applications.session.lifecycle.createSession(
@@ -943,6 +946,7 @@ export async function createRuntimeServices(
       abortSession: async (sessionId) => {
         await conversation.abortSession({}, { id: sessionId, reason: "user_stop" });
       },
+      getActiveTurn: (sessionId) => conversation.getActiveTurn(sessionId),
       archiveSession: async (sessionId) => {
         await owners.applications.session.lifecycle.archiveSession(
           {},

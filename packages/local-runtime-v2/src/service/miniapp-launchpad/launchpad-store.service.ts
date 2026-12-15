@@ -119,11 +119,12 @@ export class MiniAppLaunchpadStore implements MiniAppLaunchpadStorePort {
     options: {
       readonly unobserved?: ReadonlySet<string>;
       readonly confirmed?: ReadonlySet<string>;
+      readonly conflict?: 'skip' | 'throw';
     } = {},
   ): Promise<void> {
     const snapshot = this.snapshots.get(state);
     if (!snapshot || snapshot.accountId !== accountId) throw new Error('invalid_state');
-    const { unobserved, confirmed } = options;
+    const { unobserved, confirmed, conflict = 'skip' } = options;
     const old = snapshot.records;
     const next = (state.creations ?? []).map((item) => {
       const previous = old.get(item.id);
@@ -141,13 +142,38 @@ export class MiniAppLaunchpadStore implements MiniAppLaunchpadStorePort {
         previous?.json !== persisted.json ||
         (confirmed?.has(item.id) === true && previous.observed === false),
     );
-    if (changed.length === 0 && serialized.size === old.size) return;
+    const deletions = [...old.entries()].filter(([id]) => !serialized.has(id));
+    if (changed.length === 0 && deletions.length === 0) return;
+    const applied: typeof changed = [];
+    const deleted: string[] = [];
     this.db.transaction((db) => {
-      for (const [id] of old) {
-        if (serialized.has(id)) continue;
-        db.delete(miniAppCreations).where(this.recordScope(accountId, id)).run();
+      const readCurrent = (id: string): PersistedRecord | undefined => {
+        const row = db
+          .select()
+          .from(miniAppCreations)
+          .where(this.recordScope(accountId, id))
+          .get();
+        return row ? snapshotOf(creationFromRow(row), row.statusObserved) : undefined;
+      };
+      const unchanged = (
+        current: PersistedRecord | undefined,
+        previous: PersistedRecord | undefined,
+      ): boolean =>
+        previous === undefined
+          ? current === undefined
+          : current !== undefined &&
+            current.json === previous.json &&
+            current.observed === previous.observed;
+      const conflicts = new Set<string>();
+      for (const { item, previous } of changed) {
+        if (!unchanged(readCurrent(item.id), previous)) conflicts.add(item.id);
       }
+      for (const [id, previous] of deletions) {
+        if (!unchanged(readCurrent(id), previous)) conflicts.add(id);
+      }
+      if (conflicts.size > 0 && conflict === 'throw') throw new Error('BUSY');
       for (const { item, persisted } of changed) {
+        if (conflicts.has(item.id)) continue;
         const row = {
           ...creationColumns(item),
           statusObserved: persisted.observed,
@@ -165,15 +191,26 @@ export class MiniAppLaunchpadStore implements MiniAppLaunchpadStorePort {
             set: row,
           })
           .run();
+        applied.push({ item, previous: old.get(item.id), persisted });
+      }
+      for (const [id] of deletions) {
+        if (conflicts.has(id)) continue;
+        db.delete(miniAppCreations).where(this.recordScope(accountId, id)).run();
+        deleted.push(id);
       }
     });
-    this.snapshots.set(state, { accountId, records: serialized });
-    try {
-      this.onChanged(accountId);
-    } catch {
-      /* Reconnect/focus reads recover missed events. */
+    const persistedRecords = new Map(old);
+    for (const id of deleted) persistedRecords.delete(id);
+    for (const { item, persisted } of applied) persistedRecords.set(item.id, persisted);
+    this.snapshots.set(state, { accountId, records: persistedRecords });
+    if (applied.length > 0 || deleted.length > 0) {
+      try {
+        this.onChanged(accountId);
+      } catch {
+        /* Reconnect/focus reads recover missed events. */
+      }
+      this.observeEndStates(accountId, applied);
     }
-    this.observeEndStates(accountId, changed);
   }
 
   summaries(accountId: string) {

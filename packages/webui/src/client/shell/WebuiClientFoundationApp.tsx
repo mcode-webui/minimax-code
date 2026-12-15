@@ -41,6 +41,7 @@ import {
 } from "../features/workspace/projection/workspace-panel-state.js";
 import {
   initialWebuiShellSurface,
+  isLaunchpadSurface,
   isPluginManagementSurface,
   isRemoteSurface,
   isSchedulingSurface,
@@ -90,6 +91,7 @@ import { WebuiApplicationProvider } from "../bindings/application-context.js";
 import { useWebuiBrowserCapabilities } from "../bindings/browser-capabilities.js";
 import { useWebuiApplicationOptional } from "../bindings/application-context.js";
 import { WebuiMiniAppWorkflowsProvider } from "../features/miniapp/bindings/use-miniapp-workflows.js";
+import { MiniAppLaunchpadPage } from "../features/miniapp/ui/MiniAppLaunchpadPage.public.js";
 import {
   WebuiPluginWorkflowsProvider,
   WebuiSessionWorkflowsProvider,
@@ -716,6 +718,11 @@ export function WebuiClientFoundationApp(
     () => dispatchShellSurface({ type: "open-remote" }),
     [dispatchShellSurface],
   );
+  const launchpadOpen = isLaunchpadSurface(shellSurface);
+  const openLaunchpad = useCallback(
+    () => dispatchShellSurface({ type: "open-launchpad" }),
+    [dispatchShellSurface],
+  );
   const openPluginManagement = useCallback((area: WebuiPluginManagementArea) => {
     dispatchShellSurface({ type: "open-plugin-management", area });
   }, [dispatchShellSurface]);
@@ -1163,6 +1170,8 @@ export function WebuiClientFoundationApp(
               openScheduling={openScheduling}
               remoteOpen={remoteOpen}
               openRemote={openRemote}
+              launchpadOpen={launchpadOpen}
+              openLaunchpad={openLaunchpad}
               openDesign={() => {
                 const href = application.design.standaloneUrl({ sessionId: selectedSessionId, documentId: application.design.getSnapshot().documentId });
                 if (href) openDesignTab(href);
@@ -1241,6 +1250,7 @@ export function WebuiClientFoundationApp(
                   }}
                 />
               </WebuiZoneBoundary>
+              : launchpadOpen ? <WebuiZoneBoundary zone="plugins"><MiniAppLaunchpadPage embedded /></WebuiZoneBoundary>
               : pluginManagementArea ? <WebuiZoneBoundary zone="plugins"><PluginCatalogue initialArea={pluginManagementArea} selectedSessionId={selectedSessionId} onChatWithAgent={async (name) => {
               // Plugin-chat creation is the same completion policy as the composer's
               // and the goal path's: it goes through the task use case, so the
@@ -1371,6 +1381,7 @@ export function WebuiClientFoundationApp(
                 workspaceDir={selectedSession?.workspaceDir} workspaceFileUrl={workspacePort.workspaceFileUrl}
                 terminal={terminalOwner} onClose={closeWorkspacePanel}
                 onManageMiniApps={manageMiniApps}
+                onLaunchpad={openLaunchpad}
                 onOpenDesignSession={(id) => { selectSession(id); dispatchShellSurface({ type: "show-conversation" }); }}
                 onMiniAppMountTarget={setMiniAppMountTarget}
                 onMiniAppToolbarTarget={setMiniAppToolbarTarget}

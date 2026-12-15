@@ -9,10 +9,15 @@ import type { ReactElement } from "react";
 import { WebuiPage } from "../../../ui/page.js";
 import { MiniAppAppsList } from "./MiniAppAppsList.public.js";
 
-export function MiniAppLaunchpadPage(): ReactElement {
+export function MiniAppLaunchpadPage({
+  embedded = false,
+}: {
+  /** Rendered inside the shell's main column, whose element already owns `main`. */
+  readonly embedded?: boolean;
+} = {}): ReactElement {
   return (
     <WebuiPage
-      as="main"
+      as={embedded ? "div" : "main"}
       kind="content"
       className="webui-miniapp-launchpad-page"
       data-testid="miniapp-launchpad-page"

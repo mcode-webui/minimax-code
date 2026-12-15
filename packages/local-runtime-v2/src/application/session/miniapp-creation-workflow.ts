@@ -62,6 +62,12 @@ export interface MiniAppCreationWorkflowPorts {
   ): Promise<string | undefined>;
   /** Whether the authoring Session is waiting on a person's answer. */
   hasPendingQuestion?(sessionId: string): Promise<boolean>;
+  /**
+   * The active turn's runtime ownership. Another live runtime's turn cannot be
+   * aborted from this process, and a read from here must not rewrite the
+   * shared record while that runtime is still driving it.
+   */
+  getActiveTurn?(sessionId: string): Promise<{ readonly ownedByOtherRuntime?: true } | undefined>;
   nowMs(): number;
 }
 
@@ -138,7 +144,7 @@ export class MiniAppCreationWorkflow {
     };
     creation.sessionId = await this.bindSession(creation);
     creations.unshift(creation);
-    await this.store.write(accountId, state);
+    await this.store.write(accountId, state, { conflict: 'throw' });
     this.launch(accountId, { ...creation }, authoringPrompt(creation, reference?.text));
     return creation;
   }
@@ -177,7 +183,10 @@ export class MiniAppCreationWorkflow {
     // same class of repair as the reconcile's guess, so it is persisted but not reported.
     creation.status = 'ready';
     delete creation.error;
-    await this.store.write(accountId, state, { unobserved: new Set([creation.id]) });
+    await this.store.write(accountId, state, {
+      unobserved: new Set([creation.id]),
+      conflict: 'throw',
+    });
     this.launch(accountId, creation, maintenanceRecoveryPrompt(creation));
     return creation;
   }
@@ -194,16 +203,23 @@ export class MiniAppCreationWorkflow {
     if (!creation) return;
     if (creation.status === 'ready') throw new Error('invalid_request');
     const key = `${accountId}:${creation.id}`;
+    const session = creation.sessionId
+      ? await this.maintenanceSession(creation.sessionId)
+      : undefined;
+    if (session && session.purpose !== 'miniapp-authoring') throw new Error('invalid_request');
+    if (session && (await this.ownedByOtherRuntime(creation.sessionId))) {
+      // The turn lease belongs to another live runtime: only that runtime can
+      // stop it. Refuse before touching the shared record or the local tombstone.
+      throw new Error('BUSY');
+    }
     this.stopped.add(key);
     try {
-      if (creation.sessionId) {
-        const session = await this.maintenanceSession(creation.sessionId);
-        if (session && session.purpose !== 'miniapp-authoring') throw new Error('invalid_request');
-        if (session)
-          await this.ports.abortSession(creation.sessionId).catch((error: unknown) => {
-            if (!isMissingSession(error)) throw error;
-          });
-      }
+      if (creation.sessionId && session)
+        await this.ports.abortSession(creation.sessionId).catch((error: unknown) => {
+          if (isMissingSession(error)) return;
+          if (isOwnedByOtherRuntimeError(error)) throw new Error('BUSY');
+          throw error;
+        });
       if (action === 'creation-remove') {
         const index = creations.findIndex((item) => item.id === creation.id);
         if (index !== -1) creations.splice(index, 1);
@@ -212,7 +228,10 @@ export class MiniAppCreationWorkflow {
         delete creation.error;
       }
       // The user's stop is observed: it confirms an `interrupted` that was only inferred before.
-      await this.store.write(accountId, state, { confirmed: new Set([creation.id]) });
+      await this.store.write(accountId, state, {
+        confirmed: new Set([creation.id]),
+        conflict: 'throw',
+      });
     } catch (error) {
       this.stopped.delete(key);
       throw error;
@@ -243,6 +262,7 @@ export class MiniAppCreationWorkflow {
     for (const creation of state.creations as MutableCreation[]) {
       if (this.active.has(`${accountId}:${creation.id}`)) continue;
       if (!UNFINISHED_STATUSES.includes(creation.status as never)) continue;
+      if (await this.ownedByOtherRuntime(creation.sessionId)) continue;
       const recovered = await this.recoveredStatus(creation, publishedApps);
       if (recovered.status !== creation.status) {
         creation.status = recovered.status;
@@ -311,6 +331,17 @@ export class MiniAppCreationWorkflow {
     } catch (error) {
       if (isMissingSession(error)) return undefined;
       throw error;
+    }
+  }
+
+  private async ownedByOtherRuntime(sessionId: string | undefined): Promise<boolean> {
+    if (!sessionId || !this.ports.getActiveTurn) return false;
+    try {
+      return (await this.ports.getActiveTurn(sessionId))?.ownedByOtherRuntime === true;
+    } catch {
+      // An unreadable turn probe must not be treated as proof that this process
+      // owns the authoring turn.
+      return true;
     }
   }
 
@@ -539,6 +570,18 @@ function isMissingSession(error: unknown): boolean {
     typeof error === 'object' &&
     'key' in error &&
     (error as { readonly key?: unknown }).key === 'SESSION_NOT_FOUND'
+  );
+}
+
+/** The runtime's cross-process turn lease refusal (`ConversationApplication.abortSession`). */
+function isOwnedByOtherRuntimeError(error: unknown): boolean {
+  if (error === null || typeof error !== 'object') return false;
+  const candidate = error as { readonly key?: unknown; readonly code?: unknown };
+  return (
+    candidate.key === 'local_session_busy' ||
+    candidate.key === 'BUSY' ||
+    candidate.code === 'local_session_busy' ||
+    candidate.code === 'BUSY'
   );
 }
 

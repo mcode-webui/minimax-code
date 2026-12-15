@@ -94,7 +94,7 @@ function isMiniAppPickerTab(
   return tab?.content.kind === "miniapp-picker";
 }
 
-function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, workspaceFileUrl, terminal: terminalOwner, onClose, onManageMiniApps, onMiniAppMountTarget, onMiniAppToolbarTarget, onOpenDesignSession }: {
+function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, workspaceFileUrl, terminal: terminalOwner, onClose, onManageMiniApps, onLaunchpad, onMiniAppMountTarget, onMiniAppToolbarTarget, onOpenDesignSession }: {
   readonly state: WorkspacePanelState;
   readonly dispatch: (command: WorkspacePanelCommand) => void;
   readonly sessionId?: string; readonly workspaceDir?: string;
@@ -108,6 +108,7 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
   readonly terminal?: WebuiTerminalOwner;
   readonly onClose?: () => void;
   readonly onManageMiniApps?: () => void;
+  readonly onLaunchpad?: () => void;
   readonly onOpenDesignSession?: (sessionId: string) => void;
   readonly onMiniAppMountTarget?: (target: HTMLDivElement | null) => void;
   readonly onMiniAppToolbarTarget?: (target: HTMLDivElement | null) => void;
@@ -633,6 +634,7 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
         <MiniAppPicker
           sessionId={activeTab.content.sessionId}
           onManage={onManageMiniApps}
+          onCreate={onLaunchpad}
           onOpened={(pluginId) =>
             panelDispatch({
               type: "open-tab",

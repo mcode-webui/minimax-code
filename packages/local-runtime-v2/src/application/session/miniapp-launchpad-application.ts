@@ -313,7 +313,14 @@ export class MiniAppLaunchpadApplication {
 
 function failure(error: unknown): MiniAppLaunchpadResponse {
   const code = error instanceof Error ? error.message : undefined;
-  if (code === 'BUSY') return { ok: false, code: 'busy' };
+  if (
+    code === 'BUSY' ||
+    (error !== null &&
+      typeof error === 'object' &&
+      ((error as { readonly key?: unknown }).key === 'local_session_busy' ||
+        (error as { readonly code?: unknown }).code === 'local_session_busy'))
+  )
+    return { ok: false, code: 'busy' };
   if (code && isLaunchpadErrorCode(code)) return { ok: false, code };
   return { ok: false, code: 'failed' };
 }

@@ -274,6 +274,10 @@
       "types": "./src/miniapp-suggestion.ts",
       "import": "./dist/miniapp-suggestion.js"
     },
+    "./task-suggestions": {
+      "types": "./src/task-suggestions.ts",
+      "import": "./dist/task-suggestions.js"
+    },
     "./nested-runtime-guard": {
       "types": "./src/nested-runtime-guard.ts",
       "import": "./dist/nested-runtime-guard.js"

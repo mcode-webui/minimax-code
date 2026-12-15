@@ -4566,6 +4566,7 @@
     "packages/shared/src/storage-cleanup.ts",
     "packages/shared/src/subagent-model-rules.ts",
     "packages/shared/src/subagent-roles.ts",
+    "packages/shared/src/task-suggestions.ts",
     "packages/shared/src/thinking-effort.ts",
     "packages/shared/src/turn-identity.ts",
     "packages/shared/src/turn-message-kind.ts",

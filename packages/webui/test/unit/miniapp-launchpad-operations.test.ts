@@ -352,4 +352,22 @@ describe("the Launchpad harness adapter for ideas and suggestions", () => {
     );
     expect((failure as Error).message).toBe(MINIAPP_CAPABILITY_ABSENT);
   });
+
+  it("keeps the busy refusal for a cross-runtime stop or remove", async () => {
+    const port = hostWith({
+      listMiniAppLaunchpad: async () => ({ ok: true, state: { creations: [] } }),
+      getMiniAppCreation: async () => ({ ok: true, creation: CREATION }),
+      startMiniAppCreation: async () => ({ ok: true, creation: CREATION }),
+      stopMiniAppCreation: async () => ({ ok: false, code: "busy" }),
+      removeMiniAppCreation: async () => ({ ok: false, code: "busy" }),
+    });
+    const stopped = await port
+      .stopMiniAppCreation!("creation-1")
+      .catch((error: unknown) => error);
+    expect((stopped as { readonly code?: unknown }).code).toBe("busy");
+    const removed = await port
+      .removeMiniAppCreation!("creation-1")
+      .catch((error: unknown) => error);
+    expect((removed as { readonly code?: unknown }).code).toBe("busy");
+  });
 });

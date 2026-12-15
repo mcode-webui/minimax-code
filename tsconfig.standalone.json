@@ -571,6 +571,9 @@
       "@mavis/shared/subagent-roles": [
         "./packages/shared/src/subagent-roles.ts"
       ],
+      "@mavis/shared/task-suggestions": [
+        "./packages/shared/src/task-suggestions.ts"
+      ],
       "@mavis/shared/thinking-effort": [
         "./packages/shared/src/thinking-effort.ts"
       ],

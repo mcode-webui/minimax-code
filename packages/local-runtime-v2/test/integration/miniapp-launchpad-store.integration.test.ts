@@ -156,4 +156,58 @@ describe('the Launchpad creation records', () => {
       'ready-old',
     ]);
   });
+
+  it('does not let a stale cross-process snapshot overwrite or delete a newer record', async () => {
+    const client = await setup();
+    const writer = initializeMiniAppLaunchpad(client.db, 'cn-prod');
+    const reader = initializeMiniAppLaunchpad(client.db, 'cn-prod');
+
+    await writer.transaction('alice', { kind: 'id', id: 'creation-1' }, async (state) => {
+      (state.creations as MiniAppCreation[]).push(creation());
+      await writer.write('alice', state);
+    });
+    let stale: Parameters<typeof reader.write>[1] | undefined;
+    await reader.transaction('alice', { kind: 'id', id: 'creation-1' }, async (state) => {
+      stale = state;
+    });
+    await writer.transaction('alice', { kind: 'id', id: 'creation-1' }, async (state) => {
+      (state.creations as MiniAppCreation[])[0] = creation({ status: 'waiting' });
+      await writer.write('alice', state);
+    });
+
+    // A stale reconciliation is skipped rather than reverting the newer status.
+    ((stale!.creations as MiniAppCreation[])[0] as { status: string }).status = 'interrupted';
+    await reader.write('alice', stale!);
+    expect(writer.summaries('alice')[0]?.status).toBe('waiting');
+
+    // A stale removal is also skipped, leaving the newer record intact.
+    (stale!.creations as MiniAppCreation[]).splice(0, 1);
+    await reader.write('alice', stale!);
+    expect(writer.summaries('alice')[0]?.status).toBe('waiting');
+  });
+
+  it('rejects a user mutation whose snapshot lost a cross-process race and keeps the newer row', async () => {
+    const client = await setup();
+    const writer = initializeMiniAppLaunchpad(client.db, 'cn-prod');
+    const reader = initializeMiniAppLaunchpad(client.db, 'cn-prod');
+
+    await writer.transaction('alice', { kind: 'id', id: 'creation-1' }, async (state) => {
+      (state.creations as MiniAppCreation[]).push(creation());
+      await writer.write('alice', state);
+    });
+    let stale: Parameters<typeof reader.write>[1] | undefined;
+    await reader.transaction('alice', { kind: 'id', id: 'creation-1' }, async (state) => {
+      stale = state;
+    });
+    await writer.transaction('alice', { kind: 'id', id: 'creation-1' }, async (state) => {
+      (state.creations as MiniAppCreation[])[0] = creation({ status: 'ready' });
+      await writer.write('alice', state);
+    });
+
+    ((stale!.creations as MiniAppCreation[])[0] as { status: string }).status = 'interrupted';
+    await expect(
+      reader.write('alice', stale!, { conflict: 'throw' }),
+    ).rejects.toThrow('BUSY');
+    expect(writer.summaries('alice')[0]?.status).toBe('ready');
+  });
 });

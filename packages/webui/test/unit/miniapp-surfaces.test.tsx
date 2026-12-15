@@ -360,6 +360,32 @@ describe("the launcher's picker", () => {
       "暂无已安装的 Mini App",
     );
   });
+
+  it("routes the picker's create action to Launchpad instead of management", async () => {
+    const workflows = createWebuiMiniAppWorkflows({ port: port({ miniApps: [] }) });
+    await workflows.loadListing();
+    const markup = render(
+      createElement(MiniAppPicker, {
+        onOpened: () => undefined,
+        onManage: () => undefined,
+        onCreate: () => undefined,
+      }),
+      workflows,
+    );
+    expect(markup).toContain("创建 Mini App");
+    const createAt = markup.indexOf("webui-miniapp-picker-create");
+    const createTag = markup.slice(
+      markup.lastIndexOf("<", createAt),
+      markup.indexOf(">", createAt) + 1,
+    );
+    expect(createTag).toMatch(/type="button"/u);
+    expect(createTag).not.toMatch(/\sdisabled(?:=|\s|>)/u);
+    const source = readFileSync(
+      new URL("../../src/client/features/miniapp/ui/MiniAppPicker.public.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(source).toContain('onClick={onCreate ?? onManage}');
+  });
 });
 
 describe("the Mini App view the panel frames", () => {

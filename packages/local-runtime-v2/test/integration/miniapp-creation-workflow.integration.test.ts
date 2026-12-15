@@ -258,6 +258,119 @@ describe('the Launchpad creation commands', () => {
     expect(aborted).toEqual([]);
   });
 
+  it('refuses to stop or remove a creation while another runtime owns its active turn', async () => {
+    const { app, aborted } = await setup({
+      sendMessage: async () => ({
+        ok: true as const,
+        source: (async function* frames(): AsyncIterable<MiniAppCreationStreamFrame> {
+          await new Promise(() => undefined);
+        })(),
+      }),
+      getActiveTurn: async () => ({ ownedByOtherRuntime: true as const }),
+    });
+
+    await app.start({ requestId: 'creation-1', requirements: '另一个客户端正在创建' });
+
+    expect(await app.stop('creation-1')).toEqual({ ok: false, code: 'busy' });
+    expect(await app.remove('creation-1')).toEqual({ ok: false, code: 'busy' });
+    expect(aborted).toEqual([]);
+    expect(await app.get({ creationId: 'creation-1' })).toMatchObject({
+      ok: true,
+      creation: { status: 'building' },
+    });
+  });
+
+  it('maps an abort refused for the owning runtime to busy without touching the record', async () => {
+    const { app, aborted } = await setup({
+      sendMessage: async () => ({
+        ok: true as const,
+        source: (async function* frames(): AsyncIterable<MiniAppCreationStreamFrame> {
+          await new Promise(() => undefined);
+        })(),
+      }),
+      abortSession: async (sessionId) => {
+        aborted.push(sessionId);
+        throw Object.assign(new Error('Session is running in another MCode process.'), {
+          status: 409,
+          key: 'local_session_busy',
+        });
+      },
+    });
+
+    await app.start({ requestId: 'creation-1', requirements: '跨进程竞态' });
+
+    expect(await app.stop('creation-1')).toEqual({ ok: false, code: 'busy' });
+    expect(await app.remove('creation-1')).toEqual({ ok: false, code: 'busy' });
+    expect(aborted).toEqual(['session-1', 'session-1']);
+    expect(await app.get({ creationId: 'creation-1' })).toMatchObject({
+      ok: true,
+      creation: { status: 'building' },
+    });
+  });
+
+  it('does not reconcile over a shared creation while another runtime owns its turn', async () => {
+    const { app, store } = await setup({
+      getActiveTurn: async () => ({ ownedByOtherRuntime: true as const }),
+      getSession: async (sessionId) => ({
+        sessionId,
+        purpose: 'miniapp-authoring',
+        statusType: 0,
+      }),
+    });
+    await store.transaction('alice', { kind: 'create', id: 'remote-1' }, async (state) => {
+      (state.creations as MiniAppCreation[]).push({
+        id: 'remote-1',
+        pluginId: 'miniapp-remote',
+        requirements: '另一个客户端创建',
+        status: 'building',
+        createdAt: 1_000,
+        sessionId: 'session-remote',
+      });
+      await store.write('alice', state);
+    });
+
+    expect(await app.list()).toEqual({
+      ok: true,
+      state: {
+        creations: [
+          expect.objectContaining({ id: 'remote-1', status: 'building' }),
+        ],
+      },
+    });
+    expect(await app.get({ creationId: 'remote-1' })).toMatchObject({
+      ok: true,
+      creation: { status: 'building' },
+    });
+  });
+
+  it('returns an existing shared creation to a second runtime with the same request id', async () => {
+    const first = await setup({
+      sendMessage: async () => ({
+        ok: true as const,
+        source: (async function* frames(): AsyncIterable<MiniAppCreationStreamFrame> {
+          await new Promise(() => undefined);
+        })(),
+      }),
+    });
+    await first.app.start({ requestId: 'shared-1', requirements: '同一个需求' });
+    const secondWorkflow = new MiniAppCreationWorkflow(first.store, {
+      ...first.ports,
+      createSession: async () => {
+        throw new Error('a duplicate request must not create another Session');
+      },
+    });
+    const second = new MiniAppLaunchpadApplication(
+      first.store,
+      () => 'alice',
+      secondWorkflow,
+    );
+
+    expect(
+      await second.start({ requestId: 'shared-1', requirements: '同一个需求' }),
+    ).toMatchObject({ ok: true, creation: { id: 'shared-1', sessionId: 'session-1' } });
+    expect(first.created).toEqual(['session-1']);
+  });
+
   it('validates command shapes at the runtime layer', async () => {
     const { app, created } = await setup();
 

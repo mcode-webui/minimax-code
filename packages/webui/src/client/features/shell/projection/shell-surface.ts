@@ -35,13 +35,20 @@ export type WebuiShellSurface =
    * IM binding are not session-scoped, so the rail stays live beside them and a rail click is the
    * way back.
    */
-  | { readonly kind: "remote" };
+  | { readonly kind: "remote" }
+  /**
+   * The Launchpad page: Mini App creation records, ideas and installed apps.
+   * A surface of its own like the scheduled-task panel, reached from the rail
+   * as well as the direct `/launchpad` route.
+   */
+  | { readonly kind: "launchpad" };
 
 export type WebuiShellSurfaceCommand =
   | { readonly type: "open-plugin-management"; readonly area: WebuiPluginManagementArea }
   | { readonly type: "close-plugin-management" }
   | { readonly type: "open-scheduling" }
   | { readonly type: "open-remote" }
+  | { readonly type: "open-launchpad" }
   | { readonly type: "show-conversation" };
 
 export const initialWebuiShellSurface: WebuiShellSurface = { kind: "conversation" };
@@ -62,6 +69,8 @@ export function reduceWebuiShellSurface(
       return state.kind === "scheduling" ? state : { kind: "scheduling" };
     case "open-remote":
       return state.kind === "remote" ? state : { kind: "remote" };
+    case "open-launchpad":
+      return state.kind === "launchpad" ? state : { kind: "launchpad" };
     case "close-plugin-management":
     case "show-conversation":
       // Both collapse to the conversation: closing from the page's × and
@@ -79,6 +88,11 @@ export function isSchedulingSurface(surface: WebuiShellSurface): boolean {
 /** Whether the 远程 page is the surface the main column shows. */
 export function isRemoteSurface(surface: WebuiShellSurface): boolean {
   return surface.kind === "remote";
+}
+
+/** Whether the Launchpad page is the surface the main column shows. */
+export function isLaunchpadSurface(surface: WebuiShellSurface): boolean {
+  return surface.kind === "launchpad";
 }
 
 export function isPluginManagementSurface(surface: WebuiShellSurface): boolean {

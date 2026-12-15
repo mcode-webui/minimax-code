@@ -71,6 +71,23 @@ describe('feature-owned builtin skills', () => {
     expect(names).toContain('plugin-management');
   });
 
+  it('offers the desktop namespace skills only while the desktop adapters are registered', () => {
+    const active = resolveFeatureAwareBuiltinSkillNames(mavis, {
+      cuModeActive: false,
+      cronToolsAvailable: true,
+      desktopManageAvailable: true,
+    });
+    expect(active).toEqual(
+      expect.arrayContaining([
+        'sidebar-project',
+        'sidebar-section',
+        'sidebar-view',
+        'panel-manage',
+        'app-manage',
+      ]),
+    );
+  });
+
   it('removes a disabled builtin skill even when its capability is active', () => {
     const names = resolveFeatureAwareBuiltinSkillNames(mavis, {
       cuModeActive: false,
@@ -93,6 +110,11 @@ describe('feature-owned builtin skills', () => {
       'skill-management',
       'windows-tool-bootstrap',
       'plugin-management',
+      'sidebar-project',
+      'sidebar-section',
+      'sidebar-view',
+      'panel-manage',
+      'app-manage',
     ]) {
       expect(listed.has(name)).toBe(true);
       const skill = await readLocalBuiltinSkill(name);

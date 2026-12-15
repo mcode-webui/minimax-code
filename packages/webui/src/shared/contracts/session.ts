@@ -95,6 +95,8 @@ export interface WebuiProjectRecord {
   readonly recentAtMs: number | null;
   readonly latestActivityAtMs: number;
   readonly sessionCount: number;
+  /** User-chosen project name; absent means the folder basename is shown. */
+  readonly displayName?: string | null;
 }
 
 export interface WebuiSessionTreeRequest {

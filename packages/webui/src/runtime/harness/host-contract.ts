@@ -734,12 +734,62 @@ export interface WebuiRuntimeCliService {
   listCronTaskRuns?: CliService["listCronTaskRuns"];
 }
 
+export type WebuiUiRequestInput = {
+  readonly sessionId: string;
+} & import("@mavis/shared/global-events").GlobalUiRequestTarget;
+
+export type WebuiUiRequestResult =
+  | { readonly ok: true; readonly data: Readonly<Record<string, unknown>> }
+  | {
+      readonly ok: false;
+      readonly code:
+        | "SKILL_REQUIRED"
+        | "UI_UNAVAILABLE"
+        | "UI_REQUEST_FAILED"
+        | "SESSION_NOT_ACTIVE"
+        | "CONTENT_BLOCKED"
+        | "CONTENT_REVIEW_UNAVAILABLE"
+        | "NOT_FOUND"
+        | "INVALID_ARGUMENT"
+        | "CONFLICT"
+        | "INTERNAL"
+        | "SESSION_CREATE_NO_CALLER"
+        | "SESSION_CREATE_INVALID_CONTENT"
+        | "SESSION_CREATE_INVALID_LOCATION"
+        | "SESSION_CREATE_INVALID_ARGUMENT"
+        | "SESSION_CREATE_INVALID_WORKSPACE"
+        | "SESSION_CREATE_UNKNOWN_PROJECT"
+        | "SESSION_CREATE_UNKNOWN_AGENT"
+        | "SESSION_CREATE_MODEL_UNRESOLVED"
+        | "SESSION_CREATE_ADMISSION_FAILED"
+        | "SESSION_CREATE_UNEXPECTED_ERROR";
+      readonly message: string;
+    };
+
+/** The WebUI's answer to the Runtime desktop tools' UI-dependent operations. */
+export interface WebuiUiRequestAdapter {
+  request(
+    input: WebuiUiRequestInput,
+    signal?: AbortSignal,
+  ): Promise<WebuiUiRequestResult>;
+}
+
 export interface WebuiRuntimeHostHandle {
   readonly designExecution?: NativeDesignExecution;
   readonly design?: WebuiDesignService;
   /** Register a process resource with the assembly's close owner. */
   readonly registerShutdownResource?: (dispose: () => Promise<void>) => void;
-  readonly apiHost: { close(): Promise<void> };
+  readonly apiHost: {
+    close(): Promise<void>;
+    /** Publish a global runtime event to every connected WebUI. */
+    publishGlobalEvent?: (
+      event: import("@mavis/shared/global-events").GlobalEventInput,
+    ) => void;
+    /** Bind the WebUI-owned desktop namespace adapters onto the runtime host. */
+    bindDesktopToolAdapters?: (adapters: {
+      readonly uiRequestAdapter?: WebuiUiRequestAdapter;
+    }) => void;
+  };
   readonly appVersion?: string;
   readonly dataDir?: string;
   /**

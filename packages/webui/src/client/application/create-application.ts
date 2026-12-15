@@ -132,6 +132,7 @@ import type {
   WebuiClientMessageLoader,
   WebuiClientMessagePage,
 } from "../features/transcript/contracts/message-view.js";
+import type { WebuiRuntimeEvent } from "../../shared/contracts/stream.js";
 import type { WebuiTranscriptCommands } from "../features/transcript/contracts/session-read-port.js";
 import type { WebuiStreamState } from "../features/turn/projection/stream-state.js";
 import {
@@ -314,6 +315,12 @@ export interface WebuiApplication {
    * the selected slot rather than naming the sentinel.
    */
   readonly reads: WebuiApplicationReads;
+  /** Runtime UI requests (`ui.request`) delivered to any mounted shell. */
+  readonly uiRequests: {
+    readonly subscribe: (
+      listener: (event: WebuiRuntimeEvent) => void,
+    ) => () => void;
+  };
   readonly select: (sessionId: string | undefined) => void;
   readonly store: WebuiSessionStore;
   readonly leases: WebuiStreamLeaseController;
@@ -600,6 +607,7 @@ export function createWebuiApplication(
     void interactions.owner(sessionId).refresh();
     void goals.owner(sessionId).refreshGoal();
   };
+  const uiRequestListeners = new Set<(event: WebuiRuntimeEvent) => void>();
   const events = createWebuiEventCoordinator({
     store,
     leases,
@@ -672,6 +680,21 @@ export function createWebuiApplication(
       // MCP authorization facts: one session banner reads this list instead of
       // each surface subscribing to the process channel on its own.
       mcpAuthEvent: (event) => mcpAuthAttention.applyEvent(event),
+      uiRequest: (event) => {
+        for (const listener of [...uiRequestListeners]) listener(event);
+      },
+      sidebarChanged: (scope) => {
+        try {
+          if (scope === "projects" || scope === "sections") {
+            void Promise.resolve(sessionWorkflows.loadProjects()).catch(() => undefined);
+          }
+          if (scope !== "projects") {
+            void Promise.resolve(sessionWorkflows.refresh()).catch(() => undefined);
+          }
+        } catch {
+          // A refresh failure must not break event ingress.
+        }
+      },
     },
   });
   const turns = createWebuiTurnCoordinator({
@@ -1099,6 +1122,14 @@ export function createWebuiApplication(
         ),
       transcriptPage: (sessionId) =>
         selectWebuiSessionTranscriptPage(store.getSnapshot(), sessionId),
+    },
+    uiRequests: {
+      subscribe: (listener) => {
+        uiRequestListeners.add(listener);
+        return () => {
+          uiRequestListeners.delete(listener);
+        };
+      },
     },
     select: selectSession,
     store,

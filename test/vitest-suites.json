@@ -12,6 +12,7 @@
       "packages/local-runtime-v2/test/integration/database-startup-compatibility.integration.test.ts",
       "packages/local-runtime/test/unit/seed-builtin-shared-dir.test.ts",
       "packages/local-runtime/test/unit/feature-owned-skills.test.ts",
+      "packages/local-runtime-v2/src/service/sidebar-sections/sidebar-sections.service.test.ts",
       "packages/local-runtime/test/unit/skill-directory-symlinks.test.ts",
       "packages/agent-core/test/unit/bash-subprocess-env.test.ts",
       "packages/agent-modules/permission/test/unit/permission/bash-policy-regressions.test.ts",
@@ -428,6 +429,7 @@
     "webui": [
       "test/structured-logger.test.ts",
       "packages/webui/test/unit/models-provider-intent.test.ts",
+      "packages/webui/test/unit/ui-request-adapter.test.ts",
       "packages/webui/test/unit/models-catalogue-retention.test.ts",
       "packages/webui/test/unit/observation-scheduler.test.ts",
       "packages/webui/test/unit/settings-mutation-ordering.test.ts",

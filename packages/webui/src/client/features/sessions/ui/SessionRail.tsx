@@ -187,7 +187,10 @@ function WebuiProjectListView({
               const sessions = sessionsByWorkspace.get(key) ?? [];
               return {
                 key,
-                name: workspaceProjectName(project.workspaceDir ?? undefined),
+                name:
+                  projectNames?.[key]?.trim() ||
+                  project.displayName?.trim() ||
+                  workspaceProjectName(project.workspaceDir ?? undefined),
                 ...(project.workspaceDir
                   ? { workspaceDir: project.workspaceDir }
                   : {}),
@@ -202,7 +205,7 @@ function WebuiProjectListView({
     return [...filterWebuiProjectsByQuery(grouped, query ?? "")].sort(
       (left, right) => right.updatedAt - left.updatedAt,
     );
-  }, [page.sessions, projectRecords, query]);
+  }, [page.sessions, projectRecords, projectNames, query]);
   const pinnedProjectGroups = useMemo(
     () => projects.filter((project) => Boolean(pinnedProjects?.[project.key] ?? project.pinned)),
     [projects, pinnedProjects],

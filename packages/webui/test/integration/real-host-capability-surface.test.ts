@@ -319,6 +319,85 @@ describe("the real host, the capability surface a turn offers", () => {
         skills: [...CAPABILITY_SURFACE_BASELINE.skills].sort(),
         tools: [...CAPABILITY_SURFACE_BASELINE.tools].sort(),
       });
+
+      // The desktop namespaces the catalog now offers are backed by tools the
+      // real WebUI host actually registers, not by skill text alone.
+      const apiHost = assembled.host.apiHost as unknown as {
+        getSessionById(sessionId: string): Promise<unknown>;
+        buildOwnerTurnToolSources(input: Record<string, unknown>): Promise<{
+          nativeTools: readonly {
+            def: { name: string };
+            impl: {
+              execute(
+                ctx: unknown,
+                input: unknown,
+              ): Promise<{
+                text: string;
+                details?: unknown;
+                isError?: boolean;
+              }>;
+            };
+          }[];
+        }>;
+      };
+      const session = await apiHost.getSessionById(sessionId as string);
+      const sources = await apiHost.buildOwnerTurnToolSources({
+        session,
+        resourceAgentName: "mavis",
+        toolsDisabled: false,
+        cuModeActive: false,
+        cronEnabled: true,
+        memoryEnabled: false,
+        memoryReadEnabled: false,
+        memoryWriteEnabled: false,
+      });
+      const toolNames = sources.nativeTools.map((tool) => tool.def.name);
+      expect(toolNames).toEqual(
+        expect.arrayContaining([
+          "section_list",
+          "section_move_session",
+          "project_list",
+          "project_create",
+          "sidebar_read",
+          "sidebar_pin",
+          "pinned_reorder",
+          "plugin_list",
+          "plugin_set_enabled",
+          "plugin_uninstall",
+          "usage_get",
+          "app_update_check",
+          "panel_open_file",
+          "panel_open_review",
+          "session_open",
+          "session_fork",
+          "session_wait",
+        ]),
+      );
+
+      // Drive the real adapters behind those tools once, so a tool that exists
+      // in the catalog cannot be a registration without a working owner.
+      const runTool = async (
+        name: string,
+        input: Record<string, unknown>,
+      ): Promise<{ readonly text: string; readonly details?: unknown; readonly isError?: boolean }> => {
+        const tool = sources.nativeTools.find((candidate) => candidate.def.name === name);
+        expect(tool, name).toBeDefined();
+        const result = await tool!.impl.execute(
+          { sessionId: sessionId as string } as never,
+          input as never,
+        );
+        expect(result.isError, `${name}: ${result.text}`).not.toBe(true);
+        return result as { readonly text: string; readonly details?: unknown; readonly isError?: boolean };
+      };
+      const createdSection = await runTool("section_create", { name: "验收分区" });
+      expect(createdSection.text).toContain('"created":true');
+      const listedSections = await runTool("section_list", {});
+      expect(listedSections.text).toContain("验收分区");
+      await runTool("section_delete", { section: "验收分区" });
+      await runTool("project_list", {});
+      const plugins = await runTool("plugin_list", {});
+      expect(plugins.details).toMatchObject({ ok: true });
+      await runTool("panel_open_file", { path: "README.md" });
     },
     240_000,
   );

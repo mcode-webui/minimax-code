@@ -908,6 +908,51 @@ export function WebuiClientFoundationApp(
     queries: workspaceQueries.files,
     selectedSessionId,
   });
+  // Runtime UI requests (`ui.request`): the Agent names a conversation, file
+  // or review view; the mounted shell performs it for the conversation on
+  // screen. The panel belongs to the whole window, so a request from another
+  // conversation is ignored rather than switching the user's chat.
+  useEffect(() => application.uiRequests.subscribe((event) => {
+    if (event.type !== "ui.request") return;
+    const payload = event.payload;
+    const operation = typeof payload.operation === "string" ? payload.operation : "";
+    const callerSessionId = typeof payload.sessionId === "string" ? payload.sessionId : undefined;
+    const rawTarget = payload.target;
+    const target = rawTarget && typeof rawTarget === "object" && !Array.isArray(rawTarget)
+      ? rawTarget as Record<string, unknown>
+      : {};
+    if (operation === "session.open") {
+      const sessionId = typeof target.sessionId === "string" ? target.sessionId : undefined;
+      if (sessionId) selectSession(sessionId);
+      return;
+    }
+    if (!callerSessionId || callerSessionId !== selectedSessionId || !selectedSession?.workspaceDir) return;
+    const workspaceDir = selectedSession.workspaceDir;
+    if (operation === "panel.open_file") {
+      const path = typeof target.path === "string" ? target.path : undefined;
+      if (!path) return;
+      const line = typeof target.line === "number" ? target.line : undefined;
+      const lineEnd = typeof target.lineEnd === "number" ? target.lineEnd : undefined;
+      dispatchWorkspacePanel({
+        type: "open-file",
+        sessionId: callerSessionId,
+        workspaceDir,
+        path,
+        ...(line !== undefined ? { lineStart: line } : {}),
+        ...(lineEnd !== undefined ? { lineEnd } : {}),
+      });
+      return;
+    }
+    if (operation === "panel.open_review") {
+      const path = typeof target.path === "string" ? target.path : undefined;
+      dispatchWorkspacePanel({
+        type: "open-workspace-review",
+        sessionId: callerSessionId,
+        workspaceDir,
+        ...(path !== undefined ? { selectedPath: path } : {}),
+      });
+    }
+  }), [application, selectedSessionId, selectedSession?.workspaceDir, selectSession, dispatchWorkspacePanel]);
   const [floatingMiniApp, setFloatingMiniApp] = useState<{ readonly pluginId: string; readonly sessionId?: string }>();
   const [miniAppMountTarget, setMiniAppMountTarget] = useState<HTMLDivElement | null>(null);
   const [miniAppToolbarTarget, setMiniAppToolbarTarget] = useState<HTMLDivElement | null>(null);

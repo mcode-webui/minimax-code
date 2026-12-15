@@ -295,6 +295,14 @@ export interface WebuiDomainEventRoutes {
    * session, while it still has to reach the session banner.
    */
   readonly mcpAuthEvent?: (event: WebuiRuntimeEvent) => void;
+  /**
+   * A Runtime-level UI request (`ui.request`): open a panel, select a session,
+   * read state. Carries no session stream, so it is routed before the session
+   * check to the application's UI-request listeners.
+   */
+  readonly uiRequest?: (event: WebuiRuntimeEvent) => void;
+  /** A runtime-owned sidebar write (`sidebar.changed`), so the sidebar can refresh. */
+  readonly sidebarChanged?: (scope: string) => void;
 }
 
 
@@ -366,6 +374,16 @@ export function createWebuiEventCoordinator(
     // coordinator instead of a second subscription in the panels.
     if (event.type === "mcp.auth_required" || event.type === "mcp.auth_updated") {
       deps.routes.mcpAuthEvent?.(event);
+      return;
+    }
+    if (event.type === "ui.request") {
+      deps.routes.uiRequest?.(event);
+      return;
+    }
+    if (event.type === "sidebar.changed") {
+      deps.routes.sidebarChanged?.(
+        typeof event.payload.scope === "string" ? event.payload.scope : "",
+      );
       return;
     }
     if (event.type === "workspace.git.changed") {

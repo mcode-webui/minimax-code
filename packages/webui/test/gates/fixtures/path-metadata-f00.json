@@ -5171,6 +5171,15 @@
       "home": "outside"
     },
     {
+      "path": "runtime/ui-request-adapter.ts",
+      "layers": [
+        "runtime"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "runtime/usage-quota-projection.ts",
       "layers": [
         "runtime"

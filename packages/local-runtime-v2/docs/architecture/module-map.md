@@ -53,6 +53,7 @@ row names what the system owns and the one rule that keeps it a system.
 | `service/channel-system/` | IM channel delivery and the legacy credential migration receipt. | Delivery only; the platform adapters live in `@mavis/local-runtime` so both hosts share them. |
 | `service/content-safety/` | Content safety checks and their contracts. | A check returns a verdict; it does not block by writing state. |
 | `service/cron/` | Scheduled tasks: definitions, orchestration, platform adapters, runtime delivery and session ports. | A firing is claimed once across hosts. Do not arm a timer outside this system. |
+| `service/desktop-agent-tools/` | Adapters behind the namespaced `sidebar.*`, `app` and session-management Agent tools: projects, pins, plugin state, fork/wait and section moves. | Drives only capabilities the Runtime already owns; it adds no product state and renders no UI. |
 | `service/host-connector-system/` | The host connector gateway: argument validation, errors, connector contracts, internal contracts. | The connector boundary is validated here; a caller does not pre-validate and skip it. |
 | `service/llm-context-inspector/` | Capture and inspection of LLM context: the history store, prefix comparison, provider-response reassembly. | Read-only observation. It must never rewrite a request on its way out. |
 | `service/mcp/` | MCP servers: the runtime service and the public tool facade. | Connection lifecycle is owned here. Project `.mcp.json` loading is a runtime capability, not a client feature. |
@@ -65,6 +66,7 @@ row names what the system owns and the one rule that keeps it a system.
 | `service/prompt-config/` | Prompt configuration: managed desktop prompts, storage and runtime support. | Prompt files are read through this system so the builtin fallback applies. |
 | `service/sandbox/` | The sandbox service: backend, observability, the deferred bash-operations factory. | Sandbox failure stays an explicit error; never silently fall back to unsandboxed execution. |
 | `service/session-system/` | Sessions: queue, stream, messages (history, query, rewind), sessions (lifecycle, repository, recovery), projects, files, usage, diffs, fork, mutation and legacy migration. | The single owner of session records. Another system reads through this one's exported repositories. |
+| `service/sidebar-sections/` | Sidebar sections (分区): section records, chat/project assignments, collapse state, manual order and pin interaction rules. | One serialized copy per data directory; the sidebar UI and the `sidebar.section` tools share it and never overwrite each other. |
 | `service/turn-system/` | Turns: the local turn binding and preparation, turn execution, compaction hand-off, lifecycle and persistence. The turn's stages live in `@mavis/harness` (`packages/harness/src/agent-host/`). | The only system that starts a model call. A new turn stage belongs in the harness, not here; this system binds it to a session and a product. |
 | `service/v1-conversation-compat/` | The V1 conversation submission shim and its attachment converter. | Compatibility only. New submission behaviour goes to `application/conversation/`. |
 | `service/workspace/` | Workspace: snapshots, git operations, HTML preview. | Workspace reads are snapshots; a mutation goes through the git service so the snapshot invalidates. |
@@ -110,4 +112,3 @@ row names what the system owns and the one rule that keeps it a system.
 | `infra/process/` | Process and launcher helpers: spawn, exit, signals. | Process lifecycle stays here; a caller receives a handle. |
 | `infra/transport/` | Transport helpers for the local API and loopback channels. | Transport only; no product decisions. |
 | `infra/util/` | Small shared utilities. | Generic; do not grow a business rule here. |
-

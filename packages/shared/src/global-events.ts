@@ -49,6 +49,8 @@ export const GLOBAL_EVENT_TYPES = [
   "mcp.auth_updated",
   "mcp.auth_required",
   "content.review.slow",
+  "sidebar.changed",
+  "ui.request",
 ] as const satisfies readonly (keyof GlobalEventPayloadMap)[];
 
 export type GlobalEventType = keyof GlobalEventPayloadMap;
@@ -498,6 +500,15 @@ export type GlobalEventPayloadMap = {
     turnId?: string;
   };
   "content.review.slow": { sessionId: string; turnId: string; cleared?: boolean };
+  "sidebar.changed": {
+    scope: "projects" | "pins" | "sections" | "sessions";
+  };
+  "ui.request": {
+    requestId?: string;
+    operation: string;
+    sessionId?: string;
+    target?: Record<string, unknown>;
+  };
 };
 
 type AssertNever<Value extends never> = Value;

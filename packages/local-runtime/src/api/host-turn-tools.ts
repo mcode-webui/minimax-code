@@ -2,11 +2,16 @@ import type { LocalSessionRecord } from '../sessions/controller.js';
 import type { AgentBuiltinSkillId, ResolvedAgentCapabilities } from '@mavis/config';
 import { buildLocalBashAdapter } from '../background-task/bash-runner.js';
 import type {
+  LocalAppManageAdapter,
   LocalMavisAgentAdapter,
   LocalMavisCronAdapter,
   LocalMavisSessionAdapter,
   LocalCodeReviewAdapter,
   LocalSandboxBashExecutionPort,
+  LocalSessionManageAdapter,
+  LocalSidebarManageAdapter,
+  LocalSidebarToolsAdapter,
+  LocalUiRequestAdapter,
 } from '@mavis/agent-tools/desktop';
 import { buildLocalTurnToolSources, type LocalTurnToolSources } from './local-native-tools.js';
 import { buildLocalTaskAdapter } from './local-task-runner.js';
@@ -35,6 +40,11 @@ export type BuildOwnerTurnToolSourcesInput = {
   skipAgentResolution?: boolean;
   builtinCapabilities?: ResolvedAgentCapabilities;
   toolsDisabled: boolean;
+  sidebarToolsAdapter?: LocalSidebarToolsAdapter;
+  sidebarManageAdapter?: LocalSidebarManageAdapter;
+  sessionManageAdapter?: LocalSessionManageAdapter;
+  appManageAdapter?: LocalAppManageAdapter;
+  uiRequestAdapter?: LocalUiRequestAdapter;
   cuModeActive: boolean;
   /** Host-owned Mini App Tool is present for this exact execution surface. */
   miniappAvailable?: boolean;
@@ -143,6 +153,11 @@ export async function buildLocalTurnToolSourcesForHost(
       ? { mavisCronAdapter: input.mavisCronAdapter }
       : {}),
     mavisSessionAdapter: input.mavisSessionAdapter,
+    sidebarToolsAdapter: input.sidebarToolsAdapter,
+    sidebarManageAdapter: input.sidebarManageAdapter,
+    sessionManageAdapter: input.sessionManageAdapter,
+    appManageAdapter: input.appManageAdapter,
+    uiRequestAdapter: input.uiRequestAdapter,
     cuModeActive: input.cuModeActive,
     ...(input.miniappAvailable === true ? { miniappAvailable: true } : {}),
     ...(input.pluginRecommendationAvailable === true

@@ -4,6 +4,7 @@ import {
   buildLocalToolRegistry,
   LocalTodoWriteToolDef,
   type LocalAskUserAdapter,
+  type LocalAppManageAdapter,
   type LocalBashAdapter,
   type LocalCodeReviewAdapter,
   type LocalRuntimeTool,
@@ -13,9 +14,13 @@ import {
   type LocalMavisCronAdapter,
   type LocalMavisMcpAdapter,
   type LocalMavisSessionAdapter,
+  type LocalSessionManageAdapter,
+  type LocalSidebarManageAdapter,
+  type LocalSidebarToolsAdapter,
   type LocalTaskAdapter,
   type LocalTaskAppendAdapter,
   type LocalTaskControlAdapter,
+  type LocalUiRequestAdapter,
   type LocalWebFetchAdapter,
   type LocalWebSearchAdapter,
   WebSearchToolDef,
@@ -98,6 +103,11 @@ export function buildLocalNativeRuntimeTools(input: {
   mavisCronAdapter?: LocalMavisCronAdapter;
   mavisMcpAdapter?: LocalMavisMcpAdapter;
   mavisSessionAdapter?: LocalMavisSessionAdapter;
+  sidebarToolsAdapter?: LocalSidebarToolsAdapter;
+  sidebarManageAdapter?: LocalSidebarManageAdapter;
+  sessionManageAdapter?: LocalSessionManageAdapter;
+  appManageAdapter?: LocalAppManageAdapter;
+  uiRequestAdapter?: LocalUiRequestAdapter;
   emitBusEvent?: (type: string, payload: Record<string, unknown>) => void;
   /** Optional metrics reporter injected by the host. Absent → noop. */
   metrics?: ModuleMetricsReporter;
@@ -147,7 +157,12 @@ export function buildLocalNativeRuntimeTools(input: {
       : {}),
     cronToolsAvailable: input.mavisCronAdapter !== undefined,
     memoryToolsAvailable,
-    desktopManageAvailable: false,
+    desktopManageAvailable:
+      input.sidebarToolsAdapter !== undefined ||
+      input.sidebarManageAdapter !== undefined ||
+      input.sessionManageAdapter !== undefined ||
+      input.appManageAdapter !== undefined ||
+      input.uiRequestAdapter !== undefined,
     coordinator: input.agentName === 'bunny',
     disabledSkillNames: input.disabledBuiltinSkillNames,
     resumeCodexAvailable: input.resumeCodexAvailable === true,
@@ -256,6 +271,11 @@ export function buildLocalNativeRuntimeTools(input: {
       mavisCronAdapter: input.mavisCronAdapter,
       mavisMcpAdapter: input.mavisMcpAdapter,
       mavisSessionAdapter: input.mavisSessionAdapter,
+      sidebarToolsAdapter: input.sidebarToolsAdapter,
+      sidebarManageAdapter: input.sidebarManageAdapter,
+      sessionManageAdapter: input.sessionManageAdapter,
+      appManageAdapter: input.appManageAdapter,
+      uiRequestAdapter: input.uiRequestAdapter,
       bunnyVerdictGate: input.mavisSessionAdapter
         ? isBunnyVerdictGateEnabledInConfig(
             (input.configGetter ?? getConfig)() as { bunny?: { verdictGate?: boolean } } | undefined,
@@ -344,6 +364,11 @@ export async function buildLocalTurnToolSources(
     mavisCronAdapter: input.mavisCronAdapter,
     mavisMcpAdapter: input.mcpService.createMavisAdapter(input.emitBusEvent),
     mavisSessionAdapter: input.mavisSessionAdapter,
+    sidebarToolsAdapter: input.sidebarToolsAdapter,
+    sidebarManageAdapter: input.sidebarManageAdapter,
+    sessionManageAdapter: input.sessionManageAdapter,
+    appManageAdapter: input.appManageAdapter,
+    uiRequestAdapter: input.uiRequestAdapter,
     codeReviewAdapter: input.codeReviewAdapter,
     emitBusEvent: input.emitBusEvent,
     metrics: input.metrics,

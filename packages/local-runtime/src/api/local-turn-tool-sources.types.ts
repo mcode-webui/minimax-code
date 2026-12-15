@@ -2,15 +2,20 @@ import type { PiEventWriter } from '@mavis/agent-core/pi-turn-runner';
 import type { RuntimeTool } from '@mavis/agent-core/tools';
 import type { McpToolEntry } from '@mavis/agent-tools';
 import type {
+  LocalAppManageAdapter,
   LocalBashAdapter,
   LocalSandboxBashOperationsFactory,
   LocalCodeReviewAdapter,
   LocalMavisAgentAdapter,
   LocalMavisCronAdapter,
   LocalMavisSessionAdapter,
+  LocalSessionManageAdapter,
+  LocalSidebarManageAdapter,
+  LocalSidebarToolsAdapter,
   LocalTaskAdapter,
   LocalTaskAppendAdapter,
   LocalTaskControlAdapter,
+  LocalUiRequestAdapter,
 } from '@mavis/agent-tools/desktop';
 import type { AgentBuiltinSkillId, ResolvedAgentCapabilities } from '@mavis/config';
 
@@ -66,6 +71,11 @@ export interface LocalTurnToolSourcesInput {
   mavisAgentAdapter?: LocalMavisAgentAdapter;
   mavisCronAdapter?: LocalMavisCronAdapter;
   mavisSessionAdapter?: LocalMavisSessionAdapter;
+  sidebarToolsAdapter?: LocalSidebarToolsAdapter;
+  sidebarManageAdapter?: LocalSidebarManageAdapter;
+  sessionManageAdapter?: LocalSessionManageAdapter;
+  appManageAdapter?: LocalAppManageAdapter;
+  uiRequestAdapter?: LocalUiRequestAdapter;
   codeReviewAdapter?: LocalCodeReviewAdapter;
   /** Optional metrics reporter injected by the host. Absent -> noop. */
   metrics?: ModuleMetricsReporter;

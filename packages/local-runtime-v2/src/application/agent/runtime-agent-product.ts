@@ -195,8 +195,9 @@ export function createRuntimeAgentProduct(
             input.agentMemoryEnabled === true &&
             (memoryPolicy?.recallEnabled !== false || memoryPolicy?.writeEnabled !== false);
           return {
-            // No desktop namespace adapters are registered by the WebUI host.
-            desktopManageAvailable: false,
+            // Only the WebUI host binds the Runtime-owned desktop namespace
+            // adapters (sidebar/app/session) and its UI request channel.
+            desktopManageAvailable: options.ownerPolicy.kind === 'webui',
             cronToolsAvailable: options.ownerPolicy.wiring.cronService === true,
             memoryToolsAvailable,
           };

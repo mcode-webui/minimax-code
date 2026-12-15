@@ -52,6 +52,7 @@ import type {
 import type { WebuiHarnessPort } from "./port.js";
 import { configureWebuiRuntimeEnvironment } from "./runtime-environment.js";
 import { createWebuiDesignService } from "./design/design-service.js";
+import { createWebuiUiRequestAdapter } from "./ui-request-adapter.js";
 import { DailyCheckinClient } from "./check-in.js";
 import {
   createWebuiAuthLeaseSession,
@@ -586,6 +587,12 @@ export async function createWebuiRuntimeHost(
       return result;
     },
   };
+  const uiRequestAdapter = createWebuiUiRequestAdapter({
+    appVersion: () => hostHandle.appVersion ?? "webui",
+    getUsageQuota: () => hostHandle.getUsageQuota(),
+    publishGlobalEvent: (event) => hostHandle.apiHost.publishGlobalEvent?.(event),
+  });
+  hostHandle.apiHost.bindDesktopToolAdapters?.({ uiRequestAdapter });
   const harnessPort = createHarnessPortFromHost(hostHandle);
   return {
     harnessPort,

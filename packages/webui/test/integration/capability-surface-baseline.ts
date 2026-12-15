@@ -47,9 +47,10 @@
  *   - `resume-codex` — offered to the `cli` capability profile only.
  *
  * Namespace-owned skills follow the tools the WebUI host actually registers:
- * the mavis-backed agent/session/mcp namespaces, the Cron namespace and the
- * plugin discovery tools are present here; desktop-only namespaces (sidebar,
- * panel, app management) stay absent until their adapters are registered.
+ * the mavis-backed agent/session/mcp namespaces, the Cron namespace, the
+ * plugin discovery tools and the Runtime-owned desktop namespaces (sidebar,
+ * panel, app management, session management) are present here because the
+ * WebUI host binds their adapters and UI request channel.
  */
 export interface CapabilitySurfaceBaseline {
   /** The skill ids the rendered `<available_skills>` catalog must carry. */
@@ -61,6 +62,7 @@ export interface CapabilitySurfaceBaseline {
 export const CAPABILITY_SURFACE_BASELINE: CapabilitySurfaceBaseline = {
   skills: [
     "agent-manage",
+    "app-manage",
     "code-review",
     "create-agent",
     "cron-manage",
@@ -77,12 +79,16 @@ export const CAPABILITY_SURFACE_BASELINE: CapabilitySurfaceBaseline = {
     "mcp-manage",
     "miniapp-creator",
     "minimax-code-product",
+    "panel-manage",
     "pdf",
     "plugin-creator",
     "plugin-management",
     "pptx",
     "session-dispatch",
     "session-manage",
+    "sidebar-project",
+    "sidebar-section",
+    "sidebar-view",
     "skill-creator",
     "skill-management",
     "skill-refiner",

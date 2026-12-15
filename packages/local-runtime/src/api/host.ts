@@ -228,6 +228,7 @@ import { LocalGreetingSystemReminderSender } from "./host-greeting-sender.js";
 import {
   makeId,
   readLocalPermissionMode,
+  type LocalDesktopToolAdapters,
   type LocalRuntimeApiHostOptions,
 } from "./host-helpers.js";
 import {
@@ -457,6 +458,7 @@ export class LocalRuntimeApiHost {
   private readonly metricsReporter: LocalRuntimeApiHostOptions["metricsReporter"];
   private readonly mavisCronAdapterProvider: LocalRuntimeApiHostOptions["mavisCronAdapterProvider"];
   private readonly deleteAgentCronTasksOverride: LocalRuntimeApiHostOptions["deleteAgentCronTasks"];
+  private desktopToolAdapters: LocalDesktopToolAdapters = {};
   /**
    * The data directory this host's stores opened against, captured at
    * construction. `configGetter()` stays live — a process may boot a second
@@ -1250,6 +1252,7 @@ export class LocalRuntimeApiHost {
   ): Promise<OwnerTurnToolSources> {
     return buildLocalTurnToolSourcesForHost({
       ...input,
+      ...this.desktopToolAdapters,
       host: this,
       mavisAgentAdapter: createLocalMavisAgentAdapter(this.agentRuntimePort),
       mavisCronAdapter: this.buildOwnerMavisCronAdapter(),
@@ -1729,6 +1732,16 @@ export class LocalRuntimeApiHost {
 
   public getRuntimeOwnerKind(): string {
     return this.lockOwner.ownerKind;
+  }
+  /**
+   * Binds (or replaces) the desktop namespace adapters after the V2 owner
+   * services that back them exist. Merging lets a client bind its own UI
+   * request channel without dropping the Runtime-owned adapters.
+   */
+  public bindDesktopToolAdapters(
+    adapters: LocalDesktopToolAdapters,
+  ): void {
+    this.desktopToolAdapters = { ...this.desktopToolAdapters, ...adapters };
   }
   public subscribeGlobalEvents(subscriber: GlobalEventSubscriber): () => void {
     return this.globalEvents.subscribe(subscriber);

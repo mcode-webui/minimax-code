@@ -33,6 +33,7 @@ import {
   type DatabaseInitializationResult,
 } from "./infra/db/initialize.js";
 import { createCliService } from "./local/app.js";
+import { createWebuiDesktopToolAdapters } from "./service/desktop-agent-tools/index.js";
 import type {
   CreateLocalRuntimeHostOptions,
   CreatedLocalRuntimeHost,
@@ -312,6 +313,24 @@ async function createLocalRuntimeHostV2Internal(
       // V2 Turn system exists. V1-only hosts (and partial test graphs) keep
       // the probe unset, which means never suppress.
       bindAskUserSuppressionProbe(v1.apiHost, ownerRuntime.services.turnSystem);
+      if (options.runtimeOwnerKind === "webui" && ownerRuntime) {
+        const ownerServices = ownerRuntime.services;
+        const desktopToolAdapters = createWebuiDesktopToolAdapters({
+          db: ownerRuntime.database.db,
+          sessionSystem: ownerServices.sessionSystem,
+          pinService: ownerServices.pinService,
+          applications: ownerServices.applications,
+          application: ownerServices.application,
+          agentService: agentOwner.service,
+          safety: ownerServices.safety,
+          publishGlobalEvent: (event) =>
+            resolvedV1.apiHost.publishGlobalEvent(event),
+          subscribeGlobalEvents: (subscriber) =>
+            ownerServices.globalEvents.subscribe({ next: subscriber }),
+          logger,
+        });
+        resolvedV1.apiHost.bindDesktopToolAdapters(desktopToolAdapters);
+      }
     }
     const cliService = ownerRuntime
       ? createCliService({

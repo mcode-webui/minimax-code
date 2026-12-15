@@ -53,7 +53,17 @@ export interface WebuiBrowserStorage {
   readonly toggleProjectPin: (projectKey: string) => Record<string, boolean>;
   readonly readProjectNames: () => Record<string, string>;
   readonly writeProjectName: (projectKey: string, name: string) => Record<string, string>;
+  readonly readPinnedOrder: () => WebuiBrowserPinnedOrder;
+  readonly writePinnedOrder: (items: WebuiBrowserPinnedOrder) => WebuiBrowserPinnedOrder;
+  readonly readPinnedOrderFallback: () => boolean;
+  readonly writePinnedOrderFallback: (value: boolean) => void;
 }
+
+export type WebuiBrowserPinnedOrder = readonly {
+  readonly item_type: "session" | "project";
+  readonly id: string;
+  readonly project_key?: string;
+}[];
 
 /** Browser persistence boundary. Pure parsing and pruning remain in projection/value modules. */
 export function createWebuiBrowserStorage(
@@ -125,6 +135,11 @@ export function createWebuiBrowserStorage(
     readProjectNames: () => readProjectNames(browserStorage),
     writeProjectName: (projectKey, name) =>
       writeProjectName(projectKey, name, browserStorage),
+    readPinnedOrder: () => readPinnedOrder(browserStorage),
+    writePinnedOrder: (items) => writePinnedOrder(items, browserStorage),
+    readPinnedOrderFallback: () => readPinnedOrderFallback(browserStorage),
+    writePinnedOrderFallback: (value) =>
+      writePinnedOrderFallback(value, browserStorage),
   };
   return browserStorage;
 }
@@ -197,4 +212,83 @@ export function writeProjectName(projectKey: string, name: string, storage: Webu
   next[projectKey] = name;
   storage.setItem(WEBUI_PROJECT_OVERLAY_KEYS.names, JSON.stringify(next));
   return next;
+}
+
+export const WEBUI_RAIL_PINNED_ORDER_STORAGE_KEY = "mavis-webui-pinned-order:v1";
+export const WEBUI_RAIL_PINNED_ORDER_FALLBACK_KEY =
+  "mavis-webui-pinned-order-fallback:v1";
+
+export function readPinnedOrderFallback(storage: WebuiBrowserStorage): boolean {
+  try {
+    return storage.getItem(WEBUI_RAIL_PINNED_ORDER_FALLBACK_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function writePinnedOrderFallback(
+  value: boolean,
+  storage: WebuiBrowserStorage,
+): void {
+  if (value) storage.setItem(WEBUI_RAIL_PINNED_ORDER_FALLBACK_KEY, "true");
+  else storage.removeItem(WEBUI_RAIL_PINNED_ORDER_FALLBACK_KEY);
+}
+
+export function readPinnedOrder(storage: WebuiBrowserStorage): WebuiBrowserPinnedOrder {
+  try {
+    const value = JSON.parse(
+      storage.getItem(WEBUI_RAIL_PINNED_ORDER_STORAGE_KEY) ?? "[]",
+    );
+    if (!Array.isArray(value)) return [];
+    const items: Array<{
+      item_type: "session" | "project";
+      id: string;
+      project_key?: string;
+    }> = [];
+    for (const raw of value) {
+      if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const entry = raw as Record<string, unknown>;
+      if (entry.item_type !== "session" && entry.item_type !== "project") continue;
+      const id = typeof entry.id === "string" ? entry.id.trim() : "";
+      if (!id) continue;
+      const projectKey =
+        entry.project_key === undefined
+          ? undefined
+          : typeof entry.project_key === "string"
+            ? entry.project_key.trim()
+            : "";
+      if (entry.project_key !== undefined && !projectKey) continue;
+      items.push({
+        item_type: entry.item_type,
+        id,
+        ...(projectKey ? { project_key: projectKey } : {}),
+      });
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+export function writePinnedOrder(
+  items: WebuiBrowserPinnedOrder,
+  storage: WebuiBrowserStorage,
+): WebuiBrowserPinnedOrder {
+  const normalized = items.flatMap((item) => {
+    const id = item.id.trim();
+    if (!id) return [];
+    const projectKey = item.project_key?.trim();
+    return [
+      {
+        item_type: item.item_type,
+        id,
+        ...(projectKey ? { project_key: projectKey } : {}),
+      },
+    ];
+  });
+  storage.setItem(
+    WEBUI_RAIL_PINNED_ORDER_STORAGE_KEY,
+    JSON.stringify(normalized),
+  );
+  return normalized;
 }

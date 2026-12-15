@@ -109,6 +109,7 @@ const SESSIONS_KEYS = [
   "moveSidebarItem",
   "setSidebarBlockOrder",
   "setSidebarSessionOrder",
+  "setSidebarPinnedOrder",
   "renameProject",
   "listArchivedSessions",
   "loadSessions",

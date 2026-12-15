@@ -274,6 +274,7 @@ export class CliService {
             item_type: "project" as const,
             id: workspaceDir ?? item.id,
             ...(workspaceDir ? { workspace_dir: workspaceDir } : {}),
+            project_key: item.id,
           };
         }
         if (item.itemType === 2) {
@@ -436,6 +437,105 @@ export class CliService {
       section_id: result.section.section_id,
       session_ids: result.session_ids,
     };
+  }
+
+  /**
+   * Persist the manual top-to-bottom order of pinned chats and projects.
+   * Existing agent pins keep their slots; other pinned items are replaced by
+   * the requested order, matching the Desktop `pinned-items-order` roster.
+   */
+  async setSidebarPinnedOrder(input: {
+    readonly items: readonly {
+      readonly item_type: "session" | "project";
+      readonly id: string;
+      readonly project_key?: string;
+    }[];
+  }) {
+    const pin = this.options.applications.session.pin;
+    const current = (await pin.getOrder()).items;
+    const requested: PinnedItemRef[] = [];
+    for (const item of input.items) {
+      if (item.item_type === "session") {
+        if (!item.id.trim()) {
+          throw Object.assign(new Error("A session id is required."), {
+            code: "INVALID_ARGUMENT",
+          });
+        }
+        requested.push({ itemType: 1, id: item.id });
+        continue;
+      }
+      let key: string | undefined;
+      if (
+        item.project_key &&
+        (item.project_key === "default" || item.project_key.startsWith("workspace:"))
+      ) {
+        key = item.project_key;
+      } else if (item.id === "default") {
+        key = "default";
+      } else if (item.id.startsWith("workspace:")) {
+        key = item.id;
+      } else {
+        const existing = current.find(
+          (entry) =>
+            entry.itemType === 3 &&
+            (entry.id === item.id ||
+              entry.desktopProject?.workspaceDir === item.id),
+        );
+        if (existing) key = existing.id;
+        else {
+          const canonical = projectKey(item.id);
+          if (canonical) key = `workspace:${canonical}`;
+        }
+      }
+      if (!key) {
+        throw Object.assign(new Error(`Unknown project reference: ${item.id}`), {
+          code: "INVALID_ARGUMENT",
+        });
+      }
+      requested.push({ itemType: 3, id: key });
+    }
+    const merged: PinnedItemRef[] = [];
+    let requestedIndex = 0;
+    let filled = false;
+    for (const entry of current) {
+      if (entry.itemType === 2) {
+        merged.push({ itemType: 2, id: entry.id });
+      } else if (!filled) {
+        const replacement = requested[requestedIndex];
+        if (replacement) {
+          merged.push(replacement);
+          requestedIndex += 1;
+        } else {
+          filled = true;
+        }
+      }
+    }
+    while (requestedIndex < requested.length) {
+      const replacement = requested[requestedIndex];
+      if (replacement) merged.push(replacement);
+      requestedIndex += 1;
+    }
+    const result = await pin.putOrder(merged);
+    this.publishSidebar(["pins", "projects"]);
+    const items: Array<{
+      readonly item_type: "session" | "project";
+      readonly id: string;
+      readonly project_key?: string;
+    }> = [];
+    for (const entry of result.items) {
+      if (entry.itemType === 2) continue;
+      if (entry.itemType === 3) {
+        const workspaceDir = entry.desktopProject?.workspaceDir;
+        items.push({
+          item_type: "project",
+          id: workspaceDir ?? entry.id,
+          project_key: entry.id,
+        });
+        continue;
+      }
+      items.push({ item_type: "session", id: entry.id });
+    }
+    return { items };
   }
 
   /** Rename one project in the runtime store, honoring the rail's content review. */

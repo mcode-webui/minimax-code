@@ -11,6 +11,7 @@ import {
   renameProjectOperation,
   setSidebarBlockOrderOperation,
   setSidebarSessionOrderOperation,
+  setSidebarPinnedOrderOperation,
   updateSidebarSectionOperation,
 } from "../../src/server/operation/session.js";
 import { openExternalOperation } from "../../src/server/operation/workspace.js";
@@ -163,6 +164,29 @@ describe("sidebar operation descriptors", () => {
       setSidebarSessionOrderOperation.validate({
         section: "sec_1",
         session_ids: [1],
+      }).ok,
+      false,
+    );
+    assert.deepEqual(
+      setSidebarPinnedOrderOperation.validate({
+        items: [
+          { item_type: "session", id: " s2 " },
+          { item_type: "project", id: "/w/one", project_key: " workspace:/w/one " },
+        ],
+      }),
+      {
+        ok: true,
+        body: {
+          items: [
+            { item_type: "session", id: "s2" },
+            { item_type: "project", id: "/w/one", project_key: "workspace:/w/one" },
+          ],
+        },
+      },
+    );
+    assert.equal(
+      setSidebarPinnedOrderOperation.validate({
+        items: [{ item_type: "agent", id: "a" }],
       }).ok,
       false,
     );
@@ -333,5 +357,86 @@ describe("CliService.renameProject", () => {
       cli.renameProject({ workspace_dir: "/w/one", name: "新名字" }),
     ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     expect(updateDisplayName).not.toHaveBeenCalled();
+  });
+});
+
+describe("CliService.setSidebarPinnedOrder", () => {
+  function makeService() {
+    const current = [
+      { itemType: 1, id: "s1" },
+      { itemType: 2, id: "agent-a" },
+      {
+        itemType: 3,
+        id: "workspace:/w/one",
+        desktopProject: { workspaceDir: "/w/one" },
+      },
+      { itemType: 1, id: "s2" },
+    ];
+    const byKey = new Map(
+      current.map((item) => [`${item.itemType}:${item.id}`, item]),
+    );
+    const putOrder = vi.fn(async (refs: readonly { itemType: number; id: string }[]) => ({
+      items: refs.map(
+        (ref) => byKey.get(`${ref.itemType}:${ref.id}`) ?? { ...ref },
+      ),
+    }));
+    const publish = vi.fn();
+    const cli = new CliService({
+      applications: {
+        session: {
+          pin: {
+            getOrder: vi.fn(async () => ({ items: current })),
+            putOrder,
+          },
+        },
+      },
+      publishGlobalEvent: publish,
+    } as never);
+    return { cli, putOrder, publish };
+  }
+
+  it("reorders chats and projects while preserving agent pin slots", async () => {
+    const { cli, putOrder, publish } = makeService();
+    const result = await cli.setSidebarPinnedOrder({
+      items: [
+        { item_type: "session", id: "s2" },
+        { item_type: "project", id: "/w/one" },
+        { item_type: "session", id: "s1" },
+      ],
+    });
+    expect(putOrder).toHaveBeenCalledWith([
+      { itemType: 1, id: "s2" },
+      { itemType: 2, id: "agent-a" },
+      { itemType: 3, id: "workspace:/w/one" },
+      { itemType: 1, id: "s1" },
+    ]);
+    expect(result).toEqual({
+      items: [
+        { item_type: "session", id: "s2" },
+        { item_type: "project", id: "/w/one", project_key: "workspace:/w/one" },
+        { item_type: "session", id: "s1" },
+      ],
+    });
+    expect(publish).toHaveBeenCalledWith({
+      type: "sidebar.changed",
+      payload: { scope: "pins" },
+    });
+  });
+
+  it("canonicalizes a project workspace into its runtime pin key", async () => {
+    const { cli, putOrder } = makeService();
+    await cli.setSidebarPinnedOrder({
+      items: [
+        { item_type: "session", id: "s2" },
+        { item_type: "project", id: "/w/two" },
+        { item_type: "session", id: "s1" },
+      ],
+    });
+    expect(putOrder).toHaveBeenCalledWith([
+      { itemType: 1, id: "s2" },
+      { itemType: 2, id: "agent-a" },
+      { itemType: 3, id: "workspace:/w/two" },
+      { itemType: 1, id: "s1" },
+    ]);
   });
 });

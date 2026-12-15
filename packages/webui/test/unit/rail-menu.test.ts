@@ -110,6 +110,8 @@ describe("the rail menu is declared once", () => {
     expect(webuiRailMenuFor("project", state()).map((entry) => entry.key)).toEqual([
       "rename-project",
       "toggle-pin-project",
+      "move-project-up",
+      "move-project-down",
       "move-to-section",
       "show-project-in-folder",
       "archive-project-sessions",

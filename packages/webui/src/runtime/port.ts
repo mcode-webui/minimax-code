@@ -269,6 +269,9 @@ export interface WebuiHarnessPort {
   setSidebarSessionOrder?(
     request: import("../shared/contracts/session.js").WebuiSidebarSessionOrderRequest,
   ): Promise<import("../shared/contracts/session.js").WebuiSidebarSessionOrderResult>;
+  setSidebarPinnedOrder?(
+    request: import("../shared/contracts/session.js").WebuiSidebarPinnedOrderRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarPinnedOrderResult>;
   renameProject?(
     request: import("../shared/contracts/session.js").WebuiProjectRenameRequest,
   ): Promise<import("../shared/contracts/session.js").WebuiProjectRenameResult>;

@@ -5,15 +5,26 @@ import { describe, expect, it } from "vitest";
 import {
   buildWebuiRailSections,
   orderWebuiRailBlockIds,
+  orderWebuiRailPinnedProjects,
+  orderWebuiRailPinnedSessions,
+  pinnedOrderOfState,
   planWebuiRailBlockReorder,
   planWebuiRailBlockStep,
   planWebuiRailItemDrop,
+  planWebuiRailPinnedOrderMove,
   planWebuiRailSessionStep,
+  mergeWebuiRailPinnedOrder,
   webuiBlockMoveAvailability,
+  webuiPinnedMoveAvailability,
   webuiSessionStepAvailability,
   type WebuiProjectGroup,
   type WebuiRailSectionGroup,
 } from "../../src/client/features/sessions/projection/rail-groups.js";
+import {
+  createWebuiBrowserStorage,
+  WEBUI_RAIL_PINNED_ORDER_STORAGE_KEY,
+} from "../../src/client/platform/storage.js";
+import { createWebuiMemoryStorage } from "./support/memory-storage.js";
 import { WebuiProjectList } from "../../src/client/features/sessions/ui/SessionRail.js";
 import type {
   WebuiClientProject,
@@ -377,5 +388,197 @@ describe("rail ordering plans", () => {
     expect(
       webuiSessionStepAvailability(groups, "missing"),
     ).toEqual({ canMoveUp: false, canMoveDown: false });
+  });
+});
+
+describe("pinned-region ordering", () => {
+  const order = [
+    { item_type: "session" as const, id: "s2" },
+    {
+      item_type: "project" as const,
+      id: WORKSPACE,
+      project_key: `workspace:${WORKSPACE}`,
+    },
+    { item_type: "session" as const, id: "s1" },
+    { item_type: "project" as const, id: OTHER },
+  ];
+
+  it("derives pinned order from runtime pins and applies it to rows", () => {
+    expect(
+      pinnedOrderOfState({
+        pins: [
+          { item_type: "session", id: "s1" },
+          { item_type: "agent", id: "agent-a" },
+          {
+            item_type: "project",
+            id: WORKSPACE,
+            project_key: `workspace:${WORKSPACE}`,
+          },
+        ],
+      }),
+    ).toEqual([
+      { item_type: "session", id: "s1" },
+      {
+        item_type: "project",
+        id: WORKSPACE,
+        project_key: `workspace:${WORKSPACE}`,
+      },
+    ]);
+    expect(
+      orderWebuiRailPinnedSessions([session("s1"), session("s2")], order).map(
+        (entry) => entry.sessionId,
+      ),
+    ).toEqual(["s2", "s1"]);
+    expect(
+      orderWebuiRailPinnedSessions(
+        [session("s3"), session("s1"), session("s2")],
+        order,
+      ).map((entry) => entry.sessionId),
+    ).toEqual(["s2", "s1", "s3"]);
+    expect(
+      orderWebuiRailPinnedProjects(
+        [project(OTHER, 2), project(WORKSPACE, 1)],
+        order,
+      ).map((entry) => entry.key),
+    ).toEqual([WORKSPACE, OTHER]);
+  });
+
+  it("reorders only same-type pinned rows and keeps other slots", () => {
+    expect(
+      planWebuiRailPinnedOrderMove({
+        order,
+        itemType: "session",
+        id: "s1",
+        direction: -1,
+      }),
+    ).toEqual([
+      { item_type: "session", id: "s1" },
+      order[1],
+      { item_type: "session", id: "s2" },
+      order[3],
+    ]);
+    expect(
+      planWebuiRailPinnedOrderMove({
+        order,
+        itemType: "session",
+        id: "s2",
+        targetIndex: 2,
+      }),
+    ).toEqual([
+      { item_type: "session", id: "s1" },
+      order[1],
+      { item_type: "session", id: "s2" },
+      order[3],
+    ]);
+    expect(
+      planWebuiRailPinnedOrderMove({
+        order,
+        itemType: "project",
+        id: WORKSPACE,
+        direction: 1,
+      }),
+    ).toEqual([
+      order[0],
+      order[3],
+      order[2],
+      order[1],
+    ]);
+    expect(
+      planWebuiRailPinnedOrderMove({
+        order,
+        itemType: "session",
+        id: "s2",
+        direction: -1,
+      }),
+    ).toBeUndefined();
+    expect(webuiPinnedMoveAvailability(order, "session", "s2")).toEqual({
+      canMoveUp: false,
+      canMoveDown: true,
+    });
+  });
+
+  it("plans pinned drops and merges stored fallback order onto runtime pins", () => {
+    expect(
+      planWebuiRailItemDrop({
+        sections: [],
+        pinnedOrder: order,
+        item: { kind: "session", id: "s2", pinned: true },
+        target: { kind: "pinned", index: 2 },
+      }),
+    ).toEqual({
+      action: "order-pinned",
+      items: [
+        { item_type: "session", id: "s1" },
+        order[1],
+        { item_type: "session", id: "s2" },
+        order[3],
+      ],
+    });
+    expect(
+      planWebuiRailItemDrop({
+        sections: [],
+        pinnedOrder: order,
+        item: { kind: "session", id: "s3", pinned: false },
+        target: { kind: "pinned", index: 0 },
+      }),
+    ).toEqual({
+      action: "pin",
+      itemType: "session",
+      id: "s3",
+      pinned: true,
+    });
+    expect(
+      mergeWebuiRailPinnedOrder(order, [
+        { item_type: "session", id: "s1" },
+        { item_type: "session", id: "missing" },
+        { item_type: "project", id: OTHER },
+      ]),
+    ).toEqual([order[2], order[3], order[0], order[1]]);
+  });
+
+  it("persists the fallback pinned order in browser storage", () => {
+    const backing = createWebuiMemoryStorage();
+    const storage = createWebuiBrowserStorage(backing);
+    expect(storage.writePinnedOrder(order)).toEqual(order);
+    expect(storage.readPinnedOrder()).toEqual(order);
+    backing.setItem(WEBUI_RAIL_PINNED_ORDER_STORAGE_KEY, "{bad");
+    expect(storage.readPinnedOrder()).toEqual([]);
+    expect(storage.readPinnedOrderFallback()).toBe(false);
+    storage.writePinnedOrderFallback(true);
+    expect(storage.readPinnedOrderFallback()).toBe(true);
+    expect(storage.writePinnedOrder(order)).toEqual(order);
+    storage.writePinnedOrderFallback(false);
+    expect(storage.readPinnedOrderFallback()).toBe(false);
+  });
+
+  it("renders pinned sessions and projects in the persisted order", () => {
+    const html = renderToStaticMarkup(
+      createElement(WebuiProjectList, {
+        page: {
+          sessions: [
+            session("s1", { workspaceDir: WORKSPACE }),
+            session("s2", { workspaceDir: OTHER }),
+          ],
+          hasMore: false,
+        },
+        projectRecords: [record(WORKSPACE, 1), record(OTHER, 2)],
+        loading: false,
+        now: 1_000_000,
+        pinnedSessions: { s1: true, s2: true },
+        pinnedProjects: { [WORKSPACE]: true, [OTHER]: true },
+        pinnedOrder: order,
+      }),
+    );
+    const s2 = html.indexOf('data-webui-session-link="s2"');
+    const s1 = html.indexOf('data-webui-session-link="s1"');
+    expect(s2).toBeGreaterThanOrEqual(0);
+    expect(s1).toBeGreaterThan(s2);
+    const other = html.indexOf(`data-webui-project-link="${OTHER}"`);
+    const workspace = html.indexOf(`data-webui-project-link="${WORKSPACE}"`);
+    expect(other).toBeGreaterThanOrEqual(0);
+    expect(workspace).toBeGreaterThanOrEqual(0);
+    expect(other).toBeGreaterThan(workspace);
+    expect(html).toContain('data-webui-pinned-order-item="session"');
+    expect(html).toContain('data-webui-pinned-order-item="project"');
   });
 });

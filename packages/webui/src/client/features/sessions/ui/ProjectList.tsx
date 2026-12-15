@@ -269,6 +269,21 @@ export function ProjectList({
           sectionId: target.sectionId,
           index,
         });
+      } else if (target.kind === "pinned") {
+        const rows = Array.from(
+          event.currentTarget.querySelectorAll<HTMLElement>(
+            `[data-webui-pinned-order-item="${CSS.escape(item.kind)}"]`,
+          ),
+        );
+        let index = rows.length;
+        for (const [rowIndex, row] of rows.entries()) {
+          const rect = row.getBoundingClientRect();
+          if (event.clientY < rect.top + rect.height / 2) {
+            index = rowIndex;
+            break;
+          }
+        }
+        onDropRailItem?.(item, { kind: "pinned", index });
       } else {
         onDropRailItem?.(item, target);
       }
@@ -348,7 +363,12 @@ export function ProjectList({
               }
             : undefined;
         return (
-          <li key={project.key}>
+          <li
+            key={project.key}
+            {...(context?.pinned
+              ? { "data-webui-pinned-order-item": "project" }
+              : {})}
+          >
             <div className="webui-project-row group/project">
               <WebuiButton
                 variant="selectable-row"
@@ -592,7 +612,10 @@ export function ProjectList({
             data-webui-pinned-sessions="true"
           >
             {pinnedSessions.map((session) => (
-              <li key={session.sessionId}>
+              <li
+                key={session.sessionId}
+                data-webui-pinned-order-item="session"
+              >
                 <WebuiMotionSlot kind="feedback">
                   <div
                     className="webui-pinned-session-row group/session"

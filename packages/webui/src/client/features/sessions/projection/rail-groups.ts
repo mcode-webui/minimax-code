@@ -238,8 +238,16 @@ export interface WebuiRailDragItem {
   readonly pinned: boolean;
 }
 
+export interface WebuiRailPinnedOrderRef {
+  readonly item_type: "session" | "project";
+  readonly id: string;
+  readonly project_key?: string;
+}
+
+export type WebuiRailPinnedOrder = readonly WebuiRailPinnedOrderRef[];
+
 export type WebuiRailDropTarget =
-  | { readonly kind: "pinned" }
+  | { readonly kind: "pinned"; readonly index?: number }
   | { readonly kind: "section"; readonly sectionId: string; readonly index: number }
   | { readonly kind: "unsectioned" };
 
@@ -262,7 +270,172 @@ export type WebuiRailOrderPlan =
       readonly action: "order-session";
       readonly sectionId: string;
       readonly sessionIds: readonly string[];
+    }
+  | {
+      readonly action: "order-pinned";
+      readonly items: WebuiRailPinnedOrder;
     };
+
+function samePinnedItem(
+  ref: WebuiRailPinnedOrderRef,
+  itemType: "session" | "project",
+  id: string,
+): boolean {
+  if (ref.item_type !== itemType) return false;
+  if (itemType === "session") return ref.id === id;
+  const expected = normalizedWorkspaceKey(id.startsWith("workspace:") ? id.slice("workspace:".length) : id);
+  const refKey = ref.project_key?.startsWith("workspace:")
+    ? ref.project_key.slice("workspace:".length)
+    : undefined;
+  return (
+    normalizedWorkspaceKey(ref.id) === expected ||
+    (refKey !== undefined && normalizedWorkspaceKey(refKey) === expected)
+  );
+}
+
+export function webuiPinnedMoveAvailability(
+  order: WebuiRailPinnedOrder,
+  itemType: "session" | "project",
+  id: string,
+): { readonly canMoveUp: boolean; readonly canMoveDown: boolean } {
+  const items = order.filter((entry) => entry.item_type === itemType);
+  const index = items.findIndex((entry) => samePinnedItem(entry, itemType, id));
+  return {
+    canMoveUp: index > 0,
+    canMoveDown: index >= 0 && index < items.length - 1,
+  };
+}
+
+/**
+ * Plan a move of one pinned item within its own pinned list (sessions and
+ * projects keep their relative slots; other pins such as agents are untouched).
+ * `targetIndex` is the insertion index measured in the whole pinned list of
+ * that type before the active row is removed.
+ */
+export function planWebuiRailPinnedOrderMove(input: {
+  readonly order: WebuiRailPinnedOrder;
+  readonly itemType: "session" | "project";
+  readonly id: string;
+  readonly targetIndex?: number;
+  readonly direction?: -1 | 1;
+}): WebuiRailPinnedOrder | undefined {
+  const { order, itemType, id } = input;
+  const positions: number[] = [];
+  for (const [index, entry] of order.entries()) {
+    if (entry.item_type === itemType) positions.push(index);
+  }
+  const items = positions.map((position) => order[position]!);
+  const activeIndex = items.findIndex((entry) => samePinnedItem(entry, itemType, id));
+  if (activeIndex < 0) return undefined;
+  const rest = items.filter((_, index) => index !== activeIndex);
+  let at: number;
+  if (input.direction !== undefined) {
+    const nextIndex = activeIndex + input.direction;
+    if (nextIndex < 0 || nextIndex >= items.length) return undefined;
+    at = nextIndex;
+  } else if (input.targetIndex !== undefined) {
+    const requested = Number.isFinite(input.targetIndex) ? Math.trunc(input.targetIndex) : rest.length;
+    at = activeIndex < requested ? requested - 1 : requested;
+  } else {
+    return undefined;
+  }
+  const bounded = Math.max(0, Math.min(at, rest.length));
+  const active = items[activeIndex]!;
+  const next = [...rest.slice(0, bounded), active, ...rest.slice(bounded)];
+  if (next.every((entry, index) => entry === items[index])) return undefined;
+  const result = [...order];
+  for (const [slot, position] of positions.entries()) {
+    result[position] = next[slot]!;
+  }
+  return result;
+}
+
+/** Preserve runtime pin membership while applying a stored fallback order. */
+export function mergeWebuiRailPinnedOrder(
+  runtimeOrder: WebuiRailPinnedOrder,
+  storedOrder: WebuiRailPinnedOrder,
+): WebuiRailPinnedOrder {
+  const remaining = [...runtimeOrder];
+  const merged: WebuiRailPinnedOrderRef[] = [];
+  for (const stored of storedOrder) {
+    const index = remaining.findIndex((entry) =>
+      samePinnedItem(entry, stored.item_type, stored.id),
+    );
+    if (index < 0) continue;
+    merged.push(remaining[index]!);
+    remaining.splice(index, 1);
+  }
+  return [...merged, ...remaining];
+}
+
+export function pinnedOrderOfState(state: {
+  readonly pins: readonly {
+    readonly item_type: "session" | "project" | "agent";
+    readonly id: string;
+    readonly project_key?: string;
+  }[];
+}): WebuiRailPinnedOrder {
+  return state.pins.flatMap((pin) =>
+    pin.item_type === "agent"
+      ? []
+      : [
+          {
+            item_type: pin.item_type,
+            id: pin.id,
+            ...(pin.project_key ? { project_key: pin.project_key } : {}),
+          },
+        ],
+  );
+}
+
+export function orderWebuiRailPinnedSessions<T extends { readonly sessionId: string }>(
+  sessions: readonly T[],
+  order: WebuiRailPinnedOrder,
+): T[] {
+  const indexed = new Map<string, number>();
+  let index = 0;
+  for (const ref of order) {
+    if (ref.item_type !== "session") continue;
+    if (!indexed.has(ref.id)) indexed.set(ref.id, index);
+    index += 1;
+  }
+  return [...sessions].sort((left, right) => {
+    const leftIndex = indexed.get(left.sessionId);
+    const rightIndex = indexed.get(right.sessionId);
+    if (leftIndex === undefined && rightIndex === undefined) return 0;
+    if (leftIndex === undefined) return 1;
+    if (rightIndex === undefined) return -1;
+    return leftIndex - rightIndex;
+  });
+}
+
+export function orderWebuiRailPinnedProjects<T extends { readonly key: string }>(
+  projects: readonly T[],
+  order: WebuiRailPinnedOrder,
+): T[] {
+  const indexed = new Map<string, number>();
+  let index = 0;
+  for (const ref of order) {
+    if (ref.item_type !== "project") continue;
+    for (const candidate of [
+      normalizedWorkspaceKey(ref.id),
+      ...(ref.project_key?.startsWith("workspace:")
+        ? [normalizedWorkspaceKey(ref.project_key.slice("workspace:".length))]
+        : []),
+    ]) {
+      if (!indexed.has(candidate)) indexed.set(candidate, index);
+    }
+    index += 1;
+  }
+  return [...projects].sort((left, right) => {
+    const leftIndex = indexed.get(normalizedWorkspaceKey(left.key));
+    const rightIndex = indexed.get(normalizedWorkspaceKey(right.key));
+    if (leftIndex === undefined && rightIndex === undefined) return 0;
+    if (leftIndex === undefined) return 1;
+    if (rightIndex === undefined) return -1;
+    return leftIndex - rightIndex;
+  });
+}
 
 function insertSession(
   current: readonly string[],
@@ -283,12 +456,22 @@ function insertSession(
  */
 export function planWebuiRailItemDrop(input: {
   readonly sections: readonly WebuiRailSectionGroup[];
+  readonly pinnedOrder?: WebuiRailPinnedOrder;
   readonly item: WebuiRailDragItem;
   readonly target: WebuiRailDropTarget;
 }): WebuiRailOrderPlan | undefined {
   const { item, target } = input;
   if (target.kind === "pinned") {
-    if (item.pinned) return undefined;
+    if (item.pinned) {
+      if (!input.pinnedOrder || target.index === undefined) return undefined;
+      const items = planWebuiRailPinnedOrderMove({
+        order: input.pinnedOrder,
+        itemType: item.kind,
+        id: item.id,
+        targetIndex: target.index,
+      });
+      return items ? { action: "order-pinned", items } : undefined;
+    }
     return { action: "pin", itemType: item.kind, id: item.id, pinned: true };
   }
   if (target.kind === "unsectioned") {
@@ -313,7 +496,12 @@ export function planWebuiRailItemDrop(input: {
     };
   }
   if (item.sectionId === target.sectionId && !item.pinned) {
-    const next = insertSession(currentIds, item.id, target.index);
+    const activeIndex = currentIds.indexOf(item.id);
+    const requested =
+      activeIndex >= 0 && activeIndex < target.index
+        ? target.index - 1
+        : target.index;
+    const next = insertSession(currentIds, item.id, requested);
     if (next.every((id, index) => id === currentIds[index])) return undefined;
     return {
       action: "order-session",

@@ -84,6 +84,8 @@ export const WEBUI_RAIL_MENU: Readonly<Record<WebuiRailMenuSubject, readonly Web
       key: "toggle-pin-project",
       label: (state) => (state.pinned ? "取消置顶项目" : "置顶项目"),
     },
+    { kind: "item", key: "move-project-up", label: "上移" },
+    { kind: "item", key: "move-project-down", label: "下移" },
     { kind: "item", key: "move-to-section", label: "移动到分区" },
     { kind: "item", key: "show-project-in-folder", label: "在文件夹中显示", unwired: true },
     { kind: "item", key: "archive-project-sessions", label: "归档对话" },

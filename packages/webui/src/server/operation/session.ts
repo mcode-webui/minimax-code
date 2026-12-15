@@ -23,6 +23,8 @@ import type {
   WebuiSidebarBlockOrderResult,
   WebuiSidebarSessionOrderRequest,
   WebuiSidebarSessionOrderResult,
+  WebuiSidebarPinnedOrderRequest,
+  WebuiSidebarPinnedOrderResult,
   WebuiProjectRenameRequest,
   WebuiProjectRenameResult,
   WebuiSidebarState,
@@ -33,7 +35,7 @@ import type {
   WebuiSessionTreePage,
 } from "../../shared/contracts/session.js";
 import { validateAbsoluteDirectory, validateSessionIdBody } from "./common.js";
-import { VERSION_OPERATION_NAME, LIST_SESSIONS_OPERATION_NAME, LIST_VISIBLE_PROJECTS_OPERATION_NAME, GET_SIDEBAR_STATE_OPERATION_NAME, PIN_SIDEBAR_ITEM_OPERATION_NAME, UPDATE_SIDEBAR_SECTION_OPERATION_NAME, CREATE_SIDEBAR_SECTION_OPERATION_NAME, DELETE_SIDEBAR_SECTION_OPERATION_NAME, MOVE_SIDEBAR_ITEM_OPERATION_NAME, SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME, SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME, RENAME_PROJECT_OPERATION_NAME, GET_SESSION_TREE_OPERATION_NAME, CREATE_SESSION_OPERATION_NAME, GET_SESSION_OPERATION_NAME, GET_ACTIVE_TURN_OPERATION_NAME, ARCHIVE_SESSION_OPERATION_NAME, DELETE_SESSION_OPERATION_NAME, UPDATE_SESSION_OPERATION_NAME, GET_SESSION_FORK_OPTIONS_OPERATION_NAME, FORK_SESSION_OPERATION_NAME } from "../../shared/operation-names.js";
+import { VERSION_OPERATION_NAME, LIST_SESSIONS_OPERATION_NAME, LIST_VISIBLE_PROJECTS_OPERATION_NAME, GET_SIDEBAR_STATE_OPERATION_NAME, PIN_SIDEBAR_ITEM_OPERATION_NAME, UPDATE_SIDEBAR_SECTION_OPERATION_NAME, CREATE_SIDEBAR_SECTION_OPERATION_NAME, DELETE_SIDEBAR_SECTION_OPERATION_NAME, MOVE_SIDEBAR_ITEM_OPERATION_NAME, SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME, SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME, SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME, RENAME_PROJECT_OPERATION_NAME, GET_SESSION_TREE_OPERATION_NAME, CREATE_SESSION_OPERATION_NAME, GET_SESSION_OPERATION_NAME, GET_ACTIVE_TURN_OPERATION_NAME, ARCHIVE_SESSION_OPERATION_NAME, DELETE_SESSION_OPERATION_NAME, UPDATE_SESSION_OPERATION_NAME, GET_SESSION_FORK_OPTIONS_OPERATION_NAME, FORK_SESSION_OPERATION_NAME } from "../../shared/operation-names.js";
 type VersionRequestBody = undefined;
 
 function validateVersionRequestBody(
@@ -391,6 +393,52 @@ export const setSidebarSessionOrderOperation: WebuiOperation<
       sessionIds.push(id);
     }
     return { ok: true, body: { section, session_ids: sessionIds } };
+  },
+};
+
+export const setSidebarPinnedOrderOperation: WebuiOperation<
+  WebuiSidebarPinnedOrderRequest,
+  WebuiSidebarPinnedOrderResult
+> = {
+  name: SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME,
+  validate: (body) => {
+    const record = requireRecord("setSidebarPinnedOrder", body);
+    if (!record.ok) return record;
+    if (!Array.isArray(record.body.items)) {
+      return invalidBody("setSidebarPinnedOrder items must be an array");
+    }
+    const items: Array<{
+      readonly item_type: "session" | "project";
+      readonly id: string;
+      readonly project_key?: string;
+    }> = [];
+    for (const raw of record.body.items) {
+      if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+        return invalidBody("setSidebarPinnedOrder items must be objects");
+      }
+      const entry = raw as Record<string, unknown>;
+      const itemType = entry.item_type;
+      const id = typeof entry.id === "string" ? entry.id.trim() : "";
+      if (itemType !== "session" && itemType !== "project") {
+        return invalidBody("setSidebarPinnedOrder item_type must be session or project");
+      }
+      if (!id) return invalidBody("setSidebarPinnedOrder requires a non-empty id");
+      const projectKey =
+        entry.project_key === undefined
+          ? undefined
+          : typeof entry.project_key === "string"
+            ? entry.project_key.trim()
+            : "";
+      if (entry.project_key !== undefined && !projectKey) {
+        return invalidBody("setSidebarPinnedOrder project_key must be a non-empty string");
+      }
+      items.push({
+        item_type: itemType,
+        id,
+        ...(projectKey !== undefined ? { project_key: projectKey } : {}),
+      });
+    }
+    return { ok: true, body: { items } };
   },
 };
 

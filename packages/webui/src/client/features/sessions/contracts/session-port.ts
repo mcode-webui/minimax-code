@@ -8,7 +8,7 @@
 // Every method stays optional — `undefined` means "the operation is not wired".
 
 import type { WebuiClientProject, WebuiClientSessionPage, WebuiClientSessionTreePage } from "./session-view.js";
-import type { WebuiForkSessionRequest, WebuiForkSessionResult, WebuiGetSessionForkOptionsRequest, WebuiGetSessionForkOptionsResult, WebuiUpdateSessionRequest, WebuiUpdateSessionResult, WebuiSessionLookupResult, WebuiSidebarState, WebuiSidebarPinRequest, WebuiSidebarPinResult, WebuiSidebarSectionUpdateRequest, WebuiSidebarSectionUpdateResult, WebuiSidebarSectionCreateRequest, WebuiSidebarSectionCreateResult, WebuiSidebarSectionDeleteRequest, WebuiSidebarSectionDeleteResult, WebuiSidebarItemMoveRequest, WebuiSidebarItemMoveResult, WebuiSidebarBlockOrderRequest, WebuiSidebarBlockOrderResult, WebuiSidebarSessionOrderRequest, WebuiSidebarSessionOrderResult, WebuiProjectRenameRequest, WebuiProjectRenameResult } from "../../../../shared/contracts/session.js";
+import type { WebuiForkSessionRequest, WebuiForkSessionResult, WebuiGetSessionForkOptionsRequest, WebuiGetSessionForkOptionsResult, WebuiUpdateSessionRequest, WebuiUpdateSessionResult, WebuiSessionLookupResult, WebuiSidebarState, WebuiSidebarPinRequest, WebuiSidebarPinResult, WebuiSidebarSectionUpdateRequest, WebuiSidebarSectionUpdateResult, WebuiSidebarSectionCreateRequest, WebuiSidebarSectionCreateResult, WebuiSidebarSectionDeleteRequest, WebuiSidebarSectionDeleteResult, WebuiSidebarItemMoveRequest, WebuiSidebarItemMoveResult, WebuiSidebarBlockOrderRequest, WebuiSidebarBlockOrderResult, WebuiSidebarSessionOrderRequest, WebuiSidebarSessionOrderResult, WebuiSidebarPinnedOrderRequest, WebuiSidebarPinnedOrderResult, WebuiProjectRenameRequest, WebuiProjectRenameResult } from "../../../../shared/contracts/session.js";
 
 export interface SessionPort {
   readonly loadProjects?: () => Promise<readonly WebuiClientProject[]>;
@@ -35,6 +35,9 @@ export interface SessionPort {
   readonly setSidebarSessionOrder?: (
     request: WebuiSidebarSessionOrderRequest,
   ) => Promise<WebuiSidebarSessionOrderResult>;
+  readonly setSidebarPinnedOrder?: (
+    request: WebuiSidebarPinnedOrderRequest,
+  ) => Promise<WebuiSidebarPinnedOrderResult>;
   readonly renameProject?: (
     request: WebuiProjectRenameRequest,
   ) => Promise<WebuiProjectRenameResult>;

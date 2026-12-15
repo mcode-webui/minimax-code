@@ -244,6 +244,41 @@ describe("runtime sidebar state over the real host", () => {
     expect(String(projects.find((project) => project.workspaceDir === workspaceDir)?.projectId))
       .toBe(renamedProject.project_id);
 
+    await call("pinSidebarItem", { item_type: "session", id: sessionId, pinned: true });
+    await call("pinSidebarItem", { item_type: "session", id: sessionId2, pinned: true });
+    await call("pinSidebarItem", { item_type: "project", id: workspaceDir, pinned: true });
+    const pinnedOrder = (await call("setSidebarPinnedOrder", {
+      items: [
+        { item_type: "session", id: sessionId2 },
+        { item_type: "project", id: workspaceDir },
+        { item_type: "session", id: sessionId },
+      ],
+    })) as {
+      items: readonly {
+        item_type: string;
+        id: string;
+        project_key?: string;
+      }[];
+    };
+    expect(pinnedOrder.items.map((item) => `${item.item_type}:${item.id}`)).toEqual([
+      `session:${sessionId2}`,
+      `project:${workspaceDir}`,
+      `session:${sessionId}`,
+    ]);
+    expect(pinnedOrder.items[1]?.project_key).toBe(`workspace:${workspaceDir}`);
+    const afterPinnedOrder = (await call("getSidebarState", undefined)) as {
+      pins: readonly {
+        item_type: string;
+        id: string;
+        project_key?: string;
+      }[];
+    };
+    expect(afterPinnedOrder.pins.map((item) => `${item.item_type}:${item.id}`)).toEqual([
+      `session:${sessionId2}`,
+      `project:${workspaceDir}`,
+      `session:${sessionId}`,
+    ]);
+
     const opened = await call("openExternal", {
       workspaceDir,
       path: "hello.txt",

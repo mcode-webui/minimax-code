@@ -69,6 +69,7 @@ export function createSessionsAdapter(
   | "moveSidebarItem"
   | "setSidebarBlockOrder"
   | "setSidebarSessionOrder"
+  | "setSidebarPinnedOrder"
   | "renameProject"
   | "getSessionTree"
   | "archiveSession"
@@ -144,6 +145,10 @@ export function createSessionsAdapter(
 
     async setSidebarSessionOrder(request) {
       return requireCliService(host).setSidebarSessionOrder(request);
+    },
+
+    async setSidebarPinnedOrder(request) {
+      return requireCliService(host).setSidebarPinnedOrder(request);
     },
 
     async renameProject(request) {

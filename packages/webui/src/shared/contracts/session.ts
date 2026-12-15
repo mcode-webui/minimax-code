@@ -104,6 +104,8 @@ export interface WebuiSidebarPinItem {
   readonly item_type: "session" | "project" | "agent";
   readonly id: string;
   readonly workspace_dir?: string;
+  /** Exact runtime pin ref id for project pins (`workspace:<canonicalDir>` or `default`). */
+  readonly project_key?: string;
 }
 
 export interface WebuiSidebarSectionRecord {
@@ -211,6 +213,20 @@ export interface WebuiSidebarSessionOrderRequest {
 export interface WebuiSidebarSessionOrderResult {
   readonly section_id: string;
   readonly session_ids: readonly string[];
+}
+
+export interface WebuiSidebarPinnedOrderItem {
+  readonly item_type: "session" | "project";
+  readonly id: string;
+  readonly project_key?: string;
+}
+
+export interface WebuiSidebarPinnedOrderRequest {
+  readonly items: readonly WebuiSidebarPinnedOrderItem[];
+}
+
+export interface WebuiSidebarPinnedOrderResult {
+  readonly items: readonly WebuiSidebarPinnedOrderItem[];
 }
 
 export interface WebuiProjectRenameRequest {

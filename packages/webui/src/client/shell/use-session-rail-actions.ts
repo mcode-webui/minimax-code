@@ -19,6 +19,7 @@ import type {
   WebuiProjectGroup,
   WebuiRailSectionGroup,
   WebuiRailOrderPlan,
+  WebuiRailPinnedOrder,
 } from "../features/sessions/projection/rail-groups.js";
 import {
   filterWebuiSessionsByQuery,
@@ -117,6 +118,7 @@ export interface SessionRailActions {
   readonly onMoveProjectToNewSection: (project: WebuiProjectGroup) => void;
   readonly onApplyRailDropPlan: (plan: WebuiRailOrderPlan) => void;
   readonly onSetRailBlockOrder: (order: readonly string[]) => void;
+  readonly pinnedOrder: WebuiRailPinnedOrder;
   readonly onRenameProject: (project: WebuiProjectGroup) => void;
   readonly onToggleProjectPin: (project: WebuiProjectGroup) => void;
   readonly onArchiveProject: (project: WebuiProjectGroup) => void;
@@ -155,6 +157,8 @@ export function useSessionRailActions({
     projectNames,
     sidebarSections,
     sidebarRuntimeAvailable,
+    pinnedOrder,
+    reorderPinnedItems,
   } = overlays;
   const [railCollapsed, setRailCollapsed] = useState(false);
   // Rail session search. `railSearchOpen` mirrors whether the input is
@@ -284,6 +288,10 @@ export function useSessionRailActions({
     createSection({ projectKey: project.workspaceDir });
   };
   const handleRailDropPlan = (plan: WebuiRailOrderPlan) => {
+    if (plan.action === "order-pinned") {
+      reorderPinnedItems(plan.items);
+      return;
+    }
     if (!sidebarRuntimeAvailable || !sidebarRuntime) return;
     const run = async () => {
       if (plan.action === "pin") {
@@ -457,6 +465,7 @@ export function useSessionRailActions({
     onMoveProjectToNewSection: handleMoveProjectToNewSection,
     onApplyRailDropPlan: handleRailDropPlan,
     onSetRailBlockOrder: handleRailBlockOrder,
+    pinnedOrder,
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,
     onArchiveProject: handleArchiveProject,

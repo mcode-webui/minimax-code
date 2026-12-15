@@ -171,6 +171,9 @@ export interface WebuiRuntimeCliService {
   setSidebarSessionOrder(
     request: WebuiHostRequest<"setSidebarSessionOrder">,
   ): Promise<HostResult<"setSidebarSessionOrder">>;
+  setSidebarPinnedOrder(
+    request: WebuiHostRequest<"setSidebarPinnedOrder">,
+  ): Promise<HostResult<"setSidebarPinnedOrder">>;
   renameProject(
     request: WebuiHostRequest<"renameProject">,
   ): Promise<HostResult<"renameProject">>;

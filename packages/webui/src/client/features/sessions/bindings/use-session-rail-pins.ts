@@ -29,6 +29,8 @@ import type {
   WebuiSidebarBlockOrderResult,
   WebuiSidebarSessionOrderRequest,
   WebuiSidebarSessionOrderResult,
+  WebuiSidebarPinnedOrderRequest,
+  WebuiSidebarPinnedOrderResult,
   WebuiSidebarPinRequest,
   WebuiSidebarPinResult,
   WebuiSidebarSectionCreateRequest,
@@ -40,6 +42,11 @@ import type {
   WebuiSidebarSectionsState,
   WebuiSidebarState,
 } from "../../../../shared/contracts/session.js";
+import {
+  mergeWebuiRailPinnedOrder,
+  pinnedOrderOfState,
+  type WebuiRailPinnedOrder,
+} from "../projection/rail-groups.js";
 
 /** The per-session overlay retained by the rail. */
 export type WebuiSessionPinKind = "pins";
@@ -60,6 +67,12 @@ export interface WebuiRailPinStorage {
     projectKey: string,
     name: string,
   ) => Record<string, string>;
+  readonly readPinnedOrder?: () => WebuiRailPinnedOrder;
+  readonly writePinnedOrder?: (
+    items: WebuiRailPinnedOrder,
+  ) => WebuiRailPinnedOrder;
+  readonly readPinnedOrderFallback?: () => boolean;
+  readonly writePinnedOrderFallback?: (value: boolean) => void;
 }
 
 /** The runtime sidebar capability the rail reads and writes when wired. */
@@ -86,6 +99,9 @@ export interface WebuiRailSidebarRuntime {
   readonly setSidebarSessionOrder?: (
     request: WebuiSidebarSessionOrderRequest,
   ) => Promise<WebuiSidebarSessionOrderResult>;
+  readonly setSidebarPinnedOrder?: (
+    request: WebuiSidebarPinnedOrderRequest,
+  ) => Promise<WebuiSidebarPinnedOrderResult>;
   readonly renameProject?: (
     request: WebuiProjectRenameRequest,
   ) => Promise<WebuiProjectRenameResult>;
@@ -99,6 +115,10 @@ export interface SessionRailPins {
   readonly sidebarSections?: WebuiSidebarSectionsState;
   /** Whether runtime sidebar writes are available (rather than storage fallback). */
   readonly sidebarRuntimeAvailable: boolean;
+  /** Manual top-to-bottom order of pinned sessions and projects. */
+  readonly pinnedOrder: WebuiRailPinnedOrder;
+  /** Persist a new pinned-region order, falling back to browser storage when unsupported. */
+  readonly reorderPinnedItems: (items: WebuiRailPinnedOrder) => void;
   /** Toggle one session's pin and take the persisted map as truth. */
   readonly toggleSessionPins: (
     kind: WebuiSessionPinKind,
@@ -130,6 +150,13 @@ export function useSessionRailPins(
   const [runtimeAvailable, setRuntimeAvailable] = useState(runtimeWired);
   const runtimeEnabled = runtimeWired && runtimeAvailable;
   const runtimeProjectNaming = runtimeEnabled && Boolean(runtime?.renameProject);
+  const [pinnedOrderFallback, setPinnedOrderFallback] = useState(
+    () => storage.readPinnedOrderFallback?.() ?? false,
+  );
+  const runtimePinnedOrderEnabled =
+    runtimeEnabled &&
+    Boolean(runtime?.setSidebarPinnedOrder) &&
+    !pinnedOrderFallback;
   const [pinnedSessions, setPinnedSessions] = useState<Record<string, boolean>>(
     () => storage.readSessionPins("pins"),
   );
@@ -145,6 +172,9 @@ export function useSessionRailPins(
   const [sidebarSections, setSidebarSections] = useState<
     WebuiSidebarSectionsState | undefined
   >(undefined);
+  const [pinnedOrder, setPinnedOrder] = useState<WebuiRailPinnedOrder>(
+    () => storage.readPinnedOrder?.() ?? [],
+  );
   const refreshToken = options.refreshToken;
 
   useEffect(() => {
@@ -158,15 +188,33 @@ export function useSessionRailPins(
         setSidebarSections(state.sections);
         setPinnedSessions(pinsOf(state, "session"));
         setPinnedProjects(pinsOf(state, "project"));
+        const runtimeOrder = pinnedOrderOfState(state);
+        setPinnedOrder(
+          runtimePinnedOrderEnabled
+            ? runtimeOrder
+            : mergeWebuiRailPinnedOrder(
+                runtimeOrder,
+                storage.readPinnedOrder?.() ?? [],
+              ),
+        );
       })
       .catch(() => {
         // A host without runtime sidebar state falls back to browser storage.
-        if (alive) setRuntimeAvailable(false);
+        if (alive) {
+          setRuntimeAvailable(false);
+          setPinnedOrder(storage.readPinnedOrder?.() ?? []);
+        }
       });
     return () => {
       alive = false;
     };
-  }, [runtimeEnabled, runtime?.getSidebarState, refreshToken]);
+  }, [
+    runtimeEnabled,
+    runtime?.getSidebarState,
+    runtimePinnedOrderEnabled,
+    refreshToken,
+    storage,
+  ]);
 
   const toggleSessionPins = useCallback(
     (kind: WebuiSessionPinKind, sessionId: string) => {
@@ -178,6 +226,15 @@ export function useSessionRailPins(
           else delete next[sessionId];
           return next;
         });
+        setPinnedOrder((current) => {
+          const without = current.filter(
+            (entry) =>
+              !(entry.item_type === "session" && entry.id === sessionId),
+          );
+          return pinned
+            ? [...without, { item_type: "session" as const, id: sessionId }]
+            : without;
+        });
         void runtime
           .pinSidebarItem({ item_type: "session", id: sessionId, pinned })
           .then(() => {
@@ -188,6 +245,16 @@ export function useSessionRailPins(
       }
       const toggled = storage.toggleSessionPins(kind, sessionId);
       setPinnedSessions(toggled);
+      setPinnedOrder((current) => {
+        const without = current.filter(
+          (entry) =>
+            !(entry.item_type === "session" && entry.id === sessionId),
+        );
+        const next = toggled[sessionId]
+          ? [...without, { item_type: "session" as const, id: sessionId }]
+          : without;
+        return storage.writePinnedOrder?.(next) ?? next;
+      });
     },
     [runtimeEnabled, runtime?.pinSidebarItem, pinnedSessions, storage, options.onChanged],
   );
@@ -201,6 +268,15 @@ export function useSessionRailPins(
           else delete next[projectKey];
           return next;
         });
+        setPinnedOrder((current) => {
+          const without = current.filter(
+            (entry) =>
+              !(entry.item_type === "project" && entry.id === projectKey),
+          );
+          return pinned
+            ? [...without, { item_type: "project" as const, id: projectKey }]
+            : without;
+        });
         void runtime
           .pinSidebarItem({ item_type: "project", id: projectKey, pinned })
           .then(() => {
@@ -209,7 +285,18 @@ export function useSessionRailPins(
           .catch(() => undefined);
         return;
       }
-      setPinnedProjects(storage.toggleProjectPin(projectKey));
+      const toggled = storage.toggleProjectPin(projectKey);
+      setPinnedProjects(toggled);
+      setPinnedOrder((current) => {
+        const without = current.filter(
+          (entry) =>
+            !(entry.item_type === "project" && entry.id === projectKey),
+        );
+        const next = toggled[projectKey]
+          ? [...without, { item_type: "project" as const, id: projectKey }]
+          : without;
+        return storage.writePinnedOrder?.(next) ?? next;
+      });
     },
     [runtimeEnabled, runtime?.pinSidebarItem, pinnedProjects, storage, options.onChanged],
   );
@@ -240,11 +327,56 @@ export function useSessionRailPins(
       void runtime
         .updateSidebarSection({ section: sectionId, collapsed })
         .then(() => {
+          if (pinnedOrderFallback) {
+            setPinnedOrderFallback(false);
+            storage.writePinnedOrderFallback?.(false);
+          }
           options.onChanged?.();
         })
         .catch(() => undefined);
     },
     [runtimeEnabled, runtime?.updateSidebarSection, options.onChanged],
+  );
+  const reorderPinnedItems = useCallback(
+    (items: WebuiRailPinnedOrder) => {
+      setPinnedOrder(items);
+      if (!runtimePinnedOrderEnabled || !runtime?.setSidebarPinnedOrder) {
+        setPinnedOrder(storage.writePinnedOrder?.(items) ?? items);
+        return;
+      }
+      void runtime
+        .setSidebarPinnedOrder({
+          items: items.map((item) => ({
+            item_type: item.item_type,
+            id: item.id,
+            ...(item.project_key ? { project_key: item.project_key } : {}),
+          })),
+        })
+        .then(() => {
+          options.onChanged?.();
+        })
+        .catch((reason: unknown) => {
+          const message =
+            reason instanceof Error ? reason.message : String(reason ?? "");
+          if (
+            /does not expose|unknown operation|not registered|unsupported/iu.test(
+              message,
+            )
+          ) {
+            setPinnedOrderFallback(true);
+            storage.writePinnedOrderFallback?.(true);
+          }
+          const stored = storage.writePinnedOrder?.(items) ?? items;
+          setPinnedOrder(stored);
+        });
+    },
+    [
+      runtimePinnedOrderEnabled,
+      runtime?.setSidebarPinnedOrder,
+      pinnedOrderFallback,
+      storage,
+      options.onChanged,
+    ],
   );
   return {
     pinnedSessions,
@@ -252,6 +384,8 @@ export function useSessionRailPins(
     projectNames,
     ...(sidebarSections ? { sidebarSections } : {}),
     sidebarRuntimeAvailable: runtimeEnabled,
+    pinnedOrder,
+    reorderPinnedItems,
     toggleSessionPins,
     toggleProjectPin,
     renameProject,

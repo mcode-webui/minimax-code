@@ -141,6 +141,7 @@ import {
   MOVE_SIDEBAR_ITEM_OPERATION_NAME,
   SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME,
   SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME,
+  SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME,
   RENAME_PROJECT_OPERATION_NAME,
   LIST_WORKSPACE_FILE_TREE_OPERATION_NAME,
   LIST_WORKSPACE_REVIEW_FILE_DIFFS_OPERATION_NAME,
@@ -298,6 +299,8 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
       request(SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME, body),
     setSidebarSessionOrder: (body) =>
       request(SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME, body),
+    setSidebarPinnedOrder: (body) =>
+      request(SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME, body),
     renameProject: (body) => request(RENAME_PROJECT_OPERATION_NAME, body),
     loadSessions: (cursor) =>
       request(LIST_SESSIONS_OPERATION_NAME, {

@@ -33,6 +33,7 @@ import {
   moveSidebarItemOperation,
   setSidebarBlockOrderOperation,
   setSidebarSessionOrderOperation,
+  setSidebarPinnedOrderOperation,
   renameProjectOperation,
   getSessionTreeOperation,
   createSessionOperation,
@@ -300,6 +301,15 @@ export const WEBUI_OPERATION_BINDINGS = {
     missing: optionalPolicy(
       "setSidebarSessionOrder",
       "runtime host does not expose sidebar sections",
+    ),
+  }),
+  setSidebarPinnedOrder: bind("sessions")("setSidebarPinnedOrder")("setSidebarPinnedOrder")({
+    operation: setSidebarPinnedOrderOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setSidebarPinnedOrder",
+      "runtime host does not expose pinned item ordering",
     ),
   }),
   renameProject: bind("sessions")("renameProject")("renameProject")({

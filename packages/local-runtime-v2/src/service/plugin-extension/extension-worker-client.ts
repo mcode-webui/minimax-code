@@ -24,6 +24,15 @@ export type ExtensionHostCallHandler = (
   signal?: AbortSignal,
 ) => Promise<unknown> | unknown;
 
+export interface ExtensionWorkerClientOptions {
+  /** Extra time a host-call message grants the active request (ms). */
+  readonly hostCallExtensionMs?: number;
+  /** Interval between renewals while a host call is still waiting (ms). */
+  readonly hostCallRenewalMs?: number;
+  /** Upper bound on one request's deadline from its start (ms). */
+  readonly hostCallMaxWaitMs?: number;
+}
+
 interface PendingRequest {
   readonly resolve: (response: WorkerResponse) => void;
   timer: NodeJS.Timeout;
@@ -54,7 +63,10 @@ export class ExtensionWorkerClient {
   private dead = false;
   private deadReason = "Worker is not running.";
 
-  constructor(private readonly hostCall?: ExtensionHostCallHandler) {
+  constructor(
+    private readonly hostCall?: ExtensionHostCallHandler,
+    private readonly options: ExtensionWorkerClientOptions = {},
+  ) {
     this.spawn();
   }
 
@@ -156,7 +168,10 @@ export class ExtensionWorkerClient {
     const callId = message.callId;
     const controller = new AbortController();
     this.hostCalls.set(callId, controller);
-    const renewal = setInterval(() => this.extendPendingForHostCall(), 10_000);
+    const renewal = setInterval(
+      () => this.extendPendingForHostCall(),
+      this.options.hostCallRenewalMs ?? 10_000,
+    );
     renewal.unref?.();
     try {
       const value = await this.hostCall(
@@ -203,8 +218,10 @@ export class ExtensionWorkerClient {
   private extendPendingForHostCall(): void {
     if (this.pending.size === 0) return;
     const now = Date.now();
+    const extensionMs = this.options.hostCallExtensionMs ?? 30_000;
+    const maxWaitMs = this.options.hostCallMaxWaitMs ?? 90_000;
     for (const [id, pending] of this.pending) {
-      const nextDeadline = Math.min(pending.startedAt + 90_000, now + 30_000);
+      const nextDeadline = Math.min(pending.startedAt + maxWaitMs, now + extensionMs);
       if (nextDeadline <= pending.deadlineAt) continue;
       clearTimeout(pending.timer);
       pending.deadlineAt = nextDeadline;

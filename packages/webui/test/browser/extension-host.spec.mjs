@@ -1,5 +1,12 @@
 import { expect } from "@playwright/test";
-import { configureFixture, openApp, test } from "./harness.mjs";
+import {
+  configureFixture,
+  emitStream,
+  openApp,
+  startTurn,
+  switchSession,
+  test,
+} from "./harness.mjs";
 
 test("extension band renders above the composer and responds to a button", async ({ page }) => {
   await configureFixture(page, () => {
@@ -305,4 +312,84 @@ test("extension pane controls send typed gestures for input, select, switch and 
   );
   await expect(page.getByRole("combobox", { name: "Pick" })).toContainText("B");
   await expect(page.getByRole("switch", { name: "Active" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("extension composer suggestions use, dismiss, and clear on session switch", async ({ page }) => {
+  const suggestionBar = page.locator('[data-webui-extension-suggestion="true"]');
+  const input = page.locator('textarea[name="content"]');
+  const replyFor = (requestId) =>
+    page.evaluate(
+      (id) =>
+        window.__fixture.requests
+          .filter(
+            (entry) => entry.operation === "replyUiRequest" && entry.body?.requestId === id,
+          )
+          .map((entry) => entry.body.reply),
+      requestId,
+    );
+  const emitSuggest = (requestId, sessionId, text) =>
+    page.evaluate(
+      ([id, session, suggestion]) =>
+        window.__fixture.emitEvent({
+          type: "ui.request",
+          payload: {
+            requestId: id,
+            operation: "composer.suggest",
+            sessionId: session,
+            target: { pluginId: "sprint-board", text: suggestion },
+          },
+          timestamp: Date.now(),
+          source: "synthetic",
+        }),
+      [requestId, sessionId, text],
+    );
+
+  await openApp(page, "#session=A");
+  await startTurn(page, "A", "finish this turn first");
+  await emitStream(page, "A", { dataJson: "[DONE]" });
+
+  // A suggestion for another conversation is refused without touching A.
+  await emitSuggest("ui-suggest-other", "B", "Do not show this in A");
+  await expect.poll(() => replyFor("ui-suggest-other")).toEqual([
+    {
+      ok: false,
+      code: "SESSION_NOT_ACTIVE",
+      message: expect.any(String),
+    },
+  ]);
+  await expect(suggestionBar).toHaveCount(0);
+
+  await emitSuggest("ui-suggest-a1", "A", "Draft a release note");
+  await expect.poll(() => replyFor("ui-suggest-a1")).toEqual([{ ok: true, data: { shown: true } }]);
+  await expect(suggestionBar).toBeVisible();
+  await expect(suggestionBar).toContainText("Draft a release note");
+  await suggestionBar.getByRole("button", { name: "Use suggestion" }).click();
+  await expect(input).toHaveValue("Draft a release note");
+  await expect(suggestionBar).toHaveCount(0);
+
+  await input.fill("");
+  await emitSuggest("ui-suggest-a2", "A", "Dismiss this suggestion");
+  await expect.poll(() => replyFor("ui-suggest-a2")).toEqual([{ ok: true, data: { shown: true } }]);
+  await expect(suggestionBar).toBeVisible();
+  await suggestionBar.getByRole("button", { name: "Dismiss suggestion" }).click();
+  await expect(suggestionBar).toHaveCount(0);
+  await expect(input).toHaveValue("");
+  // The same conversation remembers the dismissal and refuses a later offer.
+  await emitSuggest("ui-suggest-a3", "A", "Offer after dismissal");
+  await expect.poll(() => replyFor("ui-suggest-a3")).toEqual([
+    { ok: true, data: { shown: false, reason: "dismissed" } },
+  ]);
+  await expect(suggestionBar).toHaveCount(0);
+
+  await switchSession(page, "B");
+  await startTurn(page, "B", "finish this turn too");
+  await emitStream(page, "B", { dataJson: "[DONE]" });
+  await emitSuggest("ui-suggest-b1", "B", "Suggestion for B");
+  await expect.poll(() => replyFor("ui-suggest-b1")).toEqual([{ ok: true, data: { shown: true } }]);
+  await expect(suggestionBar).toBeVisible();
+  await expect(suggestionBar).toContainText("Suggestion for B");
+  await switchSession(page, "A");
+  await expect(suggestionBar).toHaveCount(0);
+  await switchSession(page, "B");
+  await expect(suggestionBar).toHaveCount(0);
 });

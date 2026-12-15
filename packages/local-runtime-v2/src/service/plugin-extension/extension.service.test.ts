@@ -1223,5 +1223,191 @@ export const register = (on: any) => {
       renderSeq: row.renderSeq,
     });
     expect(JSON.stringify(after.band)).toContain("fill:true|mcp:CALL_NOT_DECLARED");
+
+    // An empty calls list declares that no host call is allowed.
+    const emptyRoot = path.join(dataDir, "empty-calls");
+    await writePackage(
+      emptyRoot,
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ out: { default: "" } });
+export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Box", {}, [
+      h("Text", {}, ctx.state.get("out") || "idle"),
+      h("Button", {
+        label: "Run",
+        onPress: async () => {
+          try {
+            const fill = await ctx.prompt.fill({ text: "hi" });
+            ctx.state.set("out", "fill:" + fill.written);
+          } catch (error) {
+            ctx.state.set("out", "fill:" + error.code);
+          }
+        },
+      }),
+    ]));
+};\n`,
+    );
+    await writeFile(
+      path.join(emptyRoot, ".minimax-plugin", "plugin.json"),
+      JSON.stringify({
+        name: "empty-calls",
+        title: "Empty Calls",
+        hooks: ["hooks/hooks.json"],
+        calls: [],
+      }),
+    );
+    expect(
+      await service.preview("session-2", { pluginId: "empty-calls", sourcePath: emptyRoot }),
+    ).toMatchObject({ status: "activated" });
+    const emptyBefore = await service.ui({ action: "read", sessionId: "session-2" });
+    const emptyRow = emptyBefore.band!.rows[0]!;
+    const emptyButton = findNode(emptyRow.tree, "Button", "Run");
+    const emptyAfter = await service.ui({
+      action: "press",
+      sessionId: "session-2",
+      pluginId: "empty-calls",
+      handle: (emptyButton!.props as { onPress: { handle: number } }).onPress.handle,
+      renderSeq: emptyRow.renderSeq,
+    });
+    expect(JSON.stringify(emptyAfter.band)).toContain("fill:CALL_NOT_DECLARED");
+  });
+
+  it("renews a pending host-call deadline within the cap and retires at the cap", async () => {
+    const dataDir = await tempDataDir();
+    let readSignal: AbortSignal | undefined;
+    let releaseRead: ((value: Record<string, unknown>) => void) | undefined;
+    const readGate = new Promise<Record<string, unknown>>((resolve) => {
+      releaseRead = resolve;
+    });
+    const service = serviceFor(
+      dataDir,
+      {
+        loadMs: 500,
+        invokeMs: 200,
+        testMs: 500,
+        graceMs: 50,
+        hostCallExtensionMs: 250,
+        hostCallRenewalMs: 60,
+        hostCallMaxWaitMs: 700,
+      },
+      {
+        promptRead: async (input) => {
+          readSignal = input.signal;
+          return await readGate;
+        },
+      },
+    );
+    const root = path.join(dataDir, "slow-host-call");
+    await writePackage(
+      root,
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ out: { default: "" } });
+export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Box", {}, [
+      h("Text", {}, ctx.state.get("out") || "idle"),
+      h("Button", {
+        label: "Read",
+        onPress: async () => {
+          try {
+            const draft = await ctx.prompt.read();
+            ctx.state.set("out", "ok:" + draft.text);
+          } catch (error) {
+            ctx.state.set("out", "err:" + error.code);
+          }
+        },
+      }),
+    ]));
+};\n`,
+    );
+    expect(
+      await service.preview("session-1", { pluginId: "sprint-board", sourcePath: root }),
+    ).toMatchObject({ status: "activated" });
+    const before = await service.ui({ action: "read", sessionId: "session-1" });
+    const row = before.band!.rows[0]!;
+    const button = findNode(row.tree, "Button", "Read");
+    const pressing = service.ui({
+      action: "press",
+      sessionId: "session-1",
+      pluginId: "sprint-board",
+      handle: (button!.props as { onPress: { handle: number } }).onPress.handle,
+      renderSeq: row.renderSeq,
+    });
+    for (let attempt = 0; attempt < 100 && readSignal === undefined; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(readSignal).toBeDefined();
+    // Longer than both the invocation budget (200 ms) and one host-call
+    // extension (250 ms), but inside the 700 ms request cap.
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(readSignal?.aborted).toBe(false);
+    releaseRead?.({ text: "late draft" });
+    const after = await pressing;
+    expect(JSON.stringify(after.band)).toContain("ok:late draft");
+
+    const dataDirCap = await tempDataDir();
+    let capSignal: AbortSignal | undefined;
+    let capStarted: (() => void) | undefined;
+    const started = new Promise<void>((resolve) => {
+      capStarted = resolve;
+    });
+    const capService = serviceFor(
+      dataDirCap,
+      {
+        loadMs: 500,
+        invokeMs: 200,
+        testMs: 500,
+        graceMs: 50,
+        hostCallExtensionMs: 250,
+        hostCallRenewalMs: 60,
+        hostCallMaxWaitMs: 650,
+      },
+      {
+        promptRead: async (input) => {
+          capSignal = input.signal;
+          capStarted?.();
+          return await new Promise<Record<string, unknown>>(() => undefined);
+        },
+      },
+    );
+    const capRoot = path.join(dataDirCap, "capped-host-call");
+    await writePackage(
+      capRoot,
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ out: { default: "" } });
+export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Box", {}, [
+      h("Text", {}, ctx.state.get("out") || "idle"),
+      h("Button", {
+        label: "Read",
+        onPress: async () => {
+          try {
+            await ctx.prompt.read();
+          } catch (error) {
+            ctx.state.set("out", "err:" + error.code);
+          }
+        },
+      }),
+    ]));
+};\n`,
+    );
+    expect(
+      await capService.preview("session-1", { pluginId: "sprint-board", sourcePath: capRoot }),
+    ).toMatchObject({ status: "activated" });
+    const capBefore = await capService.ui({ action: "read", sessionId: "session-1" });
+    const capRow = capBefore.band!.rows[0]!;
+    const capButton = findNode(capRow.tree, "Button", "Read");
+    const capped = capService.ui({
+      action: "press",
+      sessionId: "session-1",
+      pluginId: "sprint-board",
+      handle: (capButton!.props as { onPress: { handle: number } }).onPress.handle,
+      renderSeq: capRow.renderSeq,
+    });
+    await started;
+    await expect(capped).rejects.toMatchObject({ code: "EXTENSION_TIMEOUT" });
+    expect(capSignal?.aborted).toBe(true);
   });
 });

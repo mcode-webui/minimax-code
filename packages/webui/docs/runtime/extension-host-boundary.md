@@ -47,6 +47,8 @@ boundary for Agent-written or third-party code.
   extension-package path; a `hooks/hooks.json` `modules` entry is resolved relative to the hooks
   document for both readers (compatible-format extension modules are a host choice and may be
   ignored by Desktop's compatibility reader).
+  Installed reconciliation is serialized and coalesced per session, so a UI read racing a
+  snapshot publication cannot activate the same package twice or retire a worker mid-press.
 - **Live tool events and measurement**: an `AgentEventBestEffortObserver` on the real runtime
   event stream parses `stream_resp` tool-call lifecycle frames into `tool.call` (on start, with
   `startedAt` and parsed `input`) and `tool.result` (on finish/fail, with `status`
@@ -117,6 +119,9 @@ boundary for Agent-written or third-party code.
 - Extension MCP calls use the normal permission rules with the MCP rule subject and are limited
   to the MCP tools exposed by a package's own server or a configured server; a preview cannot
   inherit an installed package's stored allow rule.
+  The V1 permission facade used by the runtime route context forwards the MCP rule subject and
+  the non-turn marker to the permission engine, so identity-keyed rules (`mcp-plugin:<plugin>/
+  <server>[/<tool>]`) and `mcpAllowNotInherited` behave the same on both facades.
 
 ## What is tested (falsifiable)
 
@@ -156,16 +161,28 @@ boundary for Agent-written or third-party code.
   `tool.call`/`tool.result` arrives before turn settlement and the settlement fallback and
   repeated settles do not duplicate events or measurements; a mounted-window reply channel
   answers `composer.read`/`composer.fill`, an unanswered suggestion times out to `no-composer`;
+  an installed global MCP allow rule allows the installed package without a card while a preview
+  of the same plugin hits a real `mcpAllowNotInherited` card; bundled, cross-plugin
+  `<plugin>/<server>`, ambiguous, missing and configured `mcp.json` MCP routes are exercised
+  through real calls and error codes;
   a real hidden child agent is spawned, listed without prompt/result/model/tokens, and its
   completion answer reaches the spawner's `turn.complete`.
 - Agent runtime (`extension-agent-runtime.test.ts`): list statuses/fields, spawn validation,
   concurrency limit, unknown agent, prompt scrubbing from failures, root routing and 32 KiB
   answer truncation.
 - Manifest calls enforcement and compatibility-format hooks modules are covered in
-  `extension.service.test.ts` and `plugin-system/plugin/package/local-plugin-apps.test.ts`.
+  `extension.service.test.ts` and `plugin-system/plugin/package/local-plugin-apps.test.ts`;
+  `calls: []` rejects every host call. Host-call deadline renewal and the cap are tested with
+  shortened configurable timers in `extension.service.test.ts` (a pending call survives past
+  both the invocation budget and one extension; a call past the cap retires the worker and
+  aborts its signal).
 - Preview MCP rule non-inheritance is unit-tested against the permission core in the real-host
   capabilities test file (`mcpAllowNotInherited`), and preview-vs-installed behavior is exercised
   through real host permission cards.
+- WebUI browser (`packages/webui/test/browser/extension-host.spec.mjs`): the mounted shell's
+  suggestion bar is driven by real `ui.request` events — Use suggestion fills the composer draft,
+  Dismiss suggestion hides it and makes the session answer `dismissed`, a request for another
+  session is refused with `SESSION_NOT_ACTIVE`, and switching sessions clears the bar.
 - SDK host-call bridge and renderer (`extension.service.test.ts`, `extension-render.test.tsx`):
   injected `session.usage`/`prompt.fill`/`model.complete`/`mcp.call`/`agent.*` handlers, explicit
   unavailability otherwise; renderSeq stability and stale-gesture refusal; hover scope, icons,
@@ -184,13 +201,13 @@ boundary for Agent-written or third-party code.
   previews/tests.
 - Not implemented or not yet verified in this round: appearance/theme/backdrop sites, `ctx.clock`
   timers, a real-provider `model.complete` call (unit-tested with a stub resolver only),
-  generated editor types, the Desktop authoring trace UI, and a real browser assertion for the
-  suggestion bar's DOM interactions (the composer port and the mounted-window reply wire are
-  covered by unit/real-host tests, not by a browser spec). The extension MCP approval wait is
-  capped by the worker supervisor (`+30 s` renewals up to `90 s`), unlike Desktop's open-ended
-  approval wait; a user who waits longer than the cap sees the worker retired and the card
-  cancelled. Live tool delivery is best-effort: a missed stream frame still settles through the
-  committed-message fallback. These are not claimed as Desktop parity.
+  generated editor types, the Desktop authoring trace UI, and long wall-clock approval waits
+  beyond the supervisor cap (the cap itself is tested with shortened timers, not a 90 s wait).
+  The extension MCP approval wait is capped by the worker supervisor (`+30 s` renewals up to
+  `90 s`), unlike Desktop's open-ended approval wait; a user who waits longer than the cap sees
+  the worker retired and the card cancelled. Live tool delivery is best-effort: a missed stream
+  frame still settles through the committed-message fallback. These are not claimed as Desktop
+  parity.
 
 ## Related
 

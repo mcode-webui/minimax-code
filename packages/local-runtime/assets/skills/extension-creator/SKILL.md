@@ -220,9 +220,8 @@ extensions are out of this round), no `ctx.clock` timers, no real-provider `mode
 verification (stub resolver only), no generated editor types/tsconfig, and no full Desktop
 authoring trace UI. MCP approval waits are capped by the worker supervisor (extended while a
 host call is pending, up to 90 s), so a very slow user reply retires the worker and cancels the
-card; live tool events are best-effort with the committed-message settlement fallback. The
-suggestion bar's DOM interaction is covered by unit/real-host wire tests, not a browser spec.
-Read diagnostics and apply their `fix`.
+card; live tool events are best-effort with the committed-message settlement fallback. Read
+diagnostics and apply their `fix`.
 
 CHECKLIST. 1. `init` created the package; edit only under `packagePath`. 2. One entry module with
 `register`; relative imports stay inside the package; no bare imports or dynamic imports.

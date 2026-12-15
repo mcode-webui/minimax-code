@@ -214,6 +214,12 @@ export interface ExtensionWorkerTimeouts {
   readonly testMs?: number;
   /** Extra time the supervisor waits before killing the worker (ms). */
   readonly graceMs?: number;
+  /** Extra time a host-call message grants the active request (ms). */
+  readonly hostCallExtensionMs?: number;
+  /** Interval between deadline renewals while a host call waits (ms). */
+  readonly hostCallRenewalMs?: number;
+  /** Upper bound on one request's deadline from its start (ms). */
+  readonly hostCallMaxWaitMs?: number;
 }
 
 export interface CreateExtensionServiceOptions {
@@ -314,6 +320,9 @@ interface ResolvedTimeouts {
   readonly invokeMs: number;
   readonly testMs: number;
   readonly graceMs: number;
+  readonly hostCallExtensionMs: number;
+  readonly hostCallRenewalMs: number;
+  readonly hostCallMaxWaitMs: number;
 }
 
 const SCAFFOLD_REGISTER = `import { defineState } from "@minimax/mcode-plugin-extension";
@@ -368,6 +377,8 @@ export class ExtensionService {
   private readonly measureSlots = new Map<string, { pending: boolean }>();
   private readonly observedToolSignals = new Map<string, Set<string>>();
   private readonly lifecycleQueues = new Map<string, Promise<unknown>>();
+  private readonly installedSyncs = new Map<string, Promise<void>>();
+  private readonly installedSyncDirty = new Set<string>();
   private readonly generations = new Map<string, number>();
   private readonly unsubscribers: Array<() => void> = [];
   private nextActivationId = 1;
@@ -383,6 +394,9 @@ export class ExtensionService {
       invokeMs: options.timeouts?.invokeMs ?? 1_500,
       testMs: options.timeouts?.testMs ?? 5_000,
       graceMs: options.timeouts?.graceMs ?? 700,
+      hostCallExtensionMs: options.timeouts?.hostCallExtensionMs ?? 30_000,
+      hostCallRenewalMs: options.timeouts?.hostCallRenewalMs ?? 10_000,
+      hostCallMaxWaitMs: options.timeouts?.hostCallMaxWaitMs ?? 90_000,
     };
   }
 
@@ -1043,7 +1057,33 @@ export class ExtensionService {
     return once;
   }
 
-  private async syncInstalled(sessionId: string): Promise<void> {
+  private syncInstalled(sessionId: string): Promise<void> {
+    const running = this.installedSyncs.get(sessionId);
+    if (running) {
+      this.installedSyncDirty.add(sessionId);
+      return running;
+    }
+    const promise = (async () => {
+      do {
+        this.installedSyncDirty.delete(sessionId);
+        await this.syncInstalledOnce(sessionId);
+      } while (
+        this.installedSyncDirty.has(sessionId) &&
+        !this.deletedSessions.has(sessionId)
+      );
+    })().finally(() => {
+      if (this.installedSyncs.get(sessionId) === promise) {
+        this.installedSyncs.delete(sessionId);
+      }
+      if (this.installedSyncDirty.has(sessionId) && !this.deletedSessions.has(sessionId)) {
+        void this.syncInstalled(sessionId);
+      }
+    });
+    this.installedSyncs.set(sessionId, promise);
+    return promise;
+  }
+
+  private async syncInstalledOnce(sessionId: string): Promise<void> {
     const source = this.installedSource;
     if (!source) return;
     if (this.deletedSessions.has(sessionId)) return;
@@ -1430,6 +1470,8 @@ export class ExtensionService {
     this.commands.clear();
     this.deletedSessions.clear();
     this.lifecycleQueues.clear();
+    this.installedSyncs.clear();
+    this.installedSyncDirty.clear();
   }
 
   private activation(sessionId: string, pluginId: string): Activation | undefined {
@@ -1581,8 +1623,14 @@ export class ExtensionService {
       return { ok: false, errors: validation.errors, warnings: validation.warnings };
     }
     let activationRef: Activation | undefined;
-    const worker = new ExtensionWorkerClient((method, args, signal) =>
-      this.handleWorkerCall(activationRef, sessionId, pluginId, method, args, signal),
+    const worker = new ExtensionWorkerClient(
+      (method, args, signal) =>
+        this.handleWorkerCall(activationRef, sessionId, pluginId, method, args, signal),
+      {
+        hostCallExtensionMs: this.timeouts.hostCallExtensionMs,
+        hostCallRenewalMs: this.timeouts.hostCallRenewalMs,
+        hostCallMaxWaitMs: this.timeouts.hostCallMaxWaitMs,
+      },
     );
     const response = await worker.send(
       "load",
@@ -1624,7 +1672,15 @@ export class ExtensionService {
       };
     }
     const previous = this.activation(sessionId, pluginId);
-    if (previous) this.retireActivation(sessionId, previous, "Extension preview replaced.");
+    if (previous) {
+      this.retireActivation(
+        sessionId,
+        previous,
+        previous.tier === "installed"
+          ? "Installed extension replaced."
+          : "Extension preview replaced.",
+      );
+    }
     const stored = await this.readStore(sessionId, pluginId);
     const activation: Activation = {
       activationId: this.nextActivationId++,

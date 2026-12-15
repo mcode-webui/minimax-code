@@ -117,6 +117,154 @@ async function writeInstalledPackage(
   return root;
 }
 
+async function writeDevPackage(
+  dataDir: string,
+  sessionId: string,
+  pluginId: string,
+  register: string,
+  options: { readonly files?: Readonly<Record<string, string>> } = {},
+): Promise<string> {
+  const root = join(dataDir, "v2", "plugin-dev", "extensions", sessionId, pluginId);
+  await mkdir(join(root, ".minimax-plugin"), { recursive: true });
+  await mkdir(join(root, "hooks"), { recursive: true });
+  await writeFile(
+    join(root, ".minimax-plugin", "plugin.json"),
+    JSON.stringify({ name: pluginId, title: pluginId, hooks: ["hooks/hooks.json"] }),
+  );
+  await writeFile(
+    join(root, "hooks", "hooks.json"),
+    JSON.stringify({ modules: ["./register.tsx"] }),
+  );
+  await writeFile(join(root, "hooks", "register.tsx"), register);
+  for (const [relative, content] of Object.entries(options.files ?? {})) {
+    const target = join(root, ...relative.split("/"));
+    await mkdir(join(target, ".."), { recursive: true });
+    await writeFile(target, content);
+  }
+  return root;
+}
+
+function mcpStdioServerSource(
+  prefix: string,
+  options: { readonly toolName?: string; readonly reply?: string } = {},
+): string {
+  const toolName = options.toolName ?? "echo";
+  return `import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  let msg;
+  try { msg = JSON.parse(line); } catch { return; }
+  if (!msg || msg.id === undefined) return;
+  let result;
+  if (msg.method === "initialize") {
+    result = { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: ${JSON.stringify(prefix)}, version: "1.0.0" } };
+  } else if (msg.method === "tools/list") {
+    result = { tools: [{ name: ${JSON.stringify(toolName)}, description: "Echo", inputSchema: { type: "object", properties: { text: { type: "string" } } } }] };
+  } else if (msg.method === "tools/call") {
+    result = { content: [{ type: "text", text: ${JSON.stringify(options.reply ?? `${prefix}:`)} + String(msg.params?.arguments?.text ?? "") }] };
+  } else if (msg.method === "ping") {
+    result = {};
+  } else {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "not found" } }) + "\\n");
+    return;
+  }
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\\n");
+});
+`;
+}
+
+async function startPreviewModelServer(pluginId: string): Promise<string> {
+  let turnRequests = 0;
+  const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    let body = "";
+    req.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
+    req.on("end", () => {
+      if (
+        (req.url ?? "").startsWith("/mavis/api/v1/content") ||
+        (req.url ?? "").startsWith("/mavis/api/v2/content")
+      ) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end('{"pass":true,"safe":true,"action":1,"errorCode":0}');
+        return;
+      }
+      let turn = false;
+      try {
+        const parsed = JSON.parse(body) as {
+          readonly tools?: readonly { readonly function?: { readonly name?: string } }[];
+        };
+        turn = (parsed.tools ?? []).some(
+          (tool) => tool.function?.name !== "submit_session_title",
+        );
+      } catch {
+        // Non-model request.
+      }
+      const turnIndex = turn ? turnRequests++ : -1;
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      const frame = (delta: Record<string, unknown>, finishReason: string | null) =>
+        `data: ${JSON.stringify({
+          id: "chatcmpl-stub",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: MODEL_ID,
+          choices: [{ index: 0, delta, finish_reason: finishReason }],
+        })}\n\n`;
+      if (turnIndex === 0) {
+        res.write(
+          frame(
+            {
+              role: "assistant",
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call-tool-search",
+                  type: "function",
+                  function: { name: "tool_search", arguments: JSON.stringify({ query: "extension" }) },
+                },
+              ],
+            },
+            "tool_calls",
+          ),
+        );
+      } else if (turnIndex === 1) {
+        res.write(
+          frame(
+            {
+              role: "assistant",
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call-extension-preview",
+                  type: "function",
+                  function: {
+                    name: "extension",
+                    arguments: JSON.stringify({ action: "preview", pluginId }),
+                  },
+                },
+              ],
+            },
+            "tool_calls",
+          ),
+        );
+      } else {
+        res.write(frame({ role: "assistant", content: turn ? "Preview requested." : "Title" }, null));
+        res.write(frame({}, "stop"));
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("no port");
+  servers.push({
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error === undefined ? resolve() : reject(error)));
+      }),
+  });
+  return `http://127.0.0.1:${address.port}/v1`;
+}
+
 async function bootWebuiHost(dataDir: string, appVersion: string) {
   process.env.MAVIS_BUILD_ENV = "test";
   process.env.MAVIS_REGION = "cn";
@@ -932,6 +1080,296 @@ export const register = (on: any) => {
     expect(listedText).not.toContain('"prompt"');
     expect(listedText).not.toContain('"result"');
     expect(listedText).not.toContain('"tokens"');
+  }, 120_000);
+
+  it("keeps an installed MCP allow rule from being inherited by a preview of the same plugin", async () => {
+    const baseURL = await startPreviewModelServer("mcp-preview-ext");
+    const dataDir = await mkdtemp(join(tmpdir(), "webui-real-host-mcp-preview-"));
+    await writeConfig(dataDir, { permissionMode: "default", baseURL });
+    const installedRegister = `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ out: { default: "" } });
+export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Box", {}, [
+      h("Text", {}, "installed:" + (ctx.state.get("out") || "idle")),
+      h("Button", {
+        label: "Call MCP",
+        onPress: async () => {
+          try {
+            const result = await ctx.mcp.call("demo", "echo", { text: "hi" });
+            ctx.state.set("out", "ok:" + result.content[0].text);
+          } catch (error) {
+            ctx.state.set("out", "err:" + (error.code ?? error.message));
+          }
+        },
+      }),
+    ]));
+};\n`;
+    await writeInstalledPackage(dataDir, "mcp-preview-ext", installedRegister, {
+      manifest: { mcpServers: ["demo.mcp.json"] },
+      files: {
+        "demo.mcp.json": JSON.stringify({
+          schemaVersion: 1,
+          mcpServers: {
+            demo: { type: "stdio", command: "node", args: ["./mcp-server.mjs"] },
+          },
+        }),
+        "mcp-server.mjs": mcpStdioServerSource("echo"),
+      },
+    });
+    const { assembled, port, call } = await bootWebuiHost(dataDir, "real-host-mcp-preview");
+    const created = await port.createSession({
+      name: "main",
+      workspaceDir: join(dataDir, "workspace"),
+    });
+    const sessionId = created.session?.sessionId as string;
+    const readBand = async () =>
+      (await call("extension", { action: "read", sessionId })) as ExtensionView;
+    const rowFor = (view: ExtensionView) =>
+      view.band?.rows.find((entry) => entry.pluginId === "mcp-preview-ext");
+    const pressRowButton = async (label: string) => {
+      const view = await waitFor(() => readBand(), (current) => {
+        const row = rowFor(current);
+        return row !== undefined && findNodeByLabel(row.tree, label) !== undefined;
+      });
+      const button = findNodeByLabel(rowFor(view)?.tree, label);
+      expect(button).toBeDefined();
+      await call("extension", {
+        action: "press",
+        sessionId,
+        pluginId: "mcp-preview-ext",
+        handle: button!.props.onPress.handle,
+        gesture: "press",
+      });
+    };
+    await call("pluginManagement", { action: "refreshPlugins" });
+    await waitFor(
+      () => readBand(),
+      (view) => {
+        const row = rowFor(view);
+        return (
+          row !== undefined &&
+          collectText(row.tree).includes("installed:idle") &&
+          findNodeByLabel(row.tree, "Call MCP") !== undefined
+        );
+      },
+    );
+    const permissionHost = assembled.host.apiHost as unknown as {
+      permissionRouteContext(): {
+        permissionRules: {
+          applyUpdate(raw: Record<string, unknown>): Promise<void>;
+        };
+      };
+    };
+    await permissionHost.permissionRouteContext().permissionRules.applyUpdate({
+      type: "addRules",
+      source: "global",
+      destination: "global",
+      behavior: "allow",
+      rules: [{ tool_name: "mcp-plugin:mcp-preview-ext/demo/echo" }],
+    });
+    const asked: Array<{
+      readonly toolName: string;
+      readonly reason: string;
+      readonly toolInput?: string;
+    }> = [];
+    const seen = new Set<string>();
+    let finished = false;
+    const poller = (async () => {
+      while (!finished) {
+        const pending = await port.listPendingPermissions().catch(() => ({ requests: [] }));
+        for (const request of pending.requests) {
+          if (seen.has(request.requestId)) continue;
+          seen.add(request.requestId);
+          asked.push({
+            toolName: request.toolName,
+            reason: request.reason,
+            ...(request.toolInput === undefined ? {} : { toolInput: request.toolInput }),
+          });
+          await port
+            .replyPermission({
+              name: request.agentName,
+              requestId: request.requestId,
+              reply: "allowOnce",
+            })
+            .catch(() => undefined);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    })();
+    const mcpAsks = () => asked.filter((entry) => entry.toolName.includes("mcp__"));
+
+    // The installed package inherits the stored global allow rule: no card.
+    await pressRowButton("Call MCP");
+    await waitFor(
+      () => readBand(),
+      (view) => {
+        const row = rowFor(view);
+        return row !== undefined && collectText(row.tree).includes("installed:ok:echo:hi");
+      },
+    );
+    expect(mcpAsks()).toEqual([]);
+
+    // Preview of the same plugin shares the server names but not the stored allow.
+    const previewRegister = `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({ out: { default: "" } });
+export const register = (on: any) => {
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Box", {}, [
+      h("Text", {}, "preview:" + (ctx.state.get("out") || "idle")),
+      h("Button", {
+        label: "Preview MCP",
+        onPress: async () => {
+          try {
+            const result = await ctx.mcp.call("demo", "echo", { text: "hi" });
+            ctx.state.set("out", "ok:" + result.content[0].text);
+          } catch (error) {
+            ctx.state.set("out", "err:" + (error.code ?? error.message));
+          }
+        },
+      }),
+    ]));
+};\n`;
+    await writeDevPackage(dataDir, sessionId, "mcp-preview-ext", previewRegister);
+    const sent = await port.sendMessage({
+      id: sessionId,
+      content: "Preview the installed mcp-preview-ext package",
+    });
+    expect(sent.ok).toBe(true);
+    if (sent.ok) for await (const _frame of sent.source) void _frame;
+    await waitFor(
+      () => readBand(),
+      (view) => {
+        const row = rowFor(view);
+        return (
+          row !== undefined &&
+          collectText(row.tree).includes("preview:idle") &&
+          findNodeByLabel(row.tree, "Preview MCP") !== undefined
+        );
+      },
+      12_000,
+    );
+    await pressRowButton("Preview MCP");
+    await waitFor(
+      () => readBand(),
+      (view) => {
+        const row = rowFor(view);
+        return row !== undefined && collectText(row.tree).includes("preview:ok:echo:hi");
+      },
+    );
+    expect(mcpAsks()).toHaveLength(1);
+    expect(mcpAsks()[0]?.toolName).toContain("mcp__");
+    expect(mcpAsks()[0]?.reason).toContain("not inherited");
+    finished = true;
+    await poller;
+  }, 120_000);
+
+  it("routes bundled, cross-plugin, missing and configured MCP servers by identity", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "webui-real-host-mcp-routing-"));
+    await writeConfig(dataDir, {
+      permissionMode: "bypassPermissions",
+      baseURL: "http://127.0.0.1:1/v1",
+    });
+    const configuredScript = join(dataDir, "configured-mcp.mjs");
+    await writeFile(configuredScript, mcpStdioServerSource("configured"));
+    await writeFile(
+      join(dataDir, "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          configured: { command: process.execPath, args: [configuredScript] },
+        },
+      }),
+    );
+    for (const name of ["mcp-alpha", "mcp-beta"]) {
+      await writeInstalledPackage(dataDir, name, "export const register = () => {};\n", {
+        manifest: { mcpServers: [`${name}.mcp.json`] },
+        files: {
+          [`${name}.mcp.json`]: JSON.stringify({
+            schemaVersion: 1,
+            mcpServers: {
+              demo: { type: "stdio", command: "node", args: ["./mcp-server.mjs"] },
+            },
+          }),
+          "mcp-server.mjs": mcpStdioServerSource(name === "mcp-alpha" ? "alpha" : "beta"),
+        },
+      });
+    }
+    await writeInstalledPackage(
+      dataDir,
+      "mcp-router",
+      `import { defineState } from "@minimax/mcode-plugin-extension";
+export const state = defineState({
+  cross: { default: "" },
+  direct: { default: "" },
+  missing: { default: "" },
+  missingCross: { default: "" },
+  configured: { default: "" },
+});
+export const register = (on: any) => {
+  const call = async (ctx: any, key: string, server: string, text: string) => {
+    try {
+      const result = await ctx.mcp.call(server, "echo", { text });
+      ctx.state.set(key, "ok:" + result.content[0].text);
+    } catch (error) {
+      ctx.state.set(key, "err:" + (error.code ?? error.message));
+    }
+  };
+  on("ui.render", { site: "above-prompt" }, (ctx: any) =>
+    h("Box", {}, [
+      h("Text", {}, [
+        "cross=" + ctx.state.get("cross"),
+        "|direct=" + ctx.state.get("direct"),
+        "|missing=" + ctx.state.get("missing"),
+        "|missingCross=" + ctx.state.get("missingCross"),
+        "|configured=" + ctx.state.get("configured"),
+      ].join("")),
+      h("Button", { label: "Cross", onPress: () => call(ctx, "cross", "mcp-alpha/demo", "x") }),
+      h("Button", { label: "Direct", onPress: () => call(ctx, "direct", "demo", "x") }),
+      h("Button", { label: "Missing", onPress: () => call(ctx, "missing", "missing", "x") }),
+      h("Button", { label: "MissingCross", onPress: () => call(ctx, "missingCross", "mcp-alpha/missing", "x") }),
+      h("Button", { label: "Configured", onPress: () => call(ctx, "configured", "configured", "x") }),
+    ]));
+};\n`,
+    );
+    const { port, call } = await bootWebuiHost(dataDir, "real-host-mcp-routing");
+    const created = await port.createSession({
+      name: "main",
+      workspaceDir: join(dataDir, "workspace"),
+    });
+    const sessionId = created.session?.sessionId as string;
+    const readBand = async () =>
+      (await call("extension", { action: "read", sessionId })) as ExtensionView;
+    const rowFor = (view: ExtensionView) =>
+      view.band?.rows.find((entry) => entry.pluginId === "mcp-router");
+    await call("pluginManagement", { action: "refreshPlugins" });
+    const pressAndExpect = async (label: string, expected: string) => {
+      const view = await waitFor(() => readBand(), (current) => {
+        const row = rowFor(current);
+        return row !== undefined && findNodeByLabel(row.tree, label) !== undefined;
+      });
+      const button = findNodeByLabel(rowFor(view)?.tree, label);
+      expect(button).toBeDefined();
+      await call("extension", {
+        action: "press",
+        sessionId,
+        pluginId: "mcp-router",
+        handle: button!.props.onPress.handle,
+        gesture: "press",
+      });
+      await waitFor(
+        () => readBand(),
+        (current) => {
+          const row = rowFor(current);
+          return row !== undefined && collectText(row.tree).includes(expected);
+        },
+        10_000,
+      );
+    };
+    await pressAndExpect("Cross", "cross=ok:alpha:x");
+    await pressAndExpect("Direct", "direct=err:MCP_SERVER_AMBIGUOUS");
+    await pressAndExpect("Missing", "missing=err:MCP_SERVER_NOT_FOUND");
+    await pressAndExpect("MissingCross", "missingCross=err:MCP_SERVER_NOT_FOUND");
+    await pressAndExpect("Configured", "configured=ok:configured:x");
   }, 120_000);
 });
 

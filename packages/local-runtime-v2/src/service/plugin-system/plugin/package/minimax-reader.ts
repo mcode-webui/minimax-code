@@ -21,6 +21,7 @@ import {
   type PluginHostBinding,
   type PluginHostBindingSurface,
   type PluginPackageSource,
+  type PluginPostInstallAction,
   type PluginReaderDiagnostic,
   type ReadPluginPackage,
 } from './types.js';
@@ -66,7 +67,28 @@ const MANIFEST_FIELDS = new Set([
   'hooks',
   'hostBindings',
   'agents',
+  // `postInstall` is read below. `showcase` and `appearance` are accepted and
+  // left to their own readers — `showcase` is a cloud-side section for an
+  // official entry, and `appearance` needs the appearance reader this build
+  // does not have. Accepting the field keeps a manifest that declares them from
+  // being rejected over a section this client does not project; the diagnostics
+  // that would have named them go away, and nothing claims they are honoured.
+  'postInstall',
+  'showcase',
+  'appearance',
 ]);
+
+const POST_INSTALL_FIELDS = {
+  openUrl: new Set(['type', 'label', 'url', 'browser']),
+  openSettings: new Set(['type', 'label', 'page']),
+} as const;
+const POST_INSTALL_LABEL_MAX = 40;
+const POST_INSTALL_URL_MAX = 2048;
+/** A named browser only opens that vendor's extension store. */
+const POST_INSTALL_BROWSER_HOSTS = {
+  chrome: 'chromewebstore.google.com',
+  edge: 'microsoftedge.microsoft.com',
+} as const;
 
 export async function readMiniMaxPluginPackage(
   packageRoot: string,
@@ -79,7 +101,10 @@ export async function readMiniMaxPluginPackage(
   const { path: manifestPath, value } = await readPluginJsonObject(root, MANIFEST_PATH, {
     portable: true,
   });
-  const manifest = readManifest(value);
+  const { manifest, diagnostics: postInstallDiagnostics } = readManifest(
+    value,
+    options.source,
+  );
   const iconPath = await resolvePluginFile(root, manifest.icon, { portable: true });
   const darkIconPath = manifest.darkIcon
     ? await resolvePluginFile(root, manifest.darkIcon, { portable: true })
@@ -159,11 +184,13 @@ export async function readMiniMaxPluginPackage(
     hostBindings,
     hooks: hookResult.hooks,
     ...(agentResult.agents.length > 0 ? { agents: agentResult.agents } : {}),
+    ...(manifest.postInstall ? { postInstall: manifest.postInstall } : {}),
     ...(miniapp ? { miniapp } : {}),
     diagnostics: [
       ...appResult.diagnostics,
       ...hookResult.diagnostics,
       ...agentResult.diagnostics,
+      ...postInstallDiagnostics,
       ...ignoredManifestFieldDiagnostics(value, MANIFEST_FIELDS),
     ],
   };
@@ -357,9 +384,13 @@ interface MiniMaxManifest {
   readonly hooks: string[];
   readonly hostBindings: string[];
   readonly agents: string[];
+  readonly postInstall?: PluginPostInstallAction;
 }
 
-function readManifest(value: Record<string, unknown>): MiniMaxManifest {
+function readManifest(
+  value: Record<string, unknown>,
+  source: Extract<PluginPackageSource, 'OFFICIAL' | 'LOCAL_MINIMAX'>,
+): { manifest: MiniMaxManifest; diagnostics: PluginReaderDiagnostic[] } {
   assertManifestEnvelope(value);
   const identity = readManifestIdentity(value);
   const icon = readManifestIcon(value.icon);
@@ -370,15 +401,92 @@ function readManifest(value: Record<string, unknown>): MiniMaxManifest {
   const capabilities = readManifestCapabilities(value);
   const agents =
     value.agents === undefined ? [] : referenceArray(value.agents, 'agents', AGENT_PATH);
+  const postInstall = readPostInstall(value.postInstall, source);
   return {
-    ...identity,
-    icon,
-    ...(darkIcon ? { darkIcon } : {}),
-    category,
-    exampleQueries,
-    ...capabilities,
-    agents,
+    manifest: {
+      ...identity,
+      icon,
+      ...(darkIcon ? { darkIcon } : {}),
+      category,
+      exampleQueries,
+      ...capabilities,
+      agents,
+      ...(postInstall.action ? { postInstall: postInstall.action } : {}),
+    },
+    diagnostics: postInstall.diagnostics,
   };
+}
+
+/**
+ * `postInstall` puts a button beside the install action, so only an official
+ * package may declare it: a local or imported package's declaration is dropped
+ * and reported rather than projected into the catalogue. Within that boundary a
+ * malformed declaration still never blocks installation — it is dropped and
+ * reported too. Only `https` URLs are accepted, and a browser-named action is
+ * limited to that vendor's extension store host. `openSettings` names one Host
+ * settings page (`page: 'browser'`) and carries no URL.
+ */
+function readPostInstall(
+  value: unknown,
+  source: Extract<PluginPackageSource, 'OFFICIAL' | 'LOCAL_MINIMAX'>,
+): {
+  action?: PluginPostInstallAction;
+  diagnostics: PluginReaderDiagnostic[];
+} {
+  if (value === undefined) return { diagnostics: [] };
+  if (source !== 'OFFICIAL') {
+    return { diagnostics: [{ code: 'POST_INSTALL_SOURCE_IGNORED', name: 'postInstall' }] };
+  }
+  const action = parsePostInstall(value);
+  return action
+    ? { action, diagnostics: [] }
+    : { diagnostics: [{ code: 'POST_INSTALL_INVALID_IGNORED', name: 'postInstall' }] };
+}
+
+function parsePostInstall(value: unknown): PluginPostInstallAction | undefined {
+  if (!isRecord(value)) return undefined;
+  const { type } = value;
+  if (type !== 'openUrl' && type !== 'openSettings') return undefined;
+  const allowed: ReadonlySet<string> = POST_INSTALL_FIELDS[type];
+  if (Object.keys(value).some((key) => !allowed.has(key))) return undefined;
+  const label = postInstallLabel(value.label);
+  if (!label) return undefined;
+  if (type === 'openSettings') {
+    return value.page === 'browser' ? { type, label, settingsPage: 'browser' } : undefined;
+  }
+  return parseOpenUrlPostInstall(value, label);
+}
+
+function parseOpenUrlPostInstall(
+  value: Record<string, unknown>,
+  label: string,
+): PluginPostInstallAction | undefined {
+  const url = postInstallUrl(value.url);
+  if (!url) return undefined;
+  if (value.browser === undefined) return { type: 'openUrl', label, url: url.href };
+  const browser = postInstallBrowser(value.browser);
+  if (!browser || url.hostname !== POST_INSTALL_BROWSER_HOSTS[browser]) return undefined;
+  return { type: 'openUrl', label, url: url.href, browser };
+}
+
+function postInstallLabel(value: unknown): string | undefined {
+  const label = typeof value === 'string' ? value.trim() : '';
+  return label && label.length <= POST_INSTALL_LABEL_MAX ? label : undefined;
+}
+
+function postInstallUrl(value: unknown): URL | undefined {
+  if (typeof value !== 'string' || value.length > POST_INSTALL_URL_MAX) return undefined;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  return url.protocol === 'https:' && !url.username && !url.password ? url : undefined;
+}
+
+function postInstallBrowser(value: unknown): keyof typeof POST_INSTALL_BROWSER_HOSTS | undefined {
+  return value === 'chrome' || value === 'edge' ? value : undefined;
 }
 
 function assertManifestEnvelope(value: Record<string, unknown>): void {

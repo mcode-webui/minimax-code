@@ -84,6 +84,11 @@ export interface WebuiPluginActionInputs {
     readonly offset?: number;
     readonly keyword?: string;
   };
+  getMarketplacePlugin: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  };
   previewGithubPlugin: { readonly url: string };
   importGithubPlugin: { readonly source: WebuiPluginGithubSource };
   installPlugin: { readonly pluginName: string; readonly source?: number };
@@ -109,6 +114,23 @@ export interface WebuiPluginActionInputs {
     readonly locationUri?: string;
   };
   deleteSkill: { readonly skillName: string; readonly locationUri?: string };
+  getSkill: {
+    readonly skillName: string;
+    readonly agentName?: string;
+    readonly locationUri?: string;
+    readonly includeBody?: boolean;
+  };
+  listSkillFiles: {
+    readonly skillName: string;
+    readonly agentName?: string;
+    readonly locationUri?: string;
+  };
+  readSkillFile: {
+    readonly skillName: string;
+    readonly path: string;
+    readonly agentName?: string;
+    readonly locationUri?: string;
+  };
   listSkillHub: {
     readonly limit?: number;
     readonly keyword?: string;

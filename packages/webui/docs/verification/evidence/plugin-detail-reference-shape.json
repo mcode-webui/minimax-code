@@ -1,0 +1,52 @@
+{
+  "geometry": {
+    "width": 600,
+    "height": 589,
+    "band": 188,
+    "header": 72,
+    "body": 442,
+    "footer": 73,
+    "intro": 220,
+    "apps": 58,
+    "skills": 58,
+    "headerPad": "20px 64px 5px 20px",
+    "icon": {
+      "x": 21,
+      "y": 21,
+      "w": 46
+    },
+    "titleBox": {
+      "x": 83,
+      "y": 21
+    },
+    "authorBox": {
+      "x": 83,
+      "y": 49
+    },
+    "bandBox": {
+      "x": 21,
+      "y": 117,
+      "w": 552
+    },
+    "descriptionBox": {
+      "y": 85
+    },
+    "heading": 0,
+    "h2": 0,
+    "author": 0,
+    "bodyPad": "12px 20px 14px",
+    "footerPad": "16px 24px 20px"
+  },
+  "referencePx": {
+    "width": 687,
+    "icon": 53,
+    "iconX": 20,
+    "titleX": 91,
+    "authorY": 61,
+    "descriptionY": 106,
+    "bandY": 137,
+    "bandW": 639,
+    "bandH": 215
+  },
+  "scale": 1.145
+}

@@ -1164,6 +1164,7 @@ export class CliService {
     return this.options.application.plugins.listInstalledPlugins(req);
   }
 
+
   installPlugin(req: MutatePluginReq): Promise<MutatePluginResp> {
     return this.options.application.plugins.installPlugin(req);
   }
@@ -1562,6 +1563,7 @@ export class CliService {
   ) {
     return this.options.application.skills.listRuntimeSkills(input);
   }
+
 
   getSessionActivity(
     req: GetSessionActivityReq,

@@ -85,6 +85,7 @@ import { WebuiSshOwnerProvider } from "../bindings/ssh-owner-context.js";
 import { WebuiRemoteControlOwnerProvider } from "../bindings/remote-control-owner-context.js";
 import { createPortal } from "react-dom";
 import { SettingsModal } from "../features/settings/ui/SettingsModal.public.js";
+import type { SettingsTabKey } from "../features/settings/projection/settings-view.js";
 import { RemoteControlPairingDialogHost } from "../features/remote-control/ui/RemoteControlPanel.public.js";
 import { WebuiApplicationProvider } from "../bindings/application-context.js";
 import { useWebuiBrowserCapabilities } from "../bindings/browser-capabilities.js";
@@ -940,6 +941,14 @@ export function WebuiClientFoundationApp(
   // settings business meet at one place.
   const [connectionSettingsOpen, setConnectionSettingsOpen] = useState(false);
   const openConnectionSettings = useCallback(() => setConnectionSettingsOpen(true), []);
+  /**
+   * One Host settings page a package asked for after installing it.
+   *
+   * Separate from `connectionSettingsOpen` because the two requests come from
+   * different places and name different tabs; the modal is one component either
+   * way, so only one of them is open at a time.
+   */
+  const [pluginSettingsTab, setPluginSettingsTab] = useState<SettingsTabKey | undefined>();
   const settingsPortalTarget = browserDom.portalTarget();
   const [railIsDrawer, setRailIsDrawer] = useState(false);
   const [railDrawerOpen, setRailDrawerOpen] = useState(false);
@@ -1233,7 +1242,31 @@ export function WebuiClientFoundationApp(
               // that started the creation is still current.
               if (outcome.selected) selectSession(outcome.sessionId);
               handleSessionCreatedViewEffect(outcome.sessionId, outcome.selected, teamModeOff);
-              }} /></WebuiZoneBoundary> : <WebuiPage as="div" kind="content" className="contents">
+              }}
+              /*
+                A showcase case and 试用 both mean "start this conversation".
+                The shell owns the two commands that make it: creating the session
+                through the task use case (the same completion policy the composer
+                and the goal path use), then sending its first message through the
+                turn commands for that session. Neither is reachable from the
+                plugin business, which is why the detail asks for them.
+              */
+              onStartConversation={async (prompt: string) => {
+                const outcome = await application.taskSessions.submit({ name: "main" });
+                if (outcome.kind === "unsupported")
+                  throw new Error("当前 WebUI 未连接会话创建服务");
+                if (outcome.kind === "busy") throw new Error("会话正在创建中，请稍后再试。");
+                if (outcome.kind === "creation-failed") throw new Error(outcome.error);
+                if (outcome.selected) selectSession(outcome.sessionId);
+                handleSessionCreatedViewEffect(outcome.sessionId, outcome.selected, teamModeOff);
+                application.turnCommandsFor(outcome.sessionId).send({ message: prompt });
+              }}
+              /* A package's post-install action can name one Host settings page;
+                 the only page it may name today is the browser's. */
+              onOpenSettingsPage={(page: string) => {
+                if (page === "browser") setPluginSettingsTab("browser");
+              }}
+            /></WebuiZoneBoundary> : <WebuiPage as="div" kind="content" className="contents">
             <ConversationSurface
               home={homeMode}
               title={selectedSession?.title}
@@ -1367,11 +1400,14 @@ export function WebuiClientFoundationApp(
         mountTarget={miniAppMountTarget}
         onWindowModeChange={onMiniAppWindowModeChange}
       /> : null}
-      {connectionSettingsOpen && settingsPortalTarget ? createPortal(
+      {(connectionSettingsOpen || pluginSettingsTab !== undefined) && settingsPortalTarget ? createPortal(
         <SettingsModal
           open
-          initialTab="connection"
-          onClose={() => setConnectionSettingsOpen(false)}
+          initialTab={pluginSettingsTab ?? "connection"}
+          onClose={() => {
+            setConnectionSettingsOpen(false);
+            setPluginSettingsTab(undefined);
+          }}
           dataDir={dataDir}
           version={runtimeVersion}
           sessionId={selectedSessionId}

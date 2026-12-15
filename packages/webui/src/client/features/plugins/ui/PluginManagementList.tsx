@@ -65,6 +65,7 @@ export function PluginManagementList({
   onMutate,
   onConfirmMutation,
   onPrepareMcp,
+  onOpenDetail,
 }: {
   readonly area: Area;
   readonly rows: readonly WebuiPluginCatalogueRow[];
@@ -75,6 +76,14 @@ export function PluginManagementList({
     intent: WebuiPluginIntent,
   ) => void | Promise<unknown>;
   readonly onPrepareMcp: (row: WebuiPluginCatalogueRow["source"]) => void | Promise<unknown>;
+  /**
+   * Open a managed row's detail, when the row has one to open.
+   *
+   * Installed plugins and managed skills both have a detail; MCP servers and
+   * agents have their own editors, so they pass no opener and the row is
+   * unchanged.
+   */
+  readonly onOpenDetail?: ((row: WebuiPluginCatalogueRow) => void) | undefined;
 }): ReactElement {
   const [openMenuKey, setOpenMenuKey] = useState<string>();
   const renderActionsMenu = (key: string, name: string, children: ReactNode): ReactElement => (
@@ -169,7 +178,20 @@ export function PluginManagementList({
                 )}
               </PluginRowIcon>
               <PluginRowCopy>
-                <h2>{read(item, "displayName", "display_name") || name}</h2>
+                <h2>
+                  {onOpenDetail && (area === "plugins" || area === "skills") ? (
+                    <button
+                      type="button"
+                      className="webui-plugin-row-open"
+                      data-testid="plugin-open-detail"
+                      onClick={() => onOpenDetail(row)}
+                    >
+                      {read(item, "displayName", "display_name") || name}
+                    </button>
+                  ) : (
+                    read(item, "displayName", "display_name") || name
+                  )}
+                </h2>
                 <p>{row.description || read(item, "transport")}</p>
               </PluginRowCopy>
               {area === "apps" ? (
@@ -177,7 +199,7 @@ export function PluginManagementList({
                   {row.appStatus}
                 </span>
               ) : null}
-              <PluginRowActions>
+              <PluginRowActions className="webui-plugin-row-action">
                 <ToggleSwitch
                   checked={isOn}
                   label={`启用 ${name}`}

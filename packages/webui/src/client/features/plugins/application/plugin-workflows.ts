@@ -40,7 +40,7 @@ import {
 } from "@mavis/protocol/local";
 
 /** The transport method this owner drives. Absent means "not wired". */
-export type WebuiPluginPortSlice = Pick<PluginPort, "pluginManagement">;
+export type WebuiPluginPortSlice = Pick<PluginPort, "pluginManagement" | "readSkillPackageContent">;
 
 export type WebuiPluginArea = "plugins" | "skills" | "apps" | "mcp" | "agents";
 export type WebuiPluginView = "market" | "personal";
@@ -154,6 +154,29 @@ export interface WebuiPluginWorkflows {
   readonly previewGithubPlugin: (
     input: WebuiPluginActionInputs["previewGithubPlugin"],
   ) => Promise<unknown>;
+
+  /**
+   * One catalogue entry's detail, cached per (source, marketplace, name).
+   *
+   * Opening the same row twice — a card, then its skill, then back — is one
+   * read, and two clicks racing each other share it. A failed read is not
+   * cached, so a retry re-asks the source instead of replaying the failure.
+   */
+  readonly getMarketplacePlugin: (
+    input: WebuiPluginActionInputs["getMarketplacePlugin"],
+  ) => Promise<unknown>;
+  /** One skill's own record, with its `SKILL.md` when `includeBody` is set. */
+  readonly getSkill: (input: WebuiPluginActionInputs["getSkill"]) => Promise<unknown>;
+  readonly listSkillFiles: (input: WebuiPluginActionInputs["listSkillFiles"]) => Promise<unknown>;
+  readonly readSkillFile: (input: WebuiPluginActionInputs["readSkillFile"]) => Promise<unknown>;
+  /**
+   * The `SKILL.md` body of a published package.
+   *
+   * Not cached here: the server owns that answer and its bounds, and a failed
+   * read must be retryable from the surface. Throws the server's named failure
+   * so the dialog can say why.
+   */
+  readonly readSkillPackageContent: (sourceUrl: string) => Promise<string>;
 
   readonly installPlugin: (input: WebuiPluginActionInputs["installPlugin"]) => Promise<unknown>;
   readonly uninstallPlugin: (input: WebuiPluginActionInputs["uninstallPlugin"]) => Promise<unknown>;
@@ -337,6 +360,13 @@ export function createWebuiPluginWorkflows(deps: {
 
   const actions: WebuiPluginActions = createWebuiPluginActions(port);
   const listingCache = new Map<string, WebuiPluginListingState>();
+  /**
+   * Detail reads, keyed by source, marketplace and name.
+   *
+   * The promise is cached rather than the value, so a second click while the
+   * first read is in flight joins it instead of starting a duplicate.
+   */
+  const detailCache = new Map<string, Promise<unknown>>();
 
   /**
    * One typed dispatch.
@@ -593,6 +623,10 @@ export function createWebuiPluginWorkflows(deps: {
     });
     try {
       const result = await call(action, input);
+      // A detail answered "not installed" before this mutation; nothing else
+      // tells it otherwise, so the cached read is dropped rather than serving a
+      // stale label and a button that installs a second time.
+      detailCache.clear();
       deps.onMutated?.(action, input);
       set((current) => ({ ...current, revision: current.revision + 1 }));
       await reload();
@@ -643,6 +677,32 @@ export function createWebuiPluginWorkflows(deps: {
         .filter((agent) => agent.name.length > 0);
     },
     previewGithubPlugin: (input) => call("previewGithubPlugin", input),
+    getMarketplacePlugin: (input) => {
+      const key = JSON.stringify([input.source ?? 0, input.marketplace ?? "", input.pluginName]);
+      const cached = detailCache.get(key);
+      if (cached) return cached;
+      const pending = call("getMarketplacePlugin", input).catch((reason: unknown) => {
+        // A failure is not an answer: the next open re-reads the source.
+        detailCache.delete(key);
+        throw reason;
+      });
+      detailCache.set(key, pending);
+      return pending;
+    },
+    getSkill: (input) => call("getSkill", input),
+    listSkillFiles: (input) => call("listSkillFiles", input),
+    readSkillFile: (input) => call("readSkillFile", input),
+    readSkillPackageContent: async (sourceUrl) => {
+      const read = port.readSkillPackageContent;
+      if (!read) throw new Error("当前宿主未提供技能包读取");
+      const result = await read({ sourceUrl });
+      const content = typeof result?.content === "string" ? result.content : "";
+      // The server refuses an empty body rather than answering one, so a blank
+      // answer means this host's reader is not wired: reporting it as success
+      // would turn a missing capability into an empty skill.
+      if (!content.trim()) throw new Error("技能包没有返回 SKILL.md 内容");
+      return content;
+    },
     installPlugin: (input) => mutate("installPlugin", input),
     uninstallPlugin: (input) => mutate("uninstallPlugin", input),
     enablePlugin: (input) => mutate("enablePlugin", input),

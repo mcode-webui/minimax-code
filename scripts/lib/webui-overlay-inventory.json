@@ -94,6 +94,14 @@
       "disposition": "managed",
       "note": "a modal layer; a dismissal closes it"
     },
+    "features/plugins/ui/PluginDetailDialog.tsx": {
+      "disposition": "managed",
+      "note": "a modal layer; one entry opened at a time, and a dismissal closes it"
+    },
+    "features/plugins/ui/SkillDetailDialog.tsx": {
+      "disposition": "managed",
+      "note": "a modal layer opened from a plugin detail; a dismissal closes it"
+    },
     "features/plugins/ui/PluginItemDialog.tsx": {
       "disposition": "managed",
       "note": "the plugin editor and the MCP dialog, one layer each mount"

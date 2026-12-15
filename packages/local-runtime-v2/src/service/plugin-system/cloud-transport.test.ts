@@ -106,6 +106,101 @@ describe('the marketplace visibility version', () => {
     ]);
   });
 
+  it('declares the desktop release version on every marketplace request', async () => {
+    // A literal, so a changed constant is caught here instead of passing
+    // because both sides read the same constant.
+    const queries: string[] = [];
+    const transport = new PluginSystemCloudTransport({
+      baseUrl: 'https://agent.example',
+      appVersion: 'webui-dev',
+      authContextGetter: () => ({ accessToken: 'test-token', realUserID: 'test-user' }),
+      fetchImpl: async (input) => {
+        queries.push(String(input));
+        return Response.json({ plugins: [], base_resp: { status_code: 0 } });
+      },
+    });
+    const client = new PluginRegistryClient(transport, MARKETPLACE_VISIBILITY_DESKTOP_VERSION);
+    await client.listMarketplace({ source: 1 }).catch(() => undefined);
+    await client.getMarketplace({ pluginName: 'board', source: 1 }).catch(() => undefined);
+    await client.getFullState().catch(() => undefined);
+    await client.mutate('board', 'install').catch(() => undefined);
+    await client.authorizeDownload('board', '1.0.0').catch(() => undefined);
+
+    expect(queries).toHaveLength(5);
+    for (const url of queries) {
+      expect(new URL(url).searchParams.get('desktop_version')).toBe('3.1.24');
+    }
+  });
+
+  it('reads the detail sections the catalogue sends', async () => {
+    const transport = new PluginSystemCloudTransport({
+      baseUrl: 'https://agent.example',
+      fetchImpl: async () =>
+        Response.json({
+          plugin: {
+            summary: {
+              name: 'github',
+              display_name: 'GitHub',
+              install_exists: false,
+              enabled: false,
+              update_available: true,
+              capabilities: { app_count: 1, mcp_server_count: 0, skill_count: 0 },
+            },
+            apps: [{ provider: 'github', status: 'disconnected' }],
+            mcp_servers: [],
+            skills: [],
+            showcase_config: {
+              items: [{ id: 'case-1', text: '分析日志', query: '分析日志' }],
+            },
+            dependencies: ['minimax-bot'],
+            agents: [{ name: 'reviewer', content: '# agent' }],
+            post_install: { type: 'openSettings', label: '打开设置', settings_page: 'browser' },
+          },
+        }),
+      authContextGetter: () => ({ accessToken: 'test-token', realUserID: 'test-user' }),
+    });
+    const result = await new PluginRegistryClient(transport).getMarketplace({
+      pluginName: 'github',
+    });
+    // The fields this round added all reach the DTO, which is what the detail
+    // surface renders: a section the reader drops is a section that never shows.
+    expect(result.plugin?.summary.updateAvailable).toBe(true);
+    expect(result.plugin?.showcaseConfig?.items.map((item) => item.id)).toEqual(['case-1']);
+    expect(result.plugin?.dependencies).toEqual(['minimax-bot']);
+    expect(result.plugin?.agents?.map((agent) => agent.name)).toEqual(['reviewer']);
+    expect(result.plugin?.postInstall).toEqual({ type: 'openSettings', label: '打开设置', settingsPage: 'browser' });
+  });
+
+  it('leaves a detail section absent when the cloud omits it', async () => {
+    const transport = new PluginSystemCloudTransport({
+      baseUrl: 'https://agent.example',
+      fetchImpl: async () =>
+        Response.json({
+          plugin: {
+            summary: {
+              name: 'plain',
+              install_exists: true,
+              enabled: true,
+              capabilities: { app_count: 0, mcp_server_count: 0, skill_count: 0 },
+            },
+            apps: [],
+            mcp_servers: [],
+            skills: [],
+          },
+        }),
+      authContextGetter: () => undefined,
+    });
+    const result = await new PluginRegistryClient(transport).getMarketplace({
+      pluginName: 'plain',
+    });
+    // Absent keys, not empty objects: the surface decides by presence, so an
+    // invented empty section would render a heading with nothing under it.
+    expect(result.plugin && 'showcaseConfig' in result.plugin).toBe(false);
+    expect(result.plugin && 'postInstall' in result.plugin).toBe(false);
+    expect(result.plugin && 'dependencies' in result.plugin).toBe(false);
+    expect(result.plugin?.summary.updateAvailable).toBeUndefined();
+  });
+
   it('counts a refusal of the declared version and names the version it declared', async () => {
     const metrics = { incr: vi.fn(), gauge: vi.fn(), latency: vi.fn() };
     const transport = new PluginSystemCloudTransport({

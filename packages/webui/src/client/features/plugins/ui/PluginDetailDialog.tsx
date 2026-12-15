@@ -1,0 +1,527 @@
+// The plugin detail dialog: one catalogue entry opened.
+//
+// The reference surface is a single column — header with its overflow menu,
+// description, the showcase band, then one section per declared capability — with
+// one full-width action pinned at the bottom. This markup keeps that order and
+// adds nothing between sections, so a plugin with no Apps, Skills or MCP servers is
+// shorter rather than padded with empty headings.
+//
+// Three rules come from the reference surface and are load-bearing:
+//
+//  1. **The bottom action is what the state says it is.** Not installed: 安装.
+//     Installed: 试用 — starting a conversation with the plugin — while
+//     reinstalling moves into the header's overflow menu. The screenshot's 安装 is
+//     the uninstalled case, not a universal label.
+//  2. **An App's connection never gates the action.** The reference shows 待连接
+//     beside an enabled 安装; the readiness gate belongs to the recommendation and
+//     use paths.
+//  3. **A section exists only if it has something true to say.** An unknown App
+//     state is a pending App, an absent showcase is no band, and a Mini App section
+//     needs a Mini App.
+//
+// The dialog owns no requests: opening, reading, caching and installing belong to
+// the owner (`plugin-workflows.ts`), and this surface renders the projection and
+// reports the commands it was given.
+
+import { useState, type ReactElement } from "react";
+import { IconArrowRight, IconDots, IconFileCode, IconPlugConnected } from "@tabler/icons-react";
+import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
+import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
+import { WebuiDialog } from "../../../ui/dialog.js";
+import { FeedbackEmpty, FeedbackError } from "../../../ui/feedback.js";
+import { ToggleSwitch } from "../../../ui/ToggleSwitch.js";
+import { WebuiDropdown } from "../../../ui/Dropdown.js";
+import { WebuiMenuItem } from "../../../ui/menu-item.js";
+import type {
+  WebuiPluginDetailView,
+  WebuiPluginPermissionRow,
+  WebuiPluginSkillRow,
+} from "../projection/plugin-detail-view.js";
+
+export interface PluginDetailDialogProps {
+  readonly open: boolean;
+  readonly loading: boolean;
+  /** A failed detail read, already turned into text by the owner. */
+  readonly error?: string;
+  /** `undefined` while loading, or when the answer carried no detail. */
+  readonly detail?: WebuiPluginDetailView;
+  readonly busy: boolean;
+  /**
+   * The declared Mini App permissions, once read.
+   *
+   * Three states, told apart on purpose: `undefined` means the read has not
+   * answered, `loading` means it is in flight, `error` means it failed, and an
+   * empty list is the only one that may claim the package declares none.
+   */
+  readonly permissions?: readonly WebuiPluginPermissionRow[];
+  readonly permissionsLoading?: boolean;
+  readonly permissionsError?: string;
+  readonly permissionsApplyHint?: string;
+  readonly onReloadPermissions?: (() => void) | undefined;
+  readonly onInstall: () => void;
+  /** Reinstall, from the header's overflow menu, when the plugin is installed. */
+  readonly onReinstall: () => void;
+  readonly onUninstall: () => void;
+  /** Start a conversation from a showcase prompt, or from 试用 on an installed plugin. */
+  readonly onUseShowcase?: ((query: string) => void) | undefined;
+  readonly onTry?: (() => void) | undefined;
+  /** Open one Host settings page named by the package's post-install action. */
+  readonly onOpenSettingsPage?: ((page: string) => void) | undefined;
+  readonly onOpenSkill: (skill: WebuiPluginSkillRow) => void;
+  readonly onSetPermission?: ((permission: string, enabled: boolean) => void) | undefined;
+  readonly onRetry?: (() => void) | undefined;
+  /** A failed prepare, stated where the person was (Desktop's `detail.try_failed`). */
+  readonly trialError?: string;
+  readonly onClose: () => void;
+}
+
+export function PluginDetailDialog({
+  open,
+  loading,
+  error,
+  detail,
+  busy,
+  permissions,
+  permissionsLoading = false,
+  permissionsError,
+  permissionsApplyHint,
+  onReloadPermissions,
+  onInstall,
+  onReinstall,
+  onUninstall,
+  onUseShowcase,
+  onTry,
+  onOpenSettingsPage,
+  onOpenSkill,
+  onSetPermission,
+  onRetry,
+  trialError,
+  onClose,
+}: PluginDetailDialogProps): ReactElement {
+  const { dom } = useWebuiBrowserCapabilities();
+  const portalTarget = dom.portalTarget();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const installed = detail?.installExists === true;
+  const postInstall = detail?.postInstall;
+  return (
+    <WebuiDialog
+      id="plugin-detail-dialog"
+      testId="plugin-detail-dialog"
+      open={open}
+      loading={loading}
+      width="wide"
+      widthPx={600}
+      portalTarget={portalTarget}
+      dismissOnEscape
+      onClose={onClose}
+      title={detail?.displayName ?? "插件详情"}
+      headerContent={
+        <div className="webui-plugin-detail-header" data-testid="plugin-detail-header">
+          <span className="webui-plugin-detail-icon" aria-hidden="true">
+            {detail?.iconUrl ? <img src={detail.iconUrl} alt="" loading="lazy" /> : "▦"}
+          </span>
+          <div className="webui-plugin-detail-heading">
+            <h2 className="webui-plugin-detail-name">{detail?.displayName ?? ""}</h2>
+            {detail?.authorLine ? (
+              <p className="webui-plugin-detail-author">{detail.authorLine}</p>
+            ) : null}
+          </div>
+        </div>
+      }
+      headerActions={
+        /*
+          Desktop's menu on an uninstalled official entry holds 报告问题 alone: a
+          feedback submission (`plugin_feedback`) this client has no operation for.
+          A disabled row is not that action, so the menu is absent until an
+          actionable item exists — the installed state, whose 重新安装/卸载 are both
+          real commands.
+        */
+        detail && installed ? (
+          <WebuiDropdown
+            managed
+            managedLayerId="plugin-detail"
+            open={menuOpen}
+            onOpen={() => setMenuOpen(true)}
+            onClose={() => setMenuOpen(false)}
+            role="menu"
+            ariaLabel="更多操作"
+            align="end"
+            wrapperClassName="webui-plugin-detail-menu"
+            trigger={(triggerProps) => {
+              const { ref, ...rest } = triggerProps;
+              return (
+                <WebuiIconButton
+                  {...rest}
+                  ref={ref}
+                  tone="bare"
+                  size="compact"
+                  label="更多操作"
+                  data-testid="plugin-detail-menu"
+                >
+                  <IconDots aria-hidden="true" size={18} stroke={1.7} />
+                </WebuiIconButton>
+              );
+            }}
+          >
+            <WebuiMenuItem
+              onClick={() => {
+                setMenuOpen(false);
+                onReinstall();
+              }}
+            >
+              重新安装
+            </WebuiMenuItem>
+            <WebuiMenuItem
+              onClick={() => {
+                setMenuOpen(false);
+                onUninstall();
+              }}
+            >
+              卸载
+            </WebuiMenuItem>
+          </WebuiDropdown>
+        ) : undefined
+      }
+      footer={
+        detail ? (
+          installed ? (
+            <WebuiButton
+              className="webui-plugin-detail-primary"
+              variant="primary"
+              size="dialog"
+              disabled={busy || !onTry}
+              onClick={onTry}
+            >
+              试用
+            </WebuiButton>
+          ) : (
+            <WebuiButton
+              className="webui-plugin-detail-primary"
+              variant="primary"
+              size="dialog"
+              disabled={busy || !detail.canInstall}
+              onClick={onInstall}
+            >
+              {detail.installLabel}
+            </WebuiButton>
+          )
+        ) : undefined
+      }
+    >
+      {trialError ? (
+        <div className="webui-plugin-detail-error" data-testid="plugin-detail-trial-error">
+          <FeedbackError message={`插件准备失败，请重试：${trialError}`} />
+        </div>
+      ) : null}
+      {error ? (
+        <div className="webui-plugin-detail-error">
+          <FeedbackError message={`插件详情加载失败：${error}`} />
+          {onRetry ? (
+            <WebuiButton variant="secondary" size="compact" onClick={onRetry}>
+              重试
+            </WebuiButton>
+          ) : null}
+        </div>
+      ) : !detail ? (
+        loading ? null : (
+          <FeedbackEmpty title="该插件暂无详情" />
+        )
+      ) : (
+        <div className="webui-plugin-detail" data-testid="plugin-detail-body">
+          {/* The reference groups the description and the case band in one block
+              with 12 between them; the 40 belongs between blocks. */}
+          <div className="webui-plugin-detail-intro">
+          {detail.description ? (
+            <p className="webui-plugin-detail-description">{detail.description}</p>
+          ) : null}
+
+          {detail.showcase.length > 0 ? (
+            <section
+              className="webui-plugin-detail-showcase"
+              aria-label="示例"
+              data-testid="plugin-detail-showcase"
+            >
+              {detail.showcase.map((item) => (
+                <button
+                  type="button"
+                  className="webui-plugin-showcase-pill"
+                  key={item.id}
+                  {...(onUseShowcase
+                    ? { onClick: () => onUseShowcase(item.query) }
+                    : {
+                        // Only a client with no conversation route renders an
+                        // inert pill, and it says so instead of accepting a click
+                        // that would go nowhere.
+                        disabled: true,
+                        "aria-disabled": true,
+                        title: "当前客户端没有从插件详情发起对话的入口",
+                      })}
+                >
+                  <span className="webui-plugin-showcase-text">{item.text}</span>
+                  <span className="webui-plugin-showcase-arrow" aria-hidden="true">
+                    <IconArrowRight size={16} stroke={1.75} />
+                  </span>
+                </button>
+              ))}
+            </section>
+          ) : null}
+          </div>
+
+          {detail.apps.length > 0 ? (
+            <section
+              className="webui-plugin-detail-section"
+              aria-label={`应用 ${detail.apps.length}`}
+              data-testid="plugin-detail-apps"
+            >
+              <h3 className="webui-plugin-detail-section-title">应用 {detail.apps.length}</h3>
+              <ul className="webui-plugin-detail-rows">
+                {detail.apps.map((app) => (
+                  <li className="webui-plugin-detail-row" key={app.provider}>
+                    <span className="webui-plugin-detail-row-icon" aria-hidden="true">
+                      {app.logoUrl ? (
+                        <img src={app.logoUrl} alt="" loading="lazy" />
+                      ) : (
+                        <IconPlugConnected size={18} stroke={1.6} />
+                      )}
+                    </span>
+                    <span className="webui-plugin-detail-row-name">{app.displayName}</span>
+                    {/*
+                      The reference's App row ends in a 32px rounded control. This
+                      one is the same control in the same place and is disabled:
+                      connecting a provider is the Apps surface's command, and a
+                      button here would offer an action this dialog cannot perform.
+                    */}
+                    <button
+                      type="button"
+                      className="webui-plugin-detail-status"
+                      data-app-status={app.status ?? "unknown"}
+                      disabled
+                      aria-disabled="true"
+                      title="连接与断开在「应用」页处理"
+                    >
+                      {app.statusLabel}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {detail.skills.length > 0 ? (
+            <section
+              className="webui-plugin-detail-section"
+              aria-label={`技能 ${detail.skills.length}`}
+              data-testid="plugin-detail-skills"
+            >
+              <h3 className="webui-plugin-detail-section-title">技能 {detail.skills.length}</h3>
+              <ul className="webui-plugin-detail-rows">
+                {detail.skills.map((skill) => (
+                  <li className="webui-plugin-detail-row" key={skill.name}>
+                    <button
+                      type="button"
+                      className="webui-plugin-detail-row-button"
+                      onClick={() => onOpenSkill(skill)}
+                    >
+                      <span className="webui-plugin-detail-row-icon" aria-hidden="true">
+                        <IconFileCode size={18} stroke={1.6} />
+                      </span>
+                      <span className="webui-plugin-detail-row-name">
+                        {skill.displayName || skill.name}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {detail.mcpServers.length > 0 ? (
+            <section
+              className="webui-plugin-detail-section"
+              aria-label={`MCP ${detail.mcpServers.length}`}
+              data-testid="plugin-detail-mcp"
+            >
+              <h3 className="webui-plugin-detail-section-title">
+                MCP {detail.mcpServers.length}
+              </h3>
+              <ul className="webui-plugin-detail-rows">
+                {detail.mcpServers.map((server) => (
+                  <li className="webui-plugin-detail-row" key={server.name}>
+                    <span className="webui-plugin-detail-row-name">{server.name}</span>
+                    <span className="webui-plugin-detail-status">{server.transport}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {detail.agents.length > 0 ? (
+            <section
+              className="webui-plugin-detail-section"
+              aria-label={`子 Agent ${detail.agents.length}`}
+              data-testid="plugin-detail-agents"
+            >
+              <h3 className="webui-plugin-detail-section-title">
+                子 Agent {detail.agents.length}
+              </h3>
+              <ul className="webui-plugin-detail-rows">
+                {detail.agents.map((agent) => (
+                  <li className="webui-plugin-detail-row" key={agent.name}>
+                    <span className="webui-plugin-detail-row-name">{agent.name}</span>
+                    {agent.description ? (
+                      <span className="webui-plugin-detail-row-copy">{agent.description}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {/*
+            The Mini App permission section exists only for a plugin that ships a
+            Mini App: the switches are the Host's, keyed by the package's plugin id,
+            and offering them for a plugin without one would be switches over
+            nothing.
+          */}
+          {detail.miniapp && onSetPermission ? (
+            <section
+              className="webui-plugin-detail-section"
+              aria-label="轻应用权限"
+              data-testid="plugin-detail-miniapp-permissions"
+            >
+              <h3 className="webui-plugin-detail-section-title">轻应用权限</h3>
+              {permissionsApplyHint ? (
+                <p className="webui-plugin-detail-row-copy">{permissionsApplyHint}</p>
+              ) : null}
+              {permissionsLoading ? (
+                <p className="webui-plugin-detail-row-copy">读取中…</p>
+              ) : permissionsError ? (
+                <div className="webui-plugin-detail-error">
+                  <p className="webui-plugin-detail-row-copy">
+                    无法读取轻应用权限：{permissionsError}
+                  </p>
+                  {onReloadPermissions ? (
+                    <WebuiButton
+                      variant="secondary"
+                      size="compact"
+                      data-testid="plugin-detail-permissions-retry"
+                      onClick={onReloadPermissions}
+                    >
+                      重试
+                    </WebuiButton>
+                  ) : null}
+                </div>
+              ) : permissions === undefined ? (
+                <p className="webui-plugin-detail-row-copy">读取中…</p>
+              ) : permissions.length > 0 ? (
+                <ul className="webui-plugin-detail-rows">
+                  {permissions.map((permission) => (
+                    <li className="webui-plugin-detail-row" key={permission.id}>
+                      <span className="webui-plugin-detail-row-name">
+                        {permission.label || permission.id}
+                      </span>
+                      <ToggleSwitch
+                        checked={permission.enabled}
+                        label={permission.label || permission.id}
+                        onChange={() => onSetPermission(permission.id, !permission.enabled)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="webui-plugin-detail-row-copy">
+                  这个 Mini App 没有声明额外权限
+                </p>
+              )}
+            </section>
+          ) : null}
+
+          {/*
+            Desktop has a 案例 section too (`detail.examples`); it is the case list
+            without the band's presentation, so it renders only when no case band
+            does — otherwise the same prompts would appear twice.
+          */}
+          {detail.showcase.length === 0 && detail.exampleQueries.length > 0 ? (
+            <section
+              className="webui-plugin-detail-section"
+              aria-label="案例"
+              data-testid="plugin-detail-examples"
+            >
+              <h3 className="webui-plugin-detail-section-title">案例</h3>
+              <ul className="webui-plugin-detail-rows">
+                {detail.exampleQueries.map((example) => (
+                  <li className="webui-plugin-detail-row" key={example}>
+                    <span className="webui-plugin-detail-row-name">{example}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {detail.hookCount > 0 ||
+          detail.dependencies.length > 0 ||
+          detail.version ||
+          detail.marketplace ? (
+            <section
+              className="webui-plugin-detail-section"
+              aria-label="详情"
+              data-testid="plugin-detail-meta"
+            >
+              <ul className="webui-plugin-detail-meta">
+                {detail.version ? <li>版本 {detail.version}</li> : null}
+                {detail.marketplace ? <li>市场 {detail.marketplace}</li> : null}
+                {detail.hookCount > 0 ? <li>Hooks {detail.hookCount}</li> : null}
+                {detail.dependencies.length > 0 ? (
+                  <li>依赖 {detail.dependencies.join("、")}</li>
+                ) : null}
+              </ul>
+            </section>
+          ) : null}
+
+          {/*
+            The post-install action is offered only once the plugin is installed and
+            enabled: it continues the setup, so showing it earlier would offer a step
+            the person cannot take yet. Its kind decides the control — a settings page
+            is opened by this client, a URL is opened outside it.
+          */}
+          {postInstall && installed && detail.enabled ? (
+            <section
+              className="webui-plugin-detail-section"
+              aria-label="安装后"
+              data-testid="plugin-detail-post-install"
+            >
+              {postInstall.settingsPage ? (
+                onOpenSettingsPage ? (
+                  <button
+                    type="button"
+                    className="webui-plugin-detail-post-install"
+                    onClick={() => onOpenSettingsPage(postInstall.settingsPage ?? "")}
+                  >
+                    {postInstall.label}
+                  </button>
+                ) : (
+                  <span
+                    className="webui-plugin-detail-post-install"
+                    aria-disabled="true"
+                    title="当前客户端没有打开设置页的入口"
+                  >
+                    {postInstall.label}
+                  </span>
+                )
+              ) : postInstall.url ? (
+                <a
+                  className="webui-plugin-detail-post-install"
+                  href={postInstall.url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  {postInstall.label}
+                </a>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+      )}
+    </WebuiDialog>
+  );
+}

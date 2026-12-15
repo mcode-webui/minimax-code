@@ -192,6 +192,9 @@ export function initializePluginService(
   const plugin = new PluginDesktopFacade({
     system,
     registryClient,
+    // The catalogue a declared App is decorated from. Its read is the Connector
+    // client's, and its failure is decoration loss, never a detail failure.
+    connectorCatalog: { listConnectors: () => connectorClient.listConnectors() },
     listStandaloneSkills: (input) => compatibility.skill.listSkills(input),
     standaloneSkillIdentities: compatibility.standaloneSkillIdentities,
     waitForOfficialAuth: () => officialAuthBarrier.waitUntilReady(),

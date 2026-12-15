@@ -231,16 +231,23 @@ path on the executing platform. State the specific seam and platform instead of 
 gate's conclusion to those boundaries.
 
 The Plugins zone has built-client coverage in `plugin-catalogue-layout.spec.mjs`,
-`plugin-mcp-status.spec.mjs`, and `visual-baselines.spec.mjs`. The Playwright cases use the real
+`plugin-mcp-status.spec.mjs`, `plugin-detail.spec.mjs`,
+`plugin-skill-detail.spec.mjs`, and `visual-baselines.spec.mjs`. The Playwright cases use the real
 mounted catalogue/forms and assert visible list, status and dialog results plus the emitted
 `pluginManagement` request envelopes. Their catalogue, Skill and MCP responses are synthetic
 fixture data. This is level-4 UI and request-wiring evidence; it is not a marketplace call, a real
 filesystem install, a production plugin runtime operation, or a live MCP connection. Plugin
 workflow Vitest cases separately exercise the production workflow owner with injected operation
-ports, and server operation tests validate the accepted action/input contract. No current gate
+ports, and server operation tests validate the accepted action/input contract. The two detail specs
+add: the pending-App case keeps the install action enabled; the install action emits the
+`installPlugin` envelope for that row; an installed entry offers 试用 and keeps 重新安装 in the header
+menu; a skill detail shows the `content` its row already carried, and a row without one offers the
+package read and states a failure with a retry. Their package responses are synthetic, and the
+package read itself is a server process path, so these are still level-4 UI and request-wiring
+evidence — not a marketplace download, a real zip fetch, or a live installation. No current gate
 claims a production-runtime-to-installed-plugin or live MCP journey. The action inventory records
-the supported action set and identifies `listRuntimeSkills` as the one action without a client UI
-caller.
+the supported action set, names the independent `readSkillPackageContent` operation, and marks
+`listSkillFiles`/`readSkillFile` as the reads a surface does not call yet.
 
 The add Skill, create Agent, add MCP Server and Git repository import controls are clicked in the
 built browser suite. Those cases assert dialog semantics, full-viewport fixed overlay and centered

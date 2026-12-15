@@ -69,6 +69,7 @@ const EXPECTED: Record<
     // deep link that opens one. Both belong to this business because both are
     // Mini App presentation facts, not layout ones.
     "watchMiniAppPresentation", "miniappStandaloneUrl",
+    "listMiniAppPermissions", "setMiniAppPermission",
     // The presenter's asks come back to this client as a stream: the host
     // decides to show a Mini App's session, and the client enacts it.
     "watchMiniAppPresenter",
@@ -95,7 +96,7 @@ const EXPECTED: Record<
     "listProviderPresets", "upsertMiniMaxApiKey", "testUserModelCandidate",
     "revealModelProviderApiKey", "refreshModels",
   ],
-  plugins: ["pluginManagement", "listSkills"],
+  plugins: ["pluginManagement", "listSkills", "readSkillPackageContent"],
   settings: [
     "version", "getPermissionMode", "setPermissionMode", "getGlobalInstructions",
     "setGlobalInstructions", "getAgentMemory", "setAgentMemory", "getUserProfile",

@@ -1,6 +1,7 @@
 export type WebuiPluginManagementAction =
   | "listApps"
   | "listMarketplacePlugins"
+  | "getMarketplacePlugin"
   | "listInstalledPlugins"
   | "previewGithubPlugin"
   | "importGithubPlugin"
@@ -12,6 +13,9 @@ export type WebuiPluginManagementAction =
   | "listManageableSkills"
   | "setSkillEnabled"
   | "deleteSkill"
+  | "getSkill"
+  | "listSkillFiles"
+  | "readSkillFile"
   | "listSkillHub"
   | "installSkill"
   | "createSkill"

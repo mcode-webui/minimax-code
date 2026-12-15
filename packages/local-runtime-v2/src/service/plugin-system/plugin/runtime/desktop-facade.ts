@@ -28,7 +28,12 @@ import type {
   OfficialPluginLocalState,
   PluginSystem,
 } from '../../plugin-system.js';
-import type { EnabledPluginSkillSummary, PluginServiceMetrics } from '../../contracts.js';
+import type {
+  ConnectorAppCatalog,
+  EnabledPluginSkillSummary,
+  PluginServiceMetrics,
+} from '../../contracts.js';
+import { withConnectorCatalog } from '../../app/plugin-apps.js';
 import type { OfficialPluginInstallationRecord } from './repository.js';
 import type { PluginSnapshot } from './snapshot-builder.js';
 import type { MarketplaceCategoryName, ReadPluginPackage } from '../package/types.js';
@@ -69,6 +74,13 @@ export interface PluginDesktopFacadeOptions {
   readonly waitForOfficialAuth: () => Promise<OfficialPluginAuthBarrierOutcome>;
   readonly metrics?: PluginServiceMetrics;
   readonly githubImporter?: GithubPluginImporter;
+  /**
+   * The Connector catalogue a declared App is decorated from.
+   *
+   * Optional because the catalogue is the Connector client's read, and a host
+   * that has not wired one keeps every App row as its bare declaration.
+   */
+  readonly connectorCatalog?: ConnectorAppCatalog;
 }
 
 export class PluginDesktopFacadeError extends Error {
@@ -136,24 +148,66 @@ export class PluginDesktopFacade {
       const response = await this.options.registryClient.getMarketplace(req);
       if (!response.plugin) return response;
       const installations = await this.options.system.listOfficialPluginInstallations();
-      return {
-        ...response,
-        plugin: {
-          ...response.plugin,
-          summary: overlayOfficialSummary(
-            response.plugin.summary,
-            installations,
-            this.options.system.forbiddenPluginNames,
-          ),
-        },
+      const overlay: PluginMarketplaceDetail = {
+        ...response.plugin,
+        summary: overlayOfficialSummary(
+          response.plugin.summary,
+          installations,
+          this.options.system.forbiddenPluginNames,
+        ),
+        ...this.miniappIdentity(response.plugin.summary.name, response.plugin.miniapp),
       };
+      return { ...response, plugin: await this.withConnectorApps(overlay) };
     }
     const localSnapshot = await this.options.system.refreshLocalPluginsForMarketplace({
       reuseCached: true,
     });
     const plugin = localPluginDetail(localSnapshot, req.pluginName);
     if (!plugin) throw new PluginDesktopFacadeError('PLUGIN_NOT_FOUND');
-    return { plugin };
+    return { plugin: await this.withConnectorApps(plugin) };
+  }
+
+  /**
+   * The Mini App identity a detail's permission section is keyed by.
+   *
+   * The cloud detail does not carry one — the package does — so an official
+   * plugin's identity is read from the installed snapshot. A plugin with no Mini
+   * App answers no key, and the detail then has no permission section to render.
+   */
+  private miniappIdentity(
+    pluginName: string,
+    declared: PluginMarketplaceDetail['miniapp'],
+  ): { readonly miniapp?: { readonly pluginId: string } } {
+    if (declared) return { miniapp: declared };
+    const snapshot = this.options.system.currentSnapshot;
+    const key = normalizedName(pluginName);
+    const installed = snapshot?.officialPackages.some(
+      (entry) => normalizedName(entry.name) === key && !!entry.plugin?.miniapp,
+    );
+    return installed ? { miniapp: { pluginId: pluginName } } : {};
+  }
+
+  /**
+   * Fills declared App rows with catalogue branding and the reader's connection
+   * state.
+   *
+   * The decoration is a hint, never a gate: local detail must work offline and
+   * signed out, so a missing catalogue or a failed read keeps the bare
+   * declaration, and nothing here decides whether the plugin can be installed.
+   */
+  private async withConnectorApps(
+    detail: PluginMarketplaceDetail,
+  ): Promise<PluginMarketplaceDetail> {
+    const catalog = this.options.connectorCatalog;
+    if (!catalog || detail.apps.length === 0) return detail;
+    try {
+      return {
+        ...detail,
+        apps: withConnectorCatalog(detail.apps, await catalog.listConnectors()),
+      };
+    } catch {
+      return detail;
+    }
   }
 
   async listInstalledPlugins(req: ListInstalledPluginsInput): Promise<ListInstalledPluginsResult> {
@@ -688,7 +742,10 @@ function pluginPackageDetail(
 ): PluginMarketplaceDetail {
   return {
     summary: pluginPackageSummary(plugin, installExists, enabled),
-    apps: [],
+    // The package declares which providers it uses; the catalogue fills the
+    // rest. A declared provider with no catalogue row keeps only its identity,
+    // so the detail shows "An app" rather than inventing a connection.
+    apps: plugin.apps.map((app) => ({ provider: app.provider })),
     mcpServers: plugin.mcpServers.map((server) => ({
       name: server.name,
       transport: declaredTransport(server.configJson),
@@ -701,6 +758,8 @@ function pluginPackageDetail(
       content: skill.content,
     })),
     exampleQueries: [...plugin.exampleQueries],
+    ...(plugin.miniapp ? { miniapp: { pluginId: plugin.name } } : {}),
+    ...(plugin.postInstall ? { postInstall: plugin.postInstall } : {}),
     ...(plugin.agents?.length
       ? {
           agents: plugin.agents.map((agent) => ({

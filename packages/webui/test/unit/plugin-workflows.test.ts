@@ -387,3 +387,108 @@ describe("a plugin mutation invalidates exactly what it affects", () => {
     expect(workflows.getSnapshot().mutationError).toBeUndefined();
   });
 });
+
+describe("B17 the plugin detail read", () => {
+  it("serves one request per entry and shares a read already in flight", async () => {
+    let detailCalls = 0;
+    let finish!: (value: unknown) => void;
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: ({ action }) => {
+          if (action !== "getMarketplacePlugin") return Promise.resolve({ plugins: [] });
+          detailCalls += 1;
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        },
+      },
+    });
+
+    const first = workflows.getMarketplacePlugin({ pluginName: "github" });
+    const second = workflows.getMarketplacePlugin({ pluginName: "github" });
+    expect(detailCalls).toBe(1);
+    finish({ plugin: { summary: { name: "github" } } });
+    await expect(first).resolves.toMatchObject({ plugin: { summary: { name: "github" } } });
+    await second;
+
+    // A different source is a different entry, even with the same name.
+    void workflows.getMarketplacePlugin({ pluginName: "github", source: 2 });
+    expect(detailCalls).toBe(2);
+  });
+
+  it("does not cache a failed read, so a retry re-asks the source", async () => {
+    let fail = true;
+    let detailCalls = 0;
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: ({ action }) => {
+          if (action !== "getMarketplacePlugin") return Promise.resolve({ plugins: [] });
+          detailCalls += 1;
+          return fail ? Promise.reject(new Error("offline")) : Promise.resolve({ plugin: {} });
+        },
+      },
+    });
+
+    await expect(workflows.getMarketplacePlugin({ pluginName: "github" })).rejects.toThrow("offline");
+    fail = false;
+    await expect(workflows.getMarketplacePlugin({ pluginName: "github" })).resolves.toEqual({
+      plugin: {},
+    });
+    expect(detailCalls).toBe(2);
+  });
+
+  it("drops the cached detail once a mutation changed what it said", async () => {
+    // The defect this pins: the detail answered "not installed" before the
+    // install, and a permanent cache kept saying so — the label never changed and
+    // the install button could install the same plugin again.
+    let installed = false;
+    let detailCalls = 0;
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: ({ action }) => {
+          if (action === "installPlugin") {
+            installed = true;
+            return Promise.resolve({ installExists: true, enabled: true });
+          }
+          if (action === "getMarketplacePlugin") {
+            detailCalls += 1;
+            return Promise.resolve({
+              plugin: { summary: { name: "github", install_exists: installed } },
+            });
+          }
+          return Promise.resolve({ plugins: [] });
+        },
+      },
+    });
+
+    await workflows.loadListing(initialWebuiPluginSelection);
+    const before = await workflows.getMarketplacePlugin({ pluginName: "github" });
+    expect((before as { plugin: { summary: { install_exists: boolean } } }).plugin.summary.install_exists).toBe(false);
+    await workflows.installPlugin({ pluginName: "github" });
+    const after = await workflows.getMarketplacePlugin({ pluginName: "github" });
+    expect((after as { plugin: { summary: { install_exists: boolean } } }).plugin.summary.install_exists).toBe(true);
+    expect(detailCalls).toBe(2);
+  });
+
+  it("reads a skill package body only when asked", async () => {
+    let reads = 0;
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: () => Promise.resolve({ plugins: [] }),
+        readSkillPackageContent: ({ sourceUrl }) => {
+          reads += 1;
+          if (sourceUrl.endsWith("bad.zip")) return Promise.reject(new Error("SKILL_MD_MISSING"));
+          return Promise.resolve({ content: "# body" });
+        },
+      },
+    });
+
+    await expect(workflows.readSkillPackageContent("https://example.invalid/good.zip")).resolves.toBe(
+      "# body",
+    );
+    await expect(workflows.readSkillPackageContent("https://example.invalid/bad.zip")).rejects.toThrow(
+      "SKILL_MD_MISSING",
+    );
+    expect(reads).toBe(2);
+  });
+});

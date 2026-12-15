@@ -1301,6 +1301,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/miniapp/bindings/use-miniapp-permissions.public.ts",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-bindings",
+      "business": "miniapp",
+      "home": "target"
+    },
+    {
       "path": "client/features/miniapp/bindings/use-miniapp-catalogue.public.ts",
       "layers": [
         "bindings"
@@ -1706,7 +1715,25 @@
       "home": "target"
     },
     {
+      "path": "server/skill-package.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
       "path": "client/features/plugins/projection/catalogue-view.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/projection/plugin-detail-view.ts",
       "layers": [
         "view"
       ],
@@ -1743,6 +1770,24 @@
     },
     {
       "path": "client/features/plugins/ui/PluginCatalogue.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/ui/PluginDetailDialog.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "plugins",
+      "home": "target"
+    },
+    {
+      "path": "client/features/plugins/ui/SkillDetailDialog.tsx",
       "layers": [
         "bindings"
       ],
@@ -5712,6 +5757,15 @@
     },
     {
       "path": "server/operation/handlers/terminal.ts",
+      "layers": [
+        "server"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "server/operation/handlers/skill-package-content.ts",
       "layers": [
         "server"
       ],

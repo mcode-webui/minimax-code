@@ -1,4 +1,8 @@
 import { AgentToolMode } from '@mavis/protocol';
+import type {
+  ConnectorActionState,
+  ConnectorConnectionView,
+} from '@mavis/protocol/local';
 
 import type {
   ConnectorCredentialSnapshot,
@@ -11,6 +15,14 @@ const CONNECTOR_BASE = '/minimax-cloud/api/v1/connectors';
 // runtime, so keep this budget short enough that a slow Cloud dependency does
 // not make message sending appear stuck.
 const CONNECTOR_TOOL_LIST_TIMEOUT_MS = 5_000;
+/**
+ * The App decoration's budget.
+ *
+ * A plugin detail is useful without catalogue branding, so this read is short:
+ * a slow or missing catalogue drops the decoration instead of holding the dialog
+ * open. Five seconds matches the reference client's own bound.
+ */
+const CONNECTOR_CATALOG_TIMEOUT_MS = 5_000;
 const CONNECTOR_TOOL_CALL_TIMEOUT_MS = 10 * 60 * 1000;
 
 export interface ConnectedConnectorTool {
@@ -60,12 +72,45 @@ export interface CallConnectorToolResult {
   readonly providerUsageJson?: string;
 }
 
+/**
+ * One Connector row as the App decoration reads it.
+ *
+ * Deliberately the projection an App row joins by `provider`, not the Connector
+ * surface: branding, the connection view and the action state are all a plugin's
+ * declared App can show.
+ */
+export interface ConnectorCatalogEntry {
+  readonly provider: string;
+  readonly displayName?: string;
+  readonly logoUrl?: string;
+  readonly status?: string;
+  readonly connection?: ConnectorConnectionView;
+  readonly actions?: ConnectorActionState;
+}
+
 /** Existing CloudConnectorService client used directly by Desktop turns. */
 export class ConnectorCloudClient {
   constructor(private readonly transport: PluginSystemCloudTransport) {}
 
   listConnectedTools(signal?: AbortSignal): Promise<ConnectedConnectorToolsResult> {
     return this.requestConnectedTools(signal);
+  }
+
+  /**
+   * The connector catalogue, for decorating a plugin's declared Apps.
+   *
+   * A `required` read: it is a signed-in surface's enrichment, and the caller
+   * treats a failure as "no decoration" rather than as an error the person sees.
+   */
+  async listConnectors(): Promise<readonly ConnectorCatalogEntry[]> {
+    const payload = await this.transport.request({
+      method: 'GET',
+      path: CONNECTOR_BASE,
+      query: { include_status: true },
+      auth: 'required',
+      timeoutMs: CONNECTOR_CATALOG_TIMEOUT_MS,
+    });
+    return readConnectorListResponse(payload);
   }
 
   callTool(input: CallConnectorToolInput): Promise<CallConnectorToolResult> {
@@ -251,4 +296,56 @@ function invalid(label: string): never {
 
 function freeze<T extends object>(value: T): Readonly<T> {
   return Object.freeze(value);
+}
+
+/**
+ * The catalogue response, read as far as the App decoration needs it.
+ *
+ * A missing `connectors` list is an empty catalogue, not a malformed answer: a
+ * signed-in account with no connectors is a normal state, and the caller renders
+ * the bare declaration for every App either way.
+ */
+function readConnectorListResponse(payload: unknown): readonly ConnectorCatalogEntry[] {
+  const record = requireRecord(payload, 'Connector list response');
+  const connectors = field(record, 'connectors', 'connectors');
+  if (connectors === undefined || connectors === null) return [];
+  if (!Array.isArray(connectors)) invalid('connectors');
+  return connectors.map(readConnectorCatalogEntry);
+}
+
+function readConnectorCatalogEntry(value: unknown): ConnectorCatalogEntry {
+  const record = requireRecord(value, 'Connector');
+  const connection = field(record, 'connection', 'connection');
+  const actions = field(record, 'actions', 'actions');
+  return freeze({
+    provider: requireString(record, 'provider', 'provider'),
+    ...optionalString(record, 'display_name', 'displayName', 'displayName'),
+    ...optionalString(record, 'logo_url', 'logoUrl', 'logoUrl'),
+    ...optionalString(record, 'status', 'status', 'status'),
+    ...(connection === undefined || connection === null
+      ? {}
+      : { connection: readConnectionView(requireRecord(connection, 'connection')) }),
+    ...(actions === undefined || actions === null
+      ? {}
+      : { actions: readActionState(requireRecord(actions, 'actions')) }),
+  });
+}
+
+function readConnectionView(record: Record<string, unknown>): ConnectorConnectionView {
+  return freeze({
+    ...optionalString(record, 'status', 'status', 'status'),
+    ...optionalNumber(record, 'connected_at_ms', 'connectedAtMs', 'connectedAtMs'),
+    ...optionalNumber(record, 'expires_at_ms', 'expiresAtMs', 'expiresAtMs'),
+    ...optionalNumber(record, 'last_used_at_ms', 'lastUsedAtMs', 'lastUsedAtMs'),
+    ...optionalString(record, 'status_reason', 'statusReason', 'statusReason'),
+  });
+}
+
+function readActionState(record: Record<string, unknown>): ConnectorActionState {
+  return freeze({
+    ...optionalBoolean(record, 'can_connect', 'canConnect', 'canConnect'),
+    ...optionalBoolean(record, 'can_disconnect', 'canDisconnect', 'canDisconnect'),
+    ...optionalString(record, 'connect_button_text', 'connectButtonText', 'connectButtonText'),
+    ...optionalString(record, 'disabled_reason', 'disabledReason', 'disabledReason'),
+  });
 }

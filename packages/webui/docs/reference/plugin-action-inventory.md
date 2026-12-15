@@ -1,7 +1,7 @@
-# Plugin action inventory — the 29 actions behind the plugin port
+# Plugin action inventory — the 33 actions behind the plugin port
 
-The `plugins` business is sized by its **actions**, not by its port member count: the port declares two
-members, of which `pluginManagement` stands in front of 29 union values. This file is the authority
+The `plugins` business is sized by its **actions**, not by its port member count: the port declares three
+members, of which `pluginManagement` stands in front of 33 union values. This file is the authority
 for that population — `test/unit/plugin-action-inventory.test.ts` reads it and compares the action
 names as a set against the code carriers, so a name added or changed in one carrier without this file
 fails the suite.
@@ -14,13 +14,13 @@ fails the suite.
 | unit | one union value = one action |
 | method | read the union's members; cross-check the other carriers of the same set |
 
-Four carriers hold the same 29 names, and the suite compares all of them against this list: the
+Four carriers hold the same 33 names, and the suite compares all of them against this list: the
 shared union, the server's accepted-action set (`server/operation/plugin-management.ts`), the server's
 input-shape map (`INPUT_SHAPES` in the same file), and the typed adapter
 (`client/features/plugins/contracts/plugin-actions.ts`).
 
 **The port's member count is a different unit and is not the size of this business.** `plugin-port.ts`
-declares `pluginManagement?` and `listSkills?`: two members, 29 actions.
+declares `pluginManagement?`, `listSkills?` and `readSkillPackageContent?`: three members, 33 actions.
 
 ## The inventory
 
@@ -41,6 +41,12 @@ declare it, and the other cloud calls retain the host's own version.
 The runtime carries that declaration; it never decides the value.
 This allows discovery of version-gated entries but does not establish that every listed
 plugin works in WebUI.
+
+The declared value is `3.1.24` — the desktop release it mirrors — and the catalogue's membership
+moves with it (the earlier `3.1.6` declaration returned 164 entries where `3.1.24` returns 170).
+Synchronize it with the desktop release, and only after the cloud accepts the value; it is not this
+product's version, and it does not raise the Mini App engines gate, which keeps the host's own
+`appVersion`.
 
 | # | action | caller | owner |
 | ---: | --- | --- | --- |
@@ -103,7 +109,47 @@ empty roster.
 | 28 | `updateAgent` | owner; `ui/AgentForm.tsx` | `plugins` |
 | 29 | `deleteAgent` | owner; `ui/PluginCatalogue.tsx` | `plugins` — capability |
 
-**All 29 actions belong to `plugins`.** Every one has a client caller.
+**All 33 actions belong to `plugins`.** Every one is dispatched by the owner; two of
+them, `listSkillFiles` and `readSkillFile`, are the reads a skill's file view will
+use and have no surface caller yet — the detail shows one body, not a file tree.
+
+### Surface `plugins` — the detail reads and skill inspection (4)
+
+Four read-only additions: one catalogue entry's detail, one skill's own record, the
+skill's file list, and one file inside it. All four reach the same owner module as
+the rest of the business. The `SKILL.md` a skill detail can additionally download
+when its source carries no body is served by a dedicated handler rather than an
+action, so it is not counted here.
+
+| # | action | caller | owner |
+| ---: | --- | --- | --- |
+| 30 | `getMarketplacePlugin` | owner; `ui/PluginCatalogue.tsx` opens `ui/PluginDetailDialog.tsx` | `plugins` |
+| 31 | `getSkill` | owner; `ui/PluginCatalogue.tsx` opens `ui/SkillDetailDialog.tsx` | `plugins` |
+| 32 | `listSkillFiles` | owner (a skill detail's file list) | `plugins` |
+| 33 | `readSkillFile` | owner (one file inside a skill's root) | `plugins` |
+
+
+## The one entry that is not an action
+
+`readSkillPackageContent` is a `plugins` capability that is deliberately **not** a
+`pluginManagement` action, so it is not counted in the 33 above. It is a
+server-local read — the browser cannot fetch a package and decode its zip — and it
+has its own wire operation and its own handler:
+
+| layer | carrier |
+| --- | --- |
+| wire name and spec | `packages/webui/src/shared/operation-names.ts` (`READ_SKILL_PACKAGE_CONTENT_OPERATION_NAME`, `OperationSpec.readSkillPackageContent`) |
+| server handler and descriptor | `packages/webui/src/server/operation/handlers/skill-package-content.ts` |
+| the read and its bounds | `packages/webui/src/server/skill-package.ts` (https only, 10 MB, one `SKILL.md`, 30-entry cache, failures never cached) |
+| registration | `packages/webui/src/server/operation/operations.ts` |
+| client port member | `packages/webui/src/client/features/plugins/contracts/plugin-port.ts` (`readSkillPackageContent?`) |
+| client transport | `packages/webui/src/client/platform/transport.ts` |
+| port slice | `packages/webui/src/client/application/port-slices.ts` (`PLUGINS_KEYS`) |
+| caller | `plugin-workflows.ts` → `PluginCatalogue.tsx` (`downloadSkillContent`) → `SkillDetailDialog.tsx` |
+
+It never reaches the runtime host: unlike every other member of this port, its
+answer is produced by the process serving the page, and a host without it answers
+"skill package reading is not available" rather than an empty body.
 
 ## Two facts worth keeping
 

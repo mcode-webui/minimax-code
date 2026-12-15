@@ -14,8 +14,23 @@ import {
   type WebuiPluginRow as Row,
 } from "../contracts/plugin-rows.js";
 import { PluginImportDialog } from "./PluginImportDialog.js";
+import { PluginDetailDialog } from "./PluginDetailDialog.js";
+import { SkillDetailDialog } from "./SkillDetailDialog.js";
+import {
+  projectWebuiPluginDetail,
+  type WebuiPluginDetailView,
+  type WebuiPluginSkillRow,
+} from "../projection/plugin-detail-view.js";
+import {
+  useWebuiMiniAppPermissionCommands,
+  useWebuiMiniAppPermissionSlice,
+} from "../../miniapp/bindings/use-miniapp-permissions.public.js";
+import type { WebuiSkillDetailHeader } from "./SkillDetailDialog.js";
 import { PluginItemDialog } from "./PluginItemDialog.js";
-import { projectWebuiPluginCatalogue } from "../projection/catalogue-view.js";
+import {
+  projectWebuiPluginCatalogue,
+  type WebuiPluginCatalogueRow,
+} from "../projection/catalogue-view.js";
 import {
   buildPluginMarketplaceSections,
   PluginMarketplace,
@@ -67,14 +82,70 @@ const sameSelection = (
   left.view === right.view &&
   left.query === right.query;
 
+/**
+ * The source a skill row names, in the words a person reads.
+ *
+ * The hub's `source_type` is a number in the wire DTO; unmapped stays absent so
+ * the header shows no source rather than a number pretending to be a name.
+ */
+/**
+ * The words a permission switch shows.
+ *
+ * The runtime names a permission by its id (`agent.session.run`, `tool.call`, …)
+ * and the reference shows a localised phrase. An id outside this map keeps its own
+ * spelling rather than being guessed at: a wrong label on a permission is worse
+ * than a technical one.
+ */
+const PERMISSION_LABELS: Readonly<Record<string, string>> = {
+  // Desktop's own copy for these ids (`plugin_detail.miniapp_permissions.*` in its
+  // i18n catalogue), so a switch reads the same words on both clients.
+  "agent.session.run": "发起 Agent 任务",
+  "agent.session.read": "读取你的对话",
+  "host.navigation.read": "感知 Host 页面切换",
+  "host.navigation": "感知 Host 页面切换",
+  "tool.call": "调用你安装的工具",
+  "connector.use": "使用连接器",
+  "device.microphone": "使用麦克风",
+  "device.camera": "使用摄像头",
+  "device.notifications": "发送系统通知",
+};
+
+function permissionLabel(id: string): string {
+  return PERMISSION_LABELS[id] ?? id;
+}
+
+function skillSourceLabel(sourceType: number | undefined): string | undefined {
+  switch (sourceType) {
+    case 1:
+      return "官方";
+    case 2:
+      return "用户";
+    default:
+      return undefined;
+  }
+}
+
 export function PluginCatalogue({
   initialArea = "plugins",
   onChatWithAgent,
   selectedSessionId,
+  onStartConversation,
+  onOpenSettingsPage,
 }: {
   readonly initialArea?: Area;
   readonly onChatWithAgent?: (name: string) => Promise<void>;
   readonly selectedSessionId?: string;
+  /**
+   * Start a conversation from a prompt — a showcase case, or 试用.
+   *
+   * Held by the shell because creating a session and sending its first message are
+   * the shell's own commands; absent means this client has no route from the
+   * catalogue into a composer, and the detail then renders its showcase inert
+   * rather than fabricating one.
+   */
+  readonly onStartConversation?: (prompt: string) => Promise<void>;
+  /** Open one Host settings page, as a package's post-install action names it. */
+  readonly onOpenSettingsPage?: (page: string) => void;
 }): ReactElement {
   const [area, setArea] = useState<Area>(initialArea);
   const [view, setView] = useState<"market" | "personal">("market");
@@ -101,6 +172,25 @@ export function PluginCatalogue({
   const [pluginUrl, setPluginUrl] = useState("");
   const [pluginPreview, setPluginPreview] = useState<Row | undefined>();
   const [pluginImportDialog, setPluginImportDialog] = useState(false);
+  /* The open detail. Only the attachment identity is local: the read, the cache
+   * and the install belong to the plugin owner (`plugin-workflows.ts`). */
+  const [detailTarget, setDetailTarget] = useState<
+    { readonly pluginName: string; readonly source?: number; readonly marketplace?: string } | null
+  >(null);
+  const [detail, setDetail] = useState<WebuiPluginDetailView | undefined>();
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  /** A failed 试用/案例 prepare, shown in the dialog rather than after it closed. */
+  const [detailTrialError, setDetailTrialError] = useState("");
+  const [skillTarget, setSkillTarget] = useState<
+    { readonly skillName: string; readonly locationUri?: string; readonly installUrl?: string; readonly added: boolean } | null
+  >(null);
+  const [skillHeader, setSkillHeader] = useState<WebuiSkillDetailHeader | undefined>();
+  const [skillContent, setSkillContent] = useState("");
+  const [skillError, setSkillError] = useState("");
+  const [skillLoading, setSkillLoading] = useState(false);
+  const [skillDownloading, setSkillDownloading] = useState(false);
+  const [skillDownloadError, setSkillDownloadError] = useState("");
 
   const attachItemDialog = (): number => {
     dialogAttachmentRef.current += 1;
@@ -128,6 +218,8 @@ export function PluginCatalogue({
   const workflows = useWebuiPluginWorkflows();
   const snapshot = useWebuiPluginWorkflowsState();
   const miniAppCatalogue = useWebuiMiniAppCatalogueSummary();
+  const miniAppWorkflows = useWebuiMiniAppPermissionCommands();
+  const permissionSlice = useWebuiMiniAppPermissionSlice(detail?.miniapp?.pluginId);
   const listing = snapshot.listing;
   const data = listing.rows;
   const marketPluginTotal = listing.pluginTotal ?? 0;
@@ -270,6 +362,241 @@ export function PluginCatalogue({
       // The owner records the failure and reloads; this only reports it.
       return false;
     }
+  };
+  /**
+   * Open one catalogue entry's detail.
+   *
+   * The request id is the attachment identity: a slower answer for a previously
+   * opened entry cannot fill the dialog that replaced it. The same id makes
+   * `retry` safe — it asks for the same entry again and drops any older answer.
+   */
+  const openPluginDetail = (target: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  }): void => {
+    const request = pluginPreviewRequestRef.current + 1;
+    pluginPreviewRequestRef.current = request;
+    setDetailTarget(target);
+    setDetail(undefined);
+    setDetailError("");
+    setDetailTrialError("");
+    setDetailLoading(true);
+    if (!workflows) {
+      setDetailLoading(false);
+      setDetailError("插件管理未连接到运行时");
+      return;
+    }
+    void workflows
+      .getMarketplacePlugin({
+        pluginName: target.pluginName,
+        ...(target.source === undefined ? {} : { source: target.source }),
+        ...(target.marketplace === undefined ? {} : { marketplace: target.marketplace }),
+      })
+      .then((result) => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        const projected = projectWebuiPluginDetail(result);
+        setDetail(projected);
+        // The rows land in the Mini App business's own state; the render below
+        // reads that state through its published selector. Loading or failing
+        // here is not this component's to remember.
+        const pluginId = projected?.miniapp?.pluginId;
+        if (pluginId) void miniAppWorkflows?.loadPermissions(pluginId);
+      })
+      .catch((cause: unknown) => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        setDetailError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        setDetailLoading(false);
+      });
+  };
+  const closePluginDetail = (): void => {
+    pluginPreviewRequestRef.current += 1;
+    setDetailTarget(null);
+    setDetail(undefined);
+    setDetailError("");
+    setDetailTrialError("");
+    setDetailLoading(false);
+  };
+  /**
+   * Open one skill's detail.
+   *
+   * The body the caller already has wins: a plugin's own skill and a marketplace
+   * row both carry `content`, and reading it again would answer nothing for a
+   * plugin skill (the runtime's skill registry does not hold plugin packages) and
+   * would turn a present body into an empty one. Only when no body was handed over
+   * does the dialog offer to read the package, and that read is a separate command
+   * the surface can retry.
+   */
+  const openSkillDetail = (target: {
+    readonly skillName: string;
+    readonly locationUri?: string;
+    readonly installUrl?: string;
+    readonly added: boolean;
+    readonly displayName?: string;
+    readonly description?: string;
+    readonly author?: string;
+    readonly sourceLabel?: string;
+    readonly useCount?: number;
+    readonly createdAtMs?: number;
+    /** A body already in hand; when present it is shown and nothing is read. */
+    readonly content?: string;
+  }): void => {
+    const request = pluginPreviewRequestRef.current + 1;
+    pluginPreviewRequestRef.current = request;
+    setSkillTarget({
+      skillName: target.skillName,
+      added: target.added,
+      ...(target.locationUri === undefined ? {} : { locationUri: target.locationUri }),
+      ...(target.installUrl === undefined ? {} : { installUrl: target.installUrl }),
+    });
+    setSkillHeader({
+      skillName: target.skillName,
+      displayName: target.displayName || target.skillName,
+      installed: target.added,
+      ...(target.description === undefined ? {} : { description: target.description }),
+      ...(target.author === undefined ? {} : { author: target.author }),
+      ...(target.sourceLabel === undefined ? {} : { sourceLabel: target.sourceLabel }),
+      ...(target.locationUri === undefined ? {} : { locationUri: target.locationUri }),
+      ...(target.createdAtMs === undefined ? {} : { createdAtMs: target.createdAtMs }),
+      ...(target.useCount === undefined ? {} : { useCount: target.useCount }),
+    });
+    setSkillDownloadError("");
+    setSkillDownloading(false);
+    const known = typeof target.content === "string" ? target.content.trim() : "";
+    if (known) {
+      setSkillContent(target.content ?? "");
+      setSkillError("");
+      setSkillLoading(false);
+      return;
+    }
+    setSkillContent("");
+    setSkillError("");
+    setSkillLoading(true);
+    if (!workflows) {
+      setSkillLoading(false);
+      setSkillError("插件管理未连接到运行时");
+      return;
+    }
+    void workflows
+      .getSkill({
+        skillName: target.skillName,
+        includeBody: true,
+        ...(target.locationUri === undefined ? {} : { locationUri: target.locationUri }),
+      })
+      .then((result) => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        const record = result && typeof result === "object" ? (result as Record<string, unknown>) : {};
+        const content = typeof record.content === "string" ? record.content : "";
+        setSkillContent(content);
+      })
+      .catch((cause: unknown) => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        // A skill the runtime does not hold is not an error the person caused:
+        // the dialog states the body is unavailable and offers the package read.
+        setSkillContent("");
+        void cause;
+      })
+      .finally(() => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        setSkillLoading(false);
+      });
+  };
+  const closeSkillDetail = (): void => {
+    pluginPreviewRequestRef.current += 1;
+    setSkillTarget(null);
+    setSkillHeader(undefined);
+    setSkillContent("");
+    setSkillError("");
+    setSkillLoading(false);
+    setSkillDownloading(false);
+    setSkillDownloadError("");
+  };
+  /**
+   * Read the package a skill came from, once, on request.
+   *
+   * Kept apart from opening: the read can be slow and can fail, and both are
+   * states of the dialog rather than reasons to reopen it.
+   */
+  const downloadSkillContent = (): void => {
+    const sourceUrl = skillTarget?.installUrl;
+    if (!sourceUrl || !workflows) return;
+    const request = pluginPreviewRequestRef.current;
+    setSkillDownloading(true);
+    setSkillDownloadError("");
+    void workflows
+      .readSkillPackageContent(sourceUrl)
+      .then((content) => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        setSkillContent(content);
+      })
+      .catch((cause: unknown) => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        setSkillDownloadError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        setSkillDownloading(false);
+      });
+  };
+  /**
+   * Route one catalogue row to the detail it has.
+   *
+   * A plugin row names a plugin and its source; a skill row names a skill, the root
+   * it was found in, whether it is already added, its body when the row carried one,
+   * and the package URL a missing body can be read from.
+   */
+  const openRowDetail = (row: WebuiPluginCatalogueRow): void => {
+    const item = row.source;
+    if (area === "skills") {
+      const creator = row.creatorInfo;
+      const author = creator ? read(creator, "userName", "user_name") : "";
+      // The marketplace answers snake_case and the runtime camelCase; the row is
+      // the same row either way, so both spellings are read rather than one list
+      // silently losing its use count and display name.
+      const useCount =
+        typeof item.useCount === "number"
+          ? item.useCount
+          : typeof item.use_count === "number"
+            ? item.use_count
+            : undefined;
+      const installUrl = read(item, "url", "sourceUrl", "source_url");
+      const content = read(item, "content");
+      // 来源: the hub's source type, named the way the reference names it.
+      const sourceType =
+        typeof item.sourceType === "number"
+          ? item.sourceType
+          : typeof item.source_type === "number"
+            ? item.source_type
+            : undefined;
+      const sourceLabel = skillSourceLabel(sourceType);
+      const createdAt =
+        typeof item.createdAt === "number"
+          ? item.createdAt
+          : typeof item.created_at === "number"
+            ? item.created_at
+            : undefined;
+      openSkillDetail({
+        skillName: row.name,
+        added: view === "personal" ? true : item.added === true,
+        displayName: read(item, "displayName", "display_name") || row.name,
+        ...(row.locationUri ? { locationUri: row.locationUri } : {}),
+        ...(installUrl ? { installUrl } : {}),
+        ...(content ? { content } : {}),
+        ...(row.description ? { description: row.description } : {}),
+        ...(author ? { author } : {}),
+        ...(sourceLabel ? { sourceLabel } : {}),
+        ...(createdAt === undefined ? {} : { createdAtMs: createdAt }),
+        ...(useCount === undefined ? {} : { useCount }),
+      });
+      return;
+    }
+    openPluginDetail({
+      pluginName: row.name,
+      ...(row.pluginSource === undefined ? {} : { source: row.pluginSource }),
+    });
   };
   const confirmMutation = (label: string, intent: WebuiPluginIntent) => {
     if (window.confirm(`确定${label}？此操作会立即影响本地配置。`))
@@ -683,6 +1010,7 @@ export function PluginCatalogue({
             showAll={showAllCatalogue}
             onToggleAll={() => setShowAllCatalogue((value) => !value)}
             onIntent={(intent) => mutate(intent)}
+            onOpenDetail={openRowDetail}
           />
         </>
       ) : area === "apps" ? (
@@ -701,6 +1029,7 @@ export function PluginCatalogue({
           onMutate={(intent) => mutate(intent)}
           onConfirmMutation={confirmMutation}
           onPrepareMcp={prepareMcp}
+          onOpenDetail={openRowDetail}
         />
       )}
       <PluginItemDialog
@@ -711,6 +1040,172 @@ export function PluginCatalogue({
           {...(onChatWithAgent ? { onChatWithAgent } : {})}
           onClose={detachItemDialog}
         />
+      <PluginDetailDialog
+        open={detailTarget !== null}
+        loading={detailLoading}
+        {...(detailError ? { error: detailError } : {})}
+        {...(detail ? { detail } : {})}
+        busy={busy || snapshot.mutating}
+        {...(permissionSlice
+          ? {
+              permissionsApplyHint: "修改立即生效，无需重启",
+              permissions: permissionSlice.items.map((item) => ({
+                id: item.id,
+                label: permissionLabel(item.id),
+                enabled: item.enabled,
+              })),
+              permissionsLoading: permissionSlice.loading,
+              ...(permissionSlice.error ? { permissionsError: permissionSlice.error } : {}),
+            }
+          : {})}
+        onReloadPermissions={() => {
+          const pluginId = detail?.miniapp?.pluginId;
+          if (pluginId) void miniAppWorkflows?.loadPermissions(pluginId);
+        }}
+        onClose={closePluginDetail}
+        {...(detailTrialError ? { trialError: detailTrialError } : {})}
+        onRetry={() => {
+          if (detailTarget) openPluginDetail(detailTarget);
+        }}
+        onInstall={() => {
+          if (!detail) return;
+          void mutate({
+            kind: "installPlugin",
+            pluginName: detail.name,
+            ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
+          }).then(
+            (accepted) => {
+              // The open dialog is a read of the state the mutation just changed;
+              // a stale label here let the same install be clicked twice.
+              if (accepted && detailTarget) openPluginDetail(detailTarget);
+            },
+            // A failed mutation is reported by the owner's own error line; this
+            // chain must not reject into nothing.
+            () => undefined,
+          );
+        }}
+        onReinstall={() => {
+          if (!detail) return;
+          void mutate({
+            kind: "installPlugin",
+            pluginName: detail.name,
+            ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
+          }).then(
+            (accepted) => {
+              if (accepted && detailTarget) openPluginDetail(detailTarget);
+            },
+            () => undefined,
+          );
+        }}
+        onUninstall={() => {
+          if (!detail) return;
+          void mutate({
+            kind: "uninstallPlugin",
+            pluginName: detail.name,
+            ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
+          }).then(
+            (accepted) => {
+              if (accepted && detailTarget) openPluginDetail(detailTarget);
+            },
+            () => undefined,
+          );
+        }}
+        {...(onStartConversation
+          ? {
+              // Preparing the conversation is a command that can fail, and the
+              // failure belongs here — Desktop says 插件准备失败，请重试 in place — so
+              // the dialog closes only once the conversation actually starts.
+              onUseShowcase: (query: string) => {
+                setDetailTrialError("");
+                onStartConversation(query).then(
+                  () => closePluginDetail(),
+                  (cause: unknown) =>
+                    setDetailTrialError(cause instanceof Error ? cause.message : String(cause)),
+                );
+              },
+              onTry: () => {
+                const prompt =
+                  detail?.showcase[0]?.query ||
+                  detail?.exampleQueries[0] ||
+                  `试用插件 ${detail?.displayName ?? ""}`;
+                setDetailTrialError("");
+                onStartConversation(prompt).then(
+                  () => closePluginDetail(),
+                  (cause: unknown) =>
+                    setDetailTrialError(cause instanceof Error ? cause.message : String(cause)),
+                );
+              },
+            }
+          : {})}
+        {...(onOpenSettingsPage ? { onOpenSettingsPage } : {})}
+        {...(miniAppWorkflows
+          ? {
+              onSetPermission: (permission: string, enabled: boolean) => {
+                const pluginId = detail?.miniapp?.pluginId;
+                if (!pluginId) return;
+                // The switch's value is the business's state; a refused write
+                // leaves it as the runtime last reported it.
+                void miniAppWorkflows.setPermission(pluginId, permission, enabled);
+              },
+            }
+          : {})}
+        onOpenSkill={(skill: WebuiPluginSkillRow) =>
+          openSkillDetail({
+            skillName: skill.name,
+            added: view === "personal",
+            ...(skill.content ? { content: skill.content } : {}),
+            ...(skill.description ? { description: skill.description } : {}),
+          })
+        }
+      />
+      <SkillDetailDialog
+        open={skillTarget !== null}
+        loading={skillLoading}
+        {...(skillError ? { error: skillError } : {})}
+        {...(skillHeader ? { header: skillHeader } : {})}
+        content={skillContent}
+        contentNote="该技能的来源没有提供 SKILL.md 内容。"
+        {...(skillTarget?.installUrl ? { sourceUrl: skillTarget.installUrl } : {})}
+        downloading={skillDownloading}
+        {...(skillDownloadError ? { downloadError: skillDownloadError } : {})}
+        onDownload={downloadSkillContent}
+        busy={busy || snapshot.mutating}
+        onClose={closeSkillDetail}
+        {...(skillTarget?.installUrl
+          ? {
+              onInstall: () => {
+                const url = skillTarget.installUrl;
+                if (!url) return;
+                void mutate({
+                  kind: "installSkill",
+                  url,
+                  ...(skillHeader ? { displayName: skillHeader.displayName } : {}),
+                }).then(
+                  (accepted) => {
+                    if (!accepted || !skillHeader) return;
+                    // 已添加 is a fact the mutation just made true; the open dialog
+                    // re-renders it instead of offering the same install again.
+                    setSkillHeader({ ...skillHeader, installed: true });
+                  },
+                  () => undefined,
+                );
+              },
+            }
+          : { installDisabledReason: "这个技能没有可安装的包地址" })}
+        {...(onStartConversation && skillHeader
+          ? {
+              onTry: () => {
+                const prompt = `试用技能 ${skillHeader.displayName}`;
+                setSkillError("");
+                onStartConversation(prompt).then(
+                  () => closeSkillDetail(),
+                  (cause: unknown) =>
+                    setSkillError(cause instanceof Error ? cause.message : String(cause)),
+                );
+              },
+            }
+          : {})}
+      />
       <PluginImportDialog
           open={pluginImportDialog}
           url={pluginUrl}

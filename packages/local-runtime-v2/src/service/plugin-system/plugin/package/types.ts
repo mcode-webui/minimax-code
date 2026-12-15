@@ -1,6 +1,14 @@
 import type { ResolvedMcpServer } from '@mavis/mcp';
 import type { PluginHookCommandHandler } from '@mavis/plugin-hooks';
+import type { PluginPostInstallAction } from '@mavis/protocol/local';
 import type { MiniAppDeviceAccessItem } from '@mavis/shared/miniapp-surface';
+
+/**
+ * Re-exported so this package's own modules read every manifest type from one
+ * place: a reader that reached into the protocol package for the action would
+ * import the same name twice under two homes.
+ */
+export type { PluginPostInstallAction };
 
 export const MARKETPLACE_CATEGORY_NAMES = [
   'Office',
@@ -187,6 +195,8 @@ export interface ReadPluginPackage {
   readonly hooks?: readonly PluginHookCommandHandler[];
   /** MiniMax (official and local) and compatible-format packages carry subagents. */
   readonly agents?: readonly PluginAgent[];
+  /** The action a local package asks the client to offer once it is installed. */
+  readonly postInstall?: PluginPostInstallAction;
   readonly miniapp?: MiniAppContribution;
   readonly diagnostics: readonly PluginReaderDiagnostic[];
 }

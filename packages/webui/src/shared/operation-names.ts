@@ -43,6 +43,14 @@ export const APPLY_CANVAS_OPERATION_NAME = "applyCanvas" as const;
 export const GET_DESIGN_STATE_OPERATION_NAME = "getDesignState" as const;
 export const APPLY_DESIGN_ACTION_OPERATION_NAME = "applyDesignAction" as const;
 export const READ_WORKSPACE_ARCHIVE_OPERATION_NAME = "readWorkspaceArchive" as const;
+/**
+ * One published skill package's `SKILL.md` body.
+ *
+ * A server-local read, like `browseWorkspaceDirs`: the browser cannot fetch the
+ * package itself, so this process fetches it and answers the single file the
+ * skill detail shows.
+ */
+export const READ_SKILL_PACKAGE_CONTENT_OPERATION_NAME = "readSkillPackageContent" as const;
 export const EXTRACT_WORKSPACE_ARCHIVE_OPERATION_NAME = "extractWorkspaceArchive" as const;
 export const CREATE_TERMINAL_OPERATION_NAME = "createTerminal" as const;
 export const LIST_TERMINALS_OPERATION_NAME = "listTerminals" as const;
@@ -639,6 +647,10 @@ export interface OperationSpec {
   readWorkspaceArchive: {
     request: { readonly workspaceDir: string; readonly path: string; readonly prefix?: string };
     response: WebuiWorkspaceArchiveListing;
+  };
+  readSkillPackageContent: {
+    request: { readonly sourceUrl: string };
+    response: { readonly content: string };
   };
   extractWorkspaceArchive: {
     request: {

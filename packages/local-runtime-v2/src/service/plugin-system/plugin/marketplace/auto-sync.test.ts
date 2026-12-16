@@ -21,6 +21,14 @@ async function settle(): Promise<void> {
   }
 }
 
+async function waitForObservation(predicate: () => boolean): Promise<void> {
+  const deadline = performance.now() + 5_000;
+  while (!predicate()) {
+    if (performance.now() >= deadline) throw new Error('automatic update did not settle');
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 function useSyncTimers(): void {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 }
@@ -65,7 +73,7 @@ function checkoutResult(root: string): CheckoutResult {
   };
 }
 
-async function harness(options: { readonly updateFails?: boolean } = {}) {
+async function harness(options: { readonly updateFails?: boolean; readonly slowRefresh?: boolean } = {}) {
   const root = await tempRoot();
   const dataDir = join(root, 'data');
   const state = {
@@ -84,6 +92,12 @@ async function harness(options: { readonly updateFails?: boolean } = {}) {
     dataDir,
     checkout: async () => {
       checkoutCalls += 1;
+      // The fixed 800-turn settle previously failed before a slower refresh could finish.
+      if (options.slowRefresh && checkoutCalls > 1) {
+        for (let index = 0; index < 2_000; index += 1) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+      }
       const result = checkoutResult(checkoutCalls === 1 ? snapshots.add : snapshots.refresh);
       state.checkouts += 1;
       return result;
@@ -154,13 +168,13 @@ async function harness(options: { readonly updateFails?: boolean } = {}) {
 describe('marketplace background sync', () => {
   it('updates an installed entry after a refresh when it has no local edits', async () => {
     useSyncTimers();
-    const { service, state } = await harness();
+    const { service, state } = await harness({ slowRefresh: true });
     // The marketplace was just added; the auto-sync interval has passed.
     vi.setSystemTime(Date.now() + 15 * 60_000);
     try {
       service.start();
       await vi.advanceTimersByTimeAsync(30_000);
-      await settle();
+      await waitForObservation(() => state.updates > 0);
 
       expect(state.updates).toBe(1);
       expect(state.installed[0]).toMatchObject({
@@ -195,12 +209,12 @@ describe('marketplace background sync', () => {
 
   it('keeps the marketplace usable when an automatic update fails', async () => {
     useSyncTimers();
-    const { service, state } = await harness({ updateFails: true });
+    const { service, state } = await harness({ updateFails: true, slowRefresh: true });
     vi.setSystemTime(Date.now() + 15 * 60_000);
     try {
       service.start();
       await vi.advanceTimersByTimeAsync(30_000);
-      await settle();
+      await waitForObservation(() => state.warnings.includes('plugin marketplace auto update failed'));
 
       expect(state.updates).toBe(1);
       expect(state.warnings).toContain('plugin marketplace auto update failed');

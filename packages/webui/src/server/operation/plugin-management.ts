@@ -19,6 +19,7 @@ const ACTIONS = new Set<WebuiPluginManagementRequest["action"]>([
   "disablePlugin",
   "updatePlugin",
   "submitPluginWish",
+  "submitPluginFeedback",
   "dismissPluginRecommendation",
   "getPluginRecommendationSettings",
   "setPluginRecommendationSettings",
@@ -111,6 +112,7 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
       optional: { source: "number", marketplace: "string" },
     },
     submitPluginWish: { required: { description: "string" } },
+    submitPluginFeedback: { required: { pluginName: "string", description: "string" }, optional: { contact: "string" } },
     dismissPluginRecommendation: { required: { pluginName: "string" } },
     getPluginRecommendationSettings: {},
     setPluginRecommendationSettings: {

@@ -242,6 +242,7 @@ export interface PluginServiceFacade {
     readonly enabled: boolean;
     readonly dismissedPlugins: readonly string[];
   }>;
+  submitPluginFeedback(input: { readonly pluginName: string; readonly description: string; readonly contact: string }): Promise<{ readonly submitted: true }>;
   submitPluginWish(input: { readonly description: string }): Promise<{
     readonly ticketId: string;
     readonly status?: string;

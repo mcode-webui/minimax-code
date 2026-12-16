@@ -10,7 +10,7 @@
 // server's own grouping happens to put it.
 //
 // The port declares four members, and none of their figures is the business's size:
-// `pluginManagement` carries 50 actions behind one member
+// `pluginManagement` carries 51 actions behind one member
 // (`packages/webui/docs/reference/plugin-action-inventory.md`), `connectorApps` carries the
 // Connector application surface, `listSkills` is the skill catalogue, and
 // `readSkillPackageContent` is the one server-local read this business needs — a published

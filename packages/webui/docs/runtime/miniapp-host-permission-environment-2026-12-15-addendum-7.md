@@ -231,10 +231,13 @@ unsupported and the current version; it must not report that no update exists or
 update/download/install. The Skill description must state this client boundary. Real Desktop update
 service behavior is outside this integration's acceptance.
 
-## 13. Plugin issue feedback — OPEN IMPLEMENTATION GAP
+## 13. Plugin issue feedback
 
-Desktop's plugin detail offers the plugin_feedback form. WebUI currently exposes a disabled
-“report issue” entry explaining that the feedback submission contract is not connected. This is
-not completed feedback functionality; the plugin_wish operation is a distinct variant and must not
-be used as a substitute. Completion requires an evidenced feedback contract and a corresponding
-client/host implementation; no actual feedback submission is authorized by this addendum.
+Official plugin details offer an explicit feedback form. A separate `submitPluginFeedback` action
+submits the Desktop `plugin_feedback` ticket variant; it does not use the `plugin_wish` prefix or
+its ticket-id requirement. The form sends the description, optional contact and plugin name, but
+no screenshot, session or diagnostic log. Failures preserve the form contents.
+
+The shared-plugin detail entry remains unimplemented: this WebUI catalogue does not carry the
+Desktop shared identity or share-code context. Real cloud submission and Desktop visual parity
+have not been validated; no actual feedback submission is authorized by this addendum.

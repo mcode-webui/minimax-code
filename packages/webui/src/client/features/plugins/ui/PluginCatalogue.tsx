@@ -34,7 +34,7 @@ import {
 } from "../../miniapp/bindings/use-miniapp-permissions.public.js";
 import type { WebuiSkillDetailHeader } from "./SkillDetailDialog.js";
 import { PluginItemDialog } from "./PluginItemDialog.js";
-import { PluginWishDialog } from "./PluginWishDialog.js";
+import { PluginWishDialog, PluginFeedbackDialog } from "./PluginWishDialog.js";
 import { PluginRecommendationSettingsDialog } from "./PluginRecommendationSettingsDialog.js";
 import {
   PluginMarketplaceSourcesDialog,
@@ -262,6 +262,7 @@ export function PluginCatalogue({
   const [skillDownloading, setSkillDownloading] = useState(false);
   const [skillDownloadError, setSkillDownloadError] = useState("");
   const [pluginWishDialog, setPluginWishDialog] = useState(false);
+  const [feedbackTarget, setFeedbackTarget] = useState<{ name: string; displayName: string } | null>(null);
   const [recommendationDialog, setRecommendationDialog] = useState(false);
 
   const attachItemDialog = (): number => {
@@ -1413,6 +1414,7 @@ export function PluginCatalogue({
         {...(detailError ? { error: detailError } : {})}
         {...(detail ? { detail } : {})}
         busy={busy || snapshot.mutating}
+        {...(detail && detailTarget?.source === InstalledPluginSource.OFFICIAL && workflows ? { onFeedback: () => setFeedbackTarget({ name: detail.name, displayName: detail.displayName }) } : {})}
         {...(permissionSlice
           ? {
               permissionsApplyHint: "修改立即生效，无需重启",
@@ -1592,6 +1594,15 @@ export function PluginCatalogue({
         onSave={(input) =>
           workflows?.setPluginRecommendationSettings(input) ?? Promise.resolve({})
         }
+      />
+      <PluginFeedbackDialog
+        target={feedbackTarget}
+        onClose={() => setFeedbackTarget(null)}
+        onSubmit={async (description, contact) => {
+          if (!workflows || !feedbackTarget) throw new Error("反馈服务不可用");
+          const receipt = await workflows.submitPluginFeedback({ pluginName: feedbackTarget.name, description, contact });
+          if (!receipt || typeof receipt !== "object" || !("submitted" in receipt) || receipt.submitted !== true) throw new Error("反馈回执无效");
+        }}
       />
       <PluginWishDialog
         open={pluginWishDialog}

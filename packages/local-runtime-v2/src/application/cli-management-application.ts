@@ -19,6 +19,7 @@ export type CliPluginManagementAction =
   | "disablePlugin"
   | "updatePlugin"
   | "submitPluginWish"
+  | "submitPluginFeedback"
   | "dismissPluginRecommendation"
   | "getPluginRecommendationSettings"
   | "setPluginRecommendationSettings"
@@ -186,6 +187,7 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
     optional: { source: "number", marketplace: "string" },
   },
   submitPluginWish: { required: { description: "string" } },
+  submitPluginFeedback: { required: { pluginName: "string", description: "string" }, optional: { contact: "string" } },
   dismissPluginRecommendation: { required: { pluginName: "string" } },
   getPluginRecommendationSettings: {},
   setPluginRecommendationSettings: {
@@ -432,6 +434,11 @@ async function pluginManagement(
       return options.application.plugins.dismissPluginRecommendation(
         required("pluginName"),
       );
+    case "submitPluginFeedback":
+      return options.application.plugins.submitPluginFeedback({
+        pluginName: required("pluginName"), description: required("description"),
+        contact: typeof input.contact === "string" ? input.contact : "",
+      });
     case "submitPluginWish":
       return options.application.plugins.submitPluginWish({
         description: required("description"),

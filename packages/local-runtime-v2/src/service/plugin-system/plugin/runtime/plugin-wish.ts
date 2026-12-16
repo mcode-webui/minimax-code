@@ -62,6 +62,32 @@ export async function submitPluginWish(
   return readReceipt(payload);
 }
 
+// This feedback variant accepts a successful response without ticket_id.
+export async function submitPluginFeedback(
+  transport: Pick<PluginSystemCloudTransport, 'request'>,
+  input: { readonly pluginName: string; readonly description: string; readonly contact: string; readonly appVersion?: string },
+): Promise<{ readonly submitted: true }> {
+  const name = input.pluginName.trim();
+  const description = input.description.trim();
+  if (!name || !description || description.length > 1000) throw new PluginSystemError('PLUGIN_FEEDBACK_INVALID', 'Invalid plugin feedback');
+  let payload: unknown;
+  try {
+    payload = await transport.request({
+      method: 'POST', path: FEEDBACK_TICKET_PATH, auth: 'required', includeCommonParam: false,
+      body: { description: `【插件反馈：${name}】${description}`, contact: input.contact.trim(),
+        task_context: { client_type: 2, os: 'web', ...(input.appVersion ? { client_version: input.appVersion } : {}) },
+        screenshots: [], upload_diagnostic_log: false, diagnostic_log_status: DIAGNOSTIC_LOG_NOT_REQUIRED },
+    });
+  } catch (error) {
+    if (error instanceof PluginSystemCloudTransportError && error.code === 'AUTH_REQUIRED')
+      throw new PluginSystemError('PLUGIN_AUTH_REQUIRED', 'Plugin feedback requires login');
+    throw error;
+  }
+  if (!isRecord(payload) || (isRecord(payload.statusInfo) && payload.statusInfo.code !== 0))
+    throw new PluginSystemError('PLUGIN_FEEDBACK_FAILED', 'Feedback ticket was rejected');
+  return { submitted: true };
+}
+
 function readReceipt(payload: unknown): PluginWishResult {
   const record = isRecord(payload) ? payload : undefined;
   const ticketId = record?.ticket_id ?? record?.ticketId;

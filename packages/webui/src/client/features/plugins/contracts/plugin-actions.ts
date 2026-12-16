@@ -136,6 +136,7 @@ export interface WebuiPluginActionInputs {
     readonly marketplace?: string;
   };
   submitPluginWish: { readonly description: string };
+  submitPluginFeedback: { readonly pluginName: string; readonly description: string; readonly contact?: string };
   dismissPluginRecommendation: { readonly pluginName: string };
   getPluginRecommendationSettings: {};
   setPluginRecommendationSettings: {

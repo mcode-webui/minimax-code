@@ -1,7 +1,7 @@
-# Plugin action inventory — the 50 actions behind the plugin port
+# Plugin action inventory — the 51 actions behind the plugin port
 
 The `plugins` business is sized by its **actions**, not by its port member count: the port declares four
-members, of which `pluginManagement` stands in front of 50 union values. This file is the authority
+members, of which `pluginManagement` stands in front of 51 union values. This file is the authority
 for that population — `test/unit/plugin-action-inventory.test.ts` reads it and compares the action
 names as a set against the code carriers, so a name added or changed in one carrier without this file
 fails the suite.
@@ -14,14 +14,14 @@ fails the suite.
 | unit | one union value = one action |
 | method | read the union's members; cross-check the other carriers of the same set |
 
-Four carriers hold the same 50 names, and the suite compares all of them against this list: the
+Four carriers hold the same 51 names, and the suite compares all of them against this list: the
 shared union, the server's accepted-action set (`server/operation/plugin-management.ts`), the server's
 input-shape map (`INPUT_SHAPES` in the same file), and the typed adapter
 (`client/features/plugins/contracts/plugin-actions.ts`).
 
 **The port's member count is a different unit and is not the size of this business.** `plugin-port.ts`
 declares `pluginManagement?`, `connectorApps?`, `listSkills?` and `readSkillPackageContent?`: four
-members, 50 actions. The Connector applications and skill package reads are separate capabilities of
+members, 51 actions. The Connector applications and skill package reads are separate capabilities of
 the same business, not additional plugin management actions.
 
 ## The inventory
@@ -31,7 +31,7 @@ the same business, not additional plugin management actions.
 module, `client/features/plugins/application/plugin-workflows.ts` (`call` for reads, `mutate` for
 writes); the component column names the presentation that invokes it.
 
-### Surface `plugins` — the catalogue and its lifecycle (29)
+### Surface `plugins` — the catalogue and its lifecycle (30)
 
 The official marketplace reads all plugin pages and groups the returned plugin tags using
 the server's tag definitions. A tag such as Mini App is both a section and a filter;
@@ -81,6 +81,7 @@ product's version, and it does not raise the Mini App engines gate, which keeps 
 | 48 | `getSkill` | owner; `ui/PluginCatalogue.tsx` opens `ui/SkillDetailDialog.tsx` | `plugins` |
 | 49 | `listSkillFiles` | owner (a skill detail's file list) | `plugins` |
 | 50 | `readSkillFile` | owner (one file inside a skill's root) | `plugins` |
+| 51 | `submitPluginFeedback` | owner; plugin detail feedback form | `plugins` |
 
 ### Surface `skills` — the skill catalogue (7)
 
@@ -132,14 +133,14 @@ empty roster.
 | 28 | `updateAgent` | owner; `ui/AgentForm.tsx` | `plugins` |
 | 29 | `deleteAgent` | owner; `ui/PluginCatalogue.tsx` | `plugins` — capability |
 
-**All 50 actions belong to `plugins`.** Every one is dispatched by the owner or the composer-facing
+**All 51 actions belong to `plugins`.** Every one is dispatched by the owner or the composer-facing
 read model; `listSkillFiles` and `readSkillFile` are the reads a skill's file view will use and have
 no surface caller yet — the detail shows one body, not a file tree.
 
 ## The one entry that is not an action
 
 `readSkillPackageContent` is a `plugins` capability that is deliberately **not** a
-`pluginManagement` action, so it is not counted in the 50 above. It is a server-local read — the
+`pluginManagement` action, so it is not counted in the 51 above. It is a server-local read — the
 browser cannot fetch a package and decode its zip — and it has its own wire operation and its own
 handler:
 

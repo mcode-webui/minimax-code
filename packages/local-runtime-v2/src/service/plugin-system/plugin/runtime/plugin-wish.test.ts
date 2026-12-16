@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { PluginSystemCloudTransport } from '../../cloud-transport.js';
-import { submitPluginWish } from './plugin-wish.js';
+import { submitPluginWish, submitPluginFeedback } from './plugin-wish.js';
 
 function transportWith(
   fetchImpl: typeof fetch,
@@ -73,6 +73,26 @@ describe('plugin wish submission', () => {
       code: 'PLUGIN_AUTH_REQUIRED',
     });
   });
+
+
+describe('plugin feedback submission', () => {
+  const input = { pluginName: ' example ', description: ' problem ', contact: '  contact  ' };
+  it('submits the distinct feedback payload and accepts success without ticket id', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ base_resp: { status_code: 0 } }));
+    await expect(submitPluginFeedback(transportWith(fetchImpl as unknown as typeof fetch), input)).resolves.toEqual({ submitted: true });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({ description: '【插件反馈：example】problem', contact: 'contact', screenshots: [], upload_diagnostic_log: false });
+  });
+  it.each([{ statusInfo: { code: 7 } }, { base_resp: { status_code: 7 } }])('rejects application error without false success', async (reply) => {
+    const fetchImpl = vi.fn(async () => jsonResponse(reply));
+    await expect(submitPluginFeedback(transportWith(fetchImpl as unknown as typeof fetch), input)).rejects.toThrow();
+  });
+  it('rejects invalid text without a request', async () => {
+    const fetchImpl = vi.fn();
+    await expect(submitPluginFeedback(transportWith(fetchImpl as unknown as typeof fetch), { ...input, description: '  ' })).rejects.toThrow();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
 
   it('fails when the receipt has no ticket id', async () => {
     const transport = transportWith(

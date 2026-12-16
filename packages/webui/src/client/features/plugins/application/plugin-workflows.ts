@@ -184,6 +184,7 @@ export interface WebuiPluginWorkflows {
   readonly enablePlugin: (input: WebuiPluginActionInputs["enablePlugin"]) => Promise<unknown>;
   readonly disablePlugin: (input: WebuiPluginActionInputs["disablePlugin"]) => Promise<unknown>;
   readonly updatePlugin: (input: WebuiPluginActionInputs["updatePlugin"]) => Promise<unknown>;
+  readonly submitPluginFeedback: (input: WebuiPluginActionInputs["submitPluginFeedback"]) => Promise<unknown>;
   readonly submitPluginWish: (
     input: WebuiPluginActionInputs["submitPluginWish"],
   ) => Promise<unknown>;
@@ -565,6 +566,8 @@ export function createWebuiPluginWorkflows(deps: {
       );
       const rows: Record<string, unknown>[] = webuiPluginRows(market, "plugins").map((item) => ({
         ...item,
+        // This listing is explicitly requested from the official source.
+        source: InstalledPluginSource.OFFICIAL,
         installed:
           item.installed === true ||
           item.installExists === true ||
@@ -808,6 +811,7 @@ export function createWebuiPluginWorkflows(deps: {
     disablePlugin: (input) => mutate("disablePlugin", input),
     updatePlugin: (input) => mutate("updatePlugin", input),
     submitPluginWish: (input) => call("submitPluginWish", input),
+    submitPluginFeedback: (input) => call("submitPluginFeedback", input),
     dismissPluginRecommendation: (input) =>
       call("dismissPluginRecommendation", input),
     getPluginRecommendationSettings: () =>

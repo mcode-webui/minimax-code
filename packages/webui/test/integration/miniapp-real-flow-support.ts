@@ -94,6 +94,7 @@ export async function bootRealHost(
     readonly dataDir?: string;
     /** Extra config.yaml text; the default keeps the operator's config out. */
     readonly configYaml?: string;
+    readonly syntheticCloudFetch?: typeof fetch;
     /** Remove a caller-supplied data directory when the last host on it closes. */
     readonly removeDataDirOnClose?: boolean;
   } = {},
@@ -115,6 +116,10 @@ export async function bootRealHost(
   const assembled = await createWebuiRuntimeHost({
     dataDir,
     appVersion: "miniapp-real-flow",
+    ...(options.syntheticCloudFetch ? { factory: async (runtimeOptions) => {
+      const { createLocalRuntimeHostV2 } = await import("@mavis/local-runtime-v2");
+      return createLocalRuntimeHostV2({ ...runtimeOptions, fetchImpl: options.syntheticCloudFetch, authContextGetter: () => ({ accessToken: "synthetic", realUserID: "synthetic" }) });
+    } } : {}),
     mcodeTools: {
       prepare: async () => ({
         requested: false,

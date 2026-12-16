@@ -57,8 +57,8 @@ const workflowSrc = read(new URL("features/plugins/application/plugin-workflows.
 const sorted = (values: readonly string[]): string[] => [...values].sort();
 
 describe("the inventory is the population the carve covers", () => {
-  it("enumerates 50 actions, and the union carries exactly those", () => {
-    expect(sorted(actions)).toHaveLength(50);
+  it("enumerates 51 actions, and the union carries exactly those", () => {
+    expect(sorted(actions)).toHaveLength(51);
     expect(sorted(union)).toEqual(sorted(actions));
   });
 
@@ -70,10 +70,10 @@ describe("the inventory is the population the carve covers", () => {
   });
 
   it("is sized by actions, not by port members", () => {
-    // The port declares four members: `pluginManagement` carries the 50 actions, `connectorApps`
+    // The port declares four members: `pluginManagement` carries the 51 actions, `connectorApps`
     // carries the Connector application surface, `listSkills` carries the skill catalogue, and
     // `readSkillPackageContent` is the one server-local read a skill detail needs. None of their
-    // counts is the size of a business — 4 members, 50 actions — so a carve driven by the member
+    // counts is the size of a business — 4 members, 51 actions — so a carve driven by the member
     // list under-scopes by an order of magnitude.
     const port = read(new URL("features/plugins/contracts/plugin-port.ts", CLIENT));
     const members = [...port.matchAll(/^  readonly (\w+)\??:/gmu)].map((m) => m[1]!);
@@ -84,9 +84,9 @@ describe("the inventory is the population the carve covers", () => {
       "listSkills",
     ]);
     expect(members).toHaveLength(4);
-    expect(actions).toHaveLength(50);
+    expect(actions).toHaveLength(51);
     // And the carrier the inventory counts is named as such where it is declared.
-    expect(port).toContain("`pluginManagement` carries 50 actions behind one member");
+    expect(port).toContain("`pluginManagement` carries 51 actions behind one member");
   });
 });
 
@@ -214,10 +214,10 @@ describe("the action populations are exhaustive and non-duplicated", () => {
       ["the input-shape map", inputShapeKeys],
       ["the typed adapter", adapterKeys],
     ] as const) {
-      expect(population, `${name} size`).toHaveLength(50);
+      expect(population, `${name} size`).toHaveLength(51);
       // A duplicate would make the count pass while covering fewer actions, and
       // a missing one would hide behind a name the other carriers still have.
-      expect(new Set(population).size, `${name} has duplicates`).toBe(50);
+      expect(new Set(population).size, `${name} has duplicates`).toBe(51);
       expect(sorted(population), `${name} disagrees with the inventory`).toEqual(
         sorted(actions),
       );
@@ -336,9 +336,9 @@ describe("the typed adapter's inputs are the validator's inputs, field for field
     re.lastIndex = index + 1;
   }
 
-  it("names exactly the fields the validator accepts, for all 50 actions", () => {
-    expect(Object.keys(validatorFields)).toHaveLength(50);
-    expect(Object.keys(typedFields)).toHaveLength(50);
+  it("names exactly the fields the validator accepts, for all 51 actions", () => {
+    expect(Object.keys(validatorFields)).toHaveLength(51);
+    expect(Object.keys(typedFields)).toHaveLength(51);
     for (const action of Object.keys(validatorFields)) {
       expect(sorted(typedFields[action] ?? []), `${action} fields`).toEqual(
         sorted(validatorFields[action]!),

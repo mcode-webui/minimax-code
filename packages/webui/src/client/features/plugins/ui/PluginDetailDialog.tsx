@@ -81,6 +81,7 @@ export interface PluginDetailDialogProps {
   /** Reinstall, from the header's overflow menu, when the plugin is installed. */
   readonly onReinstall: () => void;
   readonly onUninstall: () => void;
+  readonly onFeedback?: (() => void) | undefined;
   /** Start a conversation from a showcase prompt, or from 试用 on an installed plugin. */
   readonly onUseShowcase?: ((query: string) => void) | undefined;
   readonly onTry?: (() => void) | undefined;
@@ -116,6 +117,7 @@ export function PluginDetailDialog({
   onInstall,
   onReinstall,
   onUninstall,
+  onFeedback,
   onUseShowcase,
   onTry,
   onOpenSettingsPage,
@@ -164,8 +166,7 @@ export function PluginDetailDialog({
         </div>
       }
       headerActions={
-        /* Desktop opens plugin_feedback. This client has no corresponding
-           submission contract; keep the entry visible and explain the limitation. */
+        /* The owner supplies feedback only for an eligible source. */
         detail ? (
           <WebuiDropdown
             managed
@@ -201,7 +202,7 @@ export function PluginDetailDialog({
             >
               重新安装
             </WebuiMenuItem> : null}
-            <WebuiMenuItem disabled title="当前客户端尚未接入插件问题反馈提交">报告问题（暂不可用：尚未接入反馈提交）</WebuiMenuItem>
+            {onFeedback ? <WebuiMenuItem onClick={() => { setMenuOpen(false); onFeedback(); }}>报告问题</WebuiMenuItem> : null}
             {installed ? <WebuiMenuItem
               onClick={() => {
                 setMenuOpen(false);

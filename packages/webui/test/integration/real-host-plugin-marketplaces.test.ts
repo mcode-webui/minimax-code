@@ -15,6 +15,7 @@ import { access, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promise
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { chromium, expect as browserExpect } from "@playwright/test";
 
 import {
   bodyOf,
@@ -579,6 +580,73 @@ describe("MCP authorization entry against the real host", () => {
     );
     expect(row.marketplace).toBe("rollback-tools");
   }, 90_000);
+
+  it("submits feedback from the built UI through the real host to synthetic cloud", async () => {
+    const writes: unknown[] = [];
+    let fail = true;
+    const summary = { name: "synthetic-plugin", display_name: "Synthetic Plugin", capabilities: { app_count: 0, mcp_server_count: 0, skill_count: 0 }, install_exists: false, enabled: false };
+    const host = await bootRealHost({ dev: true, serveBuiltClient: true, syntheticCloudFetch: async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith("/feedback/ticket")) {
+        writes.push(JSON.parse(String(init?.body)));
+        return Response.json(fail ? { statusInfo: { code: 7, message: "synthetic-private-error" } } : { base_resp: { status_code: 0 } });
+      }
+      if (init?.method !== "GET") throw new Error("unexpected synthetic write");
+      if (path.endsWith("/marketplace/plugins/synthetic-plugin")) return Response.json({ plugin: { summary, apps: [], mcp_servers: [], skills: [] } });
+      if (path.endsWith("/marketplace/plugins")) return Response.json({ plugins: [summary] });
+      return Response.json({ plugins: [] });
+    } });
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ locale: "zh-CN" });
+      await page.goto(`http://127.0.0.1:${host.tcpPort}/?token=miniapp-real-flow-token`);
+      await page.getByRole("button", { name: "插件" }).first().click();
+      await page.getByTestId("plugin-open-detail").first().click();
+      const detail = page.getByTestId("plugin-detail-dialog");
+      await browserExpect(detail).toBeVisible();
+      await detail.getByTestId("plugin-detail-menu").click();
+      await page.getByRole("menuitem", { name: "报告问题" }).click();
+      let form = page.getByRole("dialog", { name: "报告问题：Synthetic Plugin" });
+      await form.getByLabel("问题描述（必填）").fill("synthetic issue");
+      await form.getByRole("button", { name: "取消" }).click();
+      expect(writes).toHaveLength(0);
+      await detail.getByTestId("plugin-detail-menu").click();
+      await page.getByRole("menuitem", { name: "报告问题" }).click();
+      form = page.getByRole("dialog", { name: "报告问题：Synthetic Plugin" });
+      await form.getByLabel("问题描述（必填）").fill("synthetic issue");
+      await form.getByRole("button", { name: "提交", exact: true }).click();
+      await browserExpect(form.getByText(/提交失败/)).toBeVisible();
+      expect(await form.innerText()).not.toContain("synthetic-private-error");
+      await browserExpect(form.getByLabel("问题描述（必填）")).toHaveValue("synthetic issue");
+      fail = false;
+      await form.getByRole("button", { name: "提交", exact: true }).click();
+      await browserExpect(form.getByText("问题已提交，感谢反馈。")).toBeVisible();
+      expect(writes).toHaveLength(2);
+      expect(writes[1]).toMatchObject({ description: "【插件反馈：synthetic-plugin】synthetic issue", contact: "", screenshots: [], upload_diagnostic_log: false });
+    } finally { await browser.close(); }
+  }, 120_000);
+
+  it("dispatches plugin feedback through the real host with a synthetic cloud", async () => {
+    const sent: unknown[] = [];
+    let rejected = true;
+    const host = await bootRealHost({ syntheticCloudFetch: async (url, init) => {
+      if (String(url).includes("/minimax-cloud/api/v1/feedback/ticket")) {
+        sent.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify(rejected ? { statusInfo: { code: 7 } } : { base_resp: { status_code: 0 } }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    } });
+    const client = await connect(host.url);
+    const request = { action: "submitPluginFeedback", input: { pluginName: "synthetic-plugin", description: "synthetic problem", contact: "" } };
+    const failed = await client.call("pluginManagement", request);
+    expect(failed.kind).toBe("error");
+    expect(failed.code).toBe("PLUGIN_FEEDBACK_FAILED");
+    rejected = false;
+    const success = expectAnswered(await client.call("pluginManagement", request));
+    expect(bodyOf(success)).toEqual({ submitted: true });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ description: "【插件反馈：synthetic-plugin】synthetic problem", contact: "", screenshots: [], upload_diagnostic_log: false });
+  }, 60_000);
 
   it("answers a plugin wish through the real facade", async () => {
     const host = await bootRealHost();

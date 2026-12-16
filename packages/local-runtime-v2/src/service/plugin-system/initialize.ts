@@ -13,7 +13,7 @@ import { initializeHostConnectorSystem } from "../host-connector-system/index.js
 import { ConnectorCloudClient } from "./app/cloud-client.js";
 import { DesktopConnectorRuntime } from "./app/runtime.js";
 import { PluginSystemCloudTransport } from "./cloud-transport.js";
-import { submitPluginWish } from "./plugin/runtime/plugin-wish.js";
+import { submitPluginWish, submitPluginFeedback } from "./plugin/runtime/plugin-wish.js";
 import {
   dismissPluginRecommendation,
   readPluginRecommendationSettings,
@@ -279,6 +279,7 @@ export function initializePluginService(
       dismissPluginRecommendation(pluginName),
     getPluginRecommendationSettings: () => readPluginRecommendationSettings(),
     setPluginRecommendationSettings: (input) => setPluginRecommendationSettings(input),
+    submitFeedback: (input) => submitPluginFeedback(cloudTransport, { ...input, ...(compatibility.appVersion ? { appVersion: compatibility.appVersion } : {}) }),
     submitWish: (description) =>
       submitPluginWish(cloudTransport, {
         description,

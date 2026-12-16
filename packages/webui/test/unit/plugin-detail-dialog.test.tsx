@@ -55,12 +55,16 @@ const catalogue = squashWhitespace(
 );
 
 describe("offline plugin controls", () => {
-  it.each([true, false])("exposes report issue as explicitly unavailable for installed=%s", (installed) => {
+  it.each([true, false])("offers feedback only when the owner supplies a handler, installed=%s", (installed) => {
     const detail = projectWebuiPluginDetail({ plugin: { summary: { name: "official", installExists: installed }, apps: [], skills: [], mcpServers: [] } });
+    const feedback = vi.fn();
+    renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} onFeedback={feedback} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    const item = findElement(captured.header as ReactNode, (props) => props.children === "报告问题");
+    expect(feedback).not.toHaveBeenCalled();
+    (item!.onClick as () => void)();
+    expect(feedback).toHaveBeenCalledOnce();
     renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
-    const item = findElement(captured.header as ReactNode, (props) => typeof props.children === "string" && props.children.includes("报告问题"));
-    expect(item?.disabled).toBe(true);
-    expect(item?.title).toContain("尚未接入");
+    expect(findElement(captured.header as ReactNode, (props) => props.children === "报告问题")).toBeUndefined();
   });
   it("renders the validated settings action without triggering it until the button is activated", () => {
     const open = vi.fn();

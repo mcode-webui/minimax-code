@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { PluginShowcaseConfig, PluginShowcaseReference } from '@mavis/protocol/local';
 
 import { readAppReference } from '../../app/reader.js';
 import { readOfficialMcpFile } from '../../mcp/config.js';
@@ -67,12 +68,8 @@ const MANIFEST_FIELDS = new Set([
   'hooks',
   'hostBindings',
   'agents',
-  // `postInstall` is read below. `showcase` and `appearance` are accepted and
-  // left to their own readers — `showcase` is a cloud-side section for an
-  // official entry, and `appearance` needs the appearance reader this build
-  // does not have. Accepting the field keeps a manifest that declares them from
-  // being rejected over a section this client does not project; the diagnostics
-  // that would have named them go away, and nothing claims they are honoured.
+  // `postInstall` and `showcase` are read below. Appearance remains accepted
+  // without projection because this integration does not implement it.
   'postInstall',
   'showcase',
   'appearance',
@@ -165,6 +162,7 @@ export async function readMiniMaxPluginPackage(
     failWithoutCapability(appResult.diagnostics);
   }
 
+  const showcase = readSafeShowcase(value.showcase);
   return {
     source: options.source,
     manifestKind: 'MINIMAX',
@@ -189,15 +187,57 @@ export async function readMiniMaxPluginPackage(
       : {}),
     ...(agentResult.agents.length > 0 ? { agents: agentResult.agents } : {}),
     ...(manifest.postInstall ? { postInstall: manifest.postInstall } : {}),
+    ...(showcase ? { showcaseConfig: showcase } : {}),
     ...(miniapp ? { miniapp } : {}),
     diagnostics: [
       ...appResult.diagnostics,
       ...hookResult.diagnostics,
       ...agentResult.diagnostics,
       ...postInstallDiagnostics,
+      ...(value.showcase !== undefined && !showcase ? [{ code: 'SHOWCASE_INVALID_IGNORED', name: 'showcase' }] : []),
       ...ignoredManifestFieldDiagnostics(value, MANIFEST_FIELDS),
     ],
   };
+}
+
+/** A package's optional showcase is untrusted; never project unsafe URLs or unbounded fields. */
+function readSafeShowcase(value: unknown): PluginShowcaseConfig | undefined {
+  if (value === undefined) return undefined;
+  try {
+    const text = (v: unknown, max: number): string => {
+      if (typeof v !== 'string' || !v.trim() || v.length > max || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(v)) throw new Error('invalid showcase');
+      return v;
+    };
+    const url = (v: unknown): string => {
+      const raw = text(v, 2048);
+      const parsed = new URL(raw);
+      if (/[\u0000-\u0020\u007f]/u.test(raw) || parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('invalid showcase url');
+      return raw;
+    };
+    const references = (v: unknown): PluginShowcaseReference[] => {
+      if (!Array.isArray(v) || v.length > 20) throw new Error('invalid showcase references');
+      return v.map((ref) => {
+        if (!isRecord(ref)) throw new Error('invalid showcase reference');
+        return { url: url(ref.url), ...(ref.fileName === undefined ? {} : { fileName: text(ref.fileName, 255) }), ...(ref.mimeType === undefined ? {} : { mimeType: text(ref.mimeType, 128) }), ...(ref.sizeBytes === undefined ? {} : Number.isSafeInteger(ref.sizeBytes) && (ref.sizeBytes as number) >= 0 ? { sizeBytes: ref.sizeBytes as number } : (() => { throw new Error('invalid size'); })()) };
+      });
+    };
+    if (!isRecord(value) || !Array.isArray(value.items) || value.items.length > 50) throw new Error('invalid showcase');
+    return { items: value.items.map((item) => {
+      if (!isRecord(item)) throw new Error('invalid showcase item');
+      const media = item.media;
+      if (media !== undefined && !isRecord(media)) throw new Error('invalid showcase media');
+      const m = media as Record<string, unknown> | undefined;
+      let pages: string[] | undefined;
+      if (m?.pageUrls !== undefined) {
+        if (!Array.isArray(m.pageUrls) || m.pageUrls.length > 50) throw new Error('invalid showcase pages');
+        pages = m.pageUrls.map(url);
+      }
+      return { id: text(item.id, 128), text: text(item.text, 1000), query: text(item.query, 10000),
+        ...(m ? { media: { type: text(m.type, 32), url: url(m.url), ...(m.posterUrl === undefined ? {} : { posterUrl: url(m.posterUrl) }), ...(m.alt === undefined ? {} : { alt: text(m.alt, 500) }), ...(pages ? { pageUrls: pages } : {}), ...(m.fileUrl === undefined ? {} : { fileUrl: url(m.fileUrl) }), ...(m.fileName === undefined ? {} : { fileName: text(m.fileName, 255) }) } } : {}),
+        ...(item.referenceImages === undefined ? {} : { referenceImages: references(item.referenceImages) }),
+        ...(item.referenceFiles === undefined ? {} : { referenceFiles: references(item.referenceFiles) }) };
+    }) };
+  } catch { return undefined; }
 }
 
 /** An App-only package whose every reference was skipped reports why, not just emptiness. */

@@ -27,6 +27,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PluginCatalogue } from "../../src/client/features/plugins/ui/PluginCatalogue.js";
+import { PluginManagementList } from "../../src/client/features/plugins/ui/PluginManagementList.js";
 import { buildPluginMarketplaceSections, PluginMarketplaceFilters } from "../../src/client/features/plugins/ui/PluginMarketplace.js";
 import { MarketplaceCategory } from "@mavis/protocol/local";
 import { projectWebuiPluginCatalogue } from "../../src/client/features/plugins/projection/catalogue-view.js";
@@ -55,6 +56,12 @@ const owner = squashWhitespace(
 );
 
 describe("plugin marketplace catalogue", () => {
+  it.each([true, false, undefined])("renders the local-change badge only for true (%s)", (value) => {
+    const rows = projectWebuiPluginCatalogue({ data: [{ name: "notes", ...(value === undefined ? {} : { hasLocalChanges: value }) }], query: "", area: "plugins", view: "personal", pluginTotal: 1, skillTotal: null }).rows;
+    expect(rows[0]?.hasLocalChanges).toBe(value);
+    const markup = renderToStaticMarkup(createElement(PluginManagementList, { area: "plugins", rows, onMutate: () => {}, onConfirmMutation: () => {}, onPrepareMcp: () => {} }));
+    expect(markup.includes("本地已修改")).toBe(value === true);
+  });
   it("builds ordered sections from available tags and category data", () => {
     const rows = projectWebuiPluginCatalogue({
       data: [

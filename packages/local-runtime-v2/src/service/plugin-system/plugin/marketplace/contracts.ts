@@ -178,5 +178,5 @@ export interface MarketplaceInstallResult {
 
 export interface MarketplaceInstalledState {
   readonly updateAvailable: boolean;
-  readonly hasLocalChanges: boolean;
+  readonly hasLocalChanges?: boolean;
 }

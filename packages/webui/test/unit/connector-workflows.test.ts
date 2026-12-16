@@ -164,6 +164,16 @@ describe("one application's detail", () => {
     expect(owner.getSnapshot().detail?.toolsError).toBeUndefined();
   });
 
+  it("retains connection timestamps returned by the separate status read", async () => {
+    const owner = createWebuiConnectorWorkflows({ port: { connectorApps: async (request) => {
+      if (request.action === "getDetail") return { app: { provider: "github", connection: { connectedAtMs: 100 } } };
+      if (request.action === "getStatus") return { status: "connected", connection: { lastUsedAtMs: 200, expiresAtMs: 300 } };
+      return { tools: [] };
+    } } });
+    await owner.openDetail("github");
+    expect(owner.getSnapshot().detail?.app?.connection).toMatchObject({ connectedAtMs: 100, lastUsedAtMs: 200, expiresAtMs: 300 });
+  });
+
   it("records a failed tool read as a tools error rather than an empty tool list", async () => {
     const owner = createWebuiConnectorWorkflows({
       port: {

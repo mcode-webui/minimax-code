@@ -442,6 +442,41 @@ test("a failed permission read recovers when the retry succeeds", async ({ page 
   await expect(section.getByText(/无法读取轻应用权限/)).toHaveCount(0);
 });
 
+test("showcase renders media, reference images and page controls", async ({ page }) => {
+  await page.route("https://showcase.example.invalid/**", (route) => route.abort());
+  const detail = { plugin: { ...DETAIL.plugin, showcase_config: { items: [
+    { id: "one", text: "Slides", query: "Try slides", media: { type: "image", url: "https://showcase.example.invalid/first.png", page_urls: ["https://showcase.example.invalid/first.png", "https://showcase.example.invalid/second.png"] }, reference_images: [{ url: "https://showcase.example.invalid/ref.png", file_name: "Reference" }] },
+    { id: "two", text: "Video", query: "Try video", media: { type: "video", url: "https://showcase.example.invalid/video.mp4" } },
+  ] } } };
+  const dialog = await openDetail(page, detail);
+  const cards = dialog.getByTestId("plugin-showcase-media");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(0).getByText("示例媒体加载失败")).toBeVisible();
+  await cards.nth(0).getByRole("button", { name: "下一页" }).click();
+  await expect(cards.nth(0)).toContainText("2 / 2");
+  await expect(cards.nth(0).getByAltText("Reference")).toBeAttached();
+  await dialog.getByRole("button", { name: "下一例" }).click();
+  await expect(cards.nth(1).locator("video")).toHaveAttribute("controls", "");
+  await expect(cards.nth(1).getByText("示例媒体加载失败")).toBeVisible();
+  await cards.nth(1).getByRole("button", { name: "查看完整视频" }).click();
+  const preview = page.getByTestId("plugin-showcase-video-preview");
+  await expect(preview).toBeVisible();
+  await expect(preview.locator("video")).toHaveAttribute("controls", "");
+  await expect(preview.getByText("视频加载失败")).toBeVisible();
+  await preview.getByRole("button", { name: "关闭" }).click();
+  await expect(preview).toBeHidden();
+  await dialog.getByRole("button", { name: "上一例" }).click();
+  await expect(dialog.getByText("1 / 2").first()).toBeVisible();
+});
+
+for (const state of [true, false, undefined]) {
+  test(`detail local-change badge reflects ${state}`, async ({ page }) => {
+    const detail = { plugin: { ...DETAIL.plugin, summary: { ...DETAIL.plugin.summary, ...(state === undefined ? {} : { hasLocalChanges: state }) } } };
+    const dialog = await openDetail(page, detail);
+    await expect(dialog.getByText("本地已修改")).toHaveCount(state === true ? 1 : 0);
+  });
+}
+
 test("Escape closes the detail", async ({ page }) => {
   const dialog = await openDetail(page, DETAIL);
   await expect(dialog).toBeVisible();

@@ -5,6 +5,12 @@ import { join } from 'node:path';
 import type { PluginId } from '@mavis/shared';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { PluginDesktopFacade } from '../runtime/desktop-facade.js';
+import { projectWebuiPluginCatalogue } from '../../../../../../webui/src/client/features/plugins/projection/catalogue-view.js';
+import { projectWebuiPluginDetail } from '../../../../../../webui/src/client/features/plugins/projection/plugin-detail-view.js';
+import { PluginManagementList } from '../../../../../../webui/src/client/features/plugins/ui/PluginManagementList.js';
 
 import {
   createPluginMarketplaceService,
@@ -214,6 +220,23 @@ describe('plugin marketplace service', () => {
       },
     ]);
     expect(edited.get('one@team-tools')?.hasLocalChanges).toBe(true);
+    const unknown = await marketplaces.describeInstalled([{ id: { name: 'one', marketplace: 'team-tools' }, rootPath: '/tmp/one@team-tools', ownership: 'owned', enabled: true, version: '1.0.0' }]);
+    expect(unknown.get('one@team-tools')?.hasLocalChanges).toBeUndefined();
+
+    // Exercise the actual digest comparison through facade, wire serialization and UI projection.
+    for (const [digest, expected] of [['digest-installed', false], ['someone-edited-the-package', true], [undefined, undefined]] as const) {
+      const plugin = { name: 'one', source: 'LOCAL_MINIMAX', category: 'Other', apps: [], mcpServers: [], skills: [], exampleQueries: [] };
+      const installed = { id: { name: 'one', marketplace: 'team-tools' }, name: 'one', enabled: true, rootPath: '/tmp/one@team-tools', version: '1.0.0', contentDigest: digest, plugin };
+      const system = { refreshLocalPluginsForMarketplace: async () => ({ localPlugins: [installed] }), listOfficialPluginStates: async () => [], forbiddenPluginNames: new Set() };
+      const facade = new PluginDesktopFacade({ system, registryClient: {}, marketplaces } as never);
+      const wireRow = JSON.parse(JSON.stringify((await facade.listInstalledPlugins({})).plugins[0]));
+      const wireDetail = JSON.parse(JSON.stringify(await facade.getMarketplacePlugin({ pluginName: 'one', marketplace: 'team-tools' })));
+      const rows = projectWebuiPluginCatalogue({ data: [wireRow], query: '', area: 'plugins', view: 'personal', pluginTotal: 1, skillTotal: null }).rows;
+      const markup = renderToStaticMarkup(createElement(PluginManagementList, { area: 'plugins', rows, onMutate: () => {}, onConfirmMutation: () => {}, onPrepareMcp: () => {} }));
+      expect(rows[0]?.hasLocalChanges).toBe(expected);
+      expect(markup.includes('本地已修改')).toBe(expected === true);
+      expect(projectWebuiPluginDetail(wireDetail)?.hasLocalChanges).toBe(expected);
+    }
   });
 
   it('reports a policy-blocked marketplace separately from a build gate', async () => {

@@ -23,7 +23,7 @@
 // the owner (`plugin-workflows.ts`), and this surface renders the projection and
 // reports the commands it was given.
 
-import { useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { IconArrowRight, IconDots, IconFileCode, IconPlugConnected } from "@tabler/icons-react";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
@@ -37,7 +37,25 @@ import type {
   WebuiPluginDetailView,
   WebuiPluginPermissionRow,
   WebuiPluginSkillRow,
+  WebuiPluginShowcaseCase,
 } from "../projection/plugin-detail-view.js";
+
+function ShowcaseMedia({ item }: { readonly item: WebuiPluginShowcaseCase }): ReactElement | null {
+  const [page, setPage] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const { dom } = useWebuiBrowserCapabilities();
+  const images = item.pageUrls.length ? item.pageUrls : item.mediaUrl && item.mediaType !== 'video' ? [item.mediaUrl] : [];
+  if (!item.mediaUrl && !item.pageUrls.length && !item.referenceImages.length && !item.referenceFiles.length) return null;
+  return <div className="webui-plugin-showcase-media" data-testid="plugin-showcase-media">
+    {item.mediaType === 'video' && item.mediaUrl ? <><video controls preload="metadata" src={item.mediaUrl} poster={item.posterUrl} onError={() => setFailed(true)} /><WebuiButton variant="secondary" size="compact" onClick={() => { setPreviewFailed(false); setPreview(true); }}>查看完整视频</WebuiButton><WebuiDialog id="plugin-showcase-video-preview" parentLayerId="plugin-detail-dialog" open={preview} portalTarget={dom.portalTarget()} title={item.text} width="expanded" dismissOnEscape onClose={() => setPreview(false)} testId="plugin-showcase-video-preview"><video controls autoPlay src={item.mediaUrl} poster={item.posterUrl} onError={() => setPreviewFailed(true)} />{previewFailed ? <p role="status">视频加载失败</p> : null}</WebuiDialog></> : images.length > 0 && !failed ? <img src={images[Math.min(page, images.length - 1)]} alt={item.mediaAlt ?? item.text} onError={() => setFailed(true)} /> : null}
+    {failed ? <p role="status">示例媒体加载失败</p> : null}
+    {images.length > 1 ? <div><button type="button" disabled={page === 0} onClick={() => { setFailed(false); setPage(page - 1); }}>上一页</button><span>{page + 1} / {images.length}</span><button type="button" disabled={page >= images.length - 1} onClick={() => { setFailed(false); setPage(page + 1); }}>下一页</button></div> : null}
+    {item.referenceImages.map((ref) => <img key={ref.url} src={ref.url} alt={ref.fileName ?? '参考图片'} loading="lazy" />)}
+    {item.referenceFiles.map((ref) => <p key={ref.url}>参考文件：{ref.fileName ?? ref.url}</p>)}
+  </div>;
+}
 
 export interface PluginDetailDialogProps {
   readonly open: boolean;
@@ -111,6 +129,13 @@ export function PluginDetailDialog({
   const { dom } = useWebuiBrowserCapabilities();
   const portalTarget = dom.portalTarget();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [showcaseIndex, setShowcaseIndex] = useState(0);
+  const showcaseRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { setShowcaseIndex(0); }, [detail?.name, open]);
+  const selectShowcase = (index: number) => {
+    setShowcaseIndex(index);
+    showcaseRef.current?.children[index]?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+  };
   const installed = detail?.installExists === true;
   const postInstall = detail?.postInstall;
   return (
@@ -131,7 +156,7 @@ export function PluginDetailDialog({
             {detail?.iconUrl ? <img src={detail.iconUrl} alt="" loading="lazy" /> : "▦"}
           </span>
           <div className="webui-plugin-detail-heading">
-            <h2 className="webui-plugin-detail-name">{detail?.displayName ?? ""}</h2>
+            <h2 className="webui-plugin-detail-name">{detail?.displayName ?? ""}{detail?.hasLocalChanges === true ? <span className="webui-plugin-update-badge">本地已修改</span> : null}</h2>
             {detail?.authorLine ? (
               <p className="webui-plugin-detail-author">{detail.authorLine}</p>
             ) : null}
@@ -251,11 +276,14 @@ export function PluginDetailDialog({
               aria-label="示例"
               data-testid="plugin-detail-showcase"
             >
-              {detail.showcase.map((item) => (
+              {detail.showcase.some((item) => item.mediaUrl || item.pageUrls.length) && detail.showcase.length > 1 ? <div className="webui-plugin-showcase-navigation"><WebuiButton variant="secondary" size="compact" disabled={showcaseIndex <= 0} onClick={() => selectShowcase(showcaseIndex - 1)}>上一例</WebuiButton><span>{Math.min(showcaseIndex + 1, detail.showcase.length)} / {detail.showcase.length}</span><WebuiButton variant="secondary" size="compact" disabled={showcaseIndex >= detail.showcase.length - 1} onClick={() => selectShowcase(showcaseIndex + 1)}>下一例</WebuiButton></div> : null}
+              <div ref={showcaseRef} className={detail.showcase.some((item) => item.mediaUrl || item.pageUrls.length) ? "webui-plugin-showcase-carousel" : undefined}>
+              {detail.showcase.map((item, index) => (
+                <div key={item.id} className={detail.showcase.some((entry) => entry.mediaUrl || entry.pageUrls.length) ? "webui-plugin-showcase-card" : undefined} aria-current={index === showcaseIndex ? "true" : undefined} onClickCapture={(event) => { if (detail.showcase.some((entry) => entry.mediaUrl || entry.pageUrls.length) && index !== showcaseIndex) { event.preventDefault(); event.stopPropagation(); selectShowcase(index); } }}>
+                <ShowcaseMedia item={item} />
                 <button
                   type="button"
                   className="webui-plugin-showcase-pill"
-                  key={item.id}
                   {...(onUseShowcase
                     ? { onClick: () => onUseShowcase(item.query) }
                     : {
@@ -272,7 +300,9 @@ export function PluginDetailDialog({
                     <IconArrowRight size={16} stroke={1.75} />
                   </span>
                 </button>
+                </div>
               ))}
+              </div>
             </section>
           ) : null}
           </div>

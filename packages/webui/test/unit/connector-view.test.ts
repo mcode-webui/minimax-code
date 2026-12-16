@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  connectorConnectionTimes,
   projectConnectorAppDetail,
   projectConnectorAppList,
   projectConnectorStatus,
@@ -43,6 +44,16 @@ describe("connector status labels", () => {
     expect(
       readConnectorAppStatus({ provider: "github", connection: { status: "connected" } }).key,
     ).toBe("connected");
+  });
+});
+
+describe("connection times", () => {
+  it("shows only supplied valid times and marks an expired grant", () => {
+    expect(connectorConnectionTimes(undefined)).toEqual([]);
+    const rows = connectorConnectionTimes({ connectedAtMs: 1_000, lastUsedAtMs: 2_000, expiresAtMs: 3_000 }, 4_000);
+    expect(rows.map((row) => row.label)).toEqual(["连接时间", "最后使用", "过期时间"]);
+    expect(rows[2]?.expired).toBe(true);
+    expect(connectorConnectionTimes({ expiresAtMs: 5_000 }, 4_000)[0]?.expired).toBeUndefined();
   });
 });
 

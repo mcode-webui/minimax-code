@@ -21,6 +21,7 @@ import {
   useWebuiConnectorWorkflowsState,
 } from "../bindings/use-connectors.js";
 import {
+  connectorConnectionTimes,
   readConnectorAppStatus,
   type ConnectorStatusView,
 } from "../projection/connector-view.js";
@@ -201,6 +202,9 @@ function ConnectorAppDetailBody({
           {statusView.label}
         </p>
         <p className="webui-connector-detail-note">{statusView.detail}</p>
+        {connectorConnectionTimes(app?.connection).map((time) => (
+          <p key={time.label} className="webui-connector-detail-note">{time.label}：{time.value}{time.expired ? "（已过期）" : ""}</p>
+        ))}
         {app?.connection?.statusReason ? (
           <p className="webui-connector-detail-note">{app.connection.statusReason}</p>
         ) : null}

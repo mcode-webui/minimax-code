@@ -243,14 +243,50 @@ describe('the package reader and postInstall', () => {
     });
   });
 
-  it('accepts a manifest that declares showcase without projecting it', async () => {
-    // Accepted (the manifest is not rejected over a section this build does not
-    // render) and not projected (no local showcase exists to show).
+  it('retains a valid local showcase and rejects unsafe media without exposing it', async () => {
     const root = await packageRoot();
-    await writePackage(root, { showCase: { items: [{ id: 'a', text: 't', query: 'q' }] } });
+    const showcase = { items: [{ id: 'a', text: 't', query: 'q', media: { type: 'video', url: 'https://example.invalid/demo.mp4' }, referenceImages: [{ url: 'https://example.invalid/img.png' }] }] };
+    await writePackage(root, { showCase: showcase });
+    expect((await readMinimax(root, 'LOCAL_MINIMAX')).showcaseConfig).toEqual(showcase);
+    await writePackage(root, { showCase: { items: [{ id: 'a', text: 't', query: 'q', media: { type: 'video', url: 'javascript:alert(1)' } }] } });
+    const invalid = await readMinimax(root, 'LOCAL_MINIMAX');
+    expect(invalid.showcaseConfig).toBeUndefined();
+    expect(invalid.diagnostics).toContainEqual({ code: 'SHOWCASE_INVALID_IGNORED', name: 'showcase' });
+  });
+
+  it('leaves a missing showcase absent without a diagnostic', async () => {
+    const root = await packageRoot();
+    await writePackage(root);
     const plugin = await readMinimax(root, 'LOCAL_MINIMAX');
-    expect(plugin.diagnostics).toEqual([]);
-    expect('showcase' in plugin).toBe(false);
+    expect(plugin.showcaseConfig).toBeUndefined();
+    expect(plugin.diagnostics).not.toContainEqual({ code: 'SHOWCASE_INVALID_IGNORED', name: 'showcase' });
+  });
+
+  it.each([
+    ['not an object', 'bad'],
+    ['items not an array', { items: {} }],
+    ['missing query', { items: [{ id: 'a', text: 't' }] }],
+    ['invalid item', { items: [null] }],
+    ['too many items', { items: Array(51).fill({ id: 'a', text: 't', query: 'q' }) }],
+    ['credential URL', { items: [{ id: 'a', text: 't', query: 'q', media: { type: 'image', url: 'https://user:pw@example.invalid/x' } }] }],
+    ['invalid reference', { items: [{ id: 'a', text: 't', query: 'q', referenceFiles: [{ url: 'https://example.invalid/x', sizeBytes: -1 }] }] }],
+    ['invalid pages', { items: [{ id: 'a', text: 't', query: 'q', media: { type: 'image', url: 'https://example.invalid/x', pageUrls: ['http://example.invalid/x'] } }] }],
+  ])('ignores %s safely without rejecting the package', async (_name, showCase) => {
+    const root = await packageRoot();
+    await writePackage(root, { showCase });
+    const plugin = await readMinimax(root, 'LOCAL_MINIMAX');
+    expect(plugin.showcaseConfig).toBeUndefined();
+    expect(plugin.diagnostics).toContainEqual({ code: 'SHOWCASE_INVALID_IGNORED', name: 'showcase' });
+  });
+
+  it('preserves a multiline query and validated reference metadata', async () => {
+    const root = await packageRoot();
+    const showCase = { items: [{ id: 'a', text: 't', query: 'first\nsecond', referenceFiles: [{ url: 'https://example.invalid/f', fileName: 'f.pdf', mimeType: 'application/pdf', sizeBytes: 12 }] }] };
+    await writePackage(root, { showCase, postInstall: validPostInstall });
+    const plugin = await readMinimax(root, 'LOCAL_MINIMAX');
+    expect(plugin.showcaseConfig).toEqual(showCase);
+    expect(plugin.postInstall).toBeUndefined();
+    expect(plugin.diagnostics).toContainEqual({ code: 'POST_INSTALL_SOURCE_IGNORED', name: 'postInstall' });
   });
 
   it('carries a package Mini App identity and its declared Apps', async () => {

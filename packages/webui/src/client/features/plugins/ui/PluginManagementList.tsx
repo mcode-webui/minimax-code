@@ -197,6 +197,7 @@ export function PluginManagementList({
                   ) : (
                     read(item, "displayName", "display_name") || name
                   )}
+                  {row.hasLocalChanges === true ? <span className="webui-plugin-update-badge">本地已修改</span> : null}
                   {row.updateAvailable ? (
                     <span className="webui-plugin-update-badge">可更新</span>
                   ) : null}

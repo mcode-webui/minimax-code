@@ -246,8 +246,10 @@ export class PluginDesktopFacade {
         ...(req.limit !== undefined ? { limit: req.limit } : {}),
         ...(req.keyword !== undefined ? { keyword: req.keyword } : {}),
       });
+      const snapshot = await this.options.system.refreshLocalPluginsForMarketplace({ reuseCached: true });
+      const summaries = await marketplaceSummariesWithLocalChanges(this.requireMarketplaces(), page.entries, snapshot);
       return {
-        plugins: page.entries.map(userMarketplaceEntrySummary),
+        plugins: summaries,
         hasMore: page.hasMore,
         pluginTotal: page.total,
         ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
@@ -293,7 +295,8 @@ export class PluginDesktopFacade {
       const snapshot = await this.options.system.refreshLocalPluginsForMarketplace({ reuseCached: true });
       const installed = snapshot.localPlugins.find((item) => pluginIdKey(item.id) === pluginIdKey(id));
       const detail = installed ? pluginPackageDetail(installed.plugin, true, installed.enabled) : { apps: [], mcpServers: [], skills: [] };
-      return { plugin: await this.withConnectorApps({ ...detail, summary: userMarketplaceEntrySummary(entry) }) };
+      const [summary] = await marketplaceSummariesWithLocalChanges(this.requireMarketplaces(), [entry], snapshot);
+      return { plugin: await this.withConnectorApps({ ...detail, summary: installed ? { ...summary!, capabilities: pluginPackageSummary(installed.plugin, true, installed.enabled).capabilities } : summary! }) };
     }
     const source = readSource(req.source);
     if (source === InstalledPluginSource.OFFICIAL) {
@@ -1126,7 +1129,7 @@ function localMarketplaceSummary(
     ...(plugin.author ? { author: plugin.author } : {}),
     ...optionalPluginIcon(plugin),
     capabilities: {
-      appCount: 0,
+      appCount: plugin.plugin.apps.length,
       mcpServerCount: plugin.plugin.mcpServers.length,
       skillCount: plugin.plugin.skills.length,
       hookCount: plugin.plugin.hooks?.length ?? 0,
@@ -1173,6 +1176,7 @@ function pluginPackageDetail(
       content: skill.content,
     })),
     exampleQueries: [...plugin.exampleQueries],
+    ...(plugin.showcaseConfig ? { showcaseConfig: plugin.showcaseConfig } : {}),
     ...(plugin.miniapp ? { miniapp: { pluginId: plugin.name } } : {}),
     ...(plugin.postInstall ? { postInstall: plugin.postInstall } : {}),
     ...(plugin.agents?.length
@@ -1200,7 +1204,7 @@ function pluginPackageSummary(
     ...(plugin.author ? { author: plugin.author } : {}),
     ...optionalPluginIcon(plugin),
     capabilities: {
-      appCount: 0,
+      appCount: plugin.apps.length,
       mcpServerCount: plugin.mcpServers.length,
       skillCount: plugin.skills.length,
       hookCount: plugin.hooks?.length ?? 0,
@@ -1377,6 +1381,24 @@ function normalizedKeyword(value: string | undefined): string {
 
 function normalizedName(value: string): string {
   return value.trim().normalize('NFKC').toLocaleLowerCase('en-US');
+}
+
+async function marketplaceSummariesWithLocalChanges(
+  marketplaces: PluginMarketplaceService, entries: readonly MarketplaceEntryView[], snapshot: PluginSnapshot,
+): Promise<PluginMarketplaceSummary[]> {
+  const relevant = snapshot.localPlugins.filter((plugin) => entries.some((entry) => pluginIdKey(entry.id) === pluginIdKey(plugin.id)));
+  const states = await marketplaces.describeInstalled(relevant.map((plugin) => ({
+    id: plugin.id, rootPath: plugin.rootPath, ownership: 'owned' as const, enabled: plugin.enabled,
+    ...(plugin.version ? { version: plugin.version } : {}), contentDigest: plugin.contentDigest,
+  })));
+  return entries.map((entry) => {
+    const key = pluginIdKey(entry.id);
+    const state = states.get(key);
+    const installed = relevant.find((plugin) => pluginIdKey(plugin.id) === key);
+    return { ...userMarketplaceEntrySummary(entry),
+      ...(installed ? { capabilities: pluginPackageSummary(installed.plugin, true, installed.enabled).capabilities } : {}),
+      ...(state?.hasLocalChanges === undefined ? {} : { hasLocalChanges: state.hasLocalChanges }) };
+  });
 }
 
 function userMarketplaceEntrySummary(entry: MarketplaceEntryView): PluginMarketplaceSummary {

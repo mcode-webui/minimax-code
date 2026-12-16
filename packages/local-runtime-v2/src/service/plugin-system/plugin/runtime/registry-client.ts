@@ -401,6 +401,7 @@ function readMarketplaceSummary(value: unknown): PluginMarketplaceSummary {
       'unavailableReason',
     ),
     ...optionalBooleanProjection(record, 'update_available', 'updateAvailable', 'updateAvailable'),
+    ...optionalBooleanProjection(record, 'has_local_changes', 'hasLocalChanges', 'hasLocalChanges'),
   };
 }
 

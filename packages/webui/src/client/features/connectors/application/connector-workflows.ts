@@ -414,7 +414,7 @@ export function createWebuiConnectorWorkflows(deps: {
         (reason: unknown) => ({ ok: false as const, reason }),
       );
       const statusPromise = call({ action: "getStatus", input: { provider } }).then(
-        (answer) => ({ ok: true as const, value: projectConnectorStatus(answer).status }),
+        (answer) => ({ ok: true as const, value: projectConnectorStatus(answer) }),
         (reason: unknown) => ({ ok: false as const, reason }),
       );
       const toolsPromise = call({ action: "listTools", input: { provider } }).then(
@@ -424,7 +424,7 @@ export function createWebuiConnectorWorkflows(deps: {
       const app = await appPromise;
       if (generation !== detailGeneration) return;
       const patch = (
-        fields: Partial<Pick<WebuiConnectorDetail, "status" | "tools" | "toolsState" | "toolsError">>,
+        fields: Partial<Pick<WebuiConnectorDetail, "app" | "status" | "tools" | "toolsState" | "toolsError">>,
       ): void => {
         if (generation !== detailGeneration) return;
         const current = state.detail;
@@ -458,7 +458,12 @@ export function createWebuiConnectorWorkflows(deps: {
       }
       const [status, tools] = await Promise.all([statusPromise, toolsPromise]);
       if (generation !== detailGeneration) return;
-      patch({ status: readConnectorStatus(status.ok ? status.value : undefined) });
+      patch({
+        status: readConnectorStatus(status.ok ? status.value.status : undefined),
+        ...(status.ok && status.value.connection && app.ok && app.value
+          ? { app: { ...app.value, connection: { ...app.value.connection, ...status.value.connection } } }
+          : {}),
+      });
       if (tools.ok) {
         patch({ tools: tools.value, toolsState: "ready" });
       } else {

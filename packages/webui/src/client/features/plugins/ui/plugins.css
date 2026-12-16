@@ -1076,6 +1076,18 @@
     background: linear-gradient(160deg, #34cbfe 0%, #33b0ff 100%);
   }
 
+  .webui-plugin-showcase-navigation { display: flex; align-items: center; gap: 12px; }
+  .webui-plugin-showcase-carousel { display: flex; width: 100%; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; }
+  .webui-plugin-showcase-card { flex: 0 0 80%; min-width: 0; scroll-snap-align: center; }
+  [data-testid="plugin-showcase-video-preview"] video { display: block; width: 100%; max-height: 70vh; }
+
+  .webui-plugin-showcase-media img,
+  .webui-plugin-showcase-media video {
+    max-width: 100%;
+    max-height: 240px;
+    object-fit: contain;
+  }
+
   .webui-plugin-showcase-pill {
     display: inline-flex;
     max-width: 100%;

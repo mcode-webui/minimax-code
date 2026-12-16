@@ -84,6 +84,23 @@ export function readConnectorStatus(status: string | undefined): ConnectorStatus
   };
 }
 
+/** Declared timestamps only; an omitted or invalid timestamp is not inferred. */
+export function connectorConnectionTimes(connection: ConnectorConnection | undefined, now = Date.now()): readonly { label: string; value: string; expired?: boolean }[] {
+  if (!connection) return [];
+  const fields = [
+    ["连接时间", connection.connectedAtMs],
+    ["最后使用", connection.lastUsedAtMs],
+    ["过期时间", connection.expiresAtMs],
+  ] as const;
+  return fields.flatMap(([label, value]) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) return [];
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return [];
+    const expired = label === "过期时间" && value <= now;
+    return [{ label, value: date.toLocaleString(), ...(expired ? { expired: true } : {}) }];
+  });
+}
+
 /** The status a list row shows: its own status, else its connection's. */
 export function readConnectorAppStatus(app: ConnectorAppRow): ConnectorStatusView {
   return readConnectorStatus(app.status ?? app.connection?.status);

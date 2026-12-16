@@ -440,10 +440,9 @@ class MarketplaceService implements PluginMarketplaceService {
           record?.version !== undefined &&
           latest !== record.version &&
           !entry?.unavailableReason,
-        hasLocalChanges:
-          record?.installedDigest !== undefined &&
-          plugin.contentDigest !== undefined &&
-          plugin.contentDigest !== record.installedDigest,
+        ...(record?.installedDigest !== undefined && plugin.contentDigest !== undefined
+          ? { hasLocalChanges: plugin.contentDigest !== record.installedDigest }
+          : {}),
       });
     }
     return states;
@@ -614,7 +613,7 @@ class MarketplaceService implements PluginMarketplaceService {
     for (const plugin of owned) {
       if (this.idle()) return;
       const state = states.get(pluginIdKey(plugin.id));
-      if (state?.updateAvailable && !state.hasLocalChanges) {
+      if (state?.updateAvailable && state.hasLocalChanges === false) {
         await this.autoUpdate(plugin.id);
       }
     }

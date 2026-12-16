@@ -1508,6 +1508,8 @@ export interface PluginMarketplaceSummary {
   unavailableReason?: string;
   /** The cloud's comparison of this install's version with the catalogue's. */
   updateAvailable?: boolean;
+  /** Absent when the local package cannot be compared with an installed digest. */
+  hasLocalChanges?: boolean;
 }
 
 export interface PluginMarketplaceDetail {

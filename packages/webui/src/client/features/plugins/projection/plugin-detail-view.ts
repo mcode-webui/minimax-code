@@ -7,8 +7,7 @@
 //
 // The two sources answer one DTO, so both land here: an official entry's cloud
 // detail and a local package's read. The differences that remain are what each
-// source knows — a package carries no showcase, and the cloud carries no
-// post-install action — and each is simply absent, never faked.
+// source knows — package and cloud fields are projected when present and never faked.
 //
 // Two rules come from the reference detail and are load-bearing:
 //
@@ -31,6 +30,18 @@ export interface WebuiPluginShowcaseCase {
   readonly query: string;
   readonly mediaUrl?: string;
   readonly mediaType?: string;
+  readonly posterUrl?: string;
+  readonly mediaAlt?: string;
+  readonly pageUrls: readonly string[];
+  readonly referenceImages: readonly WebuiShowcaseReference[];
+  readonly referenceFiles: readonly WebuiShowcaseReference[];
+}
+
+export interface WebuiShowcaseReference {
+  readonly url: string;
+  readonly fileName?: string;
+  readonly mimeType?: string;
+  readonly sizeBytes?: number;
 }
 
 /** One App row: branding, the connection state the catalogue reported, and its actions. */
@@ -112,6 +123,7 @@ export interface WebuiPluginDetailView {
   readonly installExists: boolean;
   readonly enabled: boolean;
   readonly updateAvailable: boolean;
+  readonly hasLocalChanges?: boolean;
   /**
    * The label of the primary action while the plugin is not installed.
    *
@@ -186,6 +198,7 @@ export function projectWebuiPluginDetail(
     enabled,
     updateAvailable:
       summary.updateAvailable === true || summary.update_available === true,
+    ...(typeof (summary.hasLocalChanges ?? summary.has_local_changes) === "boolean" ? { hasLocalChanges: (summary.hasLocalChanges ?? summary.has_local_changes) as boolean } : {}),
     installLabel: "安装",
     canInstall: options.busy !== true,
   };
@@ -262,24 +275,46 @@ function readShowcase(value: unknown): readonly WebuiPluginShowcaseCase[] {
     // A case without its prompt cannot be offered: the pill would read blank.
     if (!text || !query) continue;
     const media = asRow(item.media);
-    const mediaUrl = read(media, "url");
+    const mediaUrl = safeShowcaseUrl(read(media, "url"));
     const mediaType = read(media, "type");
+    const posterUrl = safeShowcaseUrl(read(media, "posterUrl", "poster_url"));
+    const pageUrls = stringArray(media.pageUrls ?? media.page_urls).map(safeShowcaseUrl).filter((url): url is string => !!url);
+    const references = (value: unknown) => rows(value).flatMap((ref) => {
+      const url = safeShowcaseUrl(read(ref, "url"));
+      const fileName = read(ref, "fileName", "file_name");
+      const mimeType = read(ref, "mimeType", "mime_type");
+      const sizeBytes = ref.sizeBytes ?? ref.size_bytes;
+      return url ? [{ url, ...(fileName ? { fileName } : {}), ...(mimeType ? { mimeType } : {}), ...(typeof sizeBytes === "number" && Number.isSafeInteger(sizeBytes) && sizeBytes >= 0 ? { sizeBytes } : {}) }] : [];
+    });
     cases.push({
       id: id || `${text.slice(0, 24)}`,
       text,
       query,
       ...(mediaUrl ? { mediaUrl } : {}),
       ...(mediaType ? { mediaType } : {}),
+      ...(posterUrl ? { posterUrl } : {}),
+      ...optionalText(read(media, "alt"), "mediaAlt"),
+      pageUrls,
+      referenceImages: references(item.referenceImages ?? item.reference_images),
+      referenceFiles: references(item.referenceFiles ?? item.reference_files),
     });
   }
   return cases;
 }
 
+function safeShowcaseUrl(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    return !/[\u0000-\u0020\u007f]/u.test(value) && url.protocol === 'https:' && !url.username && !url.password ? value : undefined;
+  } catch { return undefined; }
+}
+
 function readApps(value: unknown): readonly WebuiPluginAppRow[] {
   return rows(value).map((app) => {
     const provider = read(app, "provider");
-    const status = read(app, "status") || undefined;
     const connection = asRow(app.connection);
+    // Match the Connector view: the explicit top-level status wins when both exist.
+    const status = read(app, "status") || read(connection, "status") || undefined;
     return {
       provider,
       displayName: read(app, "displayName", "display_name") || provider,

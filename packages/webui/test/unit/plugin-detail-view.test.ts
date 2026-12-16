@@ -92,6 +92,24 @@ describe("the official detail projection", () => {
     expect(view?.apps.find((app) => app.provider === "github")?.statusLabel).toBe("待连接");
   });
 
+  it("prefers top-level App status and falls back to the nested connection without inventing one", () => {
+    const view = projectWebuiPluginDetail({ plugin: { ...official.plugin, apps: [
+      { provider: "top", status: "connected" },
+      { provider: "nested", connection: { status: "disconnected" } },
+      { provider: "conflict", status: "connected", connection: { status: "disconnected" } },
+      { provider: "unknown" },
+    ] } });
+    expect(view?.apps.map((app) => app.statusLabel)).toEqual(["已连接", "待连接", "已连接", "状态未知"]);
+    expect(view?.canInstall).toBe(true);
+  });
+
+  it("preserves true, false and absent local modification states", () => {
+    const readState = (state: unknown) => projectWebuiPluginDetail({ plugin: { ...official.plugin, summary: { ...official.plugin.summary, ...(state === undefined ? {} : { hasLocalChanges: state }) } } })?.hasLocalChanges;
+    expect(readState(true)).toBe(true);
+    expect(readState(false)).toBe(false);
+    expect(readState(undefined)).toBeUndefined();
+  });
+
   it("keeps the primary label for the uninstalled case only", () => {
     // Once installed the primary action is 试用 and reinstalling is the header
     // menu's item, so a "重新安装" label here would be a second install path.
@@ -137,6 +155,11 @@ describe("the official detail projection", () => {
     expect(projectWebuiPluginDetail(undefined)).toBeUndefined();
     expect(projectWebuiPluginDetail({})).toBeUndefined();
     expect(projectWebuiPluginDetail(null)).toBeUndefined();
+  });
+
+  it("retains showcase media, pages and references while dropping unsafe URLs", () => {
+    const view = projectWebuiPluginDetail({ plugin: { ...official.plugin, showcase_config: { items: [{ id: "x", text: "Example", query: "Do it", media: { type: "video", url: "https://example.invalid/a.mp4", poster_url: "https://example.invalid/poster.png", page_urls: ["https://example.invalid/1.png", "javascript:alert(1)"] }, reference_images: [{ url: "https://example.invalid/ref.png" }], reference_files: [{ url: "https://example.invalid/file.pdf", file_name: "file.pdf", mime_type: "application/pdf", size_bytes: 123 }] }] } } });
+    expect(view?.showcase[0]).toMatchObject({ mediaUrl: "https://example.invalid/a.mp4", posterUrl: "https://example.invalid/poster.png", pageUrls: ["https://example.invalid/1.png"], referenceImages: [{ url: "https://example.invalid/ref.png" }], referenceFiles: [{ url: "https://example.invalid/file.pdf", fileName: "file.pdf", mimeType: "application/pdf", sizeBytes: 123 }] });
   });
 
   it("drops a showcase case that would render as a blank pill", () => {

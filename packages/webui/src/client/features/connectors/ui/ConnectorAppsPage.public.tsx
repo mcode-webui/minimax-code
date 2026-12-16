@@ -24,7 +24,7 @@ import {
   useWebuiConnectorWorkflows,
   useWebuiConnectorWorkflowsState,
 } from "../bindings/use-connectors.js";
-import { readConnectorAppStatus } from "../projection/connector-view.js";
+import { connectorConnectionTimes, readConnectorAppStatus } from "../projection/connector-view.js";
 import type { ConnectorAppRow, ConnectorWriteState } from "../contracts/connector-port.js";
 import { WebuiConnectorAppDetailDialog } from "./ConnectorAppDetailDialog.public.js";
 
@@ -186,6 +186,9 @@ function ConnectorAppListRow({
       <PluginRowCopy>
         <h2>{name}</h2>
         <p>{description}</p>
+        {connectorConnectionTimes(app.connection).map((time) => (
+          <p key={time.label}>{time.label}：{time.value}{time.expired ? "（已过期）" : ""}</p>
+        ))}
       </PluginRowCopy>
       <PluginRowActions className="webui-plugin-row-action">
         <span

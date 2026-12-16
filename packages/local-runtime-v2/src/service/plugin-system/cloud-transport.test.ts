@@ -352,6 +352,39 @@ describe('plugin update source dispatch', () => {
   });
 });
 
+describe('local App capability counts', () => {
+  it.each([0, 1, 2])('counts %i declarations in list, installed and detail even when decoration fails', async (count) => {
+    const plugin = { name: 'notes', source: 'LOCAL_MINIMAX', apps: Array.from({ length: count }, (_, i) => ({ provider: `provider-${i}` })), mcpServers: [], skills: [], exampleQueries: [], category: 'Other' };
+    const local = { id: { name: 'notes', marketplace: 'local' }, name: 'notes', enabled: true, plugin };
+    const system = { refreshLocalPluginsForMarketplace: async () => ({ localPlugins: [local] }), listOfficialPluginStates: async () => [], forbiddenPluginNames: new Set() };
+    const facade = new PluginDesktopFacade({ system, registryClient: {}, connectorCatalog: { listConnectors: async () => { throw new Error('offline'); } }, listStandaloneSkills: async () => ({ skills: [], hasMore: false }) } as never);
+    const market = await facade.listMarketplacePlugins({ source: 2 });
+    const installed = await facade.listInstalledPlugins({});
+    const detail = await facade.getMarketplacePlugin({ pluginName: 'notes', source: 2 });
+    expect(market.plugins[0]?.capabilities.appCount).toBe(count);
+    expect(installed.plugins[0]?.capabilities.appCount).toBe(count);
+    expect(detail.plugin?.summary.capabilities.appCount).toBe(count);
+    expect(detail.plugin?.apps).toHaveLength(count);
+  });
+});
+
+describe('marketplace installed state and App count', () => {
+  it.each([true, false, undefined])('preserves local-change state %s across installed, market and detail', async (changed) => {
+    const plugin = { name: 'notes', source: 'LOCAL_MINIMAX', apps: [{ provider: 'one' }, { provider: 'two' }], mcpServers: [], skills: [], exampleQueries: [], category: 'Other' };
+    const local = { id: { name: 'notes', marketplace: 'team-tools' }, name: 'notes', enabled: true, rootPath: '/synthetic', contentDigest: 'digest', plugin };
+    const entry = { id: local.id, name: 'notes', category: 'Other', capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 0, hookCount: 0, agentCount: 0 }, installExists: true, enabled: true };
+    const marketplaces = { listEntries: async () => ({ entries: [entry], total: 1, hasMore: false }), getEntry: async () => entry,
+      describeInstalled: async () => new Map([['notes@team-tools', { updateAvailable: false, ...(changed === undefined ? {} : { hasLocalChanges: changed }) }]]) };
+    const system = { refreshLocalPluginsForMarketplace: async () => ({ localPlugins: [local] }), listOfficialPluginStates: async () => [], forbiddenPluginNames: new Set() };
+    const facade = new PluginDesktopFacade({ system, registryClient: {}, marketplaces, connectorCatalog: { listConnectors: async () => { throw new Error('offline'); } } } as never);
+    const installed = (await facade.listInstalledPlugins({})).plugins[0];
+    const market = (await facade.listMarketplacePlugins({ marketplace: 'team-tools' })).plugins[0];
+    const detail = (await facade.getMarketplacePlugin({ pluginName: 'notes', marketplace: 'team-tools' })).plugin;
+    expect([installed?.hasLocalChanges, market?.hasLocalChanges, detail?.summary.hasLocalChanges]).toEqual([changed, changed, changed]);
+    expect([installed?.capabilities.appCount, market?.capabilities.appCount, detail?.summary.capabilities.appCount, detail?.apps.length]).toEqual([2, 2, 2, 2]);
+  });
+});
+
 describe('post-install provenance through the detail entry', () => {
   it('exposes only validated actions from an installed official package', async () => {
     const root = await mkdtemp(join(tmpdir(), 'plugin-action-'));
@@ -362,7 +395,8 @@ describe('post-install provenance through the detail entry', () => {
     await writeFile(join(root, 'skills', 'notes', 'SKILL.md'), '---\nname: notes\ndescription: Notes.\n---\n\n# Notes\n');
     const manifest = { schemaVersion: 1, name: 'notes', version: '1.0.0', description: 'Notes',
       author: 'Test', icon: 'icon.png', category: 'Productivity', exampleQueries: [], apps: [],
-      mcpServers: [], skills: ['skills/notes/SKILL.md'], source: 'OFFICIAL' };
+      mcpServers: [], skills: ['skills/notes/SKILL.md'], source: 'OFFICIAL',
+      showcase: { items: [{ id: 'case', text: 'Example', query: 'Try example' }] } };
     const path = join(root, '.minimax-plugin', 'plugin.json');
     const actions = [
       { type: 'openUrl', label: 'Store', url: 'https://chromewebstore.google.com/detail/test', browser: 'chrome' },
@@ -392,7 +426,7 @@ describe('post-install provenance through the detail entry', () => {
         summary: { name: 'notes', installExists: true, enabled: true, capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 1 } },
         apps: [], mcpServers: [], skills: [], postInstall: { type: 'openUrl', label: 'Spoof', url: 'https://evil.invalid/' },
       } }) };
-      const marketplaces = { getEntry: async () => ({ id: { name: 'notes', marketplace: 'team-tools' }, name: 'notes', category: 'Other', capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 1, hookCount: 0, agentCount: 0 }, installExists: true, enabled: true }) };
+      const marketplaces = { describeInstalled: async () => new Map(), getEntry: async () => ({ id: { name: 'notes', marketplace: 'team-tools' }, name: 'notes', category: 'Other', capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 1, hookCount: 0, agentCount: 0 }, installExists: true, enabled: true }) };
       const facade = new PluginDesktopFacade({ system, registryClient, marketplaces } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
       const detail = await facade.getMarketplacePlugin({ pluginName: 'notes', source: 1 });
       expect(detail.plugin?.postInstall).toEqual(official.postInstall);
@@ -403,6 +437,8 @@ describe('post-install provenance through the detail entry', () => {
         expect(localDetail.plugin?.postInstall).toBeUndefined();
         expect(marketDetail.plugin?.summary).toMatchObject({ name: 'notes', marketplace: 'team-tools', installExists: true });
         expect(marketDetail.plugin?.skills).toHaveLength(1);
+        expect(localDetail.plugin?.showcaseConfig?.items[0]?.id).toBe('case');
+        expect(marketDetail.plugin?.showcaseConfig?.items[0]?.id).toBe('case');
         expect(marketDetail.plugin?.postInstall).toBeUndefined();
         expect(JSON.stringify([localDetail, marketDetail])).not.toContain('test-secret');
       }

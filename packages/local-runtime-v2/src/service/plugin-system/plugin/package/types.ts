@@ -1,6 +1,6 @@
 import type { ResolvedMcpServer } from '@mavis/mcp';
 import type { PluginHookCommandHandler } from '@mavis/plugin-hooks';
-import type { PluginPostInstallAction } from '@mavis/protocol/local';
+import type { PluginPostInstallAction, PluginShowcaseConfig } from '@mavis/protocol/local';
 import type {
   MiniAppAgentCapability,
   MiniAppDeviceAccessItem,
@@ -213,6 +213,7 @@ export interface ReadPluginPackage {
   readonly agents?: readonly PluginAgent[];
   /** The action a local package asks the client to offer once it is installed. */
   readonly postInstall?: PluginPostInstallAction;
+  readonly showcaseConfig?: PluginShowcaseConfig;
   readonly miniapp?: MiniAppContribution;
   readonly diagnostics: readonly PluginReaderDiagnostic[];
 }

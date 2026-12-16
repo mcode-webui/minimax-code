@@ -15,12 +15,6 @@ import { MarketplaceRegistry } from './registry.js';
 
 const roots: string[] = [];
 
-async function settle(): Promise<void> {
-  for (let index = 0; index < 800; index += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-}
-
 async function waitForObservation(predicate: () => boolean): Promise<void> {
   const deadline = performance.now() + 5_000;
   while (!predicate()) {
@@ -188,7 +182,7 @@ describe('marketplace background sync', () => {
 
   it('leaves a locally modified installed entry alone', async () => {
     useSyncTimers();
-    const { service, state } = await harness();
+    const { service, state } = await harness({ slowRefresh: true });
     state.digest = 'someone-edited-it';
     state.installed = state.installed.map((plugin) => ({
       ...plugin,
@@ -198,8 +192,10 @@ describe('marketplace background sync', () => {
     try {
       service.start();
       await vi.advanceTimersByTimeAsync(30_000);
-      await settle();
-
+      // The next timer is scheduled only in tick's finally, after sync and
+      // every update decision have finished. Checkout alone is too early.
+      await waitForObservation(() => state.checkouts === 2 && vi.getTimerCount() === 1);
+      expect(state.warnings).toEqual([]);
       expect(state.updates).toBe(0);
       expect(state.installed[0]?.contentDigest).toBe('someone-edited-it');
     } finally {

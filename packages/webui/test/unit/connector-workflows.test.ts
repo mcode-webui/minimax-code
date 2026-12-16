@@ -26,6 +26,34 @@ function deferred<T>(): {
 }
 
 describe("default account-write gate through the workflow", () => {
+  it("refuses credential submission without a cloud request or leaking values", async () => {
+    let requests = 0;
+    const client = new ConnectorCloudClient({ request: async () => { requests++; return {}; } } as never);
+    const owner = createWebuiConnectorWorkflows({
+      newRequestId: () => "synthetic-credential-request",
+      port: { connectorApps: async (request) => {
+        if (request.action === "connect") return {
+          kind: "credential_required",
+          connector: { provider: "gitlab", authType: "credential_mcp", credentialFields: [{ name: "TOKEN", required: true }] },
+        };
+        if (request.action === "connectWithCredentials") return client.connectWithCredentials(
+          request.input as unknown as Parameters<typeof client.connectWithCredentials>[0],
+        );
+        throw new Error("unexpected operation");
+      } },
+    });
+    await owner.beginConnect({ provider: "gitlab", origin: "management", appDisplayName: "GitLab" });
+    expect(owner.getSnapshot().write.state).toBe("credential");
+    await owner.submitCredentials({ provider: "gitlab", clientRequestId: "synthetic-credential-request",
+      credentials: [{ name: "TOKEN", value: "synthetic-secret-value" }] });
+    const snapshot = owner.getSnapshot();
+    expect(snapshot.write.state).toBe("credential");
+    expect(snapshot.write.error).toContain("提交连接器凭据不可用");
+    expect(snapshot.write.error).not.toContain("synthetic-secret-value");
+    expect(JSON.stringify(snapshot)).not.toContain("synthetic-secret-value");
+    expect(requests).toBe(0);
+  });
+
   it("shows distinct refusals without contacting the cloud", async () => {
     let requests = 0;
     const client = new ConnectorCloudClient({ request: async () => { requests++; return {}; } } as never);

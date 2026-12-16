@@ -218,7 +218,7 @@ export class PluginPackageStorage {
       if (!cached) continue;
       const packageRoot = path.join(this.options.officialCacheRoot, cached.cacheKey);
       try {
-        const plugin = await this.readOfficialPackage(packageRoot);
+        const plugin = await this.readVerifiedOfficialPackage(packageRoot, cached.contentDigest);
         if (!plugin || plugin.name !== cached.name || plugin.version !== cached.version) continue;
         restored.push(
           await this.materializeHookPackage({ plugin, contentDigest: cached.contentDigest }),
@@ -249,13 +249,33 @@ export class PluginPackageStorage {
     const existing = this.officialPackageReads.get(cached.contentDigest);
     const read =
       existing ??
-      this.readOfficialPackage(path.join(this.options.officialCacheRoot, cached.cacheKey));
+      this.readVerifiedOfficialPackage(path.join(this.options.officialCacheRoot, cached.cacheKey), cached.contentDigest);
     if (!existing) this.officialPackageReads.set(cached.contentDigest, read);
-    const plugin = await read;
-    if (!plugin) this.officialPackageReads.delete(cached.contentDigest);
+    let plugin: ReadPluginPackage | undefined;
+    try {
+      plugin = await read;
+    } finally {
+      if (this.officialPackageReads.get(cached.contentDigest) === read) this.officialPackageReads.delete(cached.contentDigest);
+    }
     return plugin && normalizedPluginName(plugin.name) === normalizedPluginName(installation.name)
       ? plugin
       : undefined;
+  }
+
+  // Cache paths are content-addressed, not protected from same-user edits.
+  // Check the recorded tree around parsing; do not retain results across reads.
+  // This detects corruption, not an adversary racing filesystem operations.
+  private async readVerifiedOfficialPackage(
+    packageRoot: string, expectedDigest: string,
+  ): Promise<RuntimeEligibleScannedReadPluginPackage | undefined> {
+    try {
+      if ((await computePluginDirectoryDigest(packageRoot)).contentDigest !== expectedDigest) return undefined;
+      const plugin = await this.readOfficialPackage(packageRoot);
+      if (!plugin || (await computePluginDirectoryDigest(packageRoot)).contentDigest !== expectedDigest) return undefined;
+      return plugin;
+    } catch {
+      return undefined;
+    }
   }
 
   private async readOfficialPackage(

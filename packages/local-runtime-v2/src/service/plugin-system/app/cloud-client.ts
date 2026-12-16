@@ -263,9 +263,9 @@ export class ConnectorCloudClient {
    * The raw connect POST. Desktop's renderer calls it with
    * `{client_request_id, return_url?}` or `{client_request_id, credentials}`.
    */
-  async startConnection(
+  private async startConnection(
     provider: string,
-    body: Record<string, unknown>,
+    body: { readonly client_request_id: string; readonly return_url?: string; readonly credentials?: readonly ConnectorCredentialEntry[] },
   ): Promise<{
     readonly authorizationUrl?: string;
     readonly status?: string;

@@ -115,7 +115,6 @@ describe('account write gate', () => {
     const client = new ConnectorCloudClient({ request: async (input: Call) => { calls.push(input); return detail('oauth_mcp'); } } as never);
     await expect(client.connect({ provider: 'github', origin: 'management', appDisplayName: 'GitHub', clientRequestId: 'r' })).rejects.toMatchObject({ code: 'CONNECTOR_CONNECT_DISABLED', message: expect.stringContaining('尚未启用') });
     await expect(client.connectWithCredentials({ provider: 'github', clientRequestId: 'r', credentials: [{ name: 'TOKEN', value: 'synthetic' }] })).rejects.toMatchObject({ code: 'CONNECTOR_CREDENTIALS_DISABLED', message: expect.stringContaining('尚未启用') });
-    await expect(client.startConnection('github', {})).rejects.toMatchObject({ code: 'CONNECTOR_CONNECT_DISABLED' });
     await expect(client.disconnect('github')).rejects.toMatchObject({ code: 'CONNECTOR_DISCONNECT_DISABLED', message: expect.stringContaining('尚未启用') });
     expect(calls).toEqual([]);
     await client.getDetail('github');

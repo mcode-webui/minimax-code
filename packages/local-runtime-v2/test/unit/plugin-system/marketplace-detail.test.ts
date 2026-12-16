@@ -23,6 +23,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readMiniMaxPluginPackage } from '../../../src/service/plugin-system/plugin/package/minimax-reader.js';
 import { withConnectorCatalog } from '../../../src/service/plugin-system/app/plugin-apps.js';
 import { ConnectorCloudClient } from '../../../src/service/plugin-system/app/cloud-client.js';
+import { PluginPackageStorage } from '../../../src/service/plugin-system/plugin/runtime/package-storage.js';
+import { computePluginDirectoryDigest, pluginDigestCacheKey } from '../../../src/service/plugin-system/plugin/package/package-contract.js';
 
 const roots: string[] = [];
 
@@ -83,6 +85,26 @@ const validPostInstall = {
   label: '打开文档',
   url: 'https://example.invalid/docs',
 };
+
+describe('the official cache and postInstall', () => {
+  it('refuses modified cache content even after an earlier successful read', async () => {
+    const root = await packageRoot();
+    const staging = join(root, 'staging');
+    await writePackage(staging, { postInstall: validPostInstall });
+    const { contentDigest } = await computePluginDirectoryDigest(staging);
+    const cacheKey = pluginDigestCacheKey(contentDigest);
+    const cacheRoot = join(root, 'cache');
+    await mkdir(cacheRoot);
+    const { rename } = await import('node:fs/promises');
+    await rename(staging, join(cacheRoot, cacheKey));
+    const cached = { name: 'notes-sync', version: '1.0.0', archiveSha256: 'a'.repeat(64), contentDigest, cacheKey };
+    const installation = { name: 'notes-sync', installed: true, enabled: true, package: cached, cachedPackages: [cached] };
+    const storage = new PluginPackageStorage({ dataDir: root, officialCacheRoot: cacheRoot, repository: {} as never, metrics: { localScan: () => undefined } });
+    expect((await storage.readCurrentOfficialPlugin(installation))?.postInstall).toEqual(validPostInstall);
+    await writePackage(join(cacheRoot, cacheKey), { postInstall: { type: 'openUrl', label: 'Tampered', url: 'https://example.invalid/changed' } });
+    expect(await storage.readCurrentOfficialPlugin(installation)).toBeUndefined();
+  });
+});
 
 describe('the package reader and postInstall', () => {
   it('reads an official package action', async () => {

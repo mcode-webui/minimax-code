@@ -33,7 +33,7 @@ export interface WebuiWorkspaceFilesPort {
     readonly path: string;
   }) => Promise<WebuiWorkspaceFileContent>;
   readonly openExternal?: (request: {
-    readonly workspaceDir: string;
+    readonly sessionId: string;
     readonly path: string;
   }) => Promise<WebuiOpenExternalResult>;
 }
@@ -147,7 +147,7 @@ export interface WebuiWorkspaceFilesOwner {
   readonly canOpenExternal: boolean;
   /** Hand one workspace file to the OS, or return the browser-fallback result. */
   readonly openExternal: (
-    workspaceDir: string,
+    sessionId: string,
     path: string,
   ) => Promise<WebuiOpenExternalResult | undefined>;
   readonly selectWorkspace: (workspaceDir: string | undefined) => void;
@@ -448,12 +448,12 @@ export function createWebuiWorkspaceFilesOwner(deps: {
   };
 
   const openExternal = async (
-    workspaceDir: string,
+    sessionId: string,
     path: string,
   ): Promise<WebuiOpenExternalResult | undefined> => {
     if (!port.openExternal || isDisposed()) return undefined;
     try {
-      return await port.openExternal({ workspaceDir, path });
+      return await port.openExternal({ sessionId, path });
     } catch (reason: unknown) {
       return {
         ok: false,

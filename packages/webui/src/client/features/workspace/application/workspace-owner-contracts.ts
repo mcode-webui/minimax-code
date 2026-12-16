@@ -33,7 +33,7 @@ export interface WebuiWorkspaceFilesCommands {
   readonly canOpenExternal: boolean;
   /** Ask the host to hand one workspace file to the OS default application. */
   readonly openExternal: (
-    workspaceDir: string,
+    sessionId: string,
     path: string,
   ) => Promise<import("../../../../shared/contracts/workspace.js").WebuiOpenExternalResult | undefined>;
   readonly selectWorkspace: (workspaceDir: string | undefined) => void;

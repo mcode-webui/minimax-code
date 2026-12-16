@@ -207,7 +207,7 @@ export function createOperationRegistry(
     ...createRemoteControlHandlerEntries(port),
     ...createMessageHandlerEntries(port),
     ...createUiRequestHandlerEntries(port),
-    ...createOpenExternalHandlerEntries(openExternal),
+    ...createOpenExternalHandlerEntries(port, openExternal),
     ...createMiniAppLaunchpadHandlerEntries(port),
     ...createMiniAppHandlerEntries(port, {
       ...(miniAppProxies ? { proxies: miniAppProxies } : {}),

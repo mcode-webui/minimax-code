@@ -267,7 +267,7 @@ describe("openExternal handler", () => {
   it("runs the file-open seam with the injected opener and audit sink", async () => {
     const audit: unknown[] = [];
     const opened: string[] = [];
-    const entry = createOpenExternalHandlerEntries({
+    const entry = createOpenExternalHandlerEntries({ getSession: async () => ({ session: { workspaceDir: "/nonexistent/workspace" } }) } as unknown as WebuiOperationPort, {
       canOpenExternally: () => true,
       opener: async (target) => {
         opened.push(target);
@@ -280,13 +280,13 @@ describe("openExternal handler", () => {
     // An out-of-workspace path is refused and audited without touching the opener.
     const result = await entry.handle(
       { requestId: "r1" },
-      { workspaceDir: "/nonexistent/workspace", path: "a.txt" },
+      { sessionId: "s1", path: "a.txt" },
     );
     assert.equal((result as { body: { ok: boolean } }).body.ok, false);
     assert.equal(opened.length, 0);
     assert.equal(audit.length, 1);
-    assert.equal(openExternalOperation.validate({ workspaceDir: "", path: "a" }).ok, false);
-    assert.equal(openExternalOperation.validate({ workspaceDir: "/w", path: "a" }).ok, true);
+    assert.equal(openExternalOperation.validate({ sessionId: "s1", workspaceDir: "/", path: "a" }).ok, false);
+    assert.equal(openExternalOperation.validate({ sessionId: "s1", path: "a" }).ok, true);
   });
 });
 

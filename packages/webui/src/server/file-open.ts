@@ -2,9 +2,8 @@
 //
 // The browser preview stays the default (and the fallback): this module only
 // hands one regular file that is really inside the workspace root to the OS
-// default application. Every attempt — opened, refused or fallen back — is
-// written through the audit sink so an operator can see what was opened and
-// what was refused.
+// default application. Attempts are audited as dispatched, refused or fallen
+// back; process startup never proves that an application opened the file.
 //
 // Security boundary:
 //   * `workspaceDir` must be an absolute, existing directory;
@@ -26,7 +25,7 @@ export interface OpenExternalAuditEntry {
   readonly workspaceDir: string;
   readonly requestedPath: string;
   readonly resolvedPath?: string;
-  readonly outcome: "opened" | "browser_fallback" | "denied" | "failed";
+  readonly outcome: "dispatch_pending" | "dispatched" | "browser_fallback" | "denied" | "failed";
   readonly code?: string;
   readonly reason?: string;
 }
@@ -102,13 +101,8 @@ export function openPathWithSystem(
 export function createFileOpenAuditSink(dataDir: string): OpenExternalAuditSink {
   const file = join(dataDir, "audit", "open-external.jsonl");
   return async (entry) => {
-    try {
-      await mkdir(dirname(file), { recursive: true });
-      await appendFile(file, `${JSON.stringify(entry)}\n`, "utf8");
-    } catch {
-      // An audit write failure must not turn a completed open or a clear
-      // refusal into a different answer to the person.
-    }
+    await mkdir(dirname(file), { recursive: true });
+    await appendFile(file, `${JSON.stringify(entry)}\n`, "utf8");
   };
 }
 
@@ -119,14 +113,15 @@ export function createFileOpenAuditSink(dataDir: string): OpenExternalAuditSink 
 export async function openWorkspaceFileExternally(
   options: WorkspaceFileOpenOptions,
 ): Promise<WebuiOpenExternalResult> {
+  let dispatched = false;
   const now = options.now ?? (() => new Date());
   const audit = async (entry: Omit<OpenExternalAuditEntry, "at">): Promise<void> => {
-    try {
-      await options.audit?.({ at: now().toISOString(), ...entry });
-    } catch {
-      // See `createFileOpenAuditSink`: auditing never changes the outcome.
-    }
+    if (!options.audit) throw new Error("Audit sink unavailable");
+    await options.audit({ at: now().toISOString(), ...entry });
   };
+  // Fail closed before dispatch if intent cannot be audited. If the outcome write
+  // fails after dispatch, report the audit failure and whether dispatch occurred.
+  try {
   const refused = async (
     code: Extract<WebuiOpenExternalResult, { ok: false }>["code"],
     message: string,
@@ -144,17 +139,17 @@ export async function openWorkspaceFileExternally(
   const workspaceDir = typeof options.workspaceDir === "string" ? options.workspaceDir.trim() : "";
   const requestedPath = typeof options.path === "string" ? options.path.trim() : "";
   if (!workspaceDir || !requestedPath || requestedPath.includes("\u0000")) {
-    return refused("INVALID_PATH", "The workspace folder and file path must be non-empty.");
+    return await refused("INVALID_PATH", "The workspace folder and file path must be non-empty.");
   }
   if (!isAbsolute(workspaceDir)) {
-    return refused("INVALID_PATH", "The workspace folder must be an absolute path.");
+    return await refused("INVALID_PATH", "The workspace folder must be an absolute path.");
   }
   const root = resolve(workspaceDir);
   const lexicalTarget = isAbsolute(requestedPath)
     ? resolve(requestedPath)
     : resolve(root, requestedPath);
   if (!isInside(root, lexicalTarget)) {
-    return refused(
+    return await refused(
       "OUT_OF_WORKSPACE",
       "That path is outside this conversation's workspace, so it was not opened.",
     );
@@ -163,27 +158,28 @@ export async function openWorkspaceFileExternally(
   try {
     realRoot = await realpath(root);
   } catch {
-    return refused("NOT_FOUND", "The workspace folder no longer exists.");
+    return await refused("NOT_FOUND", "The workspace folder no longer exists.");
   }
   let realTarget: string;
   try {
     realTarget = await realpath(lexicalTarget);
   } catch {
-    return refused("NOT_FOUND", "That file no longer exists.");
+    return await refused("NOT_FOUND", "That file no longer exists.");
   }
   if (!isInside(realRoot, realTarget)) {
-    return refused(
+    return await refused(
       "OUT_OF_WORKSPACE",
       "That path resolves outside this conversation's workspace, so it was not opened.",
     );
   }
+  let details;
   try {
-    const details = await stat(realTarget);
-    if (!details.isFile()) {
-      return refused("NOT_A_FILE", "Only a regular file can be opened externally.");
-    }
+    details = await stat(realTarget);
   } catch {
-    return refused("NOT_FOUND", "That file no longer exists.");
+    return await refused("NOT_FOUND", "That file no longer exists.");
+  }
+  if (!details.isFile()) {
+    return await refused("NOT_A_FILE", "Only a regular file can be opened externally.");
   }
 
   const canOpen = options.canOpenExternally ?? (() => defaultCanOpenExternally());
@@ -198,7 +194,7 @@ export async function openWorkspaceFileExternally(
     });
     return {
       ok: true,
-      opened: false,
+      status: "browser_fallback",
       fallback: "browser",
       path: requestedPath,
       resolvedPath: realTarget,
@@ -209,8 +205,10 @@ export async function openWorkspaceFileExternally(
   const opener =
     options.opener ??
     ((target: string) => openPathWithSystem(target, options.platform ?? process.platform));
+  await audit({ workspaceDir, requestedPath, resolvedPath: realTarget, outcome: "dispatch_pending" });
   try {
     await opener(realTarget);
+    dispatched = true;
   } catch (error) {
     if (isMissingOpenerError(error)) {
       const reason = "The OS opener is not installed; using the browser preview instead.";
@@ -223,7 +221,7 @@ export async function openWorkspaceFileExternally(
       });
       return {
         ok: true,
-        opened: false,
+        status: "browser_fallback",
         fallback: "browser",
         path: requestedPath,
         resolvedPath: realTarget,
@@ -246,7 +244,10 @@ export async function openWorkspaceFileExternally(
     workspaceDir,
     requestedPath,
     resolvedPath: realTarget,
-    outcome: "opened",
+    outcome: "dispatched",
   });
-  return { ok: true, opened: true, path: requestedPath, resolvedPath: realTarget };
+  return { ok: true, status: "dispatched", path: requestedPath, resolvedPath: realTarget };
+  } catch {
+    return { ok: false, code: "AUDIT_FAILED", message: dispatched ? "The opener was started, but its outcome could not be audited." : "The request could not be audited; the file was not dispatched.", dispatched };
+  }
 }

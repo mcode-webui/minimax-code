@@ -547,13 +547,15 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
   const openWorkspaceFileExternally = async (
     content: { readonly workspaceDir: string; readonly path: string },
   ): Promise<void> => {
-    const result = await queries?.openExternal(content.workspaceDir, content.path);
+    if (!activeSessionId) { toast.error("当前会话不可用，无法在系统中打开文件。"); return; }
+    const result = await queries?.openExternal(activeSessionId, content.path);
     if (!result) return;
     if (!result.ok) {
       toast.error(result.message);
       return;
     }
-    if (!result.opened && result.fallback === "browser") {
+    if (result.status === "browser_fallback") {
+      toast.error("当前环境无法在系统中打开文件，请使用浏览器预览或下载。");
       // No OS opener is available on this host: fall back to the in-browser
       // preview/download route, which already serves the file safely.
       const url = workspaceFileUrl?.({

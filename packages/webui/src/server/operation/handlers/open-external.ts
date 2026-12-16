@@ -5,6 +5,7 @@
 // fallback, and records every attempt through the audit sink. It does not go
 // through the harness port because neither the runtime host nor a second
 // client surface is involved.
+import type { WebuiOperationPort } from "../bind-handlers.js";
 import { openExternalOperation } from "../workspace.js";
 import { openWorkspaceFileExternally } from "../../file-open.js";
 import type { OpenExternalAuditSink } from "../../file-open.js";
@@ -33,14 +34,21 @@ export interface OpenExternalHandlerOptions {
 }
 
 export function createOpenExternalHandlerEntries(
+  port: WebuiOperationPort,
   options: OpenExternalHandlerOptions = {},
 ): ReadonlyMap<string, WebuiOperationRegistryEntry> {
   const openExternal: DedicatedHandler<typeof openExternalOperation> = async (
     _context,
     body,
-  ) => ({
-    body: await openWorkspaceFileExternally({
-      workspaceDir: body.workspaceDir,
+  ) => {
+    let workspaceDir = "";
+    try {
+      workspaceDir = (await port.getSession({ id: body.sessionId })).session?.workspaceDir ?? "";
+    } catch {
+      // An unknown session is never authority to open a caller-selected path.
+    }
+    return { body: await openWorkspaceFileExternally({
+      workspaceDir,
       path: body.path,
       ...(options.audit ? { audit: options.audit } : {}),
       ...(options.opener ? { opener: options.opener } : {}),
@@ -48,8 +56,8 @@ export function createOpenExternalHandlerEntries(
         ? { canOpenExternally: options.canOpenExternally }
         : {}),
       ...(options.platform ? { platform: options.platform } : {}),
-    }),
-  });
+    }) };
+  };
   return new Map([
     [
       openExternalOperation.name,

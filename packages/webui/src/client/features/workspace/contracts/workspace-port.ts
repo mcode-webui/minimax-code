@@ -45,7 +45,7 @@ export interface WorkspacePort {
    * The answer carries the browser fallback when no OS opener is available.
    */
   readonly openExternal?: (request: {
-    readonly workspaceDir: string;
+    readonly sessionId: string;
     readonly path: string;
   }) => Promise<WebuiOpenExternalResult>;
   readonly getWorkspaceEnvironment?: (request: {

@@ -396,15 +396,15 @@ describe("runtime sidebar state over the real host", () => {
     expect(afterAgentUnpin.pins.some((pin) => pin.item_type === "agent")).toBe(false);
 
     const opened = await call("openExternal", {
-      workspaceDir,
+      sessionId,
       path: "hello.txt",
     });
-    expect(opened).toMatchObject({ ok: true, opened: true, path: "hello.txt" });
+    expect(opened).toMatchObject({ ok: true, status: "dispatched", path: "hello.txt" });
     const denied = await call("openExternal", {
-      workspaceDir,
+      sessionId,
       path: "../outside.txt",
     });
     expect(denied).toMatchObject({ ok: false, code: "OUT_OF_WORKSPACE" });
-    expect(audit.map((entry) => entry.outcome)).toEqual(["opened", "denied"]);
+    expect(audit.map((entry) => entry.outcome)).toEqual(["dispatch_pending", "dispatched", "denied"]);
   }, 240_000);
 });

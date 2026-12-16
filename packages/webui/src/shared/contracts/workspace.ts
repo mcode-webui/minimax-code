@@ -121,7 +121,8 @@ export type WebuiOpenExternalErrorCode =
   | "OUT_OF_WORKSPACE"
   | "NOT_FOUND"
   | "NOT_A_FILE"
-  | "OPEN_FAILED";
+  | "OPEN_FAILED"
+  | "AUDIT_FAILED";
 
 /**
  * The answer to `openExternal`: the file was handed to the OS, the browser
@@ -131,13 +132,13 @@ export type WebuiOpenExternalErrorCode =
 export type WebuiOpenExternalResult =
   | {
       readonly ok: true;
-      readonly opened: true;
+      readonly status: "dispatched";
       readonly path: string;
       readonly resolvedPath: string;
     }
   | {
       readonly ok: true;
-      readonly opened: false;
+      readonly status: "browser_fallback";
       readonly fallback: "browser";
       readonly path: string;
       readonly resolvedPath: string;
@@ -147,4 +148,5 @@ export type WebuiOpenExternalResult =
       readonly ok: false;
       readonly code: WebuiOpenExternalErrorCode;
       readonly message: string;
+      readonly dispatched?: boolean;
     };

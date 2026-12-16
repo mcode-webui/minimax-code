@@ -143,16 +143,16 @@ export const readWorkspaceFileOperation: WebuiOperation<ReadWorkspaceFileBody, W
     return { ok: true, body: { workspaceDir: result.body.workspaceDir, path: result.body.path } };
   },
 };
-export const openExternalOperation: WebuiOperation<ReadWorkspaceFileBody, WebuiOpenExternalResult> = {
+export const openExternalOperation: WebuiOperation<{ readonly sessionId: string; readonly path: string }, WebuiOpenExternalResult> = {
   name: OPEN_EXTERNAL_OPERATION_NAME,
-  validate: (body): WebuiOperationValidation<ReadWorkspaceFileBody> => {
+  validate: (body) => {
     const result = validateObjectBody(OPEN_EXTERNAL_OPERATION_NAME, body);
     if (!result.ok) return result;
-    if (typeof result.body.workspaceDir !== "string" || typeof result.body.path !== "string")
-      return { ok: false, code: WebuiErrorCode.invalidBody, message: "workspaceDir and path are required" };
-    if (!result.body.workspaceDir.trim() || !result.body.path.trim())
-      return { ok: false, code: WebuiErrorCode.invalidBody, message: "workspaceDir and path must be non-empty strings" };
-    return { ok: true, body: { workspaceDir: result.body.workspaceDir, path: result.body.path } };
+    if ("workspaceDir" in result.body)
+      return { ok: false, code: WebuiErrorCode.invalidBody, message: "workspaceDir is not accepted" };
+    if (typeof result.body.sessionId !== "string" || !result.body.sessionId.trim() || typeof result.body.path !== "string" || !result.body.path.trim())
+      return { ok: false, code: WebuiErrorCode.invalidBody, message: "sessionId and path must be non-empty strings" };
+    return { ok: true, body: { sessionId: result.body.sessionId, path: result.body.path } };
   },
 };
 export const getWorkspaceEnvironmentOperation: WebuiOperation<GetWorkspaceEnvironmentBody, WebuiWorkspaceEnvironment> = {

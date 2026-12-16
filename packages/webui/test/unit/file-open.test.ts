@@ -48,14 +48,15 @@ describe("openWorkspaceFileExternally", () => {
       const expected = await realpath(join(f.root, "src", "a.ts"));
       assert.deepEqual(result, {
         ok: true,
-        opened: true,
+        status: "dispatched",
         path: "src/a.ts",
         resolvedPath: expected,
       });
       assert.deepEqual(opened, [expected]);
-      assert.equal(entries.length, 1);
-      assert.equal(entries[0]?.outcome, "opened");
-      assert.equal(entries[0]?.resolvedPath, expected);
+      assert.equal(entries.length, 2);
+      assert.equal(entries[0]?.outcome, "dispatch_pending");
+      assert.equal(entries[1]?.outcome, "dispatched");
+      assert.equal(entries[1]?.resolvedPath, expected);
     } finally {
       await f.cleanup();
     }
@@ -159,7 +160,7 @@ describe("openWorkspaceFileExternally", () => {
       });
       assert.equal(result.ok, true);
       if (result.ok) {
-        assert.equal(result.opened, false);
+        assert.equal(result.status, "browser_fallback");
         assert.equal(result.fallback, "browser");
       }
       assert.equal(opened, false);
@@ -187,7 +188,7 @@ describe("openWorkspaceFileExternally", () => {
         audit,
       });
       assert.equal(fallback.ok, true);
-      if (fallback.ok && !fallback.opened) {
+      if (fallback.ok && fallback.status === "browser_fallback") {
         assert.equal(fallback.fallback, "browser");
       }
 
@@ -205,10 +206,32 @@ describe("openWorkspaceFileExternally", () => {
         assert.equal(failed.code, "OPEN_FAILED");
         assert.equal(failed.message, "desktop refused to open the file");
       }
-      assert.deepEqual(entries.map((entry) => entry.outcome), ["browser_fallback", "failed"]);
+      assert.deepEqual(entries.map((entry) => entry.outcome), ["dispatch_pending", "browser_fallback", "dispatch_pending", "failed"]);
     } finally {
       await f.cleanup();
     }
+  });
+
+  it("fails closed when intent auditing fails and reports a post-dispatch audit failure", async () => {
+    const f = await fixture();
+    try {
+      let calls = 0;
+      const opener = async () => { calls++; };
+      const before = await openWorkspaceFileExternally({ workspaceDir: f.root, path: "src/a.ts", canOpenExternally: () => true, opener, audit: () => { throw new Error("disk full"); } });
+      assert.deepEqual(before, { ok: false, code: "AUDIT_FAILED", message: "The request could not be audited; the file was not dispatched.", dispatched: false });
+      assert.equal(calls, 0);
+      const denied = await openWorkspaceFileExternally({ workspaceDir: f.root, path: "../outside.txt", audit: () => { throw new Error("disk full"); } });
+      assert.equal(denied.ok, false);
+      if (!denied.ok) assert.equal(denied.code, "AUDIT_FAILED");
+      const sinkFailure = await openWorkspaceFileExternally({ workspaceDir: f.root, path: "src/a.ts", canOpenExternally: () => true, opener, audit: createFileOpenAuditSink(f.outside) });
+      assert.equal(sinkFailure.ok, false);
+      if (!sinkFailure.ok) assert.equal(sinkFailure.code, "AUDIT_FAILED");
+      assert.equal(calls, 0);
+      let writes = 0;
+      const after = await openWorkspaceFileExternally({ workspaceDir: f.root, path: "src/a.ts", canOpenExternally: () => true, opener, audit: () => { if (++writes === 2) throw new Error("disk full"); } });
+      assert.deepEqual(after, { ok: false, code: "AUDIT_FAILED", message: "The opener was started, but its outcome could not be audited.", dispatched: true });
+      assert.equal(calls, 1);
+    } finally { await f.cleanup(); }
   });
 
   it("writes JSONL audit entries when a data directory sink is configured", async () => {
@@ -226,8 +249,8 @@ describe("openWorkspaceFileExternally", () => {
         join(dataDir, "audit", "open-external.jsonl"),
         "utf8",
       );
-      const line = JSON.parse(raw.trim()) as OpenExternalAuditEntry;
-      assert.equal(line.outcome, "opened");
+      const line = JSON.parse(raw.trim().split("\n")[1]!) as OpenExternalAuditEntry;
+      assert.equal(line.outcome, "dispatched");
       assert.equal(line.requestedPath, "src/a.ts");
     } finally {
       await f.cleanup();

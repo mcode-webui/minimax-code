@@ -722,7 +722,7 @@ export interface OperationSpec {
     response: WebuiWorkspaceFileContent;
   };
   openExternal: {
-    request: { readonly workspaceDir: string; readonly path: string };
+    request: { readonly sessionId: string; readonly path: string };
     response: WebuiOpenExternalResult;
   };
   getWorkspaceEnvironment: {

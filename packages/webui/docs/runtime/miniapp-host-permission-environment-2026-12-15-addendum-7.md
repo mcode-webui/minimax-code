@@ -202,3 +202,19 @@ version with Mini App engines capability; keep D7 acceptance unverified without 
 operations, real device checks and external publication are not authorized by this addendum and
 require their own explicit user authorization before execution. These missing permissions are not
 technical design choices and are not represented as completed acceptance.
+
+## 11. Official uninstall side effects — OPEN EXTERNAL DEPENDENCY
+
+The official-plugin uninstall path sends an authenticated registry POST through
+`desktop-facade.ts` (`mutateOfficial`) and `registry-client.ts` (`mutate`), outside the
+`ConnectorCloudClient` account-write gate. The repository client, types, tests and fixtures do not
+establish whether this endpoint also disconnects a connector, revokes a provider grant, or changes
+account connection state. Local MCP teardown is not evidence of any of those cloud effects.
+
+Closing this dependency requires an authoritative registry-service contract or owner-confirmed
+evidence for the exact deployed uninstall endpoint and version, covering connector association,
+disconnection and provider-grant revocation, including failure and partial-success semantics. If
+it can cause an account disconnect, enforce decision 5 before the relevant write and test it; if it
+cannot, record the source and its endpoint/version scope. Until then indirect uninstall-triggered
+disconnect acceptance remains unverified. Do not infer either behavior or change all uninstall
+semantics merely because this evidence is missing. No real-account operation is authorized here.

@@ -86,6 +86,31 @@ describe("B15 marketplace and manageable-skill continuation", () => {
   });
 });
 
+describe("installed plugin pagination", () => {
+  it("collects every installed page in the personal list", async () => {
+    const cursors: unknown[] = [];
+    const workflows = createWebuiPluginWorkflows({ port: { pluginManagement: async ({ action, input }) => {
+      if (action !== "listInstalledPlugins") return { plugins: [] };
+      cursors.push(input?.cursor);
+      return input?.cursor ? { plugins: [{ name: "second" }], hasMore: false } : { plugins: [{ name: "first" }], hasMore: true, nextCursor: "next" };
+    } } });
+    await workflows.loadListing({ ...initialWebuiPluginSelection, view: "personal" });
+    expect(workflows.getSnapshot().listing.rows.map((row) => row.name)).toEqual(["first", "second"]);
+    expect(cursors).toEqual([undefined, "next"]);
+  });
+  it.each(["missing", "repeat", "failure"])("surfaces %s continuation errors", async (kind) => {
+    let calls = 0;
+    const workflows = createWebuiPluginWorkflows({ port: { pluginManagement: async ({ action }) => {
+      if (action !== "listInstalledPlugins") return { plugins: [] };
+      calls++;
+      if (kind === "failure" && calls === 2) throw new Error("second page failed");
+      return { plugins: [{ name: "first" }], hasMore: true, ...(kind === "missing" ? {} : { nextCursor: "same" }) };
+    } } });
+    await workflows.loadListing({ ...initialWebuiPluginSelection, view: "personal" });
+    expect(workflows.getSnapshot().listing.error).toContain(kind === "failure" ? "second page failed" : "invalid cursor");
+  });
+});
+
 describe("the plugin listing has one owner", () => {
   it("drops a listing answer for a selection the owner has left", async () => {
     let resolveFirst: (value: unknown) => void = () => undefined;

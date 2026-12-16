@@ -143,7 +143,7 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
       skillSortType: "number",
     },
   },
-  listInstalledPlugins: { optional: queryFields },
+  listInstalledPlugins: { optional: { ...queryFields, cursor: "string" } },
   refreshPlugins: {},
   listEnabledPlugins: {},
   listPluginMarketplaces: {},

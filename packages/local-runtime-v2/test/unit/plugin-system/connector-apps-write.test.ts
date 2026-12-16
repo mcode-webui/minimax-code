@@ -75,6 +75,18 @@ describe('the OAuth completion URL', () => {
     expect(url.searchParams.get('client_request_id')).toBe('req-1');
   });
 
+  it.each(['https://evil.example', 'http://agent.minimax.cn', 'ftp://agent.minimax.cn', 'not-a-url', 'https://user:pass@agent.minimax.cn'])('refuses unapproved or invalid base %s before a write', async (base) => {
+    const calls: Call[] = [];
+    const client = clientWith(() => detail('oauth_mcp'), calls, base);
+    await expect(client.connect({ provider: 'github', origin: 'management', appDisplayName: 'GitHub', clientRequestId: 'r' })).rejects.toMatchObject({ code: 'OAUTH_RETURN_URL_UNAVAILABLE' });
+    expect(calls.some((call) => call.path?.endsWith('/connect'))).toBe(false);
+  });
+  it('accepts only a separately approved synthetic deployment origin', () => {
+    const context = { surface: 'web' as const, origin: 'management' as const, provider: 'p', appDisplayName: 'P', clientRequestId: 'r' };
+    expect(() => buildConnectorOAuthReturnUrl(context, 'https://fixture.invalid', [])).toThrow(ConnectorOAuthUrlError);
+    expect(new URL(buildConnectorOAuthReturnUrl(context, 'https://fixture.invalid', ['https://fixture.invalid'])).origin).toBe('https://fixture.invalid');
+  });
+
   it('omits plugin parameters for the management origin', () => {
     const url = new URL(
       buildConnectorOAuthReturnUrl(

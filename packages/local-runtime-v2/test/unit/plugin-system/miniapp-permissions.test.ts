@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { PluginMiniAppPublicationController } from '../../../src/service/plugin-system/plugin/runtime/miniapp/controller.js';
 
 import {
   currentMiniAppPermissionId,
@@ -39,6 +40,40 @@ function snapshotWith(miniappContribution: Record<string, unknown>): PluginSnaps
     localPlugins: [],
   } as unknown as PluginSnapshot;
 }
+
+describe('cross-runtime permission polling recovery', () => {
+  it.each([true, false])('reconciles after an initial read failure: %s', async (initialFailure) => {
+    vi.useFakeTimers();
+    let fail = initialFailure;
+    const denied = new Set<string>();
+    const store = {
+      listDisabledMiniAppPermissions: () => denied,
+      listMiniAppPermissionDenials: () => {
+        if (fail) throw new Error('synthetic read failure');
+        return [...denied].map((permission) => ({ pluginId: 'fixture', source: 'official' as const, permission }));
+      },
+      setMiniAppPermissionEnabled: () => {}, deleteMiniAppPermissions: () => {},
+    };
+    const snapshot = snapshotWith(miniapp);
+    const controller = new PluginMiniAppPublicationController({ host: { currentSnapshot: snapshot }, packageStorage: { scanLocalPackages: async () => [] }, isLocalEnabled: () => true, readOfficialInstallations: async () => [], miniAppPermissions: store } as never);
+    const changes: string[] = [];
+    controller.permissionSwitches.subscribe((change) => { if (!change.enabled) changes.push(change.permission); });
+    try {
+      fail = true;
+      denied.add('agent:run'); denied.add('session:read'); denied.add('host:navigation.read');
+      vi.advanceTimersByTime(500);
+      expect(changes).toEqual([]);
+      fail = false;
+      vi.advanceTimersByTime(250);
+      expect(changes.sort()).toEqual(['agent:run', 'host:navigation.read', 'session:read']);
+      expect(controller.permissionSwitches.isEnabled('fixture', 'agent:run')).toBe(false);
+      await controller.close();
+      denied.add('device:camera');
+      vi.advanceTimersByTime(500);
+      expect(changes).toHaveLength(3);
+    } finally { await controller.close(); vi.useRealTimers(); }
+  });
+});
 
 describe('declared Mini App permissions', () => {
   it('expands the manifest in its own order, one domain:item id per item', () => {

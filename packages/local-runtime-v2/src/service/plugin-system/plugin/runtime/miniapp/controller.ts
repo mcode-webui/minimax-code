@@ -301,10 +301,11 @@ export class PluginMiniAppPublicationController {
    * itself and emits one enable/disable change for each switch that actually moved.
    */
   private pollPermissionChanges(): void {
-    if (this.permissionDenials === undefined) return;
     const next = this.readPermissionDenials();
     if (!next) return;
-    const previous = this.permissionDenials;
+    // A failed initial read leaves no baseline: publish every current denial so
+    // calls admitted before recovery cannot outlive a concurrent revocation.
+    const previous = this.permissionDenials ?? new Map<string, MiniAppPermissionDenial>();
     this.permissionDenials = next;
     const changes: MiniAppPermissionDenial[] = [];
     for (const [key, entry] of next) {

@@ -835,6 +835,8 @@ const SCRIPT = `(function () {
       return false;
     }
   }
+  // Sent before page scripts can subscribe: a new document cannot replay the old queue.
+  filesPost({ type: FILES_REQUEST, method: "document-start", documentId: "doc-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) });
   window.addEventListener("message", function (event) {
     if (event.source !== window.parent) return;
     var data = event.data;

@@ -16,6 +16,8 @@ import {
   type MiniAppPermissionAsk,
 } from '../../../src/service/miniapp/agent/contracts.js';
 import { createMiniAppAgentGateway } from '../../../src/service/miniapp/agent/gateway.js';
+import { PluginMiniAppPublicationController } from '../../../src/service/plugin-system/plugin/runtime/miniapp/controller.js';
+import { createWebuiMiniAppHostBridge } from '../../../../webui/src/client/features/miniapp/application/miniapp-host-bridge.js';
 
 const ARENA: MiniAppAgentArena = {
   pluginId: 'demo board',
@@ -1987,6 +1989,51 @@ describe('createMiniAppAgentGateway permission switches', () => {
     });
     return { listeners };
   }
+
+  it.each(['before', 'after'])('reconciles an initially failed read with active calls when revocation is %s recovery', async (timing) => {
+    const { gateway, ports } = setup();
+    const denied = new Set<string>();
+    let fail = true;
+    let successfulReads = 0;
+    const store = {
+      listDisabledMiniAppPermissions: () => denied,
+      listMiniAppPermissionDenials: () => {
+        if (fail) throw new Error('storage unavailable');
+        successfulReads++;
+        return [...denied].map((permission) => ({ pluginId: CALLER.pluginId, source: 'official' as const, permission }));
+      },
+      setMiniAppPermissionEnabled: () => {}, deleteMiniAppPermissions: () => {},
+    };
+    const snapshot = { officialPackages: [{ plugin: { name: CALLER.pluginId, miniapp: {} } }], localPlugins: [] };
+    const controller = new PluginMiniAppPublicationController({ host: { currentSnapshot: snapshot }, packageStorage: { scanLocalPackages: async () => [] }, isLocalEnabled: () => true, readOfficialInstallations: async () => [], miniAppPermissions: store } as never);
+    gateway.attachPermissionSwitches(controller.permissionSwitches);
+    gateway.registerArena({ ...ARENA, policy: { ...ARENA.policy, capabilities: ['agent.run', 'session.read'] } } as MiniAppAgentArena);
+    ports.runTurn.mockImplementation(({ signal }) => untilAborted(signal));
+    const events: unknown[] = [];
+    const bridge = createWebuiMiniAppHostBridge({ pluginId: CALLER.pluginId,
+      readState: () => ({ ui: { theme: 'light', language: 'en' }, navigation: { context: 'home', view: 'home', overlay: null } }),
+      readVisible: () => true, readPermissions: () => [{ id: 'host:navigation.read', enabled: !denied.has('host:navigation.read') }],
+      isUserActivated: () => true, appendDraft: () => ({ success: true }), open: () => ({ success: true, result: { status: 'opened' } }), send: (event) => events.push(event) });
+    const unsubscribe = controller.permissionSwitches.subscribe(() => bridge.permissionsChanged());
+    bridge.handleRequest({ type: 'mcode:miniapp:host-request', requestId: 'r', method: 'navigation.subscribe', subscriptionId: 'nav' } as never);
+    const observe = gateway.observe(CALLER, { requestId: 'watch', all: true }, { onEvent: () => {} });
+    const run = gateway.run(CALLER, { text: 'hold' });
+    try {
+      await vi.waitFor(() => expect(ports.runTurn).toHaveBeenCalled());
+      if (timing === 'after') {
+        fail = false;
+        await vi.waitFor(() => expect(successfulReads).toBeGreaterThan(0));
+      }
+      // The shared store models a write by another runtime.
+      denied.add('agent:run'); denied.add('session:read'); denied.add('host:navigation.read');
+      fail = false;
+      await expect(run).resolves.toMatchObject({ status: 'aborted' });
+      await observe;
+      expect(events).toContainEqual(expect.objectContaining({ subscriptionId: 'nav', error: { code: 'permission_denied' } }));
+      await expect(gateway.run(CALLER, { text: 'again' })).rejects.toMatchObject({ code: 'NOT_PERMITTED' });
+      await expect(gateway.sessions(CALLER)).rejects.toMatchObject({ code: 'NOT_PERMITTED' });
+    } finally { unsubscribe(); bridge.dispose(); await controller.close(); }
+  }, 10_000);
 
   it('refuses a run while agent:session.run is off', async () => {
     const { gateway, ports } = setup();

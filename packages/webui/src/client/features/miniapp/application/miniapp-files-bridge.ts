@@ -3,8 +3,7 @@
 // One queue per framed Mini App presentation. A host-side open (a workspace file
 // routed through the package's `fileHandlers`) is queued until the page document
 // subscribes, then replayed in order; later opens stream while subscribed. A
-// document end or a new run discards the queue. A reload of the same document
-// keeps what was queued but requires the replacement document to subscribe again.
+// document end, reload or a new run discards the old document queue.
 
 import {
   isMiniAppFileOpen,
@@ -30,8 +29,10 @@ export interface WebuiMiniAppFileOpenBroker {
   /** Queues or streams one validated file open; invalid payloads are ignored. */
   readonly deliver: (open: MiniAppFileOpen) => void;
   readonly handleRequest: (request: WebuiMiniAppFilesRequest) => void;
-  /** The page document was replaced; same URL keeps the queue, a different one drops it. */
-  readonly documentReplaced: (sameUrl: boolean) => void;
+  /** The page document was replaced, even if its URL did not change. */
+  readonly documentReplaced: () => void;
+  /** Mark a loaded document even when its startup message was missed. */
+  readonly documentLoaded: () => void;
   /** A new process/run serves the presentation: every queued open belongs to the old run. */
   readonly runChanged: () => void;
   readonly dispose: () => void;
@@ -45,6 +46,7 @@ export function createWebuiMiniAppFileOpenBroker(
   let disposed = false;
   let subscribed = false;
   let activeSubscriptionId: string | undefined;
+  let documentId: string | undefined;
   const pending: MiniAppFileOpen[] = [];
   const maxPending = options.maxPending ?? MAX_PENDING_PER_PRESENTATION;
 
@@ -74,6 +76,11 @@ export function createWebuiMiniAppFileOpenBroker(
     },
     handleRequest(request) {
       if (disposed) return;
+      if (request.method === "document-start") {
+        if (documentId !== undefined && documentId !== request.documentId) { reset(); pending.length = 0; }
+        documentId = request.documentId;
+        return;
+      }
       const reply = (success: boolean, code?: string): void => {
         send({
           type: WEBUI_MINIAPP_BRIDGE_FILES_RESULT,
@@ -101,14 +108,19 @@ export function createWebuiMiniAppFileOpenBroker(
         send({ type: WEBUI_MINIAPP_BRIDGE_FILES_EVENT, open });
       }
     },
-    documentReplaced(sameUrl) {
+    documentReplaced() {
       if (disposed) return;
       reset();
-      if (!sameUrl) pending.length = 0;
+      documentId = undefined;
+      pending.length = 0;
+    },
+    documentLoaded() {
+      if (!disposed && documentId === undefined) documentId = "";
     },
     runChanged() {
       if (disposed) return;
       reset();
+      documentId = undefined;
       pending.length = 0;
     },
     dispose() {

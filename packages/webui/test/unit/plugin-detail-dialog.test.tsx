@@ -27,9 +27,10 @@ import { PluginManagementList } from "../../src/client/features/plugins/ui/Plugi
 import { projectWebuiPluginDetail } from "../../src/client/features/plugins/projection/plugin-detail-view.js";
 import { projectWebuiPluginCatalogue } from "../../src/client/features/plugins/projection/catalogue-view.js";
 
-const captured = vi.hoisted(() => ({ body: undefined as unknown, menu: undefined as unknown }));
-vi.mock("../../src/client/ui/dialog.js", () => ({ WebuiDialog: (props: { children: ReactNode }) => {
+const captured = vi.hoisted(() => ({ body: undefined as unknown, menu: undefined as unknown, header: undefined as unknown }));
+vi.mock("../../src/client/ui/dialog.js", () => ({ WebuiDialog: (props: { children: ReactNode; headerActions?: ReactNode }) => {
   captured.body = props.children;
+  captured.header = props.headerActions;
   return props.children;
 } }));
 vi.mock("../../src/client/ui/Dropdown.js", () => ({ WebuiDropdown: (props: { children: ReactNode }) => { captured.menu = props.children; return props.children; } }));
@@ -54,6 +55,13 @@ const catalogue = squashWhitespace(
 );
 
 describe("offline plugin controls", () => {
+  it.each([true, false])("exposes report issue as explicitly unavailable for installed=%s", (installed) => {
+    const detail = projectWebuiPluginDetail({ plugin: { summary: { name: "official", installExists: installed }, apps: [], skills: [], mcpServers: [] } });
+    renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    const item = findElement(captured.header as ReactNode, (props) => typeof props.children === "string" && props.children.includes("报告问题"));
+    expect(item?.disabled).toBe(true);
+    expect(item?.title).toContain("尚未接入");
+  });
   it("renders the validated settings action without triggering it until the button is activated", () => {
     const open = vi.fn();
     const detail = projectWebuiPluginDetail({ plugin: { summary: { name: "official", installExists: true, enabled: true }, apps: [], skills: [], mcpServers: [], postInstall: { type: "openSettings", label: "Open settings", settingsPage: "browser" } } });

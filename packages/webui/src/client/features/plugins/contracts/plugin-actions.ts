@@ -103,6 +103,7 @@ export interface WebuiPluginActionInputs {
     readonly skillLimit?: number;
   };
   listInstalledPlugins: {
+    readonly cursor?: string;
     readonly limit?: number;
     readonly offset?: number;
     readonly keyword?: string;

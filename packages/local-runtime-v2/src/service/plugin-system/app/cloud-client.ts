@@ -130,6 +130,8 @@ export interface ConnectorCloudClientOptions {
    * start is refused rather than composing an unconfigured origin.
    */
   readonly consoleBaseUrl?: string;
+  /** Trusted deployment policy; distinct from the selected console base. */
+  readonly allowedReturnOrigins?: readonly string[];
   /** Operator opt-in after deployment-specific cloud evidence has been reviewed. */
   readonly allowAccountWrites?: boolean;
 }
@@ -376,6 +378,7 @@ export class ConnectorCloudClient {
           clientRequestId: input.clientRequestId,
         },
         this.options.consoleBaseUrl,
+        this.options.allowedReturnOrigins,
       );
     } catch (error) {
       if (error instanceof ConnectorOAuthUrlError) {

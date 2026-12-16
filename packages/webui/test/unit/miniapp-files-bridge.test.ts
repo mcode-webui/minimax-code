@@ -1,8 +1,8 @@
 // The Files channel's host broker and the workspace -> fileHandlers resolver.
 //
 // Queue/replay and discard are the properties that matter: an open clicked
-// before the page subscribed must not disappear, a reload keeps what was queued
-// but requires a fresh subscribe, and a new run or a different document drops it.
+// before the first page subscribes must not disappear; a replacement document,
+// new run or stop must not inherit the previous document’s queue.
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -84,6 +84,31 @@ describe("the Files open broker", () => {
     });
   });
 
+  it("preserves an initial open but discards an old document queue when the next document starts", () => {
+    const h = harness();
+    const start = (documentId: string) => h.broker.handleRequest({ type: WEBUI_MINIAPP_BRIDGE_FILES_REQUEST, method: "document-start", documentId });
+    h.broker.deliver(open("first"));
+    start("document-1");
+    h.subscribe("first", "files-1");
+    expect(h.sent.filter((message) => message.type === WEBUI_MINIAPP_BRIDGE_FILES_EVENT)).toEqual([{ type: WEBUI_MINIAPP_BRIDGE_FILES_EVENT, open: open("first") }]);
+    h.unsubscribe("unsub", "files-1");
+    h.broker.deliver(open("stale"));
+    start("document-2");
+    h.subscribe("second", "files-2");
+    expect(h.sent.filter((message) => message.type === WEBUI_MINIAPP_BRIDGE_FILES_EVENT)).toHaveLength(1);
+    h.broker.deliver(open("fresh"));
+    expect(h.sent.at(-1)).toMatchObject({ open: open("fresh") });
+  });
+
+  it("fails closed if the previous document startup message was missed", () => {
+    const h = harness();
+    h.broker.documentLoaded();
+    h.broker.deliver(open("old"));
+    h.broker.handleRequest({ type: WEBUI_MINIAPP_BRIDGE_FILES_REQUEST, method: "document-start", documentId: "new-document" });
+    h.subscribe("new", "files-new");
+    expect(h.sent.filter((message) => message.type === WEBUI_MINIAPP_BRIDGE_FILES_EVENT)).toHaveLength(0);
+  });
+
   it("keeps at most the configured pending opens, dropping the oldest", () => {
     const h = harness(2);
     h.broker.deliver(open("one"));
@@ -98,21 +123,32 @@ describe("the Files open broker", () => {
     expect(replayed.map((message) => message.open.handlerId)).toEqual(["two", "three"]);
   });
 
-  it("keeps the queue across a same-URL reload but requires a new subscribe", () => {
+  it("drops unconsumed opens on same-URL reload and accepts new ones", () => {
+    const h = harness();
+    h.broker.deliver(open("old"));
+    h.broker.documentReplaced();
+    expect(h.broker.pendingCount()).toBe(0);
+    h.broker.deliver(open("new"));
+    h.subscribe("sub-2", "files-2");
+    expect(h.sent.filter((message) => message.type === WEBUI_MINIAPP_BRIDGE_FILES_EVENT)).toEqual([{ type: WEBUI_MINIAPP_BRIDGE_FILES_EVENT, open: open("new") }]);
+  });
+
+  it("does not replay an already delivered open after reload or stop", () => {
     const h = harness();
     h.broker.deliver(open("mesh"));
-    h.broker.documentReplaced(true);
-    expect(h.broker.pendingCount()).toBe(1);
-    expect(h.broker.isSubscribed()).toBe(false);
-    h.subscribe("sub-2", "files-2");
-    expect(h.broker.isSubscribed()).toBe(true);
-    expect(h.sent.at(-1)).toMatchObject({ open: open("mesh") });
+    h.subscribe("first", "files-1");
+    h.broker.documentReplaced();
+    h.subscribe("second", "files-2");
+    expect(h.sent.filter((message) => message.type === WEBUI_MINIAPP_BRIDGE_FILES_EVENT)).toHaveLength(1);
+    h.broker.dispose();
+    h.broker.deliver(open("after-stop"));
+    expect(h.broker.pendingCount()).toBe(0);
   });
 
   it("drops the queue on a different document or a new run", () => {
     const h = harness();
     h.broker.deliver(open("mesh"));
-    h.broker.documentReplaced(false);
+    h.broker.documentReplaced();
     expect(h.broker.pendingCount()).toBe(0);
 
     h.broker.deliver(open("scene"));

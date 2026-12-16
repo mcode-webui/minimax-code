@@ -531,6 +531,11 @@ export function createWebuiPluginWorkflows(deps: {
     readonly skillTotal?: number | null;
   }> => {
     const { area, view, query, category } = selection;
+    const installedPages = () => collectWebuiPages(async (cursor) => {
+      const page = await call("listInstalledPlugins", { limit: 100, keyword: query || undefined, cursor });
+      const record = page as Record<string, unknown> | undefined;
+      return { items: webuiPluginRows(page, "plugins"), hasMore: record?.hasMore === true, nextCursor: record?.nextCursor, cursorResetRequired: record?.cursorResetRequired === true };
+    }, { label: "Installed plugins", isCurrent });
     if (area === "plugins" && view === "market") {
       const [market, installed] = await Promise.all([
         (async () => {
@@ -551,10 +556,10 @@ export function createWebuiPluginWorkflows(deps: {
           }, { label: "Plugin marketplace", isCurrent });
           return { plugins, tagDefinitions, pluginTotal };
         })(),
-        call("listInstalledPlugins", { limit: 200 }),
+        installedPages(),
       ]);
       const installedNames = new Set(
-        webuiPluginRows(installed, "plugins")
+        installed
           .filter((item) => item.source === InstalledPluginSource.OFFICIAL)
           .map((item) => rowValue(item, "name", "pluginName", "plugin_name", "pluginId").toLowerCase()),
       );
@@ -583,7 +588,7 @@ export function createWebuiPluginWorkflows(deps: {
     }
     if (area === "plugins" && view === "personal") {
       const [installed, marketplace] = await Promise.all([
-        call("listInstalledPlugins", { limit: 100, keyword: query || undefined }),
+        installedPages(),
         call("listMarketplacePlugins", { limit: 100 }),
       ]);
       const metadata = new Map<string, { iconUrl: string; tags: unknown; displayName: string }>();
@@ -599,7 +604,7 @@ export function createWebuiPluginWorkflows(deps: {
           if (name) metadata.set(name, value);
         }
       }
-      const rows = webuiPluginRows(installed, "plugins").map((item) => {
+      const rows = installed.map((item) => {
         const match =
           metadata.get(rowValue(item, "name", "pluginName", "plugin_name", "pluginId").toLocaleLowerCase()) ||
           metadata.get(rowValue(item, "displayName", "display_name").toLocaleLowerCase());
@@ -613,7 +618,7 @@ export function createWebuiPluginWorkflows(deps: {
       return { rows };
     }
     if (area === "plugins") {
-      return { rows: webuiPluginRows(await call("listInstalledPlugins", { limit: 100, keyword: query || undefined }), "plugins") };
+      return { rows: await installedPages() };
     }
     if (area === "skills" && view === "market") {
       const result = await call("listSkillHub", { limit: 100, keyword: query || undefined });

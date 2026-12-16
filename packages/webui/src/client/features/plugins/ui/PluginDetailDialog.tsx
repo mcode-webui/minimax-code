@@ -164,14 +164,9 @@ export function PluginDetailDialog({
         </div>
       }
       headerActions={
-        /*
-          Desktop's menu on an uninstalled official entry holds 报告问题 alone: a
-          feedback submission (`plugin_feedback`) this client has no operation for.
-          A disabled row is not that action, so the menu is absent until an
-          actionable item exists — the installed state, whose 重新安装/卸载 are both
-          real commands.
-        */
-        detail && installed ? (
+        /* Desktop opens plugin_feedback. This client has no corresponding
+           submission contract; keep the entry visible and explain the limitation. */
+        detail ? (
           <WebuiDropdown
             managed
             managedLayerId="plugin-detail"
@@ -198,22 +193,23 @@ export function PluginDetailDialog({
               );
             }}
           >
-            <WebuiMenuItem
+            {installed ? <WebuiMenuItem
               onClick={() => {
                 setMenuOpen(false);
                 onReinstall();
               }}
             >
               重新安装
-            </WebuiMenuItem>
-            <WebuiMenuItem
+            </WebuiMenuItem> : null}
+            <WebuiMenuItem disabled title="当前客户端尚未接入插件问题反馈提交">报告问题（暂不可用：尚未接入反馈提交）</WebuiMenuItem>
+            {installed ? <WebuiMenuItem
               onClick={() => {
                 setMenuOpen(false);
                 onUninstall();
               }}
             >
               卸载
-            </WebuiMenuItem>
+            </WebuiMenuItem> : null}
           </WebuiDropdown>
         ) : undefined
       }

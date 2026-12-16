@@ -34,9 +34,17 @@ export class ConnectorOAuthUrlError extends Error {
 
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/u;
 
+// Deployment policy, independent of NEXT_PUBLIC_DOMAIN_URL. Non-production
+// deployments must explicitly supply their own reviewed origin set.
+export const PRODUCTION_CONNECTOR_RETURN_ORIGINS: readonly string[] = [
+  'https://agent.minimax.cn',
+  'https://agent.minimax.io',
+];
+
 export function buildConnectorOAuthReturnUrl(
   context: ConnectorOAuthContext,
   consoleBaseUrl: string | undefined,
+  allowedOrigins: readonly string[] = PRODUCTION_CONNECTOR_RETURN_ORIGINS,
 ): string {
   const base = consoleBaseUrl?.trim();
   if (!base || !/^https?:\/\//u.test(base)) throw new ConnectorOAuthUrlError('OAUTH_RETURN_URL_UNAVAILABLE');
@@ -51,7 +59,10 @@ export function buildConnectorOAuthReturnUrl(
   }
   let url: URL;
   try {
-    url = new URL('/connectors/oauth', base);
+    const configured = new URL(base);
+    if (configured.username || configured.password || !['http:', 'https:'].includes(configured.protocol)) throw new Error('invalid base');
+    url = new URL('/connectors/oauth', configured);
+    if (!allowedOrigins.includes(url.origin)) throw new Error('origin not allowed');
   } catch {
     throw new ConnectorOAuthUrlError('OAUTH_RETURN_URL_UNAVAILABLE');
   }

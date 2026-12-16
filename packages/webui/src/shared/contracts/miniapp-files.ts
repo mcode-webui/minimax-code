@@ -2,7 +2,7 @@
 //
 // The host holds queued file opens per Mini App presentation and replays them
 // once the page document subscribes. A document end or run change discards the
-// queue; a reload of the same document keeps it but requires a fresh subscribe.
+// queue; each replacement document announces its own generation.
 
 import {
   MINIAPP_FILE_EXTENSION,
@@ -17,6 +17,7 @@ export const WEBUI_MINIAPP_BRIDGE_FILES_RESULT = "mcode:miniapp:files-result" as
 export const WEBUI_MINIAPP_BRIDGE_FILES_EVENT = "mcode:miniapp:files-event" as const;
 
 export type WebuiMiniAppFilesRequest =
+  | { readonly type: typeof WEBUI_MINIAPP_BRIDGE_FILES_REQUEST; readonly method: "document-start"; readonly documentId: string }
   | { readonly type: typeof WEBUI_MINIAPP_BRIDGE_FILES_REQUEST; readonly requestId: string; readonly method: "subscribe"; readonly subscriptionId: string }
   | { readonly type: typeof WEBUI_MINIAPP_BRIDGE_FILES_REQUEST; readonly requestId: string; readonly method: "unsubscribe"; readonly subscriptionId: string };
 
@@ -39,6 +40,11 @@ export function webuiMiniAppFilesRequest(data: unknown): WebuiMiniAppFilesReques
   if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
   const record = data as Record<string, unknown>;
   if (record.type !== WEBUI_MINIAPP_BRIDGE_FILES_REQUEST) return undefined;
+  if (record.method === "document-start") {
+    return typeof record.documentId === "string" && /^[A-Za-z0-9_-]{1,128}$/u.test(record.documentId)
+      ? { type: WEBUI_MINIAPP_BRIDGE_FILES_REQUEST, method: "document-start", documentId: record.documentId }
+      : undefined;
+  }
   const requestId = record.requestId;
   const subscriptionId = record.subscriptionId;
   if (typeof requestId !== "string" || !requestId) return undefined;

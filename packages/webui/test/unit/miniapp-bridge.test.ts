@@ -51,7 +51,7 @@ describe("reading a bridge request", () => {
 
 describe("the injected page capability list", () => {
   it("reports implemented methods and leaves unsupported native APIs unavailable", () => {
-    const window = { mcode: {}, parent: {}, addEventListener: vi.fn() };
+    const window = { mcode: {}, parent: { postMessage: vi.fn() }, addEventListener: vi.fn() };
     // The page script reads these at load: it measures the page's own background
     // (`document.documentElement` / `document.body`) and watches for the host
     // painting over it (`MutationObserver`). A served document has all three; this
@@ -71,6 +71,7 @@ describe("the injected page capability list", () => {
     }
     const document = { documentElement: surface, body: surface };
     runInNewContext(miniAppPageBridge("fixture.miniapp").script, { window, Map, Math, Date, Promise, Error, document, MutationObserver: MutationObserverStub, WeakMap });
+    expect(window.parent.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "mcode:miniapp:files-request", method: "document-start", documentId: expect.any(String) }), "*");
     const has = (window.mcode as { miniapp: { capabilities: { has(name: string): boolean } } })
       .miniapp.capabilities.has;
 

@@ -515,8 +515,7 @@ export function MiniAppView({
   }, [detached, presentation]);
   /**
    * A run/presentation change discards queued opens from the previous run.
-   * An own reload keeps the queue, but the replacement document must subscribe
-   * again before replay.
+   * A replacement document must not receive the previous document’s queue.
    */
   const fileRunIdentity = presentation?.kind === "open" && !detached
     ? `${presentation.viewUrl}:${presentation.connection ?? 0}`
@@ -524,6 +523,13 @@ export function MiniAppView({
   useEffect(() => {
     filesBrokerRef.current?.runChanged();
   }, [fileRunIdentity]);
+  const previousFileFrame = useRef(hostFrameIdentity);
+  useEffect(() => {
+    if (previousFileFrame.current !== "closed" && previousFileFrame.current !== hostFrameIdentity) {
+      filesBrokerRef.current?.documentReplaced();
+    }
+    previousFileFrame.current = hostFrameIdentity;
+  }, [hostFrameIdentity]);
   /**
    * A workspace file routed to this package's declared fileHandlers.
    *
@@ -594,6 +600,7 @@ export function MiniAppView({
    * exactly as the first one was.
    */
   const reload = useCallback(() => {
+    filesBrokerRef.current?.documentReplaced();
     reloadPendingRef.current = true;
     setReloadRevision((revision) => revision + 1);
   }, []);
@@ -1004,14 +1011,13 @@ export function MiniAppView({
       title={resolvedTitle}
       src={miniappFrameUrl(presentation.viewUrl)}
       onLoad={() => {
+        getFilesBroker().documentLoaded();
         frameLoadsRef.current += 1;
         if (reloadPendingRef.current) {
           reloadPendingRef.current = false;
-          filesBrokerRef.current?.documentReplaced(true);
           return;
         }
         if (frameLoadsRef.current > 1) {
-          filesBrokerRef.current?.documentReplaced(false);
           hostBridgeRef.current?.documentReplaced();
           agentHostRef.current?.handleDocumentReplaced();
           workflows?.releaseShown(pluginId);

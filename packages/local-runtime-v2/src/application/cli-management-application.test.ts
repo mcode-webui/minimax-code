@@ -16,6 +16,14 @@ function management(application: LocalRuntimeApplication) {
 }
 
 describe('plugin marketplace input shapes', () => {
+  it('forwards installed-list cursor and rejects a non-string cursor', async () => {
+    const list = vi.fn(async () => ({ plugins: [], hasMore: false }));
+    const app = management(applicationWith({ plugins: { listInstalledPlugins: list } }));
+    await app.pluginManagement({ action: 'listInstalledPlugins', input: { limit: 100, cursor: 'next' } });
+    expect(list).toHaveBeenCalledWith({ limit: 100, cursor: 'next' });
+    await expect(app.pluginManagement({ action: 'listInstalledPlugins', input: { cursor: 42 } })).rejects.toThrow(/invalid for listInstalledPlugins/u);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
   it('passes string sparse paths through to the marketplace facade', async () => {
     const add = vi.fn(async () => ({ marketplace: { name: 'team' }, alreadyAdded: false }));
     const app = management(

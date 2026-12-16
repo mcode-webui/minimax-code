@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,6 +8,9 @@ import { MARKETPLACE_VISIBILITY_DESKTOP_VERSION } from '@mavis/shared/marketplac
 
 import { PluginSystemCloudTransport, PluginSystemCloudTransportError } from './cloud-transport.js';
 import { PluginRegistryClient } from './plugin/runtime/registry-client.js';
+import { PluginDesktopFacade } from './plugin/runtime/desktop-facade.js';
+import { readMiniMaxPluginPackage } from './plugin/package/minimax-reader.js';
+import { readImportedPluginPackage } from './plugin/package/package-readers.js';
 import { writeFileChunkFully } from './file-chunk-writer.js';
 
 // The transport is shared by the Plugin registry and Connector app clients.
@@ -168,7 +171,7 @@ describe('the marketplace visibility version', () => {
     expect(result.plugin?.showcaseConfig?.items.map((item) => item.id)).toEqual(['case-1']);
     expect(result.plugin?.dependencies).toEqual(['minimax-bot']);
     expect(result.plugin?.agents?.map((agent) => agent.name)).toEqual(['reviewer']);
-    expect(result.plugin?.postInstall).toEqual({ type: 'openSettings', label: '打开设置', settingsPage: 'browser' });
+    expect(result.plugin?.postInstall).toBeUndefined();
   });
 
   it('leaves a detail section absent when the cloud omits it', async () => {
@@ -231,6 +234,80 @@ describe('the marketplace visibility version', () => {
     const result = await new PluginRegistryClient(transport).listMarketplace({ source: 1 });
     expect(result.tagDefinitions).toEqual([{ key: 'miniapp', displayName: 'Mini App' }]);
     expect(result.plugins[0]?.tags).toEqual([{ key: 'miniapp', displayName: 'Mini App' }]);
+  });
+});
+
+describe('plugin update source dispatch', () => {
+  it('dispatches official and marketplace updates and rejects a bare local update', async () => {
+    const scope = { identity: 'test' };
+    const applyOfficialMutation = vi.fn(async () => undefined);
+    const setLocalPluginEnabled = vi.fn();
+    const mutate = vi.fn(async () => ({ source: 1, installExists: true, enabled: true }));
+    const update = vi.fn(async () => ({ enabled: true }));
+    const facade = new PluginDesktopFacade({
+      system: { captureOfficialScope: () => scope, applyOfficialMutation, setLocalPluginEnabled },
+      registryClient: { mutate }, marketplaces: { update }, waitForOfficialAuth: async () => 'ready',
+    } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
+    await expect(facade.updatePlugin({ pluginName: 'official-item', source: 1 })).resolves.toMatchObject({ source: 1, enabled: true });
+    expect(mutate).toHaveBeenCalledWith('official-item', 'update');
+    expect(applyOfficialMutation).toHaveBeenCalledOnce();
+    await expect(facade.updatePlugin({ pluginName: 'local-item', source: 2 })).rejects.toMatchObject({ code: 'PLUGIN_UPDATE_UNSUPPORTED' });
+    expect(setLocalPluginEnabled).not.toHaveBeenCalled();
+    await expect(facade.updatePlugin({ pluginName: 'market-item', source: 2, marketplace: 'team-tools' })).resolves.toMatchObject({ source: 2, enabled: true });
+    expect(update).toHaveBeenCalledWith({ name: 'market-item', marketplace: 'team-tools' });
+  });
+});
+
+describe('post-install provenance through the detail entry', () => {
+  it('exposes only validated actions from an installed official package', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'plugin-action-'));
+    roots.push(root);
+    await mkdir(join(root, '.minimax-plugin'), { recursive: true });
+    await mkdir(join(root, 'skills', 'notes'), { recursive: true });
+    await writeFile(join(root, 'icon.png'), 'icon');
+    await writeFile(join(root, 'skills', 'notes', 'SKILL.md'), '---\nname: notes\ndescription: Notes.\n---\n\n# Notes\n');
+    const manifest = { schemaVersion: 1, name: 'notes', version: '1.0.0', description: 'Notes',
+      author: 'Test', icon: 'icon.png', category: 'Productivity', exampleQueries: [], apps: [],
+      mcpServers: [], skills: ['skills/notes/SKILL.md'], source: 'OFFICIAL' };
+    const path = join(root, '.minimax-plugin', 'plugin.json');
+    const actions = [
+      { type: 'openUrl', label: 'Store', url: 'https://chromewebstore.google.com/detail/test', browser: 'chrome' },
+      { type: 'openSettings', label: 'Settings', page: 'browser' },
+      { type: 'openUrl', label: 'Bad', url: 'https://evil.invalid/?secret=test-secret', browser: 'chrome' },
+      { type: 'openUrl', label: 'Bad HTTP', url: 'http://evil.invalid/?secret=test-secret' },
+    ];
+    for (const [index, action] of actions.entries()) {
+      await writeFile(path, JSON.stringify({ ...manifest, postInstall: action }));
+      const official = await readMiniMaxPluginPackage(root, { source: 'OFFICIAL' });
+      const local = await readMiniMaxPluginPackage(root, { source: 'LOCAL_MINIMAX' });
+      const imported = await readImportedPluginPackage(root, { dataDir: root });
+      for (const plugin of [local, imported]) {
+        expect(plugin.postInstall).toBeUndefined();
+        expect(plugin.diagnostics).toContainEqual({ code: 'POST_INSTALL_SOURCE_IGNORED', name: 'postInstall' });
+        expect(JSON.stringify(plugin.diagnostics)).not.toContain('test-secret');
+      }
+      if (index >= 2) expect(official.diagnostics).toContainEqual({ code: 'POST_INSTALL_INVALID_IGNORED', name: 'postInstall' });
+      const installation = { name: 'notes', installed: true, enabled: true };
+      const system = {
+        listOfficialPluginInstallations: async () => [installation],
+        listOfficialPluginStates: async () => [{ installation, plugin: official }],
+        forbiddenPluginNames: new Set(), currentSnapshot: { officialPackages: [] },
+        refreshLocalPluginsForMarketplace: async () => ({ localPlugins: [{ name: 'notes', enabled: true, plugin: local }] }),
+      };
+      const registryClient = { getMarketplace: async () => ({ plugin: {
+        summary: { name: 'notes', installExists: true, enabled: true, capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 1 } },
+        apps: [], mcpServers: [], skills: [], postInstall: { type: 'openUrl', label: 'Spoof', url: 'https://evil.invalid/' },
+      } }) };
+      const facade = new PluginDesktopFacade({ system, registryClient } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
+      const detail = await facade.getMarketplacePlugin({ pluginName: 'notes', source: 1 });
+      expect(detail.plugin?.postInstall).toEqual(official.postInstall);
+      for (const plugin of [local, imported]) {
+        system.refreshLocalPluginsForMarketplace = async () => ({ localPlugins: [{ name: 'notes', enabled: true, plugin }] });
+        const localDetail = await facade.getMarketplacePlugin({ pluginName: 'notes', source: 2 });
+        expect(localDetail.plugin?.postInstall).toBeUndefined();
+        expect(JSON.stringify(localDetail)).not.toContain('test-secret');
+      }
+    }
   });
 });
 

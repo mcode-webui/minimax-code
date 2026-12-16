@@ -16,7 +16,6 @@ import {
   type PluginMarketplaceSummary,
   type PluginMarketplaceTag,
   type PluginInstallationPolicy as PluginInstallationPolicyType,
-  type PluginPostInstallAction,
   type PluginShowcaseConfig,
   type PluginShowcaseMedia,
   type PluginShowcaseReference,
@@ -301,9 +300,6 @@ function readMarketplaceDetail(value: unknown): PluginMarketplaceDetail {
       'dependencies',
       requireStringValue,
     ),
-    ...(field(record, 'post_install', 'postInstall') === undefined
-      ? {}
-      : { postInstall: readPostInstall(field(record, 'post_install', 'postInstall')) }),
   };
 }
 
@@ -362,17 +358,6 @@ function readShowcaseReferences(value: unknown): PluginShowcaseReference[] {
       ...optionalNumberProjection(reference, 'size_bytes', 'sizeBytes', 'sizeBytes'),
     };
   });
-}
-
-function readPostInstall(value: unknown): PluginPostInstallAction {
-  const action = requireRecord(value, 'Plugin post-install action');
-  return {
-    type: requireString(action, 'type', 'type'),
-    label: requireString(action, 'label', 'label'),
-    ...optionalStringProjection(action, 'url', 'url', 'url'),
-    ...optionalStringProjection(action, 'browser', 'browser', 'browser'),
-    ...optionalStringProjection(action, 'settings_page', 'settingsPage', 'settingsPage'),
-  };
 }
 
 /** Official Marketplace Plugin subagent as the registry API returns it. */

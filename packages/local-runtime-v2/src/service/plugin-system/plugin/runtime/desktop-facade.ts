@@ -291,9 +291,20 @@ export class PluginDesktopFacade {
     if (source === InstalledPluginSource.OFFICIAL) {
       const response = await this.options.registryClient.getMarketplace(req);
       if (!response.plugin) return response;
-      const installations = await this.options.system.listOfficialPluginInstallations();
+      const [installations, states] = await Promise.all([
+        this.options.system.listOfficialPluginInstallations(),
+        this.options.system.listOfficialPluginStates(),
+      ]);
+      // The registry detail is not proof of package provenance. Only the installed
+      // official package has passed the installer and manifest action validator.
+      const { postInstall: _untrustedAction, ...registryDetail } = response.plugin;
+      const installed = states.find((state) =>
+        normalizedName(state.installation.name) === normalizedName(response.plugin!.summary.name) &&
+        state.installation.installed && state.plugin?.source === 'OFFICIAL',
+      );
       const overlay: PluginMarketplaceDetail = {
-        ...response.plugin,
+        ...registryDetail,
+        ...(installed?.plugin?.postInstall ? { postInstall: installed.plugin.postInstall } : {}),
         summary: overlayOfficialSummary(
           response.plugin.summary,
           installations,

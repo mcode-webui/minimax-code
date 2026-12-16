@@ -678,9 +678,6 @@ export class PluginDesktopFacade {
     if (req.marketplace?.trim()) {
       return this.mutateUserMarketplace(req, action);
     }
-    if (action === 'update' && !req.marketplace?.trim()) {
-      throw new PluginDesktopFacadeError('PLUGIN_UPDATE_UNSUPPORTED');
-    }
     const source = readSource(req.source);
     const sourceLabel = source === InstalledPluginSource.OFFICIAL ? 'official' : 'local';
     const startedAt = Date.now();
@@ -743,6 +740,9 @@ export class PluginDesktopFacade {
   ): Promise<MutatePluginResult> {
     if (action === 'install') {
       throw new PluginDesktopFacadeError('LOCAL_PLUGIN_INSTALL_UNSUPPORTED');
+    }
+    if (action === 'update') {
+      throw new PluginDesktopFacadeError('PLUGIN_UPDATE_UNSUPPORTED');
     }
     const result =
       action === 'uninstall'

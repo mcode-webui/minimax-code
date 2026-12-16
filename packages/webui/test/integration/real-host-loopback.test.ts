@@ -41,6 +41,9 @@ import { WEBUI_PROTOCOL_VERSION } from "../../src/shared/envelope.js";
 import { decodeWebuiOperationResult } from "../../src/shared/operation-codecs.js";
 import { removeRealHostDataDir } from "./remove-real-host-data-dir.js";
 import { DatabaseClient } from "../../../local-runtime-v2/src/infra/db/client.js";
+import { ConnectorCloudClient } from "../../../local-runtime-v2/src/service/plugin-system/app/cloud-client.js";
+import { PluginDesktopFacade } from "../../../local-runtime-v2/src/service/plugin-system/plugin/runtime/desktop-facade.js";
+import { createCliManagementApplication } from "../../../local-runtime-v2/src/application/cli-management-application.js";
 
 const CREDENTIAL_TOKEN = "real-host-loopback-token";
 
@@ -99,7 +102,7 @@ afterEach(async () => {
  * host, not part of the request path under test, and leaving it real would try
  * to install and launch a broker.
  */
-async function bootRealHost(options: { readonly dev?: boolean; readonly serveBuiltClient?: boolean } = {}): Promise<Booted> {
+async function bootRealHost(options: { readonly dev?: boolean; readonly serveBuiltClient?: boolean; readonly connectorClient?: ConnectorCloudClient } = {}): Promise<Booted> {
   const dataDir = await mkdtemp(join(tmpdir(), "webui-real-host-"));
   const workspaceDir = join(dataDir, "workspace");
   await mkdir(workspaceDir, { recursive: true });
@@ -132,7 +135,18 @@ async function bootRealHost(options: { readonly dev?: boolean; readonly serveBui
       }),
     },
   });
-  const port = createHarnessPortFromHost(assembled.host);
+  let host = assembled.host;
+  if (options.connectorClient) {
+    // Only the cloud boundary is synthetic; preserve the real management dispatcher,
+    // desktop facade, runtime adapter and WebUI operation registry.
+    const plugins = new PluginDesktopFacade({ connectorApps: options.connectorClient } as never);
+    const management = createCliManagementApplication({ application: { plugins } } as never);
+    if (!assembled.host.cliService) throw new Error("real host has no CLI service");
+    const cliService = Object.create(assembled.host.cliService) as NonNullable<typeof assembled.host.cliService>;
+    cliService.connectorApps = management.connectorApps;
+    host = { ...assembled.host, cliService };
+  }
+  const port = createHarnessPortFromHost(host);
   const terminal = new WebuiTerminalManager();
   const service = new WebuiService({
     port,
@@ -209,6 +223,69 @@ function connect(url: string): Promise<Client> {
 }
 
 describe("real host over the loopback service", () => {
+  it("refuses connector writes through the mounted UI and runtime binding without leaking credentials", async () => {
+    const requests: { method: string; path: string }[] = [];
+    const gate = { allowAccountWrites: false };
+    const connector = { provider: "gitlab", display_name: "GitLab", status: "disconnected", auth_type: "credential_mcp", actions: { can_connect: true, can_disconnect: false }, credential_fields: [{ name: "TOKEN", label: "Token", type: "password", required: true }] };
+    const transport = { request: async (request: { method: string; path: string }) => {
+      requests.push({ method: request.method, path: request.path });
+      if (request.method !== "GET") throw new Error("unexpected synthetic cloud write");
+      if (request.path.endsWith("/connected/list")) return { apps: [connector, { provider: "github", display_name: "GitHub", status: "connected", actions: { can_disconnect: true } }] };
+      if (request.path.endsWith("/gitlab")) return { connector };
+      throw new Error(`unexpected synthetic read: ${request.path}`);
+    } };
+    const cloud = new ConnectorCloudClient(transport as never, gate);
+    const host = await bootRealHost({ dev: true, serveBuiltClient: true, connectorClient: cloud });
+    const created = await host.port.createSession({ name: "main", workspaceDir: host.workspaceDir });
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+      const responses: string[] = [];
+      page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => responses.push(String(payload))));
+      await page.goto(`http://127.0.0.1:${host.tcpPort}/?token=${CREDENTIAL_TOKEN}#session=${created.session?.sessionId}`);
+      await page.getByRole("button", { name: "插件" }).first().click();
+      await page.getByTestId("plugin-manage-trigger").click();
+      await page.locator('.webui-plugin-category-filter[aria-label="插件管理分类"] button', { hasText: "应用" }).click();
+      const apps = page.getByTestId("connector-apps-page");
+      const connectButton = apps.locator(".webui-plugin-row", { hasText: "GitLab" }).getByRole("button", { name: "连接" });
+      await connectButton.click();
+      await browserExpect(apps.getByTestId("connector-app-write-error")).toContainText("不可用");
+      expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
+      await apps.locator(".webui-plugin-row", { hasText: "GitHub" }).getByRole("button", { name: "断开" }).click();
+      await browserExpect(apps.getByTestId("connector-app-write-error")).toContainText("断开连接器账号不可用");
+      expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
+
+      // The deployment was enabled when the form opened, then disabled before
+      // submit: credentials must be refused even though the form remains open.
+      gate.allowAccountWrites = true;
+      await connectButton.click();
+      const dialog = page.getByTestId("connector-credential-dialog");
+      await browserExpect(dialog).toBeVisible();
+      gate.allowAccountWrites = false;
+      const secret = "synthetic-connector-secret";
+      await dialog.getByTestId("connector-credential-field-TOKEN").fill(secret);
+      await dialog.getByRole("button", { name: "提交连接" }).click();
+      await browserExpect(dialog.getByTestId("connector-credential-error")).toContainText("不可用");
+      expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
+      expect(responses.join("\n")).not.toContain(secret);
+      const snapshot = await apps.evaluate((element) => {
+        const key = Object.keys(element).find((name) => name.startsWith("__reactFiber$"));
+        let fiber = key ? (element as unknown as Record<string, any>)[key] : undefined;
+        while (fiber) {
+          const owner = fiber.memoizedProps?.workflows;
+          if (owner && typeof owner.getSnapshot === "function" && "write" in owner.getSnapshot()) return owner.getSnapshot();
+          fiber = fiber.return;
+        }
+        throw new Error("connector owner not found in mounted tree");
+      });
+      expect(snapshot.write.state).toBe("credential");
+      expect(JSON.stringify(snapshot)).not.toContain(secret);
+      expect(await dialog.getByTestId("connector-credential-error").innerText()).not.toContain(secret);
+      await page.close();
+    } finally {
+      await browser.close();
+    }
+  }, 120_000);
   it("renders Agents management with a retired Builtin in the real host database", async () => {
     const host = await bootRealHost({ dev: true, serveBuiltClient: true });
     const database = new DatabaseClient({ dataDir: host.dataDir });

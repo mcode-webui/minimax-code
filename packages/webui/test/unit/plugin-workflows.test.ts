@@ -139,6 +139,20 @@ describe("the plugin listing has one owner", () => {
     );
   });
 
+  it("distinguishes an empty marketplace from a failed marketplace read", async () => {
+    let fail = false;
+    const workflows = createWebuiPluginWorkflows({ port: { pluginManagement: async ({ action }) => {
+      if (action === "listMarketplacePlugins" && fail) throw new Error("synthetic market unavailable");
+      return { plugins: [] };
+    } } });
+    await workflows.loadListing(initialWebuiPluginSelection);
+    expect(workflows.getSnapshot().listing.rows).toEqual([]);
+    expect(workflows.getSnapshot().listing.error).toBeUndefined();
+    fail = true;
+    await workflows.loadListing({ ...initialWebuiPluginSelection, query: "missing" });
+    expect(workflows.getSnapshot().listing.error).toContain("synthetic market unavailable");
+  });
+
   it("merges marketplace rows with installed state for the market view", async () => {
     const workflows = createWebuiPluginFold();
     await workflows.loadListing(initialWebuiPluginSelection);

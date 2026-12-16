@@ -1164,6 +1164,29 @@ test("a Mini App the runtime already reports as running can be shown in the pane
   ).toBe(0);
 });
 
+test("the permissions panel explains connector and notification switches", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setResponse("listMiniApps", { miniApps: [{ pluginId: "demo.miniapp", displayName: "演示应用", runtime: { kind: "process", status: "stopped" } }] });
+    window.__fixture.setPluginManagementResult("listInstalledPlugins", { plugins: [{ name: "demo.miniapp", displayName: "演示应用", source: 0, enabled: true }] });
+    window.__fixture.setMiniAppPermissions("demo.miniapp", { pluginId: "demo.miniapp", source: "local", items: [{ id: "connector:matrix", enabled: true }, { id: "device:notifications", enabled: false }] });
+  });
+  await openApp(page);
+  await page.getByRole("button", { name: "插件" }).first().click();
+  await page.getByTestId("plugin-manage-trigger").click();
+  await page.locator(".webui-plugin-category-filter").getByRole("button", { name: "Mini App" }).click();
+  const row = page.getByTestId("miniapp-app-demo.miniapp");
+  await row.locator('button[aria-haspopup="menu"]').click();
+  await page.getByRole("menuitem", { name: "权限" }).click();
+  const panel = page.getByTestId("miniapp-permissions");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId("miniapp-permission-connector:matrix")).toHaveAttribute("aria-checked", "true");
+  await expect(panel.getByTestId("miniapp-permission-device:notifications")).toHaveAttribute("aria-checked", "false");
+  await expect(panel.getByTestId("miniapp-permission-note-connector:matrix")).toContainText("不限制页面工具通道");
+  await expect(panel.getByTestId("miniapp-permission-note-connector:matrix")).toContainText("云端账号写入默认关闭");
+  await expect(panel.getByTestId("miniapp-permission-note-device:notifications")).toContainText("不会触发系统通知");
+  await expect(panel.getByTestId("miniapp-permission-connect-matrix")).toBeVisible();
+});
+
 test("the apps area uses installed plugin metadata and has no separate install button", async ({ page }) => {
   await page.route("**/workspace-file?*", (route) => route.fulfill({
     status: 200,

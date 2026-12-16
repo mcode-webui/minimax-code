@@ -25,6 +25,7 @@ import { withConnectorCatalog } from '../../../src/service/plugin-system/app/plu
 import { ConnectorCloudClient } from '../../../src/service/plugin-system/app/cloud-client.js';
 import { PluginPackageStorage } from '../../../src/service/plugin-system/plugin/runtime/package-storage.js';
 import { computePluginDirectoryDigest, pluginDigestCacheKey } from '../../../src/service/plugin-system/plugin/package/package-contract.js';
+import { PluginDesktopFacade } from '../../../src/service/plugin-system/plugin/runtime/desktop-facade.js';
 
 const roots: string[] = [];
 
@@ -85,6 +86,79 @@ const validPostInstall = {
   label: '打开文档',
   url: 'https://example.invalid/docs',
 };
+
+describe('synthetic installed-list cost', () => {
+  it('measures verified package reads and mismatched catalogue fan-out', async () => {
+    const { rename, stat } = await import('node:fs/promises');
+    for (const fixture of [{ files: 1, bytes: 65536 }, { files: 64, bytes: 4096 }, { files: 1, bytes: 2097152 }]) {
+      const root = await packageRoot();
+      const cacheRoot = join(root, 'cache');
+      await mkdir(cacheRoot);
+      const storage = new PluginPackageStorage({ dataDir: root, officialCacheRoot: cacheRoot, repository: {} as never, metrics: { localScan: () => undefined } });
+      const installations = [];
+      let packageBytes = 0;
+      for (let i = 0; i < 12; i++) {
+        const stage = join(root, `stage-${i}`);
+        await writePackage(stage);
+        // A unique name is required so the facade does not collapse rows.
+        const manifestPath = join(stage, '.minimax-plugin/plugin.json');
+        const { readFile } = await import('node:fs/promises');
+        const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
+        manifest.name = `fixture-${i}`;
+        await writeFile(manifestPath, JSON.stringify(manifest));
+        for (let j = 0; j < fixture.files; j++) await write(stage, `payload/${j}.bin`, 'x'.repeat(fixture.bytes));
+        if (i === 0) packageBytes = (await stat(manifestPath)).size + (await stat(join(stage, 'icon.png'))).size + (await stat(join(stage, 'skills/notes/SKILL.md'))).size + fixture.files * fixture.bytes;
+        const { contentDigest } = await computePluginDirectoryDigest(stage);
+        const cacheKey = pluginDigestCacheKey(contentDigest);
+        await rename(stage, join(cacheRoot, cacheKey));
+        expect((await readMiniMaxPluginPackage(join(cacheRoot, cacheKey), { source: 'OFFICIAL' })).name).toBe(`fixture-${i}`);
+        const cached = { name: `fixture-${i}`, version: '1.0.0', archiveSha256: 'a'.repeat(64), contentDigest, cacheKey };
+        installations.push({ name: cached.name, installed: true, enabled: true, package: cached, cachedPackages: [cached] });
+      }
+      let active = 0; let peak = 0; let detailCalls = 0;
+      const system = {
+        listOfficialPluginStates: () => Promise.all(installations.map(async (installation) => {
+          const plugin = await storage.readCurrentOfficialPlugin(installation);
+          expect(plugin, installation.name).toBeDefined();
+          return { installation, plugin };
+        })),
+        refreshLocalPluginsForMarketplace: async () => ({ localPlugins: [] }), forbiddenPluginNames: new Set(),
+      };
+      const registryClient = {
+        listInstalled: async () => ({ plugins: installations.map((x) => ({ name: x.name, source: 1, enabled: true, version: '2.0.0' })), hasMore: false }),
+        getMarketplace: async ({ pluginName }: { pluginName: string }) => { detailCalls++; active++; peak = Math.max(peak, active); await new Promise((resolve) => setTimeout(resolve, 5)); active--; return { plugin: { summary: { name: pluginName } } }; },
+      };
+      const facade = new PluginDesktopFacade({ system, registryClient } as never);
+      const timings: number[] = [];
+      const usage = process.resourceUsage();
+      // Linux process I/O counts are observed, not an assertion of physical disk
+      // traffic: page-cache hits still contribute rchar and syscr.
+      const readIo = async (): Promise<Record<string, number> | undefined> => {
+        try {
+          const { readFile } = await import('node:fs/promises');
+          const text = await readFile('/proc/self/io', 'utf8');
+          return Object.fromEntries(text.trim().split('\n').map((line) => {
+            const [key, value] = line.split(':');
+            return [key, Number(value.trim())];
+          }));
+        } catch { return undefined; }
+      };
+      const beforeIo = await readIo();
+      for (let n = 0; n < 3; n++) {
+        const start = performance.now();
+        const result = await facade.listInstalledPlugins({});
+        timings.push(Math.round((performance.now() - start) * 100) / 100);
+        expect(result.plugins).toHaveLength(12);
+        expect(result.plugins.every((item) => item.version === '1.0.0')).toBe(true);
+      }
+      expect(detailCalls).toBe(36);
+      expect(peak).toBe(12);
+      const afterIo = await readIo();
+      const io = beforeIo && afterIo ? Object.fromEntries(['rchar', 'syscr', 'read_bytes'].map((key) => [key, afterIo[key] - beforeIo[key]])) : undefined;
+      process.stdout.write(`SYNTHETIC_LIST_COST ${JSON.stringify({ plugins: 12, filesPerPackage: fixture.files + 3, packageBytes, timingsMs: timings, firstRead: 'cold application cache; OS page cache not controlled', laterReads: 'warm OS and application process', estimatedHashBytesPerList: packageBytes * 12 * 2, processIoForThreeReads: io, detailCalls, peak, fsReadOperations: process.resourceUsage().fsRead - usage.fsRead })}\n`);
+    }
+  }, 120_000);
+});
 
 describe('the official cache and postInstall', () => {
   it('refuses modified cache content even after an earlier successful read', async () => {

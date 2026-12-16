@@ -438,6 +438,7 @@ function readInstalledSummary(value: unknown): InstalledPluginSummary {
     enabled: requireBoolean(record, 'enabled', 'enabled'),
     ...optionalNumberProjection(record, 'category', 'category', 'category'),
     installationPolicy: readInstallationPolicy(record),
+    ...optionalBooleanProjection(record, 'update_available', 'updateAvailable', 'updateAvailable'),
   };
 }
 

@@ -146,6 +146,14 @@ describe("P6-1: the 14 Desktop Mini App fixture", () => {
     );
   });
 
+  it("compares the plan's two separately named local plugins with the Mini App fixture", async () => {
+    // Plan §13.33 names filmcraft and github-explore. This compares identity only;
+    // their original plugin manifests are not in this repository and remain unverified.
+    const fixture = await readFixture();
+    const miniAppIds = new Set(fixture.entries.map((entry) => entry.pluginId));
+    expect(["filmcraft", "github-explore"].filter((id) => miniAppIds.has(id))).toEqual([]);
+  });
+
   it("parses every recorded manifest with the runtime reader and matches its capability row", async () => {
     const fixture = await readFixture();
     const expectedAgentAccess = (legacy: readonly string[]) =>

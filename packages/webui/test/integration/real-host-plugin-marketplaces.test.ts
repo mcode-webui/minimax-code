@@ -248,6 +248,16 @@ describe("MCP authorization entry against the real host", () => {
       }),
     ]);
 
+    const beforeDetail = expectAnswered(await client.call("pluginManagement", {
+      action: "getMarketplacePlugin", input: { pluginName: entryName, marketplace: "team-tools" },
+    }));
+    expect(bodyOf(beforeDetail).plugin).toMatchObject({ summary: { name: entryName, marketplace: "team-tools", installExists: false, enabled: false } });
+    const missingDetail = await client.call("pluginManagement", {
+      action: "getMarketplacePlugin", input: { pluginName: "missing", marketplace: "team-tools" },
+    });
+    expect(missingDetail.kind).toBe("error");
+    expect(missingDetail.code).toBe("PLUGIN_NOT_FOUND");
+
     const installed = expectAnswered(
       await client.call("pluginManagement", {
         action: "installPlugin",
@@ -275,6 +285,10 @@ describe("MCP authorization entry against the real host", () => {
       "the marketplace entry to appear installed",
     );
     expect(row.marketplace).toBe("team-tools");
+    const afterDetail = expectAnswered(await client.call("pluginManagement", {
+      action: "getMarketplacePlugin", input: { pluginName: entryName, marketplace: "team-tools" },
+    }));
+    expect(bodyOf(afterDetail).plugin).toMatchObject({ summary: { name: entryName, marketplace: "team-tools", installExists: true, enabled: true } });
     await access(join(host.dataDir, "plugins", `${entryName}@team-tools`));
 
     const uninstalled = expectAnswered(

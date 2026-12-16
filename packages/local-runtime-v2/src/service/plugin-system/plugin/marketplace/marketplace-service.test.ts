@@ -127,6 +127,27 @@ async function writeGitMarketplaceRegistry(
 }
 
 describe('plugin marketplace service', () => {
+  it('serves synthetic entries by exact marketplace identity with pagination, states and errors', async () => {
+    const root = await tempRoot();
+    const folder = await catalogFolder(root);
+    const installed: InstalledMarketplacePlugin[] = [
+      { id: { name: 'one', marketplace: 'team-tools' }, rootPath: '/one', ownership: 'owned', enabled: true, version: '1.0.0' },
+      { id: { name: 'two', marketplace: 'elsewhere' }, rootPath: '/two', ownership: 'owned', enabled: true },
+    ];
+    const { marketplaces } = service(join(root, 'data'), { installed });
+    await marketplaces.add({ source: folder });
+    const first = await marketplaces.listEntries('team-tools', { limit: 1 });
+    expect(first).toMatchObject({ total: 2, hasMore: true, nextCursor: '1', entries: [{ name: 'one', installExists: true, enabled: true }] });
+    const second = await marketplaces.listEntries('team-tools', { limit: 1, cursor: first.nextCursor });
+    expect(second).toMatchObject({ total: 2, hasMore: false, entries: [{ name: 'two', installExists: false, enabled: false }] });
+    expect(await marketplaces.getEntry({ name: 'one', marketplace: 'team-tools' })).toMatchObject(first.entries[0]!);
+    expect(await marketplaces.getEntry({ name: 'two', marketplace: 'team-tools' })).toMatchObject(second.entries[0]!);
+    expect(await marketplaces.listEntries('team-tools', { keyword: 'absent' })).toMatchObject({ entries: [], total: 0, hasMore: false });
+    await expect(marketplaces.getEntry({ name: 'missing', marketplace: 'team-tools' })).rejects.toMatchObject({ code: 'PLUGIN_NOT_FOUND' });
+    await expect(marketplaces.listEntries('missing', {})).rejects.toThrow();
+  });
+
+
   it('refuses every operation while the release gate is off', async () => {
     const root = await tempRoot();
     const { marketplaces } = service(join(root, 'data'), { enabled: false });

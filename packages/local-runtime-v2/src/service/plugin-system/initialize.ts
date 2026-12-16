@@ -235,6 +235,7 @@ export function initializePluginService(
           id: local.id,
           rootPath: local.rootPath,
           ownership: 'owned' as const,
+          enabled: local.enabled,
           ...(local.version ? { version: local.version } : {}),
           contentDigest: local.contentDigest,
         }));

@@ -287,6 +287,14 @@ export class PluginDesktopFacade {
   }
 
   async getMarketplacePlugin(req: GetMarketplacePluginInput): Promise<GetMarketplacePluginResult> {
+    if (req.marketplace?.trim()) {
+      const id = { name: req.pluginName.trim(), marketplace: readUserMarketplaceName(req.marketplace) };
+      const entry = await this.requireMarketplaces().getEntry(id);
+      const snapshot = await this.options.system.refreshLocalPluginsForMarketplace({ reuseCached: true });
+      const installed = snapshot.localPlugins.find((item) => pluginIdKey(item.id) === pluginIdKey(id));
+      const detail = installed ? pluginPackageDetail(installed.plugin, true, installed.enabled) : { apps: [], mcpServers: [], skills: [] };
+      return { plugin: await this.withConnectorApps({ ...detail, summary: userMarketplaceEntrySummary(entry) }) };
+    }
     const source = readSource(req.source);
     if (source === InstalledPluginSource.OFFICIAL) {
       const response = await this.options.registryClient.getMarketplace(req);
@@ -382,7 +390,8 @@ export class PluginDesktopFacade {
       filter,
       this.options.system.forbiddenPluginNames,
     );
-    const local = localInstalledItems(localSnapshot, filter, official);
+    const officialWithUpdates = await this.withOfficialUpdateState(official);
+    const local = localInstalledItems(localSnapshot, filter, officialWithUpdates);
     const enriched =
       this.options.marketplaces && localSnapshot.localPlugins.length > 0
         ? await withInstalledMarketplaceState(
@@ -392,11 +401,38 @@ export class PluginDesktopFacade {
           )
         : local;
     return installedSnapshotPage(
-      [...official, ...enriched],
+      [...officialWithUpdates, ...enriched],
       filter,
       limit,
       cursor?.stage === 'snapshot' ? cursor.offset : 0,
     );
+  }
+
+  private async withOfficialUpdateState(items: readonly InstalledPluginSummary[]): Promise<InstalledPluginSummary[]> {
+    if (items.length === 0) return [];
+    try {
+      const updates = new Map<string, InstalledPluginSummary>();
+      const visited = new Set<string>();
+      let cursor: string | undefined;
+      do {
+        const page = await this.options.registryClient.listInstalled({ limit: MAX_LIMIT, ...(cursor ? { cursor } : {}) });
+        for (const item of page.plugins) {
+          if (item.source === InstalledPluginSource.OFFICIAL) updates.set(normalizedName(item.name), item);
+        }
+        if (!page.hasMore) break;
+        if (!page.nextCursor || visited.has(page.nextCursor)) throw new Error('invalid installed cursor');
+        visited.add(page.nextCursor);
+        cursor = page.nextCursor;
+      } while (true);
+      return items.map((item) => {
+        const remote = updates.get(normalizedName(item.name));
+        return remote?.updateAvailable === true && (!remote.version || !item.version || remote.version === item.version)
+          ? { ...item, updateAvailable: true } : item;
+      });
+    } catch {
+      // Cloud availability is optional: keep local installation state without inventing updates.
+      return [...items];
+    }
   }
 
   getPluginRecommendationSettings(): PluginRecommendationSettingsView {
@@ -1057,7 +1093,7 @@ function localInstalledItems(
         source: InstalledPluginSource.LOCAL,
         enabled: summary.enabled,
         installationPolicy: PluginInstallationPolicy.USER_MANAGED,
-        marketplace: plugin.id.marketplace,
+        ...(plugin.id.marketplace === 'local' ? {} : { marketplace: plugin.id.marketplace }),
         category: summary.category,
         ...(plugin.unavailableReason ? { unavailableReason: plugin.unavailableReason } : {}),
       },
@@ -1070,7 +1106,7 @@ function localMarketplaceSummary(
 ): PluginMarketplaceSummary {
   return {
     name: plugin.id.name,
-    marketplace: plugin.id.marketplace,
+    ...(plugin.id.marketplace === 'local' ? {} : { marketplace: plugin.id.marketplace }),
     ...(plugin.version ? { version: plugin.version } : {}),
     ...(plugin.displayName ? { displayName: plugin.displayName } : {}),
     ...(plugin.description ? { description: plugin.description } : {}),

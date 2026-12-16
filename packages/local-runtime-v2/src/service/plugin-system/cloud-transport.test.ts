@@ -237,6 +237,53 @@ describe('the marketplace visibility version', () => {
   });
 });
 
+describe('installed update state and marketplace detail', () => {
+  it('keeps local installed data and withholds flags on failed or stale cloud reads', async () => {
+    const installation = { name: 'official', installed: true, enabled: true, package: { version: '2.0.0' } };
+    const system = { listOfficialPluginStates: async () => [{ installation }],
+      refreshLocalPluginsForMarketplace: async () => ({ localPlugins: [] }), forbiddenPluginNames: new Set() };
+    const listInstalled = vi.fn(async () => ({ plugins: [{ name: 'official', source: 1, enabled: true, version: '1.0.0', updateAvailable: true }], hasMore: false }));
+    const facade = new PluginDesktopFacade({ system, registryClient: { listInstalled } } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
+    expect((await facade.listInstalledPlugins({})).plugins[0]).toMatchObject({ name: 'official', version: '2.0.0', enabled: true });
+    expect((await facade.listInstalledPlugins({})).plugins[0]?.updateAvailable).toBeUndefined();
+    listInstalled.mockRejectedValueOnce(new Error('offline'));
+    expect((await facade.listInstalledPlugins({})).plugins[0]).toMatchObject({ name: 'official', enabled: true });
+  });
+
+  it('overlays paginated official flags without inventing local updates and retains marketplace identity', async () => {
+    const cloud = new PluginRegistryClient(new PluginSystemCloudTransport({
+      baseUrl: 'https://agent.example', authContextGetter: () => ({ accessToken: 'test-token', realUserID: 'test-user' }),
+      fetchImpl: async (input) => {
+        const cursor = new URL(String(input)).searchParams.get('cursor');
+        const row = (name: string, update_available: boolean) => ({ name, version: '1.0.0', source: 1, enabled: true,
+          capabilities: { app_count: 0, mcp_server_count: 0, skill_count: 0 }, update_available });
+        return Response.json(cursor ? { plugins: [row('official-current', false)], has_more: false }
+          : { plugins: [row('official-update', true)], has_more: true, next_cursor: 'next' });
+      },
+    }));
+    const installation = (name: string) => ({ installation: { name, installed: true, enabled: true, package: { version: '1.0.0' } } });
+    const packageData = { name: 'local', source: 'LOCAL_MINIMAX', category: 'Other', apps: [], mcpServers: [], skills: [], hooks: [], exampleQueries: [] };
+    const local = (name: string, marketplace: string) => ({ id: { name, marketplace }, name, enabled: true, rootPath: '/synthetic', contentDigest: 'digest', plugin: { ...packageData, name } });
+    const snapshot = { localPlugins: [local('plain', 'local'), local('market', 'team-tools')] };
+    const marketplaces = { describeInstalled: async () => new Map([['market@team-tools', { updateAvailable: true, hasLocalChanges: false }]]),
+      getEntry: async () => ({ id: { name: 'market', marketplace: 'team-tools' }, name: 'market', category: 'Other',
+        capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 0, hookCount: 0, agentCount: 0 }, installExists: true, enabled: true, updateAvailable: true }) };
+    const system = { listOfficialPluginStates: async () => [installation('official-update'), installation('official-current')],
+      refreshLocalPluginsForMarketplace: async () => snapshot, forbiddenPluginNames: new Set() };
+    const facade = new PluginDesktopFacade({ system, registryClient: cloud, marketplaces } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
+    const rows = (await facade.listInstalledPlugins({})).plugins;
+    expect(rows.find((row) => row.name === 'official-update')).toMatchObject({ source: 1, updateAvailable: true });
+    expect(rows.find((row) => row.name === 'official-current')?.updateAvailable).toBeUndefined();
+    expect(rows.find((row) => row.name === 'plain')).toMatchObject({ source: 2 });
+    expect(rows.find((row) => row.name === 'plain')?.marketplace).toBeUndefined();
+    expect(rows.find((row) => row.name === 'plain')?.updateAvailable).toBeUndefined();
+    expect(rows.find((row) => row.name === 'market')).toMatchObject({ source: 2, marketplace: 'team-tools', updateAvailable: true });
+    const detail = await facade.getMarketplacePlugin({ pluginName: 'market', marketplace: 'team-tools' });
+    expect(detail.plugin?.summary).toMatchObject({ name: 'market', marketplace: 'team-tools', installExists: true, updateAvailable: true });
+    expect(detail.plugin?.postInstall).toBeUndefined();
+  });
+});
+
 describe('plugin update source dispatch', () => {
   it('dispatches official and marketplace updates and rejects a bare local update', async () => {
     const scope = { identity: 'test' };

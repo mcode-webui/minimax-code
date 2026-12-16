@@ -682,6 +682,7 @@ export function PluginCatalogue({
     openPluginDetail({
       pluginName: row.name,
       ...(row.pluginSource === undefined ? {} : { source: row.pluginSource }),
+      ...(row.marketplace === undefined ? {} : { marketplace: row.marketplace }),
     });
   };
   const confirmMutation = (label: string, intent: WebuiPluginIntent) => {
@@ -1448,6 +1449,7 @@ export function PluginCatalogue({
             kind: "installPlugin",
             pluginName: detail.name,
             ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
+            ...(detailTarget?.marketplace === undefined ? {} : { marketplace: detailTarget.marketplace }),
           }).then(
             (accepted) => {
               // The open dialog is a read of the state the mutation just changed;
@@ -1465,6 +1467,7 @@ export function PluginCatalogue({
             kind: "installPlugin",
             pluginName: detail.name,
             ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
+            ...(detailTarget?.marketplace === undefined ? {} : { marketplace: detailTarget.marketplace }),
           }).then(
             (accepted) => {
               if (accepted && detailTarget) openPluginDetail(detailTarget);
@@ -1478,6 +1481,7 @@ export function PluginCatalogue({
             kind: "uninstallPlugin",
             pluginName: detail.name,
             ...(detailTarget?.source === undefined ? {} : { source: detailTarget.source }),
+            ...(detailTarget?.marketplace === undefined ? {} : { marketplace: detailTarget.marketplace }),
           }).then(
             (accepted) => {
               if (accepted && detailTarget) openPluginDetail(detailTarget);

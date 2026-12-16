@@ -121,6 +121,7 @@ export interface PluginMarketplaceService {
     name: string,
     query: { readonly cursor?: string; readonly limit?: number; readonly keyword?: string },
   ): Promise<MarketplaceEntryPage>;
+  getEntry(id: PluginId): Promise<MarketplaceEntryView>;
   install(id: PluginId): Promise<MarketplaceInstallResult>;
   update(id: PluginId): Promise<MarketplaceInstallResult>;
   describeInstalled(
@@ -269,6 +270,13 @@ class MarketplaceService implements PluginMarketplaceService {
       hasMore: end < matching.length,
       ...(end < matching.length ? { nextCursor: String(end) } : {}),
     };
+  }
+
+  async getEntry(id: PluginId): Promise<MarketplaceEntryView> {
+    this.assertEnabled();
+    const { record, entry } = await this.requireEntry(id);
+    const installed = (await this.installedOrEmpty()).find((item) => samePluginId(item.id, id));
+    return this.entryView(record, entry, installed);
   }
 
   async install(id: PluginId): Promise<MarketplaceInstallResult> {

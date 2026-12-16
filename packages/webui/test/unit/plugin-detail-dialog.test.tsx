@@ -19,7 +19,30 @@
 //  5. the showcase pill is live when the shell supplies a conversation route and
 //     inert only when it does not.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Children, isValidElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PluginDetailDialog } from "../../src/client/features/plugins/ui/PluginDetailDialog.js";
+import { PluginManagementList } from "../../src/client/features/plugins/ui/PluginManagementList.js";
+import { projectWebuiPluginDetail } from "../../src/client/features/plugins/projection/plugin-detail-view.js";
+import { projectWebuiPluginCatalogue } from "../../src/client/features/plugins/projection/catalogue-view.js";
+
+const captured = vi.hoisted(() => ({ body: undefined as unknown, menu: undefined as unknown }));
+vi.mock("../../src/client/ui/dialog.js", () => ({ WebuiDialog: (props: { children: ReactNode }) => {
+  captured.body = props.children;
+  return props.children;
+} }));
+vi.mock("../../src/client/ui/Dropdown.js", () => ({ WebuiDropdown: (props: { children: ReactNode }) => { captured.menu = props.children; return props.children; } }));
+
+function findElement(node: ReactNode, predicate: (props: Record<string, unknown>) => boolean): Record<string, unknown> | undefined {
+  for (const child of Children.toArray(node)) {
+    if (!isValidElement<Record<string, unknown>>(child)) continue;
+    if (predicate(child.props)) return child.props;
+    const nested = findElement(child.props.children as ReactNode, predicate);
+    if (nested) return nested;
+  }
+  return undefined;
+}
 
 import { readWebuiSource, squashWhitespace } from "./support/source-text.js";
 
@@ -29,6 +52,46 @@ const dialog = squashWhitespace(
 const catalogue = squashWhitespace(
   readWebuiSource("features/plugins/ui/PluginCatalogue.tsx"),
 );
+
+describe("offline plugin controls", () => {
+  it("renders the validated settings action without triggering it until the button is activated", () => {
+    const open = vi.fn();
+    const detail = projectWebuiPluginDetail({ plugin: { summary: { name: "official", installExists: true, enabled: true }, apps: [], skills: [], mcpServers: [], postInstall: { type: "openSettings", label: "Open settings", settingsPage: "browser" } } });
+    const markup = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} onOpenSettingsPage={open} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(markup).toContain("Open settings");
+    expect(open).not.toHaveBeenCalled();
+    const action = findElement(captured.body as ReactNode, (props) => props.children === "Open settings");
+    expect(action?.onClick).toBeTypeOf("function");
+    (action!.onClick as () => void)();
+    expect(open).toHaveBeenCalledWith("browser");
+    const noAction = projectWebuiPluginDetail({ plugin: { summary: { name: "local", installExists: true, enabled: true }, apps: [], skills: [], mcpServers: [] } });
+    const localMarkup = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={noAction} onOpenSettingsPage={open} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(localMarkup).not.toContain("plugin-detail-post-install");
+    expect(open).toHaveBeenCalledTimes(1);
+    const urlDetail = projectWebuiPluginDetail({ plugin: { summary: { name: "official", installExists: true, enabled: true }, apps: [], skills: [], mcpServers: [], postInstall: { type: "openUrl", label: "Visit store", url: "https://chromewebstore.google.com/detail/example" } } });
+    const urlMarkup = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={urlDetail} onOpenSettingsPage={open} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(urlMarkup).toContain('href="https://chromewebstore.google.com/detail/example"');
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+  it("offers update only for flagged official and user-market rows, not plain local rows", () => {
+    const projected = projectWebuiPluginCatalogue({ data: [
+      { name: "official", source: 1, updateAvailable: true },
+      { name: "local", source: 2 },
+      { name: "market", source: 2, marketplace: "team-tools", updateAvailable: true },
+    ], query: "", area: "plugins", view: "personal", pluginTotal: 3, skillTotal: null });
+    const markup = renderToStaticMarkup(<PluginManagementList area="plugins" rows={projected.rows} onMutate={() => {}} onConfirmMutation={() => {}} onPrepareMcp={() => {}} />);
+    expect((markup.match(/可更新/g) ?? [])).toHaveLength(2);
+    expect((markup.match(/>更新</g) ?? [])).toHaveLength(2);
+    for (const row of [projected.rows[0]!, projected.rows[2]!]) {
+      const confirm = vi.fn();
+      renderToStaticMarkup(<PluginManagementList area="plugins" rows={[row]} onMutate={() => {}} onConfirmMutation={confirm} onPrepareMcp={() => {}} />);
+      const action = findElement(captured.menu as ReactNode, (props) => props.children === "更新");
+      expect(confirm).not.toHaveBeenCalled();
+      (action!.onClick as () => void)();
+      expect(confirm).toHaveBeenCalledWith("更新插件", { kind: "updatePlugin", pluginName: row.name, source: row.pluginSource, ...(row.marketplace ? { marketplace: row.marketplace } : {}) });
+    }
+  });
+});
 
 describe("the plugin detail dialog", () => {
   it("renders the reference order: header, description, showcase, sections", () => {

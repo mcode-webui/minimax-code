@@ -574,7 +574,7 @@ export function createWebuiConnectorWorkflows(deps: {
         const answer = await call({ action: "disconnect", input: { provider } });
         if (generation !== writeGeneration) return;
         const result = projectConnectorDisconnect(answer);
-        if (result.status !== "disconnected" && result.status !== "unknown") {
+        if (result.status !== "disconnected") {
           finishWrite(provider, "failed", { error: "断开未完成：云端未报告已断开。" });
           return;
         }

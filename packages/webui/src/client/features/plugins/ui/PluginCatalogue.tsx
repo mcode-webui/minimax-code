@@ -514,8 +514,7 @@ export function PluginCatalogue({
    * row both carry `content`, and reading it again would answer nothing for a
    * plugin skill (the runtime's skill registry does not hold plugin packages) and
    * would turn a present body into an empty one. Only when no body was handed over
-   * does the dialog offer to read the package, and that read is a separate command
-   * the surface can retry.
+   * does the dialog read the package automatically; a failed read can be retried.
    */
   const openSkillDetail = (target: {
     readonly skillName: string;
@@ -578,13 +577,12 @@ export function PluginCatalogue({
         const record = result && typeof result === "object" ? (result as Record<string, unknown>) : {};
         const content = typeof record.content === "string" ? record.content : "";
         setSkillContent(content);
+        if (!content.trim() && target.installUrl) readSkillPackage(target.installUrl, request);
       })
-      .catch((cause: unknown) => {
+      .catch(() => {
         if (pluginPreviewRequestRef.current !== request) return;
-        // A skill the runtime does not hold is not an error the person caused:
-        // the dialog states the body is unavailable and offers the package read.
         setSkillContent("");
-        void cause;
+        if (target.installUrl) readSkillPackage(target.installUrl, request);
       })
       .finally(() => {
         if (pluginPreviewRequestRef.current !== request) return;
@@ -601,16 +599,9 @@ export function PluginCatalogue({
     setSkillDownloading(false);
     setSkillDownloadError("");
   };
-  /**
-   * Read the package a skill came from, once, on request.
-   *
-   * Kept apart from opening: the read can be slow and can fail, and both are
-   * states of the dialog rather than reasons to reopen it.
-   */
-  const downloadSkillContent = (): void => {
-    const sourceUrl = skillTarget?.installUrl;
-    if (!sourceUrl || !workflows) return;
-    const request = pluginPreviewRequestRef.current;
+  /** Read the package after a missing body, or retry after a failed read. */
+  const readSkillPackage = (sourceUrl: string, request: number): void => {
+    if (!workflows) return;
     setSkillDownloading(true);
     setSkillDownloadError("");
     void workflows
@@ -627,6 +618,10 @@ export function PluginCatalogue({
         if (pluginPreviewRequestRef.current !== request) return;
         setSkillDownloading(false);
       });
+  };
+  const downloadSkillContent = (): void => {
+    const sourceUrl = skillTarget?.installUrl;
+    if (sourceUrl) readSkillPackage(sourceUrl, pluginPreviewRequestRef.current);
   };
   /**
    * Route one catalogue row to the detail it has.

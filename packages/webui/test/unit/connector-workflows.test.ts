@@ -566,6 +566,17 @@ describe("disconnecting", () => {
     expect(owner.getSnapshot().listing.apps[0]).toMatchObject({ status: "disconnected" });
   });
 
+  it.each([{}, { status: "unknown" }, { status: "connected" }])("does not claim success without a disconnected status: %j", async (response) => {
+    const owner = createWebuiConnectorWorkflows({
+      port: { connectorApps: async () => response },
+    });
+    await owner.disconnect("example");
+    expect(owner.getSnapshot().write).toMatchObject({
+      state: "failed",
+      error: "断开未完成：云端未报告已断开。",
+    });
+  });
+
   it("keeps a failure visible when the cloud did not report disconnected", async () => {
     const owner = createWebuiConnectorWorkflows({
       port: {

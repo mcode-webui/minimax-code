@@ -90,7 +90,7 @@ describe("the catalogue hosts the skill detail", () => {
     expect(catalogue).toContain("...(skill.content ? { content: skill.content } : {})");
   });
 
-  it("reads the package only on request, and can retry it", () => {
+  it("reads the package when the body is missing, and can retry it", () => {
     expect(catalogue).toContain("const downloadSkillContent");
     expect(catalogue).toContain("readSkillPackageContent(sourceUrl)");
     expect(catalogue).toContain("setSkillDownloadError");

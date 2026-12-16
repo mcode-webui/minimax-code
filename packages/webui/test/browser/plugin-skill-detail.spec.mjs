@@ -6,7 +6,7 @@
 //   * a marketplace row's own `content` is what the preview shows — the body is not
 //     thrown away and re-read from a source that does not have it;
 //   * the code tab shows the same string verbatim;
-//   * a row with no body offers the package read, and a failed read states itself
+//   * a row with no body attempts the package read, and a failed read states itself
 //     with a retry rather than an empty preview;
 //   * a skill with nowhere to install from disables the action and says why.
 
@@ -114,8 +114,8 @@ test("a row with no body offers the package read, and a failure can be retried",
   await expect(dialog.getByText("暂无内容")).toBeVisible();
   const read = dialog.getByTestId("plugin-skill-detail-download");
   await expect(read).toBeVisible();
-  await expect(read).toHaveText("读取 SKILL.md");
-  // The fixture serves no package reader, so the failure is stated and retryable.
+  // The fixture serves no package reader: the automatic read fails and is retryable.
+  await expect(read).toHaveText("重试读取");
   await read.click();
   await expect(read).toHaveText("重试读取");
 });

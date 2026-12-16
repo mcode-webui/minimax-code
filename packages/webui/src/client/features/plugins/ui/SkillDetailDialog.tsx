@@ -10,8 +10,8 @@
 // package URL is downloaded. Downloading first and ignoring what was already in
 // hand is what made the body look permanently missing.
 //
-// The download is a command, not a side effect: it reports its own state, keeps the
-// reason a read failed, and can be retried without closing the dialog.
+// A missing body triggers a package read when a URL is available. The dialog
+// reports its state and retains a retry action if the read fails.
 
 import { useState, type ReactElement } from "react";
 import { IconFileCode } from "@tabler/icons-react";

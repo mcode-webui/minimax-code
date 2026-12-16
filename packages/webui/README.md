@@ -143,8 +143,11 @@ A `.localhost` hostname only resolves on the machine running the browser, so a p
    depth only. Startup prints a warning naming this residual risk. Use it only when per-app origins
    are impossible in the deployment and the risk is understood.
 
-Without an origin domain and without the explicit `shared` choice, a published bind fails at
-startup with instructions instead of silently using the shared layout.
+**Upgrade warning:** Existing non-loopback deployments that previously relied on the shared path
+layout will fail to start after upgrading unless they configure wildcard DNS and TLS as above, or
+explicitly select `WEBUI_MINIAPP_ORIGIN_ISOLATION=shared` and accept its isolation risk. Without
+an origin domain and without the explicit `shared` choice, a published bind fails at startup with
+instructions instead of silently using the shared layout.
 
 ### Access without a WebUI token
 

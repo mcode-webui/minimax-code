@@ -516,6 +516,8 @@ export function createWebuiConnectorWorkflows(deps: {
 
     async submitCredentials(input) {
       const generation = ++writeGeneration;
+      const credential = state.write.credential;
+      if (!credential || state.write.state !== "credential" || credential.provider !== input.provider) return;
       const context: ConnectorConnectContext = {
         provider: input.provider,
         origin: "management",
@@ -525,6 +527,7 @@ export function createWebuiConnectorWorkflows(deps: {
         provider: input.provider,
         state: "connecting",
         clientRequestId: input.clientRequestId,
+        credential,
       });
       try {
         const answer = await call({
@@ -540,14 +543,14 @@ export function createWebuiConnectorWorkflows(deps: {
         });
         if (generation !== writeGeneration) return;
         const outcome = projectConnectorConnectOutcome(answer);
-        if (!outcome) {
-          finishWrite(input.provider, "failed", { error: "凭据提交应答无效" });
+        if (!outcome || outcome.status === "error" || outcome.status === "needs_reconnect") {
+          setWrite({ provider: input.provider, state: "credential", clientRequestId: input.clientRequestId, credential, error: "凭据提交未完成，请检查后重试。" });
           return;
         }
         applyConnectOutcome(input.provider, context, outcome, input.clientRequestId);
-      } catch (reason) {
+      } catch {
         if (generation !== writeGeneration) return;
-        finishWrite(input.provider, "failed", { error: webuiPluginFailureTextFrom(reason) });
+        setWrite({ provider: input.provider, state: "credential", clientRequestId: input.clientRequestId, credential, error: "凭据提交失败，请检查后重试。" });
       }
     },
 

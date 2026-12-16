@@ -53,11 +53,8 @@ const INPUT_SHAPES: Readonly<Record<WebuiConnectorAppsAction, InputShape>> = {
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/u;
 
 /**
- * The read-only Connector application operation.
- *
- * Its actions are exactly the reads: a write would have to name the OAuth
- * completion surface and origin the cloud accepts, and those are not closed, so
- * the operation refuses every other action instead of silently accepting one.
+ * Connector application reads and writes. The runtime owns write authorization
+ * and the server-generated OAuth completion URL; callers cannot supply it.
  */
 export const connectorAppsOperation: WebuiOperation<
   WebuiConnectorAppsRequest,

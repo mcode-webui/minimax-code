@@ -35,7 +35,7 @@ export function WebuiConnectorWriteHost(): ReactElement | null {
   }, [write.authorizationUrl]);
 
   const credential = write.credential;
-  if (write.state !== "credential" || !credential) return null;
+  if ((write.state !== "credential" && write.state !== "connecting") || !credential) return null;
   return (
     <CredentialDialog
       key={`${credential.provider}:${write.clientRequestId ?? ""}`}
@@ -44,7 +44,7 @@ export function WebuiConnectorWriteHost(): ReactElement | null {
       fields={credential.fields}
       clientRequestId={write.clientRequestId ?? ""}
       portalTarget={portalTarget}
-      submitting={false}
+      submitting={write.state === "connecting"}
       error={write.error}
       onSubmit={(credentials) => {
         void workflows?.submitCredentials({
@@ -63,6 +63,7 @@ function CredentialDialog({
   appDisplayName,
   fields,
   portalTarget,
+  submitting,
   error,
   onSubmit,
   onClose,
@@ -117,7 +118,7 @@ function CredentialDialog({
           <WebuiButton variant="secondary" onClick={onClose}>
             取消
           </WebuiButton>
-          <WebuiButton variant="primary" onClick={submit}>
+          <WebuiButton variant="primary" onClick={submit} disabled={submitting}>
             提交连接
           </WebuiButton>
         </div>

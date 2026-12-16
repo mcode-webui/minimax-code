@@ -433,6 +433,38 @@ describe("starting a connection", () => {
     ]);
   });
 
+  it("keeps credential entry on failure and permits a redacted retry", async () => {
+    let attempts = 0;
+    const pending = deferred<unknown>();
+    const owner = createWebuiConnectorWorkflows({
+      newRequestId: () => "req-retry",
+      port: { connectorApps: async (request) => {
+        if (request.action === "connect") return {
+          kind: "credential_required",
+          connector: { provider: "gitlab", authType: "credential_mcp", credentialFields: [{ name: "TOKEN", required: true }] },
+        };
+        if (request.action === "connectWithCredentials") {
+          attempts += 1;
+          if (attempts === 1) return pending.promise;
+          return { kind: "credential", status: "connected" };
+        }
+        return { apps: [] };
+      } },
+    });
+    await owner.beginConnect({ provider: "gitlab", origin: "management", appDisplayName: "GitLab" });
+    const input = { provider: "gitlab", clientRequestId: "req-retry", credentials: [{ name: "TOKEN", value: "synthetic-secret-value" }] };
+    const first = owner.submitCredentials(input);
+    expect(owner.getSnapshot().write).toMatchObject({ state: "connecting", credential: { provider: "gitlab" } });
+    pending.reject(new Error("synthetic-secret-value"));
+    await first;
+    expect(owner.getSnapshot().write).toMatchObject({ state: "credential", credential: { provider: "gitlab" } });
+    expect(owner.getSnapshot().write.error).toContain("重试");
+    expect(JSON.stringify(owner.getSnapshot())).not.toContain("synthetic-secret-value");
+    await owner.submitCredentials(input);
+    expect(owner.getSnapshot().write.state).toBe("succeeded");
+    expect(attempts).toBe(2);
+  });
+
   it("accepts a platform-managed status directly", async () => {
     const actions: string[] = [];
     const owner = createWebuiConnectorWorkflows({

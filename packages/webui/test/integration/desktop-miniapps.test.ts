@@ -117,6 +117,7 @@ describe("P6-1: the 14 Desktop Mini App fixture", () => {
     expect(fixture.schemaVersion).toBe(1);
     expect(fixture.entries).toHaveLength(14);
     expect(new Set(ids).size).toBe(14);
+    expect(new Set(fixture.entries.map((entry) => `${entry.source}:${entry.pluginId}`)).size).toBe(fixture.entries.length);
     expect(fixture.counts).toEqual({
       total: 14,
       official: 12,

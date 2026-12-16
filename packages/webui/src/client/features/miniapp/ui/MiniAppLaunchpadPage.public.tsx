@@ -5,7 +5,9 @@
 // Apps composition (Launchpad creation + installed Mini Apps) without the
 // workspace shell, so a bookmarked or linked `/launchpad` is a real page.
 
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
+import { WebuiConnectorAppDetailDialog } from "../../connectors/ui/ConnectorAppDetailDialog.public.js";
+import { WebuiConnectorWriteHost } from "../../connectors/ui/ConnectorWriteHost.public.js";
 import { WebuiPage } from "../../../ui/page.js";
 import { MiniAppAppsList } from "./MiniAppAppsList.public.js";
 
@@ -15,6 +17,7 @@ export function MiniAppLaunchpadPage({
   /** Rendered inside the shell's main column, whose element already owns `main`. */
   readonly embedded?: boolean;
 } = {}): ReactElement {
+  const [connectorProvider, setConnectorProvider] = useState<string>();
   return (
     <WebuiPage
       as={embedded ? "div" : "main"}
@@ -31,7 +34,14 @@ export function MiniAppLaunchpadPage({
         </p>
       </header>
       <div className="px-4 pb-6">
-        <MiniAppAppsList />
+        <MiniAppAppsList onOpenConnector={setConnectorProvider} />
+        <WebuiConnectorAppDetailDialog
+          provider={connectorProvider}
+          open={connectorProvider !== undefined}
+          origin="management"
+          onClose={() => setConnectorProvider(undefined)}
+        />
+        <WebuiConnectorWriteHost />
       </div>
     </WebuiPage>
   );

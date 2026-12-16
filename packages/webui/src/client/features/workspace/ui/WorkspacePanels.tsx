@@ -3,7 +3,7 @@ import { WebuiButton } from "../../../ui/button.js";
 import { WebuiInline } from "../../../ui/layout-primitives.js";
 import { WebuiSearchField, WebuiTextInput } from "../../../ui/field.js";
 import { WebuiDisclosure, WebuiMotion, WebuiPage } from "../../../ui/page.js";
-import { IconAdjustmentsHorizontal, IconEdit, IconExternalLink, IconLayoutColumns, IconListCheck } from "@tabler/icons-react";
+import { IconAdjustmentsHorizontal, IconEdit, IconLayoutColumns, IconListCheck } from "@tabler/icons-react";
 import { basenamePath } from "../../../projection/common/paths.js";
 import { webuiPanelWidthBounds, webuiSurfaceTier, type WebuiSurfaceTier } from "../../../ui/layout-thresholds.js";
 // The browser panel is another business's published surface. The workspace
@@ -593,7 +593,6 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
         <WebuiButton variant="segmented" size="compact" className="webui-workspace-file-mode-button" aria-pressed={fileCodeMode} onClick={() => setFileCodeMode(true)}>代码</WebuiButton>
       </div> : null}
       {activeTab?.content.kind === "file-preview" ? <WebuiButton variant="quiet-action" size="inline" className="webui-workspace-panel-action" aria-label="编辑文件（暂未支持）" disabled><IconEdit aria-hidden="true" className="size-[18px]" size={18} stroke={1.7} /></WebuiButton> : null}
-      {activeFilePreview && activeFilePreview.content === undefined && queries?.canOpenExternal ? <WebuiButton variant="quiet-action" size="inline" className="webui-workspace-panel-action" aria-label="在系统中打开" title="在系统中打开" data-testid="workspace-open-external" onClick={() => openWorkspaceFileExternally({ workspaceDir: activeFilePreview.workspaceDir, path: activeFilePreview.path })}><IconExternalLink aria-hidden="true" className="size-[18px]" size={18} stroke={1.7} /></WebuiButton> : null}
       {activeTab?.content.kind === "file-preview" ? (
         <WorkspaceFileFallbackAction
           path={activeTab.content.path}

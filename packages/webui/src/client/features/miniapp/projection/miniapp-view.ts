@@ -168,7 +168,7 @@ export function webuiMiniAppWindowName(pluginId: string): string {
  */
 export function webuiMiniAppPermissionNote(permissionId: string): string | undefined {
   if (permissionId.startsWith("connector:")) {
-    return "连接器账号需要先在「应用」页完成授权连接；此开关只决定该 Mini App 是否可以使用这个连接器。";
+    return "连接器账号需要先在「应用」页完成授权连接；此开关不限制通过工具通道访问的连接器，工具调用仍受工具权限和审批约束。";
   }
   if (permissionId === "device:notifications") {
     return "浏览器 WebUI 当前无法为 Mini App 提供系统原生通知；此开关仅保留声明状态，不会触发系统通知。";

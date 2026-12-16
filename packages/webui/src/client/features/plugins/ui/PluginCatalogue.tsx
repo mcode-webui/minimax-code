@@ -141,8 +141,8 @@ const PERMISSION_LABELS: Readonly<Record<string, string>> = {
   "device.microphone": "使用麦克风",
   "device:camera": "使用摄像头",
   "device.camera": "使用摄像头",
-  "device:notifications": "发送系统通知",
-  "device.notifications": "发送系统通知",
+  "device:notifications": "通知权限声明",
+  "device.notifications": "通知权限声明",
 };
 
 function permissionLabel(id: string): string {

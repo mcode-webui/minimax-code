@@ -575,7 +575,12 @@ describe("P6 per-app origin isolation in real Chromium", () => {
 
 describe("P6 workspace file opening through fileHandlers in a real host and Chromium", () => {
   it("delivers a workspace file to the handler page, survives refresh/remount and clears on stop", async () => {
-    const host = await bootRealHost({ dev: true, serveBuiltClient: true });
+    const opened: string[] = [];
+    const host = await bootRealHost({ dev: true, serveBuiltClient: true, openExternal: {
+      opener: async (target) => { opened.push(target); },
+      canOpenExternally: () => true,
+      audit: () => undefined,
+    } });
     const client = await connect(host.url);
     const pluginId = "p6.files";
     const workspaceDir = join(host.dataDir, "workspace");
@@ -695,9 +700,16 @@ describe("P6 workspace file opening through fileHandlers in a real host and Chro
         },
       ]);
 
+      expect(opened).toEqual([]);
       // Stopping tears the page down; no stale frame or queued file open survives.
       await page.getByTestId("miniapp-stop").click();
       await browserExpect(frameElement).toHaveCount(0);
+
+      // The separate system action reaches the same injected opener.
+      await page.getByRole("tab", { name: /part\.stl/u }).click();
+      await page.getByTestId("workspace-open-external").click();
+      await browserExpect.poll(() => opened.length).toBe(1);
+      expect(opened[0]).toBe(join(workspaceDir, "part.stl"));
       await context.close();
     } finally {
       await browser.close();

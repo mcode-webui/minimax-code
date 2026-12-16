@@ -30,9 +30,10 @@ Implementation:
   `watchMiniAppPermissions` stream, which ends the frame's navigation
   subscription with `permission_denied` and remounts device grants.
 
-Convergence latency is bounded by the 250 ms poll, not an instant cross-process
-event bus. A runtime that is not running cannot be notified; its next call still
-reads the stored denial from SQLite.
+The 250 ms interval schedules polling; it is not a convergence deadline. Scheduling
+and failed reads can delay convergence until a later successful read. A runtime
+that is not running cannot be notified; its next call still reads the stored denial
+from SQLite.
 
 Evidence: `packages/webui/test/integration/miniapp-p6-browser.test.ts` —
 "P6 cross-runtime permission revocation in two real runtimes and Chromium".

@@ -238,6 +238,36 @@ describe('the marketplace visibility version', () => {
 });
 
 describe('installed update state and marketplace detail', () => {
+  it('measures catalogue fan-out for twelve mismatched official installations', async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `fixture-${i}`);
+    const system = {
+      listOfficialPluginStates: async () => names.map((name) => ({ installation: {
+        name, installed: true, enabled: true, package: { version: '1.0.0' },
+      } })),
+      refreshLocalPluginsForMarketplace: async () => ({ localPlugins: [] }),
+      forbiddenPluginNames: new Set(),
+    };
+    const listInstalled = vi.fn(async () => ({ plugins: names.map((name) => ({
+      name, source: 1, enabled: true, version: '2.0.0',
+    })), hasMore: false }));
+    let active = 0;
+    let peak = 0;
+    const getMarketplace = vi.fn(async ({ pluginName }: { pluginName: string }) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await Promise.resolve();
+      active -= 1;
+      return { plugin: { summary: { name: pluginName, updateAvailable: true } } };
+    });
+    const facade = new PluginDesktopFacade({ system, registryClient: { listInstalled, getMarketplace } } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
+    const result = await facade.listInstalledPlugins({});
+    expect(result.plugins).toHaveLength(12);
+    expect(listInstalled).toHaveBeenCalledTimes(1);
+    expect(getMarketplace).toHaveBeenCalledTimes(12);
+    expect(peak).toBe(12);
+    console.info('catalogue fan-out: 12 fixtures, 1 installed-list call, 12 detail calls, peak 12 in flight');
+  });
+
   it('uses catalogue availability when the account installation is from another version', async () => {
     const installation = { name: 'official', installed: true, enabled: true, package: { version: '1.0.0' } };
     const system = { listOfficialPluginStates: async () => [{ installation }],

@@ -76,8 +76,11 @@ real-shell fixture delivery, not an OS association.
 route the validated workspace file to the intended Mini App and deliver the matching handler and
 file event via `files.subscribe`; verify wrong extension, path traversal, wrong app/tab, replay,
 reload and stop, and assert no OS opener call. Ordinary preview/download must still work. An
-explicit separate “open in system” action, if delivered by the P3/P5d seam, requires user gesture,
-canonicalized allowlisted workspace path, symlink/escape rejection and auditable outcome; test
+explicit separate “open in system” action checks a trusted click only in the UI; a direct
+operation call can bypass that check. The server authorizes against the trusted session workspace
+root, not proof of a user gesture. It checks the canonicalized workspace path and rejects symlink
+escapes, but a filesystem race remains between realpath validation and the system program reading
+the file. Require an auditable outcome; test
 allowed, denied and unavailable cases. Browser-only fallback must say system opening is unavailable.
 A mocked opener proves dispatch only; real OS association needs a separately authorized real-device
 check and is not claimed here.

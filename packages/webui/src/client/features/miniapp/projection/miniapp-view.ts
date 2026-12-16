@@ -170,7 +170,7 @@ export function webuiMiniAppPermissionNote(permissionId: string): string | undef
   if (permissionId.startsWith("connector:")) {
     return "此开关限制 Mini App 子进程对该连接器的访问，不限制页面工具通道；页面工具调用另受工具权限和审批约束。账号连接需在「应用」页操作，云端账号写入默认关闭。";
   }
-  if (permissionId === "device:notifications") {
+  if (permissionId === "device:notifications" || permissionId === "device.notifications") {
     return "浏览器 WebUI 当前无法为 Mini App 提供系统原生通知；此开关仅保留声明状态，不会触发系统通知。";
   }
   return undefined;
@@ -191,8 +191,8 @@ const MINIAPP_PERMISSION_LABELS: Readonly<Record<string, string>> = {
   "device.microphone": "使用麦克风",
   "device:camera": "使用摄像头",
   "device.camera": "使用摄像头",
-  "device:notifications": "发送系统通知",
-  "device.notifications": "发送系统通知",
+  "device:notifications": "通知权限声明",
+  "device.notifications": "通知权限声明",
 };
 
 /** The Connector provider a `connector:<provider>` permission names, if any. */

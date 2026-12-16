@@ -89,6 +89,7 @@ export async function bootRealHost(
     readonly dev?: boolean;
     readonly serveBuiltClient?: boolean;
     readonly fullAccess?: boolean;
+    readonly openExternal?: { readonly opener: (target: string) => Promise<void>; readonly canOpenExternally: () => boolean; readonly audit: () => void };
     /** Reuse a data directory, e.g. to run two runtimes over the same shared records. */
     readonly dataDir?: string;
     /** Extra config.yaml text; the default keeps the operator's config out. */
@@ -129,7 +130,7 @@ export async function bootRealHost(
   const proxies = createMiniAppProxyRegistry({ port: 0, fullAccess: options.fullAccess });
   const service = new WebuiService({
     port,
-    operations: createOperationRegistry(port, terminal, undefined, undefined, proxies),
+    operations: createOperationRegistry(port, terminal, undefined, undefined, proxies, undefined, options.openExternal),
     terminal,
     tcpPort: 0,
     credential: { token: CREDENTIAL_TOKEN },

@@ -108,6 +108,9 @@ describe("the plugin catalogue's apps area", () => {
     expect(note).toContain("浏览器");
     expect(note).toContain("系统原生通知");
     expect(note).toContain("不会触发系统通知");
+    expect(webuiMiniAppPermissionNote("device.notifications")).toBe(note);
+    expect(webuiMiniAppPermissionLabel("device:notifications")).toBe("通知权限声明");
+    expect(webuiMiniAppPermissionLabel("device.notifications")).toBe("通知权限声明");
     expect(webuiMiniAppPermissionNote("host:navigation.read")).toBeUndefined();
     expect(webuiMiniAppPermissionNote("device:microphone")).toBeUndefined();
   });

@@ -483,6 +483,22 @@ export function createOperationRegistry(
   registerOperation(registry, entry("setSidebarPinnedOrder"));
   registerOperation(registry, entry("renameProject"));
   registerOperation(registry, entry("reportMiniAppSurfaces"));
+  registerOperation(registry, entry("listMiniAppLaunchpad"));
+  registerOperation(registry, entry("getMiniAppCreation"));
+  registerOperation(registry, entry("startMiniAppCreation"));
+  registerOperation(registry, entry("stopMiniAppCreation"));
+  registerOperation(registry, entry("removeMiniAppCreation"));
+  registerOperation(registry, entry("suggestMiniAppCreationIdeas"));
+  registerOperation(registry, entry("maintainMiniAppCreation"));
+  registerOperation(registry, entry("reviewMiniAppSuggestion"));
+  registerOperation(registry, entry("dismissMiniAppSuggestion"));
+  registerOperation(registry, entry("cancelMiniAppSuggestion"));
+  registerOperation(registry, entry("getPromptSuggestion"));
+  registerOperation(registry, entry("cancelPromptSuggestion"));
+  registerOperation(registry, entry("getPromptSuggestionEnabled"));
+  registerOperation(registry, entry("setPromptSuggestionEnabled"));
+  registerOperation(registry, entry("getMiniAppSuggestionEnabled"));
+  registerOperation(registry, entry("setMiniAppSuggestionEnabled"));
   return registry;
 }
 

@@ -102,6 +102,38 @@ async function refusesAtIngress(operation: string, body: unknown): Promise<void>
   assert.deepEqual(calls, [], "the runtime must not be invoked for a malformed body");
 }
 
+describe("Launchpad and suggestion wire registration", () => {
+  it("routes every operation through the dispatcher and invokes representative handlers", async () => {
+    const calls: string[] = [];
+    const port = new Proxy({}, {
+      get: (_target, key) => (..._args: unknown[]) => {
+        calls.push(String(key));
+        return Promise.resolve({ marker: String(key) });
+      },
+    }) as WebuiHarnessPort;
+    const registry = createOperationRegistry(port);
+    const names = [
+      "listMiniAppLaunchpad", "getMiniAppCreation", "startMiniAppCreation",
+      "stopMiniAppCreation", "removeMiniAppCreation", "suggestMiniAppCreationIdeas",
+      "maintainMiniAppCreation", "reviewMiniAppSuggestion", "dismissMiniAppSuggestion",
+      "cancelMiniAppSuggestion", "getPromptSuggestion", "cancelPromptSuggestion",
+      "getPromptSuggestionEnabled", "setPromptSuggestionEnabled",
+      "getMiniAppSuggestionEnabled", "setMiniAppSuggestionEnabled",
+    ];
+    for (const name of names) {
+      const frame = await dispatch(name, null, registry);
+      assert.equal(frame.code, WebuiErrorCode.invalidBody, name);
+    }
+    const list = await dispatch("listMiniAppLaunchpad", undefined, registry);
+    assert.equal(list.kind, "response");
+    assert.deepEqual(list.body, { marker: "listMiniAppLaunchpad" });
+    const suggestion = await dispatch("getPromptSuggestion", { id: "s1", turnId: "t1" }, registry);
+    assert.equal(suggestion.kind, "response");
+    assert.deepEqual(suggestion.body, { marker: "getPromptSuggestion" });
+    assert.deepEqual(calls, ["listMiniAppLaunchpad", "getPromptSuggestion"]);
+  });
+});
+
 const BASE_URL = "https://example.test/v1";
 
 describe("testUserModelCandidate refuses malformed bodies at ingress", () => {

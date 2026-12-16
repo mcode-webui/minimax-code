@@ -110,6 +110,8 @@ import { useWebuiBrowserCapabilities } from "../bindings/browser-capabilities.js
 import { useWebuiApplicationOptional } from "../bindings/application-context.js";
 import { WebuiMiniAppWorkflowsProvider } from "../features/miniapp/bindings/use-miniapp-workflows.js";
 import { WebuiConnectorWorkflowsProvider } from "../features/connectors/bindings/use-connectors.js";
+import { WebuiConnectorAppDetailDialog } from "../features/connectors/ui/ConnectorAppDetailDialog.public.js";
+import { WebuiConnectorWriteHost } from "../features/connectors/ui/ConnectorWriteHost.public.js";
 import { MiniAppLaunchpadPage } from "../features/miniapp/ui/MiniAppLaunchpadPage.public.js";
 import {
   WebuiPluginWorkflowsProvider,
@@ -352,6 +354,7 @@ export function WebuiClientFoundationApp(
   // conversation rather than floating above it, so the rail stays the only way
   // back out of it — every conversation navigation has to return here.
   const [shellSurface, setShellSurface] = useState(initialWebuiShellSurface);
+  const [preparationConnector, setPreparationConnector] = useState<{ pluginName: string; provider: string }>();
   const dispatchShellSurface = useCallback((command: WebuiShellSurfaceCommand) => {
     setShellSurface((current) => reduceWebuiShellSurface(current, command));
   }, []);
@@ -1464,6 +1467,10 @@ export function WebuiClientFoundationApp(
     <WebuiPluginWorkflowsProvider workflows={pluginWorkflows}>
     <WebuiSessionWorkflowsProvider workflows={sessionWorkflows}>
     <WebuiApplicationProvider application={application}>
+    {preparationConnector ? <>
+      <WebuiConnectorAppDetailDialog open provider={preparationConnector.provider} origin="plugin" pluginName={preparationConnector.pluginName} onClose={() => setPreparationConnector(undefined)} />
+      <WebuiConnectorWriteHost />
+    </> : null}
     <ArchonShell>
     <div ref={shellRef} data-webui-shell="two-column" data-webui-rail-collapsed={railCollapsed ? "true" : undefined} data-webui-rail-mode={railIsDrawer ? "drawer" : "column"} data-webui-rail-open={railDrawerOpen ? "true" : undefined} className="w-full h-screen relative">
       <div className="relative flex h-screen overflow-hidden bg-bg_grouped_secondary">
@@ -1815,6 +1822,16 @@ export function WebuiClientFoundationApp(
                       })
                       .then(() => undefined)
                   }
+                  onConnectPluginApp={async (pluginName, requiredApps) => {
+                    if (!connectorWorkflows.canRead) throw new Error("CONNECTOR_ENTRY_UNAVAILABLE");
+                    const response = (await pluginWorkflows.getMarketplacePlugin({ pluginName, source: InstalledPluginSource.OFFICIAL })) as { plugin?: Parameters<typeof getPluginPreparationReadiness>[0] };
+                    const detail = response.plugin;
+                    const candidates = requiredApps?.length ? requiredApps : detail?.apps.map((app) => app.provider) ?? [];
+                    const provider = candidates.find((name) => detail?.apps.some((app) => app.provider === name && app.status !== "connected"));
+                    if (!provider) throw new Error("CONNECTOR_ENTRY_UNAVAILABLE");
+                    setPreparationConnector({ pluginName, provider });
+                    return "needs-app-connection";
+                  }}
                   onSessionCreated={handleSessionCreatedViewEffect}
                 /></WebuiZoneBoundary></Composer>
                 {selectedSessionId && loadMessages ? <Transcript><WebuiZoneBoundary

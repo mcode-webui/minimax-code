@@ -352,6 +352,24 @@ describe('plugin update source dispatch', () => {
   });
 });
 
+describe('synthetic identities of the separately named local plugins', () => {
+  // Identity fixtures only: neither original manifest nor package is represented here.
+  it.each(['filmcraft', 'github-explore'])('projects synthetic %s through marketplace, detail and installed list', async (name) => {
+    const plugin = { name, source: 'LOCAL_MINIMAX', apps: [], mcpServers: [], skills: [], exampleQueries: [], category: 'Other' };
+    const local = { id: { name, marketplace: 'local' }, name, enabled: true, plugin };
+    let present = true;
+    const system = { refreshLocalPluginsForMarketplace: async () => ({ localPlugins: present ? [local] : [] }), listOfficialPluginStates: async () => [], forbiddenPluginNames: new Set() };
+    const facade = new PluginDesktopFacade({ system, registryClient: {}, listStandaloneSkills: async () => ({ skills: [], hasMore: false }) } as never);
+    expect((await facade.listMarketplacePlugins({ source: 2 })).plugins).toContainEqual(expect.objectContaining({ name, installExists: true, enabled: true }));
+    expect((await facade.getMarketplacePlugin({ pluginName: name, source: 2 })).plugin?.summary).toMatchObject({ name, installExists: true, enabled: true });
+    expect((await facade.listInstalledPlugins({})).plugins).toContainEqual(expect.objectContaining({ name, enabled: true }));
+    present = false;
+    expect((await facade.listMarketplacePlugins({ source: 2 })).plugins).not.toContainEqual(expect.objectContaining({ name }));
+    expect((await facade.listInstalledPlugins({})).plugins).not.toContainEqual(expect.objectContaining({ name }));
+    await expect(facade.getMarketplacePlugin({ pluginName: name, source: 2 })).rejects.toMatchObject({ code: 'PLUGIN_NOT_FOUND' });
+  });
+});
+
 describe('local App capability counts', () => {
   it.each([0, 1, 2])('counts %i declarations in list, installed and detail even when decoration fails', async (count) => {
     const plugin = { name: 'notes', source: 'LOCAL_MINIMAX', apps: Array.from({ length: count }, (_, i) => ({ provider: `provider-${i}` })), mcpServers: [], skills: [], exampleQueries: [], category: 'Other' };

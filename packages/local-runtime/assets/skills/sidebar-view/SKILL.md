@@ -2,11 +2,11 @@
 name: sidebar-view
 description: >-
   Read the sidebar as the user sees it — the recent chats across Agents and the
-  pinned area — pin or unpin one chat, project or Agent, reorder the pinned area, change
-  how one Agent's chats are laid out, and mark a chat read or unread. Use when the user
-  asks what is in their sidebar, or wants something pinned or ordered.
+  pinned area — pin or unpin one chat, project or Agent, and reorder pinned items.
+  Read/unread and per-Agent layout controls are unavailable in WebUI. Use for
+  sidebar state, ordering or questions about those controls.
 descriptions:
-  zh-Hans: 按用户看到的样子读桌面侧栏（各 Agent 的最近对话和置顶区），置顶或取消置顶对话、项目或 Agent，调整置顶区顺序、改某个 Agent 的侧栏布局、标记已读未读。
+  zh-Hans: 查看侧栏及置顶区、置顶或取消置顶并调整顺序；WebUI 不提供已读未读标记和按 Agent 布局切换。
 ---
 
 # The sidebar view

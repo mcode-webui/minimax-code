@@ -65,6 +65,27 @@ async function stageQuestionnaire(page, questionnaire) {
 
 const card = (page) => page.locator('[data-testid="questionnaire-composer"]');
 
+test("plugin recommendation opens the required Connector without starting a write", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__WEBUI_FIXTURE_SETUP__ ??= [];
+    window.__WEBUI_FIXTURE_SETUP__.push(() => {
+      window.__fixture.setQuestionnaire({ schemaVersion: 2, id: "synthetic-plugin-card", mode: "plugin-preparation", presentation: { replaceComposer: false, showProgress: false, allowBackNavigation: false }, modePayload: { pluginPreparation: { pluginName: "synthetic-plugin", reason: "Synthetic", requiredApps: ["fixture-app"], readiness: "needs-app-connection" } }, steps: [{ id: "prepare", question: "Connect", options: [{ id: "ready", label: "Ready" }], selectionMode: 1, allowOther: false, otherPlaceholder: "", required: true }] });
+      window.__fixture.setPluginManagementResult("getMarketplacePlugin", { plugin: { summary: { name: "synthetic-plugin", installExists: true, enabled: true, capabilities: { appCount: 1 } }, apps: [{ provider: "fixture-app", status: "disconnected" }], skills: [], mcpServers: [] } });
+      window.__fixture.setConnectorAppsResult("getDetail", { connector: { provider: "fixture-app", displayName: "Fixture App", authType: "oauth_mcp" } });
+      window.__fixture.setConnectorAppsResult("getStatus", { status: "disconnected" });
+      window.__fixture.setConnectorAppsResult("listTools", { tools: [] });
+    });
+  });
+  await openApp(page, "#session=A");
+  await page.getByTestId("plugin-preparation-primary").click();
+  const dialog = page.getByTestId("connector-app-detail");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Fixture App");
+  await expect(dialog.getByRole("button", { name: "连接" })).toBeVisible();
+  const writes = await page.evaluate(() => window.__fixture.requests.filter((request) => request.operation === "connectorApps" && ["connect", "connectWithCredentials", "disconnect"].includes(request.body?.action)));
+  expect(writes).toEqual([]);
+});
+
 test("steps forward and back, gating every required step", async ({ page }) => {
   await stageQuestionnaire(page, request([
     step("s1", "第一问（必填单选）", { required: true, options: [{ id: "o1a", label: "选项A", recommended: true }, { id: "o1b", label: "选项B" }] }),

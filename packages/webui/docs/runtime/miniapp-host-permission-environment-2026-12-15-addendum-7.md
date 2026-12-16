@@ -218,3 +218,23 @@ it can cause an account disconnect, enforce decision 5 before the relevant write
 cannot, record the source and its endpoint/version scope. Until then indirect uninstall-triggered
 disconnect acceptance remains unverified. Do not infer either behavior or change all uninstall
 semantics merely because this evidence is missing. No real-account operation is authorized here.
+
+## 12. Sidebar and application-update capability — PLAN CLARIFIED
+
+Retain sidebar read, pin/unpin and pinned-order operations where their existing adapters support
+those commands. WebUI has no authoritative per-session read/unread marker or per-Agent layout
+preference: these operations return an explicit unavailable reason, not an invented state. The
+sidebar-view Skill must describe this split. This does not remove other supported sidebar commands.
+
+The app-manage update check is read-only, but WebUI has no Desktop update channel. It reports
+unsupported and the current version; it must not report that no update exists or trigger Desktop
+update/download/install. The Skill description must state this client boundary. Real Desktop update
+service behavior is outside this integration's acceptance.
+
+## 13. Plugin issue feedback — OPEN IMPLEMENTATION GAP
+
+Desktop's plugin detail offers the plugin_feedback form. WebUI currently exposes a disabled
+“report issue” entry explaining that the feedback submission contract is not connected. This is
+not completed feedback functionality; the plugin_wish operation is a distinct variant and must not
+be used as a substitute. Completion requires an evidenced feedback contract and a corresponding
+client/host implementation; no actual feedback submission is authorized by this addendum.

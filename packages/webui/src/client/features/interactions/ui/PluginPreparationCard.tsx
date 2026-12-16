@@ -140,8 +140,10 @@ export function WebuiPluginPreparationCard({
         return;
       }
       setHint(webuiPluginPreparationBlockedMessage(current) ?? "请先完成插件设置。");
-    } catch {
-      setError("操作失败，请稍后再试。");
+    } catch (cause) {
+      setError(cause instanceof Error && cause.message === "CONNECTOR_ENTRY_UNAVAILABLE"
+        ? "当前无法确定需要连接的应用，或宿主未提供连接器读取接口。"
+        : "操作失败，请稍后再试。");
     } finally {
       setBusy(undefined);
     }

@@ -2,11 +2,11 @@
 name: app-manage
 description: >-
   Work with the app itself: read the account's Token Plan usage, list and
-  enable or disable installed plugins, uninstall one, and check whether a newer app
-  build exists. Use when the user asks about their usage or quota, about plugins,
-  or whether the app is up to date.
+  enable or disable installed plugins, uninstall one, and request a version check
+  when the host supports it. The WebUI has no Desktop update channel and cannot
+  determine whether a newer Desktop build exists. Use for usage, plugins or updates.
 descriptions:
-  zh-Hans: 处理桌面应用本身：查看账号的 Token Plan 用量、列出并启用或禁用插件、卸载插件、检查是否有新版本。
+  zh-Hans: 查看账号用量、管理已安装插件，并在宿主支持时查询版本；WebUI 没有桌面更新通道，不能确认是否有新版本。
 ---
 
 # The app itself

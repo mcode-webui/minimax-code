@@ -424,11 +424,24 @@ export class PluginDesktopFacade {
         visited.add(page.nextCursor);
         cursor = page.nextCursor;
       } while (true);
-      return items.map((item) => {
+      return await Promise.all(items.map(async (item) => {
         const remote = updates.get(normalizedName(item.name));
-        return remote?.updateAvailable === true && (!remote.version || !item.version || remote.version === item.version)
-          ? { ...item, updateAvailable: true } : item;
-      });
+        if (remote?.version && item.version && remote.version === item.version) {
+          return remote.updateAvailable === true ? { ...item, updateAvailable: true } : item;
+        }
+        // The account's installed version can describe another device. In that
+        // case consult the same catalogue signal used by official detail.
+        try {
+          const detail = await this.options.registryClient.getMarketplace({
+            pluginName: item.name, source: InstalledPluginSource.OFFICIAL,
+          });
+          const summary = detail.plugin?.summary;
+          return summary && normalizedName(summary.name) === normalizedName(item.name) &&
+            summary.updateAvailable === true ? { ...item, updateAvailable: true } : item;
+        } catch {
+          return item;
+        }
+      }));
     } catch {
       // Cloud availability is optional: keep local installation state without inventing updates.
       return [...items];

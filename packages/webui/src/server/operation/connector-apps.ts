@@ -55,6 +55,7 @@ const CLIENT_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/u;
 /**
  * Connector application reads and writes. The runtime owns write authorization
  * and the server-generated OAuth completion URL; callers cannot supply it.
+ * Account writes fail closed unless the deployment explicitly enables them.
  */
 export const connectorAppsOperation: WebuiOperation<
   WebuiConnectorAppsRequest,

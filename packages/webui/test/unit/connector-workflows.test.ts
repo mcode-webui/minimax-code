@@ -2,6 +2,7 @@
 // detail reads landing independently. No React: the owner is driven directly.
 
 import { describe, expect, it } from "vitest";
+import { ConnectorCloudClient } from "../../../local-runtime-v2/src/service/plugin-system/app/cloud-client.js";
 
 import { createWebuiConnectorWorkflows } from "../../src/client/features/connectors/application/connector-workflows.js";
 import {
@@ -23,6 +24,26 @@ function deferred<T>(): {
   });
   return { promise, resolve, reject };
 }
+
+describe("default account-write gate through the workflow", () => {
+  it("shows distinct refusals without contacting the cloud", async () => {
+    let requests = 0;
+    const client = new ConnectorCloudClient({ request: async () => { requests++; return {}; } } as never);
+    const owner = createWebuiConnectorWorkflows({
+      newRequestId: () => "synthetic",
+      port: { connectorApps: async (request) => {
+        if (request.action === "connect") return client.connect(request.input as unknown as Parameters<typeof client.connect>[0]);
+        if (request.action === "disconnect") return client.disconnect((request.input as { provider: string }).provider);
+        throw new Error("unexpected operation");
+      } },
+    });
+    await owner.beginConnect({ provider: "github", origin: "management", appDisplayName: "GitHub" });
+    expect(owner.getSnapshot().write.error).toContain("连接账号不可用");
+    await owner.disconnect("github");
+    expect(owner.getSnapshot().write.error).toContain("断开连接器账号不可用");
+    expect(requests).toBe(0);
+  });
+});
 
 describe("the connected application listing", () => {
   it("reports unavailable when this host has no Connector client", async () => {

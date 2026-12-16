@@ -22,7 +22,7 @@ import type { WebuiConnectorAppsRequest } from "../../../../shared/connector-app
 export interface PluginPort {
   readonly pluginManagement?: (request: WebuiPluginManagementRequest) => Promise<unknown>;
   /**
-   * The read-only Connector application surface.
+   * Connector application reads and runtime-gated account writes.
    *
    * Separate from `pluginManagement` because it is a different business with a
    * different truth (the cloud's connection state, not the local plugin

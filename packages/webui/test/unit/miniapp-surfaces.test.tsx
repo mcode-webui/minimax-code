@@ -119,6 +119,9 @@ describe("the plugin catalogue's apps area", () => {
     expect(webuiMiniAppConnectorPermissionProvider("connector:matrix")).toBe("matrix");
     expect(webuiMiniAppConnectorPermissionProvider("device:microphone")).toBeUndefined();
     expect(webuiMiniAppPermissionNote("connector:matrix")).toContain("「应用」");
+    expect(webuiMiniAppPermissionNote("connector:matrix")).toContain("子进程");
+    expect(webuiMiniAppPermissionNote("connector:matrix")).toContain("不限制页面工具通道");
+    expect(webuiMiniAppPermissionNote("connector:matrix")).toContain("默认关闭");
   });
 
   it("shows an opening state while the runtime starts a Mini App", async () => {

@@ -130,6 +130,8 @@ export interface ConnectorCloudClientOptions {
    * start is refused rather than composing an unconfigured origin.
    */
   readonly consoleBaseUrl?: string;
+  /** Operator opt-in after deployment-specific cloud evidence has been reviewed. */
+  readonly allowAccountWrites?: boolean;
 }
 
 export interface ConnectorConnectInput {
@@ -153,6 +155,20 @@ export class ConnectorCloudClient {
     private readonly transport: PluginSystemCloudTransport,
     private readonly options: ConnectorCloudClientOptions = {},
   ) {}
+
+  private assertAccountWriteAllowed(action: 'connect' | 'credentials' | 'disconnect'): void {
+    if (this.options.allowAccountWrites === true) return;
+    const descriptions = {
+      connect: '连接账号',
+      credentials: '提交连接器凭据',
+      disconnect: '断开连接器账号',
+    };
+    throw new PluginSystemCloudTransportError(
+      `CONNECTOR_${action.toUpperCase()}_DISABLED`,
+      `${descriptions[action]}不可用：此部署尚未启用连接器云端账号写入。`,
+      403,
+    );
+  }
 
   listConnectedTools(signal?: AbortSignal): Promise<ConnectedConnectorToolsResult> {
     return this.requestConnectedTools(signal);
@@ -256,6 +272,7 @@ export class ConnectorCloudClient {
     readonly connection?: ConnectorConnectionView;
     readonly actions?: ConnectorActionState;
   }> {
+    this.assertAccountWriteAllowed('connect');
     const payload = await this.transport.request({
       method: 'POST',
       path: `${CONNECTOR_BASE}/${encodeURIComponent(provider)}/connect`,
@@ -273,6 +290,7 @@ export class ConnectorCloudClient {
    * any other provider is started as platform-managed.
    */
   async connect(input: ConnectorConnectInput): Promise<ConnectorConnectOutcome> {
+    this.assertAccountWriteAllowed('connect');
     const connector = await this.getDetail(input.provider);
     if (connector.authType === 'credential_mcp') {
       return { kind: 'credential_required', connector };
@@ -299,6 +317,7 @@ export class ConnectorCloudClient {
   async connectWithCredentials(
     input: ConnectorConnectWithCredentialsInput,
   ): Promise<ConnectorConnectOutcome> {
+    this.assertAccountWriteAllowed('credentials');
     let credentials: readonly ConnectorCredentialEntry[];
     try {
       credentials = normalizeConnectorCredentials(input.provider, input.credentials);
@@ -326,6 +345,7 @@ export class ConnectorCloudClient {
    * `disconnected`, otherwise the grant is still live and the call fails.
    */
   async disconnect(provider: string): Promise<ConnectorDisconnectOutcome> {
+    this.assertAccountWriteAllowed('disconnect');
     const payload = await this.transport.request({
       method: 'DELETE',
       path: `${CONNECTOR_BASE}/${encodeURIComponent(provider)}`,

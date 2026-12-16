@@ -46,6 +46,20 @@ reduced to passing capability flags into the host.
 Any failure after a resource was acquired releases what was acquired, and startup errors are folded
 into one error or an `AggregateError` labelled "WebUI runtime startup failed".
 
+## Connector account writes
+
+The process environment variable `MAVIS_CONNECTOR_ACCOUNT_WRITES` controls Connector account
+connect, credential submission and disconnect. It defaults to disabled; only the exact value `true`
+enables it when the host starts. To opt in, the deployment operator sets
+`MAVIS_CONNECTOR_ACCOUNT_WRITES=true` in the service process environment before starting WebUI.
+This switch also affects other clients using the same local-runtime-v2 host.
+
+Before enabling it, the operator must document D5/D7 evidence for the exact deployed surface,
+origin, server-generated return URL and callback, response schema, authentication, and relevant
+endpoint/version (see [addendum 7, decision 5](miniapp-host-permission-environment-2026-12-15-addendum-7.md#5-connector-write-preconditions--plan-changed)).
+The switch does not verify this evidence; enabling it is not cloud acceptance. Reads and Connector
+tool calls remain separate from this account-write gate.
+
 ## Close order
 
 `lifecycle.ts` is the single owner of `close()`, idempotent. Process resources registered through

@@ -158,6 +158,7 @@ export function initializePluginService(
   });
   const connectorClient = new ConnectorCloudClient(cloudTransport, {
     consoleBaseUrl: resolveCloudBaseUrl(),
+    allowAccountWrites: process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES === "true",
   });
   const hostConnectorSystem = initializeHostConnectorSystem({
     client: connectorClient.asHostProcessClient(),

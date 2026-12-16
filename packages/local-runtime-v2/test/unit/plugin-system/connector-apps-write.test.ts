@@ -33,7 +33,7 @@ function clientWith(
         return answer(input);
       },
     } as never,
-    { ...(consoleBaseUrl === null ? {} : { consoleBaseUrl }) },
+    { ...(consoleBaseUrl === null ? {} : { consoleBaseUrl }), allowAccountWrites: true },
   );
 }
 
@@ -105,6 +105,22 @@ describe('the OAuth completion URL', () => {
         'https://agent.minimax.cn',
       ),
     ).toThrow(ConnectorOAuthUrlError);
+  });
+});
+
+
+describe('account write gate', () => {
+  it('refuses each direct write before any request and leaves reads available', async () => {
+    const calls: Call[] = [];
+    const client = new ConnectorCloudClient({ request: async (input: Call) => { calls.push(input); return detail('oauth_mcp'); } } as never);
+    await expect(client.connect({ provider: 'github', origin: 'management', appDisplayName: 'GitHub', clientRequestId: 'r' })).rejects.toMatchObject({ code: 'CONNECTOR_CONNECT_DISABLED', message: expect.stringContaining('尚未启用') });
+    await expect(client.connectWithCredentials({ provider: 'github', clientRequestId: 'r', credentials: [{ name: 'TOKEN', value: 'synthetic' }] })).rejects.toMatchObject({ code: 'CONNECTOR_CREDENTIALS_DISABLED', message: expect.stringContaining('尚未启用') });
+    await expect(client.startConnection('github', {})).rejects.toMatchObject({ code: 'CONNECTOR_CONNECT_DISABLED' });
+    await expect(client.disconnect('github')).rejects.toMatchObject({ code: 'CONNECTOR_DISCONNECT_DISABLED', message: expect.stringContaining('尚未启用') });
+    expect(calls).toEqual([]);
+    await client.getDetail('github');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.method).toBe('GET');
   });
 });
 

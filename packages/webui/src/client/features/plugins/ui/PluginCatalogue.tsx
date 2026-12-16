@@ -136,7 +136,7 @@ const PERMISSION_LABELS: Readonly<Record<string, string>> = {
   "host.navigation": "感知 Host 页面切换",
   "tool:call": "调用你安装的工具",
   "tool.call": "调用你安装的工具",
-  "connector.use": "使用连接器",
+  "connector.use": "连接器权限",
   "device:microphone": "使用麦克风",
   "device.microphone": "使用麦克风",
   "device:camera": "使用摄像头",

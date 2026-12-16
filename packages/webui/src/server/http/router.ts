@@ -23,6 +23,9 @@ import { handleWebuiShutdown } from "./shutdown.js";
 import { serveWorkspaceFile } from "./workspace-file.js";
 import { applyDesignMediaAction, serveDesignAsset } from "./design-assets.js";
 import { serveSpaceContent, uploadSpaceFile } from "./space.js";
+import { readRequestBody } from "./session-transfer.js";
+import { respondJson } from "./responses.js";
+import { pluginManagementOperation } from "../operation/plugin-management.js";
 import type { WebuiHarnessPort } from "../../runtime/port.js";
 import type { WebuiBrowserExtensionPackage } from "../browser-bridge/extension-package.js";
 
@@ -78,8 +81,9 @@ export async function serveHttpRequest(
   // publishes both (ADR 0031). The credential arrives in the query or in
   // the cookie the page response set.
   const requestHostname = hostnameFromHostHeader(request.headers.host ?? "");
+  const feedbackAttachmentAction = url?.pathname === "/plugin-feedback/submit";
   const designMediaAction = url?.pathname === "/design-assets/actions";
-  const bearer = designMediaAction && /^Bearer ([^\s]+)$/i.exec(String(request.headers.authorization ?? ""))?.[1];
+  const bearer = (designMediaAction || feedbackAttachmentAction) && /^Bearer ([^\s]+)$/i.exec(String(request.headers.authorization ?? ""))?.[1];
   if (
     (designMediaAction || credentialRequired(requestHostname, context.dev, context.fullAccess)) &&
     !credentialPresented(
@@ -93,6 +97,26 @@ export async function serveHttpRequest(
   }
   if (!url) {
     rejectHttp(response, 404, "Not Found");
+    return;
+  }
+  if (feedbackAttachmentAction) {
+    if (request.method !== "POST" || url.search) { rejectHttp(response, 405, "Method Not Allowed"); return; }
+    const maxBytes = 6 * (4 * Math.ceil(10 * 1024 * 1024 / 3)) + 16384;
+    if (Number(request.headers["content-length"] ?? 0) > maxBytes) { response.setHeader("Connection", "close"); request.resume(); rejectHttp(response, 413, "Payload Too Large"); return; }
+    try {
+      const bytes = await readRequestBody(request, maxBytes, { keepConnectionOnLimit: true });
+      const value: unknown = JSON.parse(bytes.toString("utf8"));
+      const validated = pluginManagementOperation.validate(value);
+      if (!validated.ok || validated.body.action !== "submitPluginFeedback" || !Array.isArray(validated.body.input?.attachments) || !validated.body.input.attachments.length) { rejectHttp(response, 400, "Invalid feedback submission"); return; }
+      if (!context.port.pluginManagement) { rejectHttp(response, 501, "Feedback unavailable"); return; }
+      const result = await context.port.pluginManagement(validated.body);
+      if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Invalid feedback receipt");
+      respondJson(response, 200, result as Record<string, unknown>);
+    } catch (error) {
+      const tooLarge = !!error && typeof error === "object" && "code" in error && error.code === "payload_too_large";
+      if (tooLarge) response.setHeader("Connection", "close");
+      respondJson(response, tooLarge ? 413 : 400, { code: tooLarge ? "payload_too_large" : "feedback_failed", message: tooLarge ? "Feedback submission is too large" : "Feedback submission failed" });
+    }
     return;
   }
   if (designMediaAction) { await applyDesignMediaAction(request, response, context.port); return; }

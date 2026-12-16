@@ -112,7 +112,7 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
       optional: { source: "number", marketplace: "string" },
     },
     submitPluginWish: { required: { description: "string" } },
-    submitPluginFeedback: { required: { pluginName: "string", description: "string" }, optional: { contact: "string" } },
+    submitPluginFeedback: { required: { pluginName: "string", description: "string" }, optional: { contact: "string", attachments: "array" } },
     dismissPluginRecommendation: { required: { pluginName: "string" } },
     getPluginRecommendationSettings: {},
     setPluginRecommendationSettings: {

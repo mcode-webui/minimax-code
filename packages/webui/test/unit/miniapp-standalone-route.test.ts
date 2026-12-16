@@ -153,3 +153,25 @@ describe("the service's standalone route", () => {
     expect((await get(`/miniapp-extra?token=${TOKEN}`)).status).toBe(404);
   });
 });
+
+describe("feedback attachment HTTP admission", () => {
+  it("requires the host credential and same origin for bounded synthetic attachments", async () => {
+    const received: unknown[] = [];
+    let port: number | undefined;
+    const server = http.createServer((request, response) => {
+      void serveHttpRequest(request, response, { host: "127.0.0.1", boundTcpPort: () => port, configuredTcpPort: 0, credential: { token: TOKEN }, dev: false, clientDir: undefined, port: { pluginManagement: async (input: unknown) => { received.push(input); return { submitted: true }; } } as unknown as WebuiHarnessPort });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address(); port = typeof address === "object" && address ? address.port : undefined;
+    const url = "http://127.0.0.1:" + port + "/plugin-feedback/submit";
+    const body = JSON.stringify({ action: "submitPluginFeedback", input: { pluginName: "synthetic", description: "problem", attachments: [{ name: "synthetic.png", mime: "image/png", content: "A".repeat(300_000) }] } });
+    try {
+      expect((await fetch(url, { method: "POST", body })).status).toBe(401);
+      expect((await fetch(url, { method: "POST", headers: { authorization: "Bearer " + TOKEN, origin: "https://foreign.invalid" }, body })).status).toBe(403);
+      const response = await fetch(url, { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body });
+      expect(response.status).toBe(200); expect(await response.json()).toEqual({ submitted: true });
+      expect(received).toHaveLength(1); expect(received[0]).toEqual(JSON.parse(body));
+      expect((await fetch(url, { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: JSON.stringify({ action: "submitPluginWish", input: { description: "no" } }) })).status).toBe(400);
+    } finally { server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); }
+  });
+});

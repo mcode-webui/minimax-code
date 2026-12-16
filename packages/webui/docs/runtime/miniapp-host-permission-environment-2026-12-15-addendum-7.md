@@ -235,9 +235,47 @@ service behavior is outside this integration's acceptance.
 
 Official plugin details offer an explicit feedback form. A separate `submitPluginFeedback` action
 submits the Desktop `plugin_feedback` ticket variant; it does not use the `plugin_wish` prefix or
-its ticket-id requirement. The form sends the description, optional contact and plugin name, but
-no screenshot, session or diagnostic log. Failures preserve the form contents.
+its ticket-id requirement. The form sends the description, optional contact, plugin name and only
+the images the person selected; no session or diagnostic log is attached. Failures preserve the draft.
 
-The shared-plugin detail entry remains unimplemented: this WebUI catalogue does not carry the
-Desktop shared identity or share-code context. Real cloud submission and Desktop visual parity
-have not been validated; no actual feedback submission is authorized by this addendum.
+### Screenshot attachments — implemented locally; external acceptance open
+
+Desktop 3.1.24's feedback form accepts multiple `image/*` files or pasted images, allows removal,
+and keeps at most six. The plugin feedback variant does not automatically capture a screenshot.
+On explicit submission, module 76150 uploads each image as purpose `FeedbackAttachment` (6),
+then sends `object_key` or `cdn_url`, `file_name`, and `mime_type` in the ticket. Desktop uses
+`Promise.allSettled`, so an individual failed image upload can be omitted.
+
+The Desktop renderer's module 64045 calls `POST /minimax-cloud/api/v1/uploads/prepare` with
+`purpose`, `file_name`, `mime_type`, and `size_bytes`, validates the returned object key and
+private PostObject instruction, and posts the file bytes. The repository's
+`local-runtime-v2/src/service/content-safety/transport/private-upload.ts` already validates
+private upload policies and `avatar-upload.ts` demonstrates the multipart transfer. The feedback
+form now accepts or pastes up to six PNG, JPEG, GIF or WebP images, at most 10 MiB each, and
+reads them only on explicit submission. A bounded JSON HTTP route inherits host/origin and credential
+admission; it carries the encoded image bytes without raising the 256 KiB WebSocket limit. The
+plugin runtime validates each image and the private upload instruction, uploads with redirects
+disabled, and puts the resulting keys into the ticket. Unlike Desktop’s partial-success behavior,
+one failed upload fails the whole submission and leaves the draft available for retry. Already
+uploaded private objects may remain after a later upload or ticket failure; no deletion contract is
+known. A cancelled or removed image is not submitted. No automatic screenshot is taken.
+
+Synthetic browser and host-route fixtures exercise selection, paste, removal, cancellation, retry,
+credential/origin admission and transport beyond the WebSocket limit. A fake cloud transport checks
+the policy, object upload and ticket payload; it does not prove the deployed service contract or
+real-account behavior. These fixtures do not establish Desktop visual parity.
+
+### Shared plugin identity — still open
+
+The Desktop detail menu enables feedback for an official or explicitly shared entry. In this
+WebUI the detail target has only `pluginName`, `source` and `marketplace`; no trusted shared
+detail entry or share-code field is passed. The V2 schema and migration declare
+`local_runtime_share_installation` with `kind`, `local_key`, `share_code`, `version_id`,
+`content_digest` and `sharer_profile_id`, but this checkout has no application reader or writer
+for that table. A table declaration alone does not establish a current installed share identity.
+A supported share entry and provenance reader with lifecycle/ownership semantics are prerequisites;
+do not infer shared status from a local name or use a blank code. Plan P-07 names the report action
+but does not itself specify a Work Share implementation.
+
+Real cloud submission and Desktop visual parity remain unverified. No actual feedback submission
+is authorized by this addendum.

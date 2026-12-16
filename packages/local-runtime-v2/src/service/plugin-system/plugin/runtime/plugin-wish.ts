@@ -6,6 +6,8 @@
 // the same signed request as the other plugin cloud calls, minus the plugin
 // `common_param` envelope.
 
+import { Buffer } from 'node:buffer';
+import { validatePrivateUploadInstruction } from '../../../content-safety/index.js';
 import type { PluginSystemCloudTransport } from '../../cloud-transport.js';
 import { PluginSystemCloudTransportError } from '../../cloud-transport.js';
 import { PluginSystemError } from '../../errors.js';
@@ -65,18 +67,31 @@ export async function submitPluginWish(
 // This feedback variant accepts a successful response without ticket_id.
 export async function submitPluginFeedback(
   transport: Pick<PluginSystemCloudTransport, 'request'>,
-  input: { readonly pluginName: string; readonly description: string; readonly contact: string; readonly appVersion?: string },
+  input: { readonly pluginName: string; readonly description: string; readonly contact: string; readonly appVersion?: string; readonly attachments?: readonly unknown[] },
+  fetchImpl: typeof fetch = fetch,
 ): Promise<{ readonly submitted: true }> {
   const name = input.pluginName.trim();
   const description = input.description.trim();
   if (!name || !description || description.length > 1000) throw new PluginSystemError('PLUGIN_FEEDBACK_INVALID', 'Invalid plugin feedback');
+  const images = decodeFeedbackImages(input.attachments);
   let payload: unknown;
   try {
+    const screenshots = [];
+    for (const image of images) {
+      const prepared = await transport.request({ method: 'POST', path: '/minimax-cloud/api/v1/uploads/prepare', auth: 'required', includeCommonParam: false, body: { purpose: 6, file_name: image.name, mime_type: image.mime, size_bytes: image.bytes.length } });
+      const instruction = validatePrivateUploadInstruction(prepared, { mime: image.mime, size: image.bytes.length, purpose: 'FEEDBACK_ATTACHMENT' });
+      const form = new FormData();
+      for (const [key, value] of Object.entries(instruction.fields)) form.append(key, value);
+      form.append('file', new Blob([new Uint8Array(image.bytes)], { type: image.mime }), image.name);
+      const response = await fetchImpl(instruction.url, { method: 'POST', body: form, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(60_000) });
+      if (response.status !== 204) throw new Error('Feedback attachment upload failed');
+      screenshots.push({ object_key: instruction.key, file_name: image.name, mime_type: image.mime });
+    }
     payload = await transport.request({
       method: 'POST', path: FEEDBACK_TICKET_PATH, auth: 'required', includeCommonParam: false,
       body: { description: `【插件反馈：${name}】${description}`, contact: input.contact.trim(),
         task_context: { client_type: 2, os: 'web', ...(input.appVersion ? { client_version: input.appVersion } : {}) },
-        screenshots: [], upload_diagnostic_log: false, diagnostic_log_status: DIAGNOSTIC_LOG_NOT_REQUIRED },
+        screenshots, upload_diagnostic_log: false, diagnostic_log_status: DIAGNOSTIC_LOG_NOT_REQUIRED },
     });
   } catch (error) {
     if (error instanceof PluginSystemCloudTransportError && error.code === 'AUTH_REQUIRED')
@@ -86,6 +101,17 @@ export async function submitPluginFeedback(
   if (!isRecord(payload) || (isRecord(payload.statusInfo) && payload.statusInfo.code !== 0))
     throw new PluginSystemError('PLUGIN_FEEDBACK_FAILED', 'Feedback ticket was rejected');
   return { submitted: true };
+}
+
+function decodeFeedbackImages(value: readonly unknown[] | undefined): { name: string; mime: string; bytes: Buffer }[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 6) throw new Error('Invalid feedback attachments');
+  return value.map((item) => {
+    if (!isRecord(item) || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 255 || /[\r\n\/\\]/u.test(item.name) || typeof item.mime !== 'string' || !/^image\/(?:png|jpeg|gif|webp)$/u.test(item.mime) || typeof item.content !== 'string' || item.content.length > 4 * Math.ceil(10 * 1024 * 1024 / 3) || !/^[A-Za-z0-9+/]+={0,2}$/u.test(item.content)) throw new Error('Invalid feedback attachment');
+    const bytes = Buffer.from(item.content, 'base64');
+    if (!bytes.length || bytes.length > 10 * 1024 * 1024 || bytes.toString('base64') !== item.content) throw new Error('Invalid feedback attachment');
+    return { name: item.name, mime: item.mime, bytes };
+  });
 }
 
 function readReceipt(payload: unknown): PluginWishResult {

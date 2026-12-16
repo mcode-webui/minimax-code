@@ -114,22 +114,28 @@ export function PluginWishDialog({ open, onSubmit, onClose }: PluginWishDialogPr
 /** Submit only through the explicit button, never on dismissal. */
 export function PluginFeedbackDialog({ target, onSubmit, onClose }: {
   readonly target: { readonly name: string; readonly displayName: string } | null;
-  readonly onSubmit: (description: string, contact: string) => Promise<unknown>;
+  readonly onSubmit: (description: string, contact: string, attachments: readonly File[]) => Promise<unknown>;
   readonly onClose: () => void;
 }): ReactElement {
   const { dom } = useWebuiBrowserCapabilities();
   const [description, setDescription] = useState("");
   const [contact, setContact] = useState("");
+  const [attachments, setAttachments] = useState<readonly File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  useEffect(() => { setDescription(""); setContact(""); setError(""); setSuccess(""); }, [target?.name]);
+  useEffect(() => { setDescription(""); setContact(""); setAttachments([]); setError(""); setSuccess(""); }, [target?.name]);
+  const addImages = (files: readonly File[]): void => {
+    if (busy || !files.length) return;
+    if (attachments.length + files.length > 6 || files.some((file) => !/^image\/(png|jpeg|gif|webp)$/.test(file.type) || file.size === 0 || file.size > 10 * 1024 * 1024)) { setError("最多添加六张 PNG、JPEG、GIF 或 WebP 图片，每张不超过 10 MiB。"); return; }
+    setAttachments((current) => [...current, ...files]); setError(""); setSuccess("");
+  };
   const submit = async (): Promise<void> => {
     if (busy || !description.trim()) return;
     setBusy(true); setError(""); setSuccess("");
     try {
-      await onSubmit(description.trim(), contact.trim());
-      setDescription(""); setContact(""); setSuccess("问题已提交，感谢反馈。");
+      await onSubmit(description.trim(), contact.trim(), attachments);
+      setDescription(""); setContact(""); setAttachments([]); setSuccess("问题已提交，感谢反馈。");
     } catch { setError("提交失败，请检查登录状态或稍后重试。你的内容仍在这里。"); }
     finally { setBusy(false); }
   };
@@ -139,12 +145,16 @@ export function PluginFeedbackDialog({ target, onSubmit, onClose }: {
     footer={<><WebuiButton variant="secondary" size="dialog" disabled={busy} onClick={onClose}>取消</WebuiButton>
       <WebuiButton variant="primary" size="dialog" disabled={busy || !description.trim()} onClick={() => { void submit(); }}>{busy ? "提交中…" : "提交"}</WebuiButton></>}>
     <label className="webui-plugin-wish-field"><span>问题描述（必填）</span>
-      <textarea className="webui-plugin-wish-textarea" rows={5} maxLength={1000} value={description} onChange={(event) => { setDescription(event.target.value); setError(""); setSuccess(""); }} />
+      <textarea className="webui-plugin-wish-textarea" rows={5} maxLength={1000} value={description} onPaste={(event) => { const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/")); if (images.length) { event.preventDefault(); addImages(images); } }} onChange={(event) => { setDescription(event.target.value); setError(""); setSuccess(""); }} />
     </label>
     <label className="webui-plugin-wish-field"><span>联系方式（选填）</span>
       <input value={contact} onChange={(event) => setContact(event.target.value)} />
     </label>
-    <p className="webui-plugin-wish-tip">仅提交上述内容与插件名称，不包含截图、会话或诊断日志。</p>
+    <div onPaste={(event) => { const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/")); if (images.length) { event.preventDefault(); addImages(images); } }}>
+      <label>添加截图（可粘贴图片）<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple disabled={busy || attachments.length >= 6} onChange={(event) => { addImages(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} /></label>
+      <ul>{attachments.map((file, index) => <li key={`${file.name}-${index}`}>{file.name} <WebuiButton variant="secondary" disabled={busy} onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}>移除</WebuiButton></li>)}</ul>
+    </div>
+    <p className="webui-plugin-wish-tip">仅在提交时上传所选截图，不包含会话或诊断日志。</p>
     {error || success ? <FeedbackLiveRegion politeness={error ? "assertive" : "polite"}>{error || success}</FeedbackLiveRegion> : null}
   </WebuiDialog>;
 }

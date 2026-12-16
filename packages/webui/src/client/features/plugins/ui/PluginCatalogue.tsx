@@ -1598,9 +1598,18 @@ export function PluginCatalogue({
       <PluginFeedbackDialog
         target={feedbackTarget}
         onClose={() => setFeedbackTarget(null)}
-        onSubmit={async (description, contact) => {
+        onSubmit={async (description, contact, files) => {
           if (!workflows || !feedbackTarget) throw new Error("反馈服务不可用");
-          const receipt = await workflows.submitPluginFeedback({ pluginName: feedbackTarget.name, description, contact });
+          const attachments = await Promise.all(files.map(async (file) => {
+            const content = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onerror = () => reject(new Error("无法读取截图"));
+              reader.onload = () => typeof reader.result === "string" ? resolve(reader.result.slice(reader.result.indexOf(",") + 1)) : reject(new Error("无法读取截图"));
+              reader.readAsDataURL(file);
+            });
+            return { name: file.name, mime: file.type, content };
+          }));
+          const receipt = await workflows.submitPluginFeedback({ pluginName: feedbackTarget.name, description, contact, ...(attachments.length ? { attachments } : {}) });
           if (!receipt || typeof receipt !== "object" || !("submitted" in receipt) || receipt.submitted !== true) throw new Error("反馈回执无效");
         }}
       />

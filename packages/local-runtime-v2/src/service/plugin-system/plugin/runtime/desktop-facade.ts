@@ -124,7 +124,7 @@ export interface PluginDesktopFacadeOptions {
   readonly marketplaces?: PluginMarketplaceService;
   /** Submits the Desktop `plugin_wish` feedback ticket through the cloud gateway. */
   readonly submitWish?: (description: string) => Promise<PluginWishResult>;
-  readonly submitFeedback?: (input: { readonly pluginName: string; readonly description: string; readonly contact: string }) => Promise<{ readonly submitted: true }>;
+  readonly submitFeedback?: (input: { readonly pluginName: string; readonly description: string; readonly contact: string; readonly attachments?: readonly unknown[] }) => Promise<{ readonly submitted: true }>;
   /** Records "don't recommend this plugin again" durably. */
   readonly dismissPluginRecommendation?: (pluginName: string) => Promise<readonly string[]>;
   readonly getPluginRecommendationSettings?: () => PluginRecommendationSettingsView;
@@ -483,7 +483,7 @@ export class PluginDesktopFacade {
     }
   }
 
-  async submitPluginFeedback(input: { readonly pluginName: string; readonly description: string; readonly contact: string }): Promise<{ readonly submitted: true }> {
+  async submitPluginFeedback(input: { readonly pluginName: string; readonly description: string; readonly contact: string; readonly attachments?: readonly unknown[] }): Promise<{ readonly submitted: true }> {
     if (!this.options.submitFeedback) throw new PluginDesktopFacadeError('PLUGIN_FEEDBACK_UNAVAILABLE');
     try { return await this.options.submitFeedback(input); }
     catch (error) {

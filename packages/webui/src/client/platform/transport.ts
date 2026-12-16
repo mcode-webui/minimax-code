@@ -525,7 +525,12 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     steerQueueItem: (body) => request(STEER_QUEUE_ITEM_OPERATION_NAME, body),
     listModels: (body) => request(LIST_MODELS_OPERATION_NAME, body ?? {}),
     listSkills: (body) => request(LIST_SKILLS_OPERATION_NAME, body ?? {}),
-    pluginManagement: (body) => request(PLUGIN_MANAGEMENT_OPERATION_NAME, body),
+    pluginManagement: async (body) => {
+      if (body.action !== "submitPluginFeedback" || !Array.isArray(body.input?.attachments) || !body.input.attachments.length) return request(PLUGIN_MANAGEMENT_OPERATION_NAME, body);
+      const response = await fetch(`${httpBaseFromWebsocketUrl(options.websocketUrl)}/plugin-feedback/submit`, { method: "POST", headers: { Authorization: `Bearer ${options.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error("Feedback submission failed");
+      return response.json();
+    },
     connectorApps: (body) => request(CONNECTOR_APPS_OPERATION_NAME, body),
     readSkillPackageContent: (body) =>
       request(READ_SKILL_PACKAGE_CONTENT_OPERATION_NAME, body),

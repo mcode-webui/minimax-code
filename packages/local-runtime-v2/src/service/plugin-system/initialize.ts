@@ -279,7 +279,7 @@ export function initializePluginService(
       dismissPluginRecommendation(pluginName),
     getPluginRecommendationSettings: () => readPluginRecommendationSettings(),
     setPluginRecommendationSettings: (input) => setPluginRecommendationSettings(input),
-    submitFeedback: (input) => submitPluginFeedback(cloudTransport, { ...input, ...(compatibility.appVersion ? { appVersion: compatibility.appVersion } : {}) }),
+    submitFeedback: (input) => submitPluginFeedback(cloudTransport, { ...input, ...(compatibility.appVersion ? { appVersion: compatibility.appVersion } : {}) }, compatibility.fetchImpl),
     submitWish: (description) =>
       submitPluginWish(cloudTransport, {
         description,

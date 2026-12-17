@@ -24,7 +24,11 @@ import {
   useWebuiConnectorWorkflows,
   useWebuiConnectorWorkflowsState,
 } from "../bindings/use-connectors.js";
-import { connectorConnectionTimes, readConnectorAppStatus } from "../projection/connector-view.js";
+import {
+  connectorConnectionTimes,
+  connectorWaitingCopy,
+  readConnectorAppStatus,
+} from "../projection/connector-view.js";
 import type { ConnectorAppRow, ConnectorWriteState } from "../contracts/connector-port.js";
 import { WebuiConnectorAppDetailDialog } from "./ConnectorAppDetailDialog.public.js";
 
@@ -204,7 +208,9 @@ function ConnectorAppListRow({
             {writeState.state === "connecting"
               ? "连接中…"
               : writeState.state === "polling"
-                ? "等待授权…"
+                ? writeState.waiting
+                  ? connectorWaitingCopy(writeState.waiting)
+                  : "等待授权…"
                 : "断开中…"}
           </span>
         ) : (

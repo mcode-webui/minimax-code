@@ -25,6 +25,7 @@ import type {
   ConnectorPort,
   ConnectorReadState,
   ConnectorToolRow,
+  ConnectorWriteOperation,
   ConnectorWriteState,
 } from "../contracts/connector-port.js";
 import {
@@ -35,6 +36,8 @@ import {
   projectConnectorStatus,
   projectConnectorTools,
   readConnectorStatus,
+  readConnectorStatusView,
+  readConnectorWaitingStatus,
   type ConnectorStatusView,
 } from "../projection/connector-view.js";
 
@@ -182,12 +185,17 @@ export function createWebuiConnectorWorkflows(deps: {
   const finishWrite = (
     provider: string,
     outcome: "succeeded" | "failed",
-    extra: { readonly error?: string; readonly notice?: string } = {},
+    extra: {
+      readonly operation: ConnectorWriteOperation;
+      readonly error?: string;
+      readonly notice?: string;
+    },
   ): void => {
     stopPolling();
     setWrite({
       provider,
       state: outcome,
+      operation: extra.operation,
       ...(extra.error ? { error: extra.error } : {}),
       ...(extra.notice ? { notice: extra.notice } : {}),
     });
@@ -225,18 +233,71 @@ export function createWebuiConnectorWorkflows(deps: {
     reason?: unknown,
   ): void => {
     if (kind === "connected") {
-      finishWrite(provider, "succeeded");
+      finishWrite(provider, "succeeded", { operation: "connect" });
       return;
     }
     if (kind === "failed") {
-      finishWrite(provider, "failed", { error: "连接未完成：云端报告需要重新连接或出错。" });
+      finishWrite(provider, "failed", {
+        operation: "connect",
+        error: "连接未完成：云端报告需要重新连接或出错。",
+      });
       return;
     }
     if (kind === "timeout") {
-      finishWrite(provider, "failed", { error: "授权超时：未在等待时间内完成连接。" });
+      finishWrite(provider, "failed", {
+        operation: "connect",
+        error: "授权超时：未在等待时间内完成连接。",
+      });
       return;
     }
-    finishWrite(provider, "failed", { error: webuiPluginFailureTextFrom(reason) });
+    finishWrite(provider, "failed", {
+      operation: "connect",
+      error: webuiPluginFailureTextFrom(reason),
+    });
+  };
+
+  /**
+   * Re-read the open detail's app row and status after a write settled.
+   *
+   * Only getDetail and getStatus are repeated: tools are unchanged by a
+   * disconnect, and reading them while disconnected must not replace the
+   * settled detail with an unrelated tools failure. A failed refresh keeps the
+   * settled write's own result visible.
+   */
+  const refreshDetailAfterWrite = async (provider: string): Promise<void> => {
+    const generation = detailGeneration;
+    const open = state.detail;
+    if (!open || open.provider !== provider || open.state !== "ready") return;
+    const [detailAnswer, statusAnswer] = await Promise.allSettled([
+      call({ action: "getDetail", input: { provider } }),
+      call({ action: "getStatus", input: { provider } }),
+    ]);
+    if (generation !== detailGeneration) return;
+    const current = state.detail;
+    if (!current || current.provider !== provider || current.state !== "ready") return;
+    const status = statusAnswer.status === "fulfilled" ? projectConnectorStatus(statusAnswer.value) : undefined;
+    const app = detailAnswer.status === "fulfilled" ? projectConnectorAppDetail(detailAnswer.value) : undefined;
+    const nextApp = app
+      ? {
+          ...app,
+          ...(status?.connection
+            ? { connection: { ...app.connection, ...status.connection } }
+            : {}),
+        }
+      : current.app;
+    const next: WebuiConnectorDetail = {
+      ...current,
+      ...(status
+        ? {
+            status: readConnectorStatusView(
+              status.status,
+              status.statusReason ?? status.connection?.statusReason,
+            ),
+          }
+        : {}),
+      ...(nextApp ? { app: nextApp } : {}),
+    };
+    set({ ...state, detail: next });
   };
 
   const runPoll = async (runId: number): Promise<void> => {
@@ -250,7 +311,31 @@ export function createWebuiConnectorWorkflows(deps: {
     try {
       const answer = await call({ action: "getStatus", input: { provider } });
       if (runId !== pollRunId || pollSettled) return;
-      const status = projectConnectorStatus(answer).status;
+      const projected = projectConnectorStatus(answer);
+      const status = projected.status;
+      const waiting = readConnectorWaitingStatus(
+        status,
+        projected.statusReason ?? projected.connection?.statusReason,
+      );
+      if (waiting) {
+        // Waiting for an external step is still in progress and is not settled
+        // as a timeout; keep probing on the last schedule delay until the
+        // person completes it or the provider reports a real terminal state.
+        if (state.write.waiting !== waiting) {
+          setWrite({
+            ...state.write,
+            provider,
+            state: "polling",
+            operation: "connect",
+            waiting,
+          });
+        }
+        pollTimer = poll.setTimeout(
+          () => void runPoll(runId),
+          CONNECTOR_POLL_DELAYS_MS[CONNECTOR_POLL_DELAYS_MS.length - 1],
+        );
+        return;
+      }
       if (status === "connected") {
         settlePoll(provider, "connected");
         return;
@@ -258,6 +343,15 @@ export function createWebuiConnectorWorkflows(deps: {
       if (status === "needs_reconnect" || status === "error") {
         settlePoll(provider, "failed");
         return;
+      }
+      if (state.write.waiting !== undefined) {
+        setWrite({
+          provider,
+          state: "polling",
+          operation: "connect",
+          ...(state.write.clientRequestId ? { clientRequestId: state.write.clientRequestId } : {}),
+          ...(state.write.authorizationUrl ? { authorizationUrl: state.write.authorizationUrl } : {}),
+        });
       }
       pollAttempt += 1;
       if (
@@ -318,6 +412,7 @@ export function createWebuiConnectorWorkflows(deps: {
       setWrite({
         provider,
         state: "credential",
+        operation: "connect",
         clientRequestId,
         credential: {
           provider,
@@ -328,27 +423,44 @@ export function createWebuiConnectorWorkflows(deps: {
       return;
     }
     const status = outcome.status;
+    const waiting = readConnectorWaitingStatus(status);
     if (outcome.authorizationUrl) {
       setWrite({
         provider,
         state: "polling",
+        operation: "connect",
         clientRequestId,
         authorizationUrl: outcome.authorizationUrl,
+        ...(waiting ? { waiting } : {}),
       });
       startPolling(provider);
       return;
     }
     if (status === "connected") {
-      finishWrite(provider, "succeeded");
+      finishWrite(provider, "succeeded", { operation: "connect" });
+      return;
+    }
+    if (waiting) {
+      setWrite({
+        provider,
+        state: "polling",
+        operation: "connect",
+        clientRequestId,
+        waiting,
+      });
+      startPolling(provider);
       return;
     }
     if (status === "needs_reconnect" || status === "error") {
-      finishWrite(provider, "failed", { error: "连接失败：云端报告需要重新连接或出错。" });
+      finishWrite(provider, "failed", {
+        operation: "connect",
+        error: "连接失败：云端报告需要重新连接或出错。",
+      });
       return;
     }
     // No authorization URL and no settled status: the cloud accepted the start,
     // so poll for the outcome like Desktop does (immediate first probe).
-    setWrite({ provider, state: "polling", clientRequestId });
+    setWrite({ provider, state: "polling", operation: "connect", clientRequestId });
     startPolling(provider);
   };
 
@@ -458,8 +570,14 @@ export function createWebuiConnectorWorkflows(deps: {
       }
       const [status, tools] = await Promise.all([statusPromise, toolsPromise]);
       if (generation !== detailGeneration) return;
+      const projectedStatus = status.ok ? projectConnectorStatus(status.value) : undefined;
       patch({
-        status: readConnectorStatus(status.ok ? status.value.status : undefined),
+        status: projectedStatus
+          ? readConnectorStatusView(
+              projectedStatus.status,
+              projectedStatus.statusReason ?? projectedStatus.connection?.statusReason,
+            )
+          : readConnectorStatus(undefined),
         ...(status.ok && status.value.connection && app.ok && app.value
           ? { app: { ...app.value, connection: { ...app.value.connection, ...status.value.connection } } }
           : {}),
@@ -487,11 +605,21 @@ export function createWebuiConnectorWorkflows(deps: {
       const generation = ++writeGeneration;
       stopPolling();
       if (!deps.port.connectorApps) {
-        setWrite({ provider: context.provider, state: "failed", error: "应用连接能力未接入" });
+        setWrite({
+          provider: context.provider,
+          state: "failed",
+          operation: "connect",
+          error: "应用连接能力未接入",
+        });
         return;
       }
       const clientRequestId = newRequestId();
-      setWrite({ provider: context.provider, state: "connecting", clientRequestId });
+      setWrite({
+        provider: context.provider,
+        state: "connecting",
+        operation: "connect",
+        clientRequestId,
+      });
       try {
         const answer = await call({
           action: "connect",
@@ -509,13 +637,19 @@ export function createWebuiConnectorWorkflows(deps: {
         if (generation !== writeGeneration) return;
         const outcome = projectConnectorConnectOutcome(answer);
         if (!outcome) {
-          finishWrite(context.provider, "failed", { error: "连接应答无效" });
+          finishWrite(context.provider, "failed", {
+            operation: "connect",
+            error: "连接应答无效",
+          });
           return;
         }
         applyConnectOutcome(context.provider, context, outcome, clientRequestId);
       } catch (reason) {
         if (generation !== writeGeneration) return;
-        finishWrite(context.provider, "failed", { error: webuiPluginFailureTextFrom(reason) });
+        finishWrite(context.provider, "failed", {
+          operation: "connect",
+          error: webuiPluginFailureTextFrom(reason),
+        });
       }
     },
 
@@ -531,6 +665,7 @@ export function createWebuiConnectorWorkflows(deps: {
       setWrite({
         provider: input.provider,
         state: "connecting",
+        operation: "connect",
         clientRequestId: input.clientRequestId,
         credential,
       });
@@ -549,7 +684,7 @@ export function createWebuiConnectorWorkflows(deps: {
         if (generation !== writeGeneration) return;
         const outcome = projectConnectorConnectOutcome(answer);
         if (!outcome || outcome.status === "error" || outcome.status === "needs_reconnect") {
-          setWrite({ provider: input.provider, state: "credential", clientRequestId: input.clientRequestId, credential, error: "凭据提交未完成，请检查后重试。" });
+          setWrite({ provider: input.provider, state: "credential", operation: "connect", clientRequestId: input.clientRequestId, credential, error: "凭据提交未完成，请检查后重试。" });
           return;
         }
         applyConnectOutcome(input.provider, context, outcome, input.clientRequestId);
@@ -558,7 +693,7 @@ export function createWebuiConnectorWorkflows(deps: {
         // Only the fixed gate refusal is safe to show; other errors may contain credentials.
         const disabled = reason && typeof reason === "object" &&
           (reason as { code?: unknown }).code === "CONNECTOR_CREDENTIALS_DISABLED";
-        setWrite({ provider: input.provider, state: "credential", clientRequestId: input.clientRequestId, credential, error: disabled ? "提交连接器凭据不可用：此部署尚未启用连接器云端账号写入。" : "凭据提交失败，请检查后重试。" });
+        setWrite({ provider: input.provider, state: "credential", operation: "connect", clientRequestId: input.clientRequestId, credential, error: disabled ? "提交连接器凭据不可用：此部署尚未启用连接器云端账号写入。" : "凭据提交失败，请检查后重试。" });
       }
     },
 
@@ -566,26 +701,38 @@ export function createWebuiConnectorWorkflows(deps: {
       const generation = ++writeGeneration;
       stopPolling();
       if (!deps.port.connectorApps) {
-        setWrite({ provider, state: "failed", error: "应用连接能力未接入" });
+        setWrite({
+          provider,
+          state: "failed",
+          operation: "disconnect",
+          error: "应用连接能力未接入",
+        });
         return;
       }
-      setWrite({ provider, state: "disconnecting" });
+      setWrite({ provider, state: "disconnecting", operation: "disconnect" });
       try {
         const answer = await call({ action: "disconnect", input: { provider } });
         if (generation !== writeGeneration) return;
         const result = projectConnectorDisconnect(answer);
         if (result.status !== "disconnected") {
-          finishWrite(provider, "failed", { error: "断开未完成：云端未报告已断开。" });
+          finishWrite(provider, "failed", {
+            operation: "disconnect",
+            error: "断开未完成：云端未报告已断开。",
+          });
           return;
         }
         const notice =
           result.revoked === false
             ? "已断开连接，但 GitHub 授权可能未完全撤销，请在 GitHub 设置中确认。"
-            : undefined;
-        finishWrite(provider, "succeeded", notice ? { notice } : {});
+            : "已断开连接。";
+        finishWrite(provider, "succeeded", { operation: "disconnect", notice });
+        await refreshDetailAfterWrite(provider);
       } catch (reason) {
         if (generation !== writeGeneration) return;
-        finishWrite(provider, "failed", { error: webuiPluginFailureTextFrom(reason) });
+        finishWrite(provider, "failed", {
+          operation: "disconnect",
+          error: webuiPluginFailureTextFrom(reason),
+        });
       }
     },
 

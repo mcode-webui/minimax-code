@@ -58,6 +58,12 @@ describe("the connector apps page", () => {
     expect(dialog).toContain("仅显示前");
     expect(dialog).toContain("const VISIBLE_TOOLS = 20;");
   });
+
+  it("shows the GitHub App waiting copy in both shared write surfaces instead of a timeout", () => {
+    expect(dialog).toContain("connectorWaitingCopy(write.waiting)");
+    expect(page).toContain("connectorWaitingCopy(writeState.waiting)");
+    expect(dialog).not.toContain("授权超时");
+  });
 });
 
 describe("the plugin detail's App row", () => {

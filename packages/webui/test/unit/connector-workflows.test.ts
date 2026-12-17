@@ -591,3 +591,220 @@ describe("disconnecting", () => {
     expect(owner.getSnapshot().write.error).toContain("断开未完成");
   });
 });
+
+describe("disconnect results and live detail refresh", () => {
+  it("marks the write as disconnect, reports success, and refreshes the open detail without re-reading tools", async () => {
+    let disconnected = false;
+    const actions: string[] = [];
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          actions.push(request.action);
+          if (request.action === "disconnect") {
+            disconnected = true;
+            return { status: "disconnected", revoked: true };
+          }
+          if (request.action === "getDetail") {
+            return {
+              app: {
+                provider: "github",
+                displayName: "GitHub",
+                status: disconnected ? "disconnected" : "connected",
+                connection: { status: disconnected ? "disconnected" : "connected" },
+              },
+            };
+          }
+          if (request.action === "getStatus") {
+            return { status: disconnected ? "disconnected" : "connected" };
+          }
+          if (request.action === "listTools") return { tools: [{ name: "search" }] };
+          if (request.action === "listConnected") {
+            return {
+              apps: [
+                {
+                  provider: "github",
+                  displayName: "GitHub",
+                  status: disconnected ? "disconnected" : "connected",
+                },
+              ],
+            };
+          }
+          return {};
+        },
+      },
+    });
+    await owner.openDetail("github");
+    expect(owner.getSnapshot().detail?.status?.key).toBe("connected");
+    await owner.disconnect("github");
+    const write = owner.getSnapshot().write;
+    expect(write).toMatchObject({
+      provider: "github",
+      state: "succeeded",
+      operation: "disconnect",
+    });
+    expect(write.notice).toContain("已断开连接");
+    expect(write.notice).not.toContain("连接成功");
+    expect(owner.getSnapshot().detail?.status?.key).toBe("disconnected");
+    expect(owner.getSnapshot().detail?.app?.status).toBe("disconnected");
+    expect(owner.getSnapshot().detail?.tools).toEqual([{ name: "search" }]);
+    expect(actions.filter((action) => action === "listTools")).toHaveLength(1);
+    expect(owner.getSnapshot().listing.apps[0]).toMatchObject({ status: "disconnected" });
+  });
+
+  it("does not reopen a closed detail when the disconnect refresh answers", async () => {
+    let releaseDetail!: (value: unknown) => void;
+    const pendingDetail = new Promise<unknown>((resolve) => {
+      releaseDetail = resolve;
+    });
+    let detailReads = 0;
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "getDetail") {
+            detailReads += 1;
+            if (detailReads > 1) return pendingDetail;
+            return { app: { provider: "github", displayName: "GitHub", status: "connected" } };
+          }
+          if (request.action === "getStatus") return { status: "connected" };
+          if (request.action === "disconnect") return { status: "disconnected", revoked: true };
+          if (request.action === "listTools") return { tools: [] };
+          return { apps: [] };
+        },
+      },
+    });
+    await owner.openDetail("github");
+    const disconnecting = owner.disconnect("github");
+    owner.closeDetail();
+    releaseDetail({ app: { provider: "github", status: "disconnected" } });
+    await disconnecting;
+    expect(owner.getSnapshot().write.state).toBe("succeeded");
+    expect(owner.getSnapshot().detail).toBeUndefined();
+  });
+
+  it("keeps a failed disconnect as a disconnect failure with its reason", async () => {
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "disconnect") {
+            throw new Error("云端拒绝断开：暂时不可用");
+          }
+          return {};
+        },
+      },
+    });
+    await owner.disconnect("github");
+    const write = owner.getSnapshot().write;
+    expect(write).toMatchObject({
+      provider: "github",
+      state: "failed",
+      operation: "disconnect",
+    });
+    expect(write.error).toContain("云端拒绝断开：暂时不可用");
+    expect(write.error).not.toContain("连接成功");
+  });
+});
+
+describe("OAuth waiting for GitHub App installation", () => {
+  it("shows the waiting step instead of failing and settles once the cloud becomes connected", async () => {
+    const clock = fakePollEnvironment();
+    let statusCalls = 0;
+    let connectCalls = 0;
+    const owner = createWebuiConnectorWorkflows({
+      pollEnvironment: clock.env,
+      newRequestId: () => "req-wait",
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "connect") {
+            connectCalls += 1;
+            return {
+              kind: "oauth",
+              authorizationUrl: "https://example.invalid/auth",
+              status: "connecting",
+            };
+          }
+          if (request.action === "getStatus") {
+            statusCalls += 1;
+            if (statusCalls <= 10) return { status: "github_app_installation_required" };
+            return { status: "connected", connection: { status: "connected" } };
+          }
+          if (request.action === "listConnected") {
+            return {
+              apps: [{ provider: "github", displayName: "GitHub", status: "connected" }],
+            };
+          }
+          return {};
+        },
+      },
+    });
+    await owner.beginConnect({
+      provider: "github",
+      origin: "management",
+      appDisplayName: "GitHub",
+    });
+    expect(clock.dueAt()).toEqual([1000]);
+    await clock.advance(1000);
+    expect(statusCalls).toBe(1);
+    expect(owner.getSnapshot().write).toMatchObject({
+      provider: "github",
+      state: "polling",
+      operation: "connect",
+      waiting: "github_app_installation_required",
+    });
+    // Ten waiting probes exceed the eight-step auth timeout schedule and stay
+    // in progress instead of turning into 授权超时.
+    for (let index = 0; index < 9; index += 1) await clock.advance(15_000);
+    expect(statusCalls).toBe(10);
+    expect(owner.getSnapshot().write).toMatchObject({
+      state: "polling",
+      waiting: "github_app_installation_required",
+    });
+    expect(owner.getSnapshot().write.error).toBeUndefined();
+    await clock.advance(15_000);
+    expect(statusCalls).toBe(11);
+    expect(owner.getSnapshot().write).toMatchObject({
+      provider: "github",
+      state: "succeeded",
+      operation: "connect",
+    });
+    expect(owner.getSnapshot().write.waiting).toBeUndefined();
+    expect(owner.getSnapshot().write.error).toBeUndefined();
+    expect(connectCalls).toBe(1);
+    expect(owner.getSnapshot().listing.apps[0]).toMatchObject({ status: "connected" });
+  });
+
+  it("treats a waiting status reason beside a generic error as in progress", async () => {
+    const clock = fakePollEnvironment();
+    let statusCalls = 0;
+    const owner = createWebuiConnectorWorkflows({
+      pollEnvironment: clock.env,
+      newRequestId: () => "req-reason",
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "connect") {
+            return { kind: "oauth", authorizationUrl: "https://example.invalid/auth" };
+          }
+          if (request.action === "getStatus") {
+            statusCalls += 1;
+            return {
+              status: "error",
+              statusReason: "github_app_installation_required",
+            };
+          }
+          return { apps: [] };
+        },
+      },
+    });
+    await owner.beginConnect({
+      provider: "github",
+      origin: "management",
+      appDisplayName: "GitHub",
+    });
+    await clock.advance(1000);
+    expect(statusCalls).toBe(1);
+    expect(owner.getSnapshot().write).toMatchObject({
+      state: "polling",
+      waiting: "github_app_installation_required",
+    });
+    expect(owner.getSnapshot().write.error).toBeUndefined();
+  });
+});

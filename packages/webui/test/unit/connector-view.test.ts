@@ -5,12 +5,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   connectorConnectionTimes,
+  connectorWaitingCopy,
   projectConnectorAppDetail,
   projectConnectorAppList,
   projectConnectorStatus,
   projectConnectorTools,
   readConnectorAppStatus,
   readConnectorStatus,
+  readConnectorStatusView,
+  readConnectorWaitingStatus,
 } from "../../src/client/features/connectors/projection/connector-view.js";
 
 describe("connector status labels", () => {
@@ -44,6 +47,36 @@ describe("connector status labels", () => {
     expect(
       readConnectorAppStatus({ provider: "github", connection: { status: "connected" } }).key,
     ).toBe("connected");
+  });
+
+  it("recognizes GitHub App installation states as waiting steps with Desktop copy", () => {
+    expect(readConnectorStatus("github_app_installation_required")).toMatchObject({
+      key: "github_app_installation_required",
+      label: "需安装 GitHub App",
+    });
+    expect(readConnectorStatus("github_app_installation_pending").label).toBe(
+      "等待 GitHub App 安装",
+    );
+    expect(readConnectorWaitingStatus("connecting", "github_app_installation_required")).toBe(
+      "github_app_installation_required",
+    );
+    expect(readConnectorWaitingStatus("github_app_installation_pending")).toBe(
+      "github_app_installation_pending",
+    );
+    // A waiting reason wins over a generic error/disconnected status.
+    expect(readConnectorStatusView("error", "github_app_installation_required").key).toBe(
+      "github_app_installation_required",
+    );
+    expect(
+      readConnectorAppStatus({
+        provider: "github",
+        status: "disconnected",
+        connection: { status: "disconnected", statusReason: "github_app_installation_required" },
+      }).key,
+    ).toBe("github_app_installation_required");
+    expect(connectorWaitingCopy("github_app_installation_required")).toBe(
+      "请为需要访问的仓库安装 GitHub App，安装完成后返回 MiniMax 即可自动完成连接。",
+    );
   });
 });
 
@@ -95,6 +128,20 @@ describe("connector answer projection", () => {
     expect(projectConnectorStatus({ status: "connected", connection: { status: "connected" } }))
       .toEqual({ status: "connected", connection: { status: "connected" } });
     expect(projectConnectorStatus({}).status).toBe("unknown");
+  });
+
+  it("keeps the status reason so a waiting step is visible to polling", () => {
+    expect(
+      projectConnectorStatus({
+        status: "error",
+        status_reason: "github_app_installation_required",
+      }),
+    ).toMatchObject({ status: "error", statusReason: "github_app_installation_required" });
+    expect(
+      projectConnectorStatus({
+        connection: { status: "disconnected", statusReason: "github_app_installation_pending" },
+      }),
+    ).toMatchObject({ status: "disconnected", statusReason: "github_app_installation_pending" });
   });
 
   it("reads tools and drops an unnamed one", () => {

@@ -301,6 +301,38 @@ export function PluginCatalogue({
   const workflows = useWebuiPluginWorkflows();
   const connectorWorkflows = useWebuiConnectorWorkflows();
   const connectorWrite = useWebuiConnectorWorkflowsState().write;
+  /**
+   * Re-read the open plugin detail without clearing it, so a Connector write
+   * that changes an App row (disconnect) updates the row in place.
+   */
+  const refreshOpenPluginDetail = (target: {
+    readonly pluginName: string;
+    readonly source?: number;
+    readonly marketplace?: string;
+  }): void => {
+    if (!workflows) return;
+    const request = pluginPreviewRequestRef.current;
+    void workflows
+      .getMarketplacePlugin({
+        pluginName: target.pluginName,
+        ...(target.source === undefined ? {} : { source: target.source }),
+        ...(target.marketplace === undefined ? {} : { marketplace: target.marketplace }),
+      })
+      .then((result) => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        setDetail(projectWebuiPluginDetail(result));
+      })
+      .catch(() => undefined);
+  };
+  const lastConnectorWrite = useRef(connectorWrite);
+  useEffect(() => {
+    const previous = lastConnectorWrite.current;
+    lastConnectorWrite.current = connectorWrite;
+    if (previous === connectorWrite) return;
+    if (connectorWrite.state !== "succeeded" || connectorWrite.operation !== "disconnect") return;
+    if (detailTarget === null) return;
+    refreshOpenPluginDetail(detailTarget);
+  }, [connectorWrite, detailTarget, workflows]);
   const toast = useWebuiToast();
   const mcpAuth = useWebuiMcpAuthController({
     onAuthorized: (target) => {

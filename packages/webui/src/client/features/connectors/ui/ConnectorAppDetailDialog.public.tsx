@@ -22,6 +22,7 @@ import {
 } from "../bindings/use-connectors.js";
 import {
   connectorConnectionTimes,
+  connectorWaitingCopy,
   readConnectorAppStatus,
   type ConnectorStatusView,
 } from "../projection/connector-view.js";
@@ -215,7 +216,9 @@ function ConnectorAppDetailBody({
                 {write.state === "connecting"
                   ? "连接中…"
                   : write.state === "polling"
-                    ? "等待授权完成…"
+                    ? write.waiting
+                      ? connectorWaitingCopy(write.waiting)
+                      : "等待授权完成…"
                     : "断开中…"}
               </span>
               <WebuiButton variant="outline-secondary" size="compact" onClick={onCancelWrite}>

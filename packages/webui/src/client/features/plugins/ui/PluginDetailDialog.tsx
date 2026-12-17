@@ -40,6 +40,7 @@ import type {
   WebuiPluginShowcaseCase,
 } from "../projection/plugin-detail-view.js";
 import type { ConnectorWriteState } from "../../connectors/contracts/connector-port.js";
+import { connectorWaitingCopy, readConnectorStatus } from "../../connectors/projection/connector-view.js";
 
 function ShowcaseMedia({ item }: { readonly item: WebuiPluginShowcaseCase }): ReactElement | null {
   const [page, setPage] = useState(0);
@@ -338,11 +339,13 @@ export function PluginDetailDialog({
                       writeHere.state === "polling" ||
                       writeHere.state === "disconnecting");
                   const label = busyHere
-                    ? writeHere.state === "polling"
-                      ? "等待授权…"
-                      : writeHere.state === "disconnecting"
-                        ? "断开中…"
-                        : "连接中…"
+                    ? writeHere?.waiting
+                      ? readConnectorStatus(writeHere.waiting).label
+                      : writeHere?.state === "polling"
+                        ? "等待授权…"
+                        : writeHere?.state === "disconnecting"
+                          ? "断开中…"
+                          : "连接中…"
                     : app.statusLabel;
                   const actionTitle =
                     app.actions?.disabledReason ??
@@ -407,7 +410,10 @@ export function PluginDetailDialog({
                     <div className="webui-plugin-detail-app-write" key={`write-${app.provider}`}>
                       <FeedbackError
                         testId="plugin-detail-app-connect-error"
-                        message={write.error ?? `${app.displayName} 连接失败`}
+                        message={
+                          write.error ??
+                          `${app.displayName} ${write.operation === "disconnect" ? "断开失败" : "连接失败"}`
+                        }
                       />
                     </div>
                   );
@@ -420,7 +426,8 @@ export function PluginDetailDialog({
                       key={`write-${app.provider}`}
                       data-testid="plugin-detail-app-connect-result"
                     >
-                      {write.notice ?? `${app.displayName} 连接成功`}
+                      {write.notice ??
+                        `${app.displayName} ${write.operation === "disconnect" ? "已断开连接" : "连接成功"}`}
                     </p>
                   );
                 }
@@ -428,7 +435,9 @@ export function PluginDetailDialog({
                   write.state === "credential"
                     ? `请在凭据对话框中填写 ${app.displayName} 的连接信息。`
                     : write.state === "polling"
-                      ? "等待授权完成…"
+                      ? write.waiting
+                        ? connectorWaitingCopy(write.waiting)
+                        : "等待授权完成…"
                       : write.state === "disconnecting"
                         ? "断开中…"
                         : "连接中…";

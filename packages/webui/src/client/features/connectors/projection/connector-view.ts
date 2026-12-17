@@ -14,6 +14,7 @@ import {
   type ConnectorCredentialFieldRow,
   type ConnectorDisconnectView,
   type ConnectorToolRow,
+  type ConnectorWaitingStatus,
 } from "../contracts/connector-port.js";
 
 export type ConnectorTone = "positive" | "warning" | "danger" | "muted";
@@ -61,7 +62,59 @@ const KNOWN_STATUSES: Readonly<
     detail: "授权流程尚未完成。",
     tone: "warning",
   },
+  github_app_installation_required: {
+    label: "需安装 GitHub App",
+    detail: "请为需要访问的仓库安装 GitHub App，安装完成后返回 MiniMax 即可自动完成连接。",
+    tone: "warning",
+  },
+  github_app_installation_pending: {
+    label: "等待 GitHub App 安装",
+    detail: "GitHub App 安装当前不可用。请联系安装方或组织管理员检查安装状态，处理完成后返回 MiniMax 即可自动完成连接。",
+    tone: "warning",
+  },
 };
+
+/** Desktop's copy for steps the person completes on GitHub before polling can settle. */
+export const CONNECTOR_WAITING_COPY: Readonly<Record<ConnectorWaitingStatus, string>> = {
+  github_app_installation_required:
+    "请为需要访问的仓库安装 GitHub App，安装完成后返回 MiniMax 即可自动完成连接。",
+  github_app_installation_pending:
+    "GitHub App 安装当前不可用。请联系安装方或组织管理员检查安装状态，处理完成后返回 MiniMax 即可自动完成连接。",
+};
+
+/**
+ * Recognize a provider waiting for a person's external step.
+ *
+ * The cloud may state it as the status itself or as the status reason beside
+ * `error`/`disconnected`; both read as waiting, never as a terminal failure.
+ */
+export function readConnectorWaitingStatus(
+  status: string | undefined,
+  statusReason?: string,
+): ConnectorWaitingStatus | undefined {
+  for (const candidate of [status, statusReason]) {
+    if (
+      candidate === "github_app_installation_required" ||
+      candidate === "github_app_installation_pending"
+    ) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+/** The status view for a status and its reason, letting a waiting step win over a generic error. */
+export function readConnectorStatusView(
+  status: string | undefined,
+  statusReason?: string,
+): ConnectorStatusView {
+  return readConnectorStatus(readConnectorWaitingStatus(status, statusReason) ?? status);
+}
+
+/** The visible copy for a waiting state. */
+export function connectorWaitingCopy(waiting: ConnectorWaitingStatus): string {
+  return CONNECTOR_WAITING_COPY[waiting];
+}
 
 /**
  * One status name -> its label.
@@ -101,9 +154,12 @@ export function connectorConnectionTimes(connection: ConnectorConnection | undef
   });
 }
 
-/** The status a list row shows: its own status, else its connection's. */
+/** The status a list row shows: its own status, else its connection's, with a waiting step preferred. */
 export function readConnectorAppStatus(app: ConnectorAppRow): ConnectorStatusView {
-  return readConnectorStatus(app.status ?? app.connection?.status);
+  return readConnectorStatusView(
+    app.status ?? app.connection?.status,
+    app.connection?.statusReason,
+  );
 }
 
 export function projectConnectorAppList(payload: unknown): readonly ConnectorAppRow[] {
@@ -184,14 +240,20 @@ export function projectConnectorTools(payload: unknown): readonly ConnectorToolR
  */
 export function projectConnectorStatus(
   payload: unknown,
-): { readonly status: string; readonly connection?: ConnectorConnection } {
+): {
+  readonly status: string;
+  readonly connection?: ConnectorConnection;
+  readonly statusReason?: string;
+} {
   const value = record(payload);
-  const status =
-    str(value?.status) ?? str(record(value?.connection)?.status) ?? CONNECTOR_STATUS_UNKNOWN;
   const connection = readConnection(value?.connection);
+  const status = str(value?.status) ?? connection?.status ?? CONNECTOR_STATUS_UNKNOWN;
+  const statusReason =
+    str(value?.statusReason) ?? str(value?.status_reason) ?? connection?.statusReason;
   return {
     status,
     ...(connection ? { connection } : {}),
+    ...(statusReason ? { statusReason } : {}),
   };
 }
 

@@ -85,6 +85,13 @@ export interface ConnectorCredentialSubmission {
  * OAuth URL arrives from the server (built from its console base) and is opened
  * by the host; the owner only keeps it for the launcher to read once.
  */
+export type ConnectorWriteOperation = "connect" | "disconnect";
+
+/** Provider states that wait for a step the person takes outside MiniMax. */
+export type ConnectorWaitingStatus =
+  | "github_app_installation_required"
+  | "github_app_installation_pending";
+
 export interface ConnectorWriteState {
   readonly provider?: string;
   readonly state:
@@ -95,8 +102,12 @@ export interface ConnectorWriteState {
     | "disconnecting"
     | "succeeded"
     | "failed";
+  /** Which write produced this state; `succeeded` text follows it. */
+  readonly operation?: ConnectorWriteOperation;
   readonly clientRequestId?: string;
   readonly authorizationUrl?: string;
+  /** Set while OAuth polling waits for an external step (GitHub App install). */
+  readonly waiting?: ConnectorWaitingStatus;
   readonly error?: string;
   readonly notice?: string;
   readonly credential?: {

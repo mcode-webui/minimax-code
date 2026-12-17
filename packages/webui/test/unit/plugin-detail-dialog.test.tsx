@@ -237,6 +237,53 @@ describe("the plugin detail dialog", () => {
     expect(failure).toContain('data-testid="plugin-detail-app-connect-error"');
   });
 
+  it("reports disconnect success and failure by the write's own operation", () => {
+    const detail = projectWebuiPluginDetail({
+      plugin: {
+        summary: { name: "official" },
+        apps: [{ provider: "github", display_name: "GitHub", status: "disconnected", actions: { canConnect: true } }],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    const disconnected = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "succeeded", operation: "disconnect", notice: "已断开连接。" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(disconnected).toContain("已断开连接");
+    expect(disconnected).not.toContain("连接成功");
+    expect(disconnected).toContain('data-testid="plugin-detail-app-connect-result"');
+
+    const fallback = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "succeeded", operation: "disconnect" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(fallback).toContain("GitHub 已断开连接");
+    expect(fallback).not.toContain("连接成功");
+
+    const failed = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "failed", operation: "disconnect", error: "云端拒绝断开：暂时不可用" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(failed).toContain("云端拒绝断开：暂时不可用");
+    expect(failed).not.toContain("连接成功");
+    expect(failed).not.toContain("plugin-detail-app-connect-result");
+
+    const failedWithoutReason = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "failed", operation: "disconnect" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(failedWithoutReason).toContain("GitHub 断开失败");
+  });
+
+  it("shows the GitHub App installation waiting copy instead of an authorization timeout", () => {
+    const detail = projectWebuiPluginDetail({
+      plugin: {
+        summary: { name: "official" },
+        apps: [{ provider: "github", display_name: "GitHub", status: "disconnected" }],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    const waiting = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "polling", operation: "connect", waiting: "github_app_installation_required" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(waiting).toContain("请为需要访问的仓库安装 GitHub App，安装完成后返回 MiniMax 即可自动完成连接。");
+    expect(waiting).toContain("需安装 GitHub App");
+    expect(waiting).not.toContain("授权超时");
+    expect(waiting).toContain('data-testid="plugin-detail-app-connect-progress"');
+
+    const pending = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "polling", operation: "connect", waiting: "github_app_installation_pending" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(pending).toContain("GitHub App 安装当前不可用。请联系安装方或组织管理员检查安装状态，处理完成后返回 MiniMax 即可自动完成连接。");
+    expect(pending).not.toContain("授权超时");
+  });
+
   it("dispatches the post-install action by its kind", () => {
     expect(dialog).toContain("postInstall.settingsPage ?");
     expect(dialog).toContain("onOpenSettingsPage(postInstall.settingsPage ?? \"\")");
@@ -304,6 +351,12 @@ describe("the catalogue hosts the plugin detail", () => {
 
   it("opens the settings page a package names", () => {
     expect(catalogue).toContain("{...(onOpenSettingsPage ? { onOpenSettingsPage } : {})}");
+  });
+
+  it("refreshes the open plugin detail after a disconnect succeeds", () => {
+    expect(catalogue).toContain('connectorWrite.operation !== "disconnect"');
+    expect(catalogue).toContain("refreshOpenPluginDetail(detailTarget)");
+    expect(catalogue).toContain("getMarketplacePlugin");
   });
 
   it("reports uninstall side-effect warnings from the mutation result", () => {

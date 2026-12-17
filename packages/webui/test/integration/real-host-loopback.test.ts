@@ -332,7 +332,7 @@ describe("real host over the loopback service", () => {
       await page.getByTestId("plugin-manage-trigger").click();
       await page.locator('.webui-plugin-category-filter[aria-label="插件管理分类"] button', { hasText: "应用" }).click();
       const apps = page.getByTestId("connector-apps-page");
-      await apps.locator(".webui-plugin-row", { hasText: "GitLab" }).getByRole("button", { name: "连接" }).click();
+      await apps.locator(".webui-plugin-row", { hasText: "GitLab" }).getByRole("button", { name: "待连接", exact: true }).click();
       const dialog = page.getByTestId("connector-credential-dialog");
       await browserExpect(dialog).toBeVisible();
       const secret = "synthetic-connector-secret";
@@ -353,7 +353,7 @@ describe("real host over the loopback service", () => {
       });
       expect(snapshot.write.state).toBe("succeeded");
       expect(JSON.stringify(snapshot)).not.toContain(secret);
-      await apps.locator(".webui-plugin-row", { hasText: "GitHub" }).getByRole("button", { name: "断开" }).click();
+      await apps.locator(".webui-plugin-row", { hasText: "GitHub" }).getByRole("button", { name: "断开连接", exact: true }).click();
       await browserExpect(apps.getByTestId("connector-app-write-notice")).toContainText("已断开连接");
       expect(requests.some((request) => request.method === "DELETE" && request.path.endsWith("/github"))).toBe(true);
       await page.close();

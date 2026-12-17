@@ -40,9 +40,7 @@ export async function invokeWebuiOperation(
   operations: ReadonlyMap<string, WebuiOperationRegistryEntry>,
   name: string,
   body: unknown,
-  context: { readonly requestId: string; readonly signal?: AbortSignal } = {
-    requestId: "http",
-  },
+  context: { readonly requestId: string; readonly signal?: AbortSignal },
 ): Promise<WebuiOperationInvocation> {
   const entry = operations.get(name);
   if (!entry) {

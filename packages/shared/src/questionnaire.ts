@@ -215,13 +215,50 @@ export const PLUGIN_APP_WAITING_COPY: Readonly<Record<PluginAppWaitingStatus, st
 export const PLUGIN_APP_STATUS_LABELS: Readonly<Record<string, string>> = {
   connected: '已连接',
   connecting: '连接中',
-  needs_reconnect: '需要重新连接',
-  error: '连接异常',
+  // Desktop's App row reads 未连接 for both reconnecting and failed states
+  // (plugin_marketplace.app.connection_error); the row's action says what to
+  // do about it instead of inventing a second status word.
+  needs_reconnect: '未连接',
+  error: '未连接',
   disconnected: '待连接',
   disabled: '已停用',
   github_app_installation_required: '需安装 GitHub App',
   github_app_installation_pending: '等待 GitHub App 安装',
+  unknown: '状态未知',
 };
+
+/**
+ * Desktop 3.1.24's App row control copy (module 42719; locale
+ * plugin_marketplace.app.*). Status words stay in PLUGIN_APP_STATUS_LABELS;
+ * these are the row's controls and in-flight states, shared so the 应用 page and
+ * the plugin detail's App row cannot drift apart.
+ */
+export const PLUGIN_APP_CONTROL_LABELS: Readonly<
+  Record<'connect' | 'reconnect' | 'disconnect' | 'connecting' | 'disconnecting', string>
+> = {
+  connect: '待连接',
+  reconnect: '重新连接',
+  disconnect: '断开连接',
+  connecting: '连接中',
+  disconnecting: '断开中',
+};
+
+/** Desktop's write-result sentences for an App row action (plugin_marketplace.app.*). */
+export const PLUGIN_APP_WRITE_RESULT_COPY: Readonly<
+  Record<'connect_success' | 'connect_failed' | 'disconnect_success' | 'disconnect_failed', string>
+> = {
+  connect_success: '{{name}} 连接成功',
+  connect_failed: '{{name}} 连接失败',
+  disconnect_success: '{{name}} 已断开连接',
+  disconnect_failed: '{{name}} 断开失败',
+};
+
+export function pluginAppWriteResultCopy(
+  kind: keyof typeof PLUGIN_APP_WRITE_RESULT_COPY,
+  name: string,
+): string {
+  return PLUGIN_APP_WRITE_RESULT_COPY[kind].replace('{{name}}', name);
+}
 
 function nonEmptyText(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;

@@ -12,6 +12,7 @@
 // finish.
 
 import { useEffect, type ReactElement } from "react";
+import { PLUGIN_APP_CONTROL_LABELS } from "@mavis/shared/questionnaire";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
@@ -19,7 +20,7 @@ import { FeedbackEmpty, FeedbackError, FeedbackSkeleton } from "../../../ui/feed
 import {
   useWebuiConnectorWorkflows,
   useWebuiConnectorWorkflowsState,
-} from "../bindings/use-connectors.public.js";
+} from "../bindings/use-connectors.js";
 import {
   connectorConnectionTimes,
   connectorWaitingCopy,
@@ -194,7 +195,9 @@ function ConnectorAppDetailBody({
   const canConnect = app?.actions?.canConnect ?? statusView.key !== "connected";
   const connectLabel =
     app?.actions?.connectButtonText ??
-    (statusView.key === "needs_reconnect" || statusView.key === "error" ? "重新连接" : "连接");
+    (statusView.key === "needs_reconnect" || statusView.key === "error"
+      ? PLUGIN_APP_CONTROL_LABELS.reconnect
+      : PLUGIN_APP_CONTROL_LABELS.connect);
   return (
     <div className="webui-connector-detail">
       <section className="webui-connector-detail-section" aria-label="连接状态">
@@ -214,12 +217,12 @@ function ConnectorAppDetailBody({
             <>
               <span className="webui-connector-write-note" data-testid="connector-app-write-busy">
                 {write.state === "connecting"
-                  ? "连接中…"
+                  ? PLUGIN_APP_CONTROL_LABELS.connecting
                   : write.state === "polling"
                     ? write.waiting
                       ? connectorWaitingCopy(write.waiting)
                       : "等待授权完成…"
-                    : "断开中…"}
+                    : PLUGIN_APP_CONTROL_LABELS.disconnecting}
               </span>
               <WebuiButton variant="outline-secondary" size="compact" onClick={onCancelWrite}>
                 取消
@@ -246,7 +249,7 @@ function ConnectorAppDetailBody({
                   title={app?.actions?.disabledReason}
                   onClick={onDisconnect}
                 >
-                  断开
+                  {PLUGIN_APP_CONTROL_LABELS.disconnect}
                 </WebuiButton>
               ) : null}
             </>

@@ -28,7 +28,7 @@ import { IconArrowRight, IconDots, IconFileCode, IconPlugConnected } from "@tabl
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
-import { FeedbackEmpty, FeedbackError } from "../../../ui/feedback.js";
+import { FeedbackEmpty, FeedbackError, FeedbackLiveRegion } from "../../../ui/feedback.js";
 import { ToggleSwitch } from "../../../ui/ToggleSwitch.js";
 import { WebuiDropdown } from "../../../ui/Dropdown.js";
 import { WebuiMenuItem } from "../../../ui/menu-item.js";
@@ -44,6 +44,10 @@ import {
   connectorWaitingCopy,
   connectorWaitingLabel,
 } from "../../connectors/projection/connector-view.public.js";
+import {
+  PLUGIN_APP_CONTROL_LABELS,
+  pluginAppWriteResultCopy,
+} from "@mavis/shared/questionnaire";
 
 function ShowcaseMedia({ item }: { readonly item: WebuiPluginShowcaseCase }): ReactElement | null {
   const [page, setPage] = useState(0);
@@ -54,8 +58,8 @@ function ShowcaseMedia({ item }: { readonly item: WebuiPluginShowcaseCase }): Re
   const images = item.pageUrls.length ? item.pageUrls : item.mediaUrl && item.mediaType !== 'video' ? [item.mediaUrl] : [];
   if (!item.mediaUrl && !item.pageUrls.length && !item.referenceImages.length && !item.referenceFiles.length) return null;
   return <div className="webui-plugin-showcase-media" data-testid="plugin-showcase-media">
-    {item.mediaType === 'video' && item.mediaUrl ? <><video controls preload="metadata" src={item.mediaUrl} poster={item.posterUrl} onError={() => setFailed(true)} /><WebuiButton variant="secondary" size="compact" onClick={() => { setPreviewFailed(false); setPreview(true); }}>查看完整视频</WebuiButton><WebuiDialog id="plugin-showcase-video-preview" parentLayerId="plugin-detail-dialog" open={preview} portalTarget={dom.portalTarget()} title={item.text} width="expanded" dismissOnEscape onClose={() => setPreview(false)} testId="plugin-showcase-video-preview"><video controls autoPlay src={item.mediaUrl} poster={item.posterUrl} onError={() => setPreviewFailed(true)} />{previewFailed ? <p role="status">视频加载失败</p> : null}</WebuiDialog></> : images.length > 0 && !failed ? <img src={images[Math.min(page, images.length - 1)]} alt={item.mediaAlt ?? item.text} onError={() => setFailed(true)} /> : null}
-    {failed ? <p role="status">示例媒体加载失败</p> : null}
+    {item.mediaType === 'video' && item.mediaUrl ? <><video controls preload="metadata" src={item.mediaUrl} poster={item.posterUrl} onError={() => setFailed(true)} /><WebuiButton variant="secondary" size="compact" onClick={() => { setPreviewFailed(false); setPreview(true); }}>查看完整视频</WebuiButton><WebuiDialog id="plugin-showcase-video-preview" parentLayerId="plugin-detail-dialog" open={preview} portalTarget={dom.portalTarget()} title={item.text} width="expanded" dismissOnEscape onClose={() => setPreview(false)} testId="plugin-showcase-video-preview"><video controls autoPlay src={item.mediaUrl} poster={item.posterUrl} onError={() => setPreviewFailed(true)} />{previewFailed ? <FeedbackLiveRegion>视频加载失败</FeedbackLiveRegion> : null}</WebuiDialog></> : images.length > 0 && !failed ? <img src={images[Math.min(page, images.length - 1)]} alt={item.mediaAlt ?? item.text} onError={() => setFailed(true)} /> : null}
+    {failed ? <FeedbackLiveRegion>示例媒体加载失败</FeedbackLiveRegion> : null}
     {images.length > 1 ? <div><button type="button" disabled={page === 0} onClick={() => { setFailed(false); setPage(page - 1); }}>上一页</button><span>{page + 1} / {images.length}</span><button type="button" disabled={page >= images.length - 1} onClick={() => { setFailed(false); setPage(page + 1); }}>下一页</button></div> : null}
     {item.referenceImages.map((ref) => <img key={ref.url} src={ref.url} alt={ref.fileName ?? '参考图片'} loading="lazy" />)}
     {item.referenceFiles.map((ref) => <p key={ref.url}>参考文件：{ref.fileName ?? ref.url}</p>)}
@@ -281,7 +285,7 @@ export function PluginDetailDialog({
         )
       ) : (
         <div className="webui-plugin-detail" data-testid="plugin-detail-body">
-          {detail.diagnostics?.length ? <div className="webui-plugin-detail-error" role="status">部分包声明未被解析或已忽略：{detail.diagnostics.join("、")}</div> : null}
+          {detail.diagnostics?.length ? <FeedbackLiveRegion className="webui-plugin-detail-error">部分包声明未被解析或已忽略：{detail.diagnostics.join("、")}</FeedbackLiveRegion> : null}
           {/* The reference groups the description and the case band in one block
               with 12 between them; the 40 belongs between blocks. */}
           <div className="webui-plugin-detail-intro">
@@ -347,8 +351,8 @@ export function PluginDetailDialog({
                       : writeHere?.state === "polling"
                         ? "等待授权…"
                         : writeHere?.state === "disconnecting"
-                          ? "断开中…"
-                          : "连接中…"
+                          ? PLUGIN_APP_CONTROL_LABELS.disconnecting
+                          : PLUGIN_APP_CONTROL_LABELS.connecting
                     : app.statusLabel;
                   const actionTitle =
                     app.actions?.disabledReason ??
@@ -415,7 +419,10 @@ export function PluginDetailDialog({
                         testId="plugin-detail-app-connect-error"
                         message={
                           write.error ??
-                          `${app.displayName} ${write.operation === "disconnect" ? "断开失败" : "连接失败"}`
+                          pluginAppWriteResultCopy(
+                            write.operation === "disconnect" ? "disconnect_failed" : "connect_failed",
+                            app.displayName,
+                          )
                         }
                       />
                     </div>
@@ -423,15 +430,17 @@ export function PluginDetailDialog({
                 }
                 if (write.state === "succeeded") {
                   return (
-                    <p
+                    <FeedbackLiveRegion
                       className="webui-plugin-detail-app-write"
-                      role="status"
                       key={`write-${app.provider}`}
-                      data-testid="plugin-detail-app-connect-result"
+                      testId="plugin-detail-app-connect-result"
                     >
                       {write.notice ??
-                        `${app.displayName} ${write.operation === "disconnect" ? "已断开连接" : "连接成功"}`}
-                    </p>
+                        pluginAppWriteResultCopy(
+                          write.operation === "disconnect" ? "disconnect_success" : "connect_success",
+                          app.displayName,
+                        )}
+                    </FeedbackLiveRegion>
                   );
                 }
                 const progress =
@@ -442,17 +451,16 @@ export function PluginDetailDialog({
                         ? connectorWaitingCopy(write.waiting)
                         : "等待授权完成…"
                       : write.state === "disconnecting"
-                        ? "断开中…"
-                        : "连接中…";
+                        ? PLUGIN_APP_CONTROL_LABELS.disconnecting
+                        : PLUGIN_APP_CONTROL_LABELS.connecting;
                 return (
-                  <p
+                  <FeedbackLiveRegion
                     className="webui-plugin-detail-app-write"
-                    role="status"
                     key={`write-${app.provider}`}
-                    data-testid="plugin-detail-app-connect-progress"
+                    testId="plugin-detail-app-connect-progress"
                   >
                     {progress}
-                  </p>
+                  </FeedbackLiveRegion>
                 );
               })}
             </section>

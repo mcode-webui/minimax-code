@@ -1362,8 +1362,17 @@ export function PluginCatalogue({
         </>
       ) : area === "connectors" ? (
         /* Desktop's 应用 tab: the Connector applications, read-only. The
-           business owns its own reads; this page only supplies the search text. */
-        <WebuiConnectorAppsPage query={query} />
+           business owns its own reads; this page only supplies the search text.
+           When no row exists there is no provider to connect, so the empty
+           state routes to the plugin list where each declared App can connect. */
+        <WebuiConnectorAppsPage
+          query={query}
+          onBrowsePlugins={() => {
+            setLocalError("");
+            setArea("plugins");
+            setView("personal");
+          }}
+        />
       ) : area === "miniapps" ? (
         /* The installed plugin catalogue supplies Mini App identity and icons;
            the Mini App business supplies runtime state and lifecycle actions. */

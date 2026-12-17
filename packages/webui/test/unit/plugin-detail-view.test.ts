@@ -101,6 +101,19 @@ describe("the official detail projection", () => {
     expect(view?.apps.find((app) => app.provider === "github")?.statusLabel).toBe("待连接");
   });
 
+  it("reads Desktop's 未连接 for a reconnecting or failed App", () => {
+    const view = projectWebuiPluginDetail({
+      plugin: {
+        ...official.plugin,
+        apps: [
+          { provider: "reconnect", status: "needs_reconnect" },
+          { provider: "failed", status: "error" },
+        ],
+      },
+    });
+    expect(view?.apps.map((app) => app.statusLabel)).toEqual(["未连接", "未连接"]);
+  });
+
   it("prefers top-level App status and falls back to the nested connection without inventing one", () => {
     const view = projectWebuiPluginDetail({ plugin: { ...official.plugin, apps: [
       { provider: "top", status: "connected" },
@@ -129,6 +142,49 @@ describe("the official detail projection", () => {
     expect(merged?.apps.find((app) => app.provider === "gitlab")).toMatchObject({
       status: "connected",
       statusLabel: "已连接",
+    });
+  });
+
+  it("syncs App actions and drops the stale server hint when the owner's status wins", () => {
+    const view = projectWebuiPluginDetail({
+      plugin: {
+        summary: { name: "official" },
+        apps: [
+          {
+            provider: "github",
+            display_name: "GitHub",
+            status: "disconnected",
+            actions: {
+              canConnect: true,
+              canDisconnect: false,
+              connectButtonText: "连接",
+              disabledReason: "旧的服务端提示",
+            },
+          },
+        ],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    const connected = withWebuiPluginAppStatuses(view, (provider) =>
+      provider === "github" ? { status: "connected" } : undefined,
+    );
+    expect(connected?.apps[0]).toMatchObject({
+      status: "connected",
+      statusLabel: "已连接",
+      actions: {
+        canConnect: false,
+        canDisconnect: true,
+        connectButtonText: "连接",
+      },
+    });
+    expect(connected?.apps[0]?.actions?.disabledReason).toBeUndefined();
+    const disconnected = withWebuiPluginAppStatuses(connected, (provider) =>
+      provider === "github" ? { status: "disconnected" } : undefined,
+    );
+    expect(disconnected?.apps[0]?.actions).toMatchObject({
+      canConnect: true,
+      canDisconnect: false,
     });
   });
 

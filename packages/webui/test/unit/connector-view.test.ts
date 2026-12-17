@@ -2,6 +2,11 @@
 // an answer that omitted the status must never render as connected.
 
 import { describe, expect, it } from "vitest";
+import {
+  PLUGIN_APP_CONTROL_LABELS,
+  PLUGIN_APP_STATUS_LABELS,
+  pluginAppWriteResultCopy,
+} from "@mavis/shared/questionnaire";
 
 import {
   connectorAppStatusOverlay,
@@ -21,9 +26,27 @@ import {
 describe("connector status labels", () => {
   it("names the states Desktop's App tab knows", () => {
     expect(readConnectorStatus("connected").label).toBe("已连接");
-    expect(readConnectorStatus("needs_reconnect").label).toBe("需要重新连接");
-    expect(readConnectorStatus("error").label).toBe("连接异常");
+    // Desktop's App row reads 未连接 for both reconnecting and failed states
+    // (plugin_marketplace.app.connection_error).
+    expect(readConnectorStatus("needs_reconnect").label).toBe("未连接");
+    expect(readConnectorStatus("error").label).toBe("未连接");
     expect(readConnectorStatus("disconnected").label).toBe("待连接");
+  });
+
+  it("shares Desktop's App row control and write-result copy", () => {
+    expect(PLUGIN_APP_CONTROL_LABELS).toEqual({
+      connect: "待连接",
+      reconnect: "重新连接",
+      disconnect: "断开连接",
+      connecting: "连接中",
+      disconnecting: "断开中",
+    });
+    expect(PLUGIN_APP_STATUS_LABELS.needs_reconnect).toBe("未连接");
+    expect(PLUGIN_APP_STATUS_LABELS.error).toBe("未连接");
+    expect(pluginAppWriteResultCopy("connect_success", "GitHub")).toBe("GitHub 连接成功");
+    expect(pluginAppWriteResultCopy("connect_failed", "GitHub")).toBe("GitHub 连接失败");
+    expect(pluginAppWriteResultCopy("disconnect_success", "GitHub")).toBe("GitHub 已断开连接");
+    expect(pluginAppWriteResultCopy("disconnect_failed", "GitHub")).toBe("GitHub 断开失败");
   });
 
   it("renders an absent or unrecognized status as 未知 without erasing its name", () => {

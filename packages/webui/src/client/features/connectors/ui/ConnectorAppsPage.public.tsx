@@ -11,6 +11,7 @@
 // to be verified against the cloud.
 
 import { useEffect, useState, type ReactElement } from "react";
+import { PLUGIN_APP_CONTROL_LABELS } from "@mavis/shared/questionnaire";
 import { WebuiButton } from "../../../ui/button.js";
 import { FeedbackEmpty, FeedbackError, FeedbackSkeleton } from "../../../ui/feedback.js";
 import {
@@ -23,7 +24,7 @@ import {
 import {
   useWebuiConnectorWorkflows,
   useWebuiConnectorWorkflowsState,
-} from "../bindings/use-connectors.public.js";
+} from "../bindings/use-connectors.js";
 import {
   connectorConnectionTimes,
   connectorWaitingCopy,
@@ -34,8 +35,11 @@ import { WebuiConnectorAppDetailDialog } from "./ConnectorAppDetailDialog.public
 
 export function WebuiConnectorAppsPage({
   query,
+  onBrowsePlugins,
 }: {
   readonly query: string;
+  /** Switch to the plugin list, where a plugin detail exposes its App connect control. */
+  readonly onBrowsePlugins?: () => void;
 }): ReactElement {
   const workflows = useWebuiConnectorWorkflows();
   const snapshot = useWebuiConnectorWorkflowsState();
@@ -103,6 +107,18 @@ export function WebuiConnectorAppsPage({
           testId="connector-apps-empty"
           title="暂无已连接的应用"
           description="在应用或插件中使用连接功能后，授权状态会显示在这里。"
+          action={
+            onBrowsePlugins ? (
+              <WebuiButton
+                variant="outline-secondary"
+                size="compact"
+                data-testid="connector-apps-browse-plugins"
+                onClick={onBrowsePlugins}
+              >
+                去插件页连接应用
+              </WebuiButton>
+            ) : undefined
+          }
         />
       ) : (
         <PluginRowList>
@@ -166,7 +182,9 @@ function ConnectorAppListRow({
   const canConnect = app.actions?.canConnect ?? status.key !== "connected";
   const connectLabel =
     app.actions?.connectButtonText ??
-    (status.key === "needs_reconnect" || status.key === "error" ? "重新连接" : "连接");
+    (status.key === "needs_reconnect" || status.key === "error"
+      ? PLUGIN_APP_CONTROL_LABELS.reconnect
+      : PLUGIN_APP_CONTROL_LABELS.connect);
   return (
     <PluginRow hoverable>
       <PluginRowIcon>
@@ -206,12 +224,12 @@ function ConnectorAppListRow({
         {busy ? (
           <span className="webui-connector-write-note" data-testid="connector-app-write-busy">
             {writeState.state === "connecting"
-              ? "连接中…"
+              ? PLUGIN_APP_CONTROL_LABELS.connecting
               : writeState.state === "polling"
                 ? writeState.waiting
                   ? connectorWaitingCopy(writeState.waiting)
                   : "等待授权…"
-                : "断开中…"}
+                : PLUGIN_APP_CONTROL_LABELS.disconnecting}
           </span>
         ) : (
           <>
@@ -234,7 +252,7 @@ function ConnectorAppListRow({
                 title={app.actions?.disabledReason}
                 onClick={onDisconnect}
               >
-                断开
+                {PLUGIN_APP_CONTROL_LABELS.disconnect}
               </WebuiButton>
             ) : null}
           </>

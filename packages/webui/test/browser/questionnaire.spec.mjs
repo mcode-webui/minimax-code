@@ -81,7 +81,7 @@ test("plugin recommendation opens the required Connector without starting a writ
   const dialog = page.getByTestId("connector-app-detail");
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("Fixture App");
-  await expect(dialog.getByRole("button", { name: "连接" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "待连接", exact: true })).toBeVisible();
   const writes = await page.evaluate(() => window.__fixture.requests.filter((request) => request.operation === "connectorApps" && ["connect", "connectWithCredentials", "disconnect"].includes(request.body?.action)));
   expect(writes).toEqual([]);
 });

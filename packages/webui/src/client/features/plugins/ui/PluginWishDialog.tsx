@@ -18,6 +18,8 @@ import {
 } from "../../../../shared/plugin-management.js";
 
 const MAX_DESCRIPTION_LENGTH = 2000;
+const MAX_ATTACHMENT_SIZE_MIB = PLUGIN_FEEDBACK_ATTACHMENT_MAX_BYTES / (1024 * 1024);
+const ATTACHMENT_ERROR = `最多添加 ${PLUGIN_FEEDBACK_ATTACHMENT_LIMIT} 张 PNG、JPEG、GIF 或 WebP 图片，每张不超过 ${MAX_ATTACHMENT_SIZE_MIB} MiB。`;
 
 export interface PluginWishDialogProps {
   readonly open: boolean;
@@ -154,7 +156,7 @@ export function PluginFeedbackDialog({
           file.size > PLUGIN_FEEDBACK_ATTACHMENT_MAX_BYTES,
       );
     if (invalid) {
-      setError("最多添加六张 PNG、JPEG、GIF 或 WebP 图片，每张不超过 10 MiB。");
+      setError(ATTACHMENT_ERROR);
       return;
     }
     setAttachments((current) => [...current, ...files]);

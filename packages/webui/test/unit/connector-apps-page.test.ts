@@ -59,6 +59,18 @@ describe("the connector apps page", () => {
     expect(dialog).toContain("const VISIBLE_TOOLS = 20;");
   });
 
+  it("uses the shared App row control copy instead of local labels", () => {
+    expect(page).toContain("PLUGIN_APP_CONTROL_LABELS.reconnect");
+    expect(page).toContain("PLUGIN_APP_CONTROL_LABELS.connect");
+    expect(page).toContain("PLUGIN_APP_CONTROL_LABELS.connecting");
+    expect(page).toContain("PLUGIN_APP_CONTROL_LABELS.disconnecting");
+    expect(page).toContain("PLUGIN_APP_CONTROL_LABELS.disconnect");
+    expect(dialog).toContain("PLUGIN_APP_CONTROL_LABELS.reconnect");
+    expect(dialog).toContain("PLUGIN_APP_CONTROL_LABELS.disconnect");
+    expect(pluginDialog).toContain("PLUGIN_APP_CONTROL_LABELS.connecting");
+    expect(pluginDialog).toContain("pluginAppWriteResultCopy(");
+  });
+
   it("shows the GitHub App waiting copy in both shared write surfaces instead of a timeout", () => {
     expect(dialog).toContain("connectorWaitingCopy(write.waiting)");
     expect(page).toContain("connectorWaitingCopy(writeState.waiting)");

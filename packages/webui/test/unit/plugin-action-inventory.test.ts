@@ -12,6 +12,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const REPO = new URL("../../../../", import.meta.url);
@@ -250,108 +251,116 @@ describe("the action populations are exhaustive and non-duplicated", () => {
 });
 
 describe("the typed adapter's inputs are the validator's inputs, field for field", () => {
-  /**
-   * Brace-counted readers, not a regex over the whole file: an action's shape
-   * spans several lines and contains nested `{}`, so a lazy match across the
-   * block silently pairs one action's name with the next action's fields. That
-   * failure mode was hit while writing this and produced seven phantom
-   * mismatches, which is why the fields are read by walking the braces.
-   */
   const adapterSrc = read(new URL("features/plugins/contracts/plugin-actions.ts", CLIENT));
-
-  /** The `{ actionName: { … } }` entries of one source block, by brace counting. */
-  function entriesOf(text: string, indent: number): Record<string, string> {
-    const out: Record<string, string> = {};
-    const re = new RegExp(`^ {${indent}}(\\w+):\\s*\\{`, "gmu");
-    let match: RegExpExecArray | null;
-    while ((match = re.exec(text)) !== null) {
-      const open = text.indexOf("{", match.index);
-      let depth = 0;
-      let index = open;
-      for (; index < text.length; index += 1) {
-        if (text[index] === "{") depth += 1;
-        else if (text[index] === "}") {
-          depth -= 1;
-          if (depth === 0) break;
-        }
-      }
-      out[match[1]!] = text.slice(open + 1, index);
-      re.lastIndex = index + 1;
-    }
-    return out;
-  }
-
-  const queryFieldsBlock = serverSrc.slice(
-    serverSrc.indexOf("const queryFields"),
-    serverSrc.indexOf("const INPUT_SHAPES"),
-  );
-  const queryFields = [...queryFieldsBlock.matchAll(/^\s{2}(\w+):\s*"(\w+)",$/gmu)].map(
-    (m) => [m[1]!, m[2]!] as const,
-  );
-
-  const shapeBlock = serverSrc.slice(
-    serverSrc.indexOf("const INPUT_SHAPES"),
-    serverSrc.indexOf("function matchesField"),
-  );
-  const validatorFields: Record<string, string[]> = {};
-  for (const [action, body] of Object.entries(entriesOf(shapeBlock, 4))) {
-    const fields = new Set<string>();
-    // `optional: queryFields` is a shorthand for the three paging fields, and a
-    // reader that missed it would report a false mismatch on three actions.
-    if (/optional:\s*queryFields/u.test(body)) for (const [key] of queryFields) fields.add(key);
-    for (const group of body.matchAll(/(required|optional):\s*\{([\s\S]*?)\}/gu)) {
-      for (const field of group[2]!.matchAll(/(\w+):\s*"(\w+)"/gu)) fields.add(field[1]!);
-      if (group[2]!.includes("...queryFields")) for (const [key] of queryFields) fields.add(key);
-    }
-    validatorFields[action] = [...fields];
-  }
-
   const typedBlock = adapterSrc.slice(
     adapterSrc.indexOf("export interface WebuiPluginActionInputs"),
     adapterSrc.indexOf("export type WebuiPluginActionInput"),
   );
-  const typedFields: Record<string, string[]> = {};
-  const re = /^ {2}(\w+):\s*(undefined|\{)/gmu;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(typedBlock)) !== null) {
-    if (match[2] === "undefined") {
-      typedFields[match[1]!] = [];
-      continue;
-    }
-    const open = typedBlock.indexOf("{", re.lastIndex - 1);
-    let depth = 0;
-    let index = open;
-    for (; index < typedBlock.length; index += 1) {
-      if (typedBlock[index] === "{") depth += 1;
-      else if (typedBlock[index] === "}") {
-        depth -= 1;
-        if (depth === 0) break;
+  const parse = (source: string, name: string): ts.SourceFile =>
+    ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const propertyName = (name: ts.PropertyName): string | undefined =>
+    ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)
+      ? name.text
+      : undefined;
+  const objectFields = (
+    object: ts.ObjectLiteralExpression,
+    queryFields: readonly string[],
+  ): string[] => {
+    const fields = new Set<string>();
+    for (const property of object.properties) {
+      if (ts.isPropertyAssignment(property)) {
+        const field = propertyName(property.name);
+        if (field) fields.add(field);
+      } else if (ts.isSpreadAssignment(property) && ts.isIdentifier(property.expression) && property.expression.text === "queryFields") {
+        for (const field of queryFields) fields.add(field);
+      } else if (ts.isShorthandPropertyAssignment(property)) {
+        fields.add(property.name.text);
       }
     }
-    // Not anchored to a line start: several actions declare their fields on one
-    // line, and anchoring there silently reported them as absent. Only the
-    // direct members of the action's object count: an array of nested rows
-    // (attachments) declares another object inside its element type, and its
-    // members are not top-level input fields — the regex runs over the outer
-    // body with nested brace contents masked out.
-    let nesting = 0;
-    let outer = "";
-    for (const char of typedBlock.slice(open + 1, index)) {
-      if (char === "{") nesting += 1;
-      else if (char === "}") nesting -= 1;
-      outer += nesting === 0 && char !== "{" && char !== "}" ? char : " ";
+    return [...fields];
+  };
+  const serverFile = parse(serverSrc, "plugin-management.ts");
+  const unwrap = (expression: ts.Expression): ts.Expression => {
+    let current = expression;
+    while (
+      ts.isAsExpression(current) ||
+      ts.isSatisfiesExpression(current) ||
+      ts.isParenthesizedExpression(current)
+    ) {
+      current = current.expression;
     }
-    typedFields[match[1]!] = [
-      ...new Set([...outer.matchAll(/readonly (\w+)\??:/gu)].map((m) => m[1]!)),
-    ];
-    re.lastIndex = index + 1;
+    return current;
+  };
+  const objectVariable = (file: ts.SourceFile, name: string): ts.ObjectLiteralExpression | undefined => {
+    let found: ts.ObjectLiteralExpression | undefined;
+    const visit = (node: ts.Node): void => {
+      if (found) return;
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.name.text === name &&
+        node.initializer !== undefined
+      ) {
+        const initializer = unwrap(node.initializer);
+        if (ts.isObjectLiteralExpression(initializer)) {
+          found = initializer;
+          return;
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+    return found;
+  };
+  const queryFieldsObject = objectVariable(serverFile, "queryFields");
+  if (!queryFieldsObject) throw new Error("queryFields object not found");
+  const queryFields = objectFields(queryFieldsObject, []);
+  const shapesObject = objectVariable(serverFile, "INPUT_SHAPES");
+  if (!shapesObject) throw new Error("INPUT_SHAPES object not found");
+  const validatorFields: Record<string, string[]> = {};
+  for (const property of shapesObject.properties) {
+    if (!ts.isPropertyAssignment(property) || !ts.isObjectLiteralExpression(property.initializer)) continue;
+    const action = propertyName(property.name);
+    if (!action) continue;
+    const fields = new Set<string>();
+    for (const group of property.initializer.properties) {
+      if (
+        ts.isPropertyAssignment(group) &&
+        ts.isIdentifier(group.name) &&
+        (group.name.text === "required" || group.name.text === "optional") &&
+        ts.isObjectLiteralExpression(group.initializer)
+      ) {
+        for (const field of objectFields(group.initializer, queryFields)) fields.add(field);
+      }
+    }
+    validatorFields[action] = [...fields];
+  }
+
+  const adapterFile = parse(adapterSrc, "plugin-actions.ts");
+  const inputsInterface = adapterFile.statements.find(
+    (statement): statement is ts.InterfaceDeclaration =>
+      ts.isInterfaceDeclaration(statement) && statement.name.text === "WebuiPluginActionInputs",
+  );
+  if (!inputsInterface) throw new Error("WebuiPluginActionInputs interface not found");
+  const typedFields: Record<string, string[]> = {};
+  for (const member of inputsInterface.members) {
+    if (!ts.isPropertySignature(member)) continue;
+    const action = propertyName(member.name);
+    if (!action) continue;
+    if (member.type && member.type.kind === ts.SyntaxKind.UndefinedKeyword) {
+      typedFields[action] = [];
+    } else if (member.type && ts.isTypeLiteralNode(member.type)) {
+      typedFields[action] = member.type.members.flatMap((field) => {
+        if (!ts.isPropertySignature(field)) return [];
+        const name = propertyName(field.name);
+        return name ? [name] : [];
+      });
+    } else {
+      typedFields[action] = [];
+    }
   }
 
   it("keeps submitPluginFeedback attachments a nested image-row array", () => {
-    // Addendum 7 §13 shapes attachments as an array of nested objects, while
-    // the validator sees one optional array field. The typed input must keep
-    // that nesting instead of flattening name/mime/content into top-level
-    // fields.
     const block = typedBlock.slice(
       typedBlock.indexOf("  submitPluginFeedback:"),
       typedBlock.indexOf("  dismissPluginRecommendation:"),

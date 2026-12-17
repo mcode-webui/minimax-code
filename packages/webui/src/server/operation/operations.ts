@@ -207,7 +207,11 @@ export function createOperationRegistry(
     ...createRemoteControlHandlerEntries(port),
     ...createMessageHandlerEntries(port),
     ...createUiRequestHandlerEntries(port),
-    ...createOpenExternalHandlerEntries(port, openExternal),
+    ...createOpenExternalHandlerEntries(port, openExternal ?? {
+      audit: () => {
+        throw new Error("External-open audit sink is not configured");
+      },
+    }),
     ...createMiniAppLaunchpadHandlerEntries(port),
     ...createMiniAppHandlerEntries(port, {
       ...(miniAppProxies ? { proxies: miniAppProxies } : {}),

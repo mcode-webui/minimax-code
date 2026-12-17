@@ -126,7 +126,12 @@ export interface PluginDesktopFacadeOptions {
   readonly marketplaces?: PluginMarketplaceService;
   /** Submits the Desktop `plugin_wish` feedback ticket through the cloud gateway. */
   readonly submitWish?: (description: string) => Promise<PluginWishResult>;
-  readonly submitFeedback?: (input: { readonly pluginName: string; readonly description: string; readonly contact: string; readonly attachments?: readonly unknown[] }) => Promise<{ readonly submitted: true }>;
+  readonly submitFeedback?: (input: {
+    readonly pluginName: string;
+    readonly description: string;
+    readonly contact: string;
+    readonly attachments?: readonly unknown[];
+  }) => Promise<{ readonly submitted: true }>;
   /** Records "don't recommend this plugin again" durably. */
   readonly dismissPluginRecommendation?: (pluginName: string) => Promise<readonly string[]>;
   readonly getPluginRecommendationSettings?: () => PluginRecommendationSettingsView;
@@ -249,8 +254,14 @@ export class PluginDesktopFacade {
         ...(req.limit !== undefined ? { limit: req.limit } : {}),
         ...(req.keyword !== undefined ? { keyword: req.keyword } : {}),
       });
-      const snapshot = await this.options.system.refreshLocalPluginsForMarketplace({ reuseCached: true });
-      const summaries = await marketplaceSummariesWithLocalChanges(this.requireMarketplaces(), page.entries, snapshot);
+      const snapshot = await this.options.system.refreshLocalPluginsForMarketplace({
+        reuseCached: true,
+      });
+      const summaries = await marketplaceSummariesWithLocalChanges(
+        this.requireMarketplaces(),
+        page.entries,
+        snapshot,
+      );
       return {
         plugins: summaries,
         hasMore: page.hasMore,
@@ -293,21 +304,42 @@ export class PluginDesktopFacade {
 
   async getMarketplacePlugin(req: GetMarketplacePluginInput): Promise<GetMarketplacePluginResult> {
     if (req.marketplace?.trim()) {
-      const id = { name: req.pluginName.trim(), marketplace: readUserMarketplaceName(req.marketplace) };
+      const id = {
+        name: req.pluginName.trim(),
+        marketplace: readUserMarketplaceName(req.marketplace),
+      };
       const entry = await this.requireMarketplaces().getEntry(id);
-      const snapshot = await this.options.system.refreshLocalPluginsForMarketplace({ reuseCached: true });
-      const installed = snapshot.localPlugins.find((item) => pluginIdKey(item.id) === pluginIdKey(id));
+      const snapshot = await this.options.system.refreshLocalPluginsForMarketplace({
+        reuseCached: true,
+      });
+      const installed = snapshot.localPlugins.find(
+        (item) => pluginIdKey(item.id) === pluginIdKey(id),
+      );
       const plugin = installed?.plugin ?? await this.requireMarketplaces().readEntryPackage(id);
       const detail = pluginPackageDetail(plugin, Boolean(installed), installed?.enabled === true);
-      const [summary] = await marketplaceSummariesWithLocalChanges(this.requireMarketplaces(), [entry], snapshot);
+      const [summary] = await marketplaceSummariesWithLocalChanges(
+        this.requireMarketplaces(),
+        [entry],
+        snapshot,
+      );
       // A preview is not an installed Mini App and Git staging is discarded on return.
       const { miniapp, ...previewDetail } = detail;
       return { plugin: await this.withConnectorApps({
         ...(installed ? detail : previewDetail),
         dependencies: [...entry.dependencies],
-        ...(!installed && plugin.miniapp ? { previewMiniappPermissions: declaredMiniAppPermissions(plugin.miniapp) } : {}),
-        summary: { ...summary!, installExists: Boolean(installed), enabled: installed?.enabled === true,
-          capabilities: pluginPackageSummary(plugin, Boolean(installed), installed?.enabled === true).capabilities },
+        ...(!installed && plugin.miniapp
+          ? { previewMiniappPermissions: declaredMiniAppPermissions(plugin.miniapp) }
+          : {}),
+        summary: {
+          ...summary!,
+          installExists: Boolean(installed),
+          enabled: installed?.enabled === true,
+          capabilities: pluginPackageSummary(
+            plugin,
+            Boolean(installed),
+            installed?.enabled === true,
+          ).capabilities,
+        },
       }) };
     }
     const source = readSource(req.source);
@@ -423,19 +455,28 @@ export class PluginDesktopFacade {
     );
   }
 
-  private async withOfficialUpdateState(items: readonly InstalledPluginSummary[]): Promise<InstalledPluginSummary[]> {
+  private async withOfficialUpdateState(
+    items: readonly InstalledPluginSummary[],
+  ): Promise<InstalledPluginSummary[]> {
     if (items.length === 0) return [];
     try {
       const updates = new Map<string, InstalledPluginSummary>();
       const visited = new Set<string>();
       let cursor: string | undefined;
       do {
-        const page = await this.options.registryClient.listInstalled({ limit: MAX_LIMIT, ...(cursor ? { cursor } : {}) });
+        const page = await this.options.registryClient.listInstalled({
+          limit: MAX_LIMIT,
+          ...(cursor ? { cursor } : {}),
+        });
         for (const item of page.plugins) {
-          if (item.source === InstalledPluginSource.OFFICIAL) updates.set(normalizedName(item.name), item);
+          if (item.source === InstalledPluginSource.OFFICIAL) {
+            updates.set(normalizedName(item.name), item);
+          }
         }
         if (!page.hasMore) break;
-        if (!page.nextCursor || visited.has(page.nextCursor)) throw new Error('invalid installed cursor');
+        if (!page.nextCursor || visited.has(page.nextCursor)) {
+          throw new Error('invalid installed cursor');
+        }
         visited.add(page.nextCursor);
         cursor = page.nextCursor;
       } while (true);
@@ -490,7 +531,9 @@ export class PluginDesktopFacade {
   }
 
   /** Records the card's "don't recommend again" choice in config.yaml. */
-  async dismissPluginRecommendation(pluginName: string): Promise<{ readonly dismissed: readonly string[] }> {
+  async dismissPluginRecommendation(
+    pluginName: string,
+  ): Promise<{ readonly dismissed: readonly string[] }> {
     if (!this.options.dismissPluginRecommendation) {
       throw new PluginDesktopFacadeError('PLUGIN_RECOMMENDATION_UNAVAILABLE');
     }
@@ -501,12 +544,23 @@ export class PluginDesktopFacade {
     }
   }
 
-  async submitPluginFeedback(input: { readonly pluginName: string; readonly description: string; readonly contact: string; readonly attachments?: readonly unknown[] }): Promise<{ readonly submitted: true }> {
-    if (!this.options.submitFeedback) throw new PluginDesktopFacadeError('PLUGIN_FEEDBACK_UNAVAILABLE');
-    try { return await this.options.submitFeedback(input); }
-    catch (error) {
-      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-      if (code === 'PLUGIN_AUTH_REQUIRED' || code === 'PLUGIN_FEEDBACK_INVALID') throw new PluginDesktopFacadeError(code);
+  async submitPluginFeedback(input: {
+    readonly pluginName: string;
+    readonly description: string;
+    readonly contact: string;
+    readonly attachments?: readonly unknown[];
+  }): Promise<{ readonly submitted: true }> {
+    if (!this.options.submitFeedback) {
+      throw new PluginDesktopFacadeError('PLUGIN_FEEDBACK_UNAVAILABLE');
+    }
+    try {
+      return await this.options.submitFeedback(input);
+    } catch (error) {
+      const code =
+        error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+      if (code === 'PLUGIN_AUTH_REQUIRED' || code === 'PLUGIN_FEEDBACK_INVALID') {
+        throw new PluginDesktopFacadeError(code);
+      }
       throw new PluginDesktopFacadeError('PLUGIN_FEEDBACK_FAILED');
     }
   }
@@ -841,16 +895,8 @@ export class PluginDesktopFacade {
   private async officialDeclaredAppProviders(
     pluginName: string,
   ): Promise<readonly string[] | undefined> {
-    const readStates = (
-      this.options.system as {
-        readonly listOfficialPluginStates?: () => Promise<
-          readonly { readonly installation: { readonly name: string }; readonly plugin?: { readonly apps: readonly { readonly provider: string }[] } }[]
-        >;
-      }
-    ).listOfficialPluginStates;
-    if (typeof readStates !== 'function') return [];
     try {
-      const states = await readStates.call(this.options.system);
+      const states = await this.options.system.listOfficialPluginStates();
       const key = normalizedName(pluginName);
       const installed = states.find((item) => normalizedName(item.installation.name) === key);
       const providers = (installed?.plugin?.apps ?? [])
@@ -1170,7 +1216,7 @@ async function withInstalledMarketplaceState(
       snapshot.localPlugins.map((plugin) => ({
         id: plugin.id,
         rootPath: plugin.rootPath,
-        ownership: 'owned' as const,
+        ownership: plugin.ownership ?? 'owned',
         enabled: plugin.enabled,
         ...(plugin.version ? { version: plugin.version } : {}),
         contentDigest: plugin.contentDigest,
@@ -1289,7 +1335,14 @@ function pluginPackageDetail(
       content: skill.content,
     })),
     exampleQueries: [...plugin.exampleQueries],
-    ...(plugin.diagnostics?.length ? { diagnostics: plugin.diagnostics.map(({ code, capability }) => ({ code, ...(capability ? { capability } : {}) })) } : {}),
+    ...(plugin.diagnostics?.length
+      ? {
+          diagnostics: plugin.diagnostics.map(({ code, capability }) => ({
+            code,
+            ...(capability ? { capability } : {}),
+          })),
+        }
+      : {}),
     ...(plugin.showcaseConfig ? { showcaseConfig: plugin.showcaseConfig } : {}),
     ...(plugin.miniapp ? { miniapp: { pluginId: plugin.name } } : {}),
     ...(plugin.postInstall ? { postInstall: plugin.postInstall } : {}),
@@ -1498,20 +1551,37 @@ function normalizedName(value: string): string {
 }
 
 async function marketplaceSummariesWithLocalChanges(
-  marketplaces: PluginMarketplaceService, entries: readonly MarketplaceEntryView[], snapshot: PluginSnapshot,
+  marketplaces: PluginMarketplaceService,
+  entries: readonly MarketplaceEntryView[],
+  snapshot: PluginSnapshot,
 ): Promise<PluginMarketplaceSummary[]> {
-  const relevant = snapshot.localPlugins.filter((plugin) => entries.some((entry) => pluginIdKey(entry.id) === pluginIdKey(plugin.id)));
+  const relevant = snapshot.localPlugins.filter((plugin) =>
+    entries.some((entry) => pluginIdKey(entry.id) === pluginIdKey(plugin.id)),
+  );
   const states = await marketplaces.describeInstalled(relevant.map((plugin) => ({
-    id: plugin.id, rootPath: plugin.rootPath, ownership: 'owned' as const, enabled: plugin.enabled,
-    ...(plugin.version ? { version: plugin.version } : {}), contentDigest: plugin.contentDigest,
+    id: plugin.id,
+    rootPath: plugin.rootPath,
+    ownership: plugin.ownership ?? 'owned',
+    enabled: plugin.enabled,
+    ...(plugin.version ? { version: plugin.version } : {}),
+    contentDigest: plugin.contentDigest,
   })));
   return entries.map((entry) => {
     const key = pluginIdKey(entry.id);
     const state = states.get(key);
     const installed = relevant.find((plugin) => pluginIdKey(plugin.id) === key);
-    return { ...userMarketplaceEntrySummary(entry),
-      ...(installed ? { capabilities: pluginPackageSummary(installed.plugin, true, installed.enabled).capabilities } : {}),
-      ...(state?.hasLocalChanges === undefined ? {} : { hasLocalChanges: state.hasLocalChanges }) };
+    return {
+      ...userMarketplaceEntrySummary(entry),
+      ...(installed
+        ? {
+            capabilities: pluginPackageSummary(installed.plugin, true, installed.enabled)
+              .capabilities,
+          }
+        : {}),
+      ...(state?.hasLocalChanges === undefined
+        ? {}
+        : { hasLocalChanges: state.hasLocalChanges }),
+    };
   });
 }
 

@@ -27,7 +27,7 @@ type DedicatedHandler<Descriptor> = WebuiOperationHandler<
 >;
 
 export interface OpenExternalHandlerOptions {
-  readonly audit?: OpenExternalAuditSink;
+  readonly audit: OpenExternalAuditSink;
   readonly opener?: (target: string) => Promise<void>;
   readonly canOpenExternally?: () => boolean;
   readonly platform?: NodeJS.Platform;
@@ -35,7 +35,7 @@ export interface OpenExternalHandlerOptions {
 
 export function createOpenExternalHandlerEntries(
   port: WebuiOperationPort,
-  options: OpenExternalHandlerOptions = {},
+  options: OpenExternalHandlerOptions,
 ): ReadonlyMap<string, WebuiOperationRegistryEntry> {
   const openExternal: DedicatedHandler<typeof openExternalOperation> = async (
     _context,
@@ -50,7 +50,7 @@ export function createOpenExternalHandlerEntries(
     return { body: await openWorkspaceFileExternally({
       workspaceDir,
       path: body.path,
-      ...(options.audit ? { audit: options.audit } : {}),
+      audit: options.audit,
       ...(options.opener ? { opener: options.opener } : {}),
       ...(options.canOpenExternally
         ? { canOpenExternally: options.canOpenExternally }

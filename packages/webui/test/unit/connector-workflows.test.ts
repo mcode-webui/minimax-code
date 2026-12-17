@@ -705,6 +705,50 @@ describe("disconnect results and live detail refresh", () => {
     expect(owner.getSnapshot().detail).toBeUndefined();
   });
 
+  it("refreshes an open detail after a successful connect too", async () => {
+    let connected = false;
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "connect") {
+            connected = true;
+            return { kind: "oauth", status: "connected" };
+          }
+          if (request.action === "getDetail") {
+            return {
+              app: {
+                provider: "github",
+                displayName: "GitHub",
+                status: connected ? "connected" : "disconnected",
+              },
+            };
+          }
+          if (request.action === "getStatus") {
+            return { status: connected ? "connected" : "disconnected" };
+          }
+          if (request.action === "listTools") return { tools: [] };
+          if (request.action === "listConnected") {
+            return { apps: [{ provider: "github", status: "connected" }] };
+          }
+          return {};
+        },
+      },
+    });
+    await owner.openDetail("github");
+    expect(owner.getSnapshot().detail?.app?.status).toBe("disconnected");
+    await owner.beginConnect({
+      provider: "github",
+      origin: "management",
+      appDisplayName: "GitHub",
+    });
+    expect(owner.getSnapshot().write).toMatchObject({
+      provider: "github",
+      state: "succeeded",
+      operation: "connect",
+    });
+    expect(owner.getSnapshot().detail?.app?.status).toBe("connected");
+  });
+
   it("keeps a failed disconnect as a disconnect failure with its reason", async () => {
     const owner = createWebuiConnectorWorkflows({
       port: {
@@ -729,17 +773,16 @@ describe("disconnect results and live detail refresh", () => {
 });
 
 describe("OAuth waiting for GitHub App installation", () => {
-  it("shows the waiting step instead of failing and settles once the cloud becomes connected", async () => {
+  it("bounds waiting probes, pauses the timer, and probes again on return", async () => {
     const clock = fakePollEnvironment();
     let statusCalls = 0;
-    let connectCalls = 0;
+    let connected = false;
     const owner = createWebuiConnectorWorkflows({
       pollEnvironment: clock.env,
       newRequestId: () => "req-wait",
       port: {
         connectorApps: async (request) => {
           if (request.action === "connect") {
-            connectCalls += 1;
             return {
               kind: "oauth",
               authorizationUrl: "https://example.invalid/auth",
@@ -748,8 +791,9 @@ describe("OAuth waiting for GitHub App installation", () => {
           }
           if (request.action === "getStatus") {
             statusCalls += 1;
-            if (statusCalls <= 10) return { status: "github_app_installation_required" };
-            return { status: "connected", connection: { status: "connected" } };
+            return connected
+              ? { status: "connected", connection: { status: "connected" } }
+              : { status: "github_app_installation_required" };
           }
           if (request.action === "listConnected") {
             return {
@@ -774,17 +818,31 @@ describe("OAuth waiting for GitHub App installation", () => {
       operation: "connect",
       waiting: "github_app_installation_required",
     });
-    // Ten waiting probes exceed the eight-step auth timeout schedule and stay
-    // in progress instead of turning into 授权超时.
-    for (let index = 0; index < 9; index += 1) await clock.advance(15_000);
-    expect(statusCalls).toBe(10);
+    // Waiting consumes the same bounded schedule (8 attempts) and then pauses
+    // without reporting 授权超时.
+    for (const delay of CONNECTOR_POLL_DELAYS_MS.slice(1)) await clock.advance(delay);
+    expect(statusCalls).toBe(CONNECTOR_POLL_DELAYS_MS.length);
+    expect(clock.dueAt()).toEqual([]);
     expect(owner.getSnapshot().write).toMatchObject({
       state: "polling",
+      operation: "connect",
       waiting: "github_app_installation_required",
     });
     expect(owner.getSnapshot().write.error).toBeUndefined();
-    await clock.advance(15_000);
-    expect(statusCalls).toBe(11);
+    await clock.advance(60_000);
+    expect(statusCalls).toBe(CONNECTOR_POLL_DELAYS_MS.length);
+
+    // A return probe while still waiting stays paused for another explicit return.
+    owner.notifyResume();
+    await clock.advance(0);
+    expect(statusCalls).toBe(CONNECTOR_POLL_DELAYS_MS.length + 1);
+    expect(clock.dueAt()).toEqual([]);
+    expect(owner.getSnapshot().write.state).toBe("polling");
+
+    connected = true;
+    owner.notifyResume();
+    await clock.advance(0);
+    expect(statusCalls).toBe(CONNECTOR_POLL_DELAYS_MS.length + 2);
     expect(owner.getSnapshot().write).toMatchObject({
       provider: "github",
       state: "succeeded",
@@ -792,8 +850,89 @@ describe("OAuth waiting for GitHub App installation", () => {
     });
     expect(owner.getSnapshot().write.waiting).toBeUndefined();
     expect(owner.getSnapshot().write.error).toBeUndefined();
-    expect(connectCalls).toBe(1);
     expect(owner.getSnapshot().listing.apps[0]).toMatchObject({ status: "connected" });
+  });
+
+  it("treats a connect answer's waiting reason beside error or needs_reconnect as in progress", async () => {
+    for (const status of ["error", "needs_reconnect"] as const) {
+      const clock = fakePollEnvironment();
+      const owner = createWebuiConnectorWorkflows({
+        pollEnvironment: clock.env,
+        newRequestId: () => `req-${status}`,
+        port: {
+          connectorApps: async (request) => {
+            if (request.action === "connect") {
+              return {
+                kind: "oauth",
+                status,
+                errorReason: "github_app_installation_required",
+              };
+            }
+            return { status: "github_app_installation_required" };
+          },
+        },
+      });
+      await owner.beginConnect({
+        provider: "github",
+        origin: "management",
+        appDisplayName: "GitHub",
+      });
+      expect(owner.getSnapshot().write).toMatchObject({
+        state: "polling",
+        operation: "connect",
+        waiting: "github_app_installation_required",
+      });
+      expect(owner.getSnapshot().write.error).toBeUndefined();
+      expect(clock.dueAt()).toEqual([1000]);
+    }
+  });
+
+  it("keeps a credential answer's waiting reason instead of refusing it", async () => {
+    const clock = fakePollEnvironment();
+    const owner = createWebuiConnectorWorkflows({
+      pollEnvironment: clock.env,
+      newRequestId: () => "req-credential-wait",
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "connect") {
+            return {
+              kind: "credential_required",
+              connector: {
+                provider: "gitlab",
+                authType: "credential_mcp",
+                credentialFields: [{ name: "TOKEN", required: true }],
+              },
+            };
+          }
+          if (request.action === "connectWithCredentials") {
+            return {
+              kind: "credential",
+              status: "error",
+              errorReason: "github_app_installation_required",
+            };
+          }
+          return { status: "github_app_installation_required" };
+        },
+      },
+    });
+    await owner.beginConnect({
+      provider: "gitlab",
+      origin: "management",
+      appDisplayName: "GitLab",
+    });
+    await owner.submitCredentials({
+      provider: "gitlab",
+      clientRequestId: "req-credential-wait",
+      credentials: [{ name: "TOKEN", value: "synthetic-secret" }],
+    });
+    expect(owner.getSnapshot().write).toMatchObject({
+      provider: "gitlab",
+      state: "polling",
+      operation: "connect",
+      waiting: "github_app_installation_required",
+    });
+    expect(owner.getSnapshot().write.error).toBeUndefined();
+    expect(clock.dueAt()).toEqual([1000]);
   });
 
   it("treats a waiting status reason beside a generic error as in progress", async () => {

@@ -1312,6 +1312,7 @@ export interface ConnectorAppInfo {
   description?: string;
   /** `connected` | `needs_reconnect` | `error` | any provider-owned state. */
   status?: string;
+  statusReason?: string;
   connection?: ConnectorConnectionView;
   actions?: ConnectorActionState;
   /** `oauth_mcp` | `platform_managed` | `credential_mcp`. */
@@ -1358,6 +1359,10 @@ export interface ConnectorConnectOutcome {
   connector?: ConnectorAppInfo;
   authorizationUrl?: string;
   status?: string;
+  /** A provider-owned reason beside a generic status (waiting steps stay visible). */
+  statusReason?: string;
+  /** Desktop's callback spelling of a provider-owned waiting reason. */
+  errorReason?: string;
   connection?: ConnectorConnectionView;
   actions?: ConnectorActionState;
 }

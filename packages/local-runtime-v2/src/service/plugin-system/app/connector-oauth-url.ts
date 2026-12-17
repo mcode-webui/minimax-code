@@ -41,6 +41,30 @@ export const PRODUCTION_CONNECTOR_RETURN_ORIGINS: readonly string[] = [
   'https://agent.minimax.io',
 ];
 
+/**
+ * The deployment's return-origin policy: the production origins plus the
+ * configured console origin when it is a valid HTTP(S) base without
+ * credentials. A custom deployment would otherwise refuse its own return URL.
+ */
+export function connectorReturnOriginsForConsoleBase(
+  consoleBaseUrl: string,
+): readonly string[] {
+  const origins = new Set(PRODUCTION_CONNECTOR_RETURN_ORIGINS);
+  try {
+    const configured = new URL(consoleBaseUrl);
+    if (
+      !configured.username &&
+      !configured.password &&
+      (configured.protocol === 'http:' || configured.protocol === 'https:')
+    ) {
+      origins.add(configured.origin);
+    }
+  } catch {
+    // An invalid configured base is already refused by the URL builder itself.
+  }
+  return [...origins];
+}
+
 export function buildConnectorOAuthReturnUrl(
   context: ConnectorOAuthContext,
   consoleBaseUrl: string | undefined,

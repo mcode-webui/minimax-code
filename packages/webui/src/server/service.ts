@@ -297,6 +297,7 @@ export class WebuiService {
         ? { requestShutdown: options.requestShutdown }
         : {}),
       port: this.port,
+      operations: this.operations,
     };
     this.httpServer.on("upgrade", this.wsServer.handleUpgrade);
     this.httpServer.on("request", this.#onRequest);

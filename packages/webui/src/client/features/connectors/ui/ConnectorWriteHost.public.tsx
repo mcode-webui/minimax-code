@@ -17,7 +17,7 @@ import { WebuiField, WebuiTextInput } from "../../../ui/field.js";
 import {
   useWebuiConnectorWorkflows,
   useWebuiConnectorWorkflowsState,
-} from "../bindings/use-connectors.js";
+} from "../bindings/use-connectors.public.js";
 
 export function WebuiConnectorWriteHost(): ReactElement | null {
   const workflows = useWebuiConnectorWorkflows();

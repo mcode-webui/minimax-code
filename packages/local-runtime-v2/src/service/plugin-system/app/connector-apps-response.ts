@@ -60,6 +60,9 @@ export function readConnectorStatusResponse(payload: unknown): ConnectorAppStatu
     (connection && typeof connection === 'object' && !Array.isArray(connection)
       ? optionalString(connection as Record<string, unknown>, 'status', 'status').status
       : undefined);
+  const statusReason =
+    optionalString(record, 'status_reason', 'statusReason').statusReason ??
+    optionalString(record, 'error_reason', 'errorReason').errorReason;
   return freeze({
     status: stated ?? CONNECTOR_STATUS_UNKNOWN,
     ...(connection === undefined || connection === null
@@ -68,7 +71,7 @@ export function readConnectorStatusResponse(payload: unknown): ConnectorAppStatu
     ...(actions === undefined || actions === null
       ? {}
       : { actions: readActionState(requireRecord(actions, 'actions')) }),
-    ...optionalString(record, 'status_reason', 'statusReason'),
+    ...(statusReason ? { statusReason } : {}),
   });
 }
 
@@ -82,6 +85,8 @@ export function readConnectorStatusResponse(payload: unknown): ConnectorAppStatu
 export function readConnectorConnectResponse(payload: unknown): {
   readonly authorizationUrl?: string;
   readonly status?: string;
+  readonly statusReason?: string;
+  readonly errorReason?: string;
   readonly connection?: ConnectorConnectionView;
   readonly actions?: ConnectorActionState;
 } {
@@ -91,6 +96,8 @@ export function readConnectorConnectResponse(payload: unknown): {
   return freeze({
     ...optionalString(record, 'authorization_url', 'authorizationUrl'),
     ...optionalString(record, 'status', 'status'),
+    ...optionalString(record, 'status_reason', 'statusReason'),
+    ...optionalString(record, 'error_reason', 'errorReason'),
     ...(connection === undefined || connection === null
       ? {}
       : { connection: readConnectionView(requireRecord(connection, 'connection')) }),
@@ -141,6 +148,7 @@ function readConnectorAppInfo(value: unknown): ConnectorAppInfo {
     ...optionalString(record, 'dark_logo_url', 'darkLogoUrl'),
     ...optionalString(record, 'description', 'description'),
     ...optionalString(record, 'status', 'status'),
+    ...optionalString(record, 'status_reason', 'statusReason'),
     ...(connection === undefined || connection === null
       ? {}
       : { connection: readConnectionView(requireRecord(connection, 'connection')) }),
@@ -228,12 +236,15 @@ function inputSchema(record: Record<string, unknown>): Pick<ConnectorToolInfo, '
 }
 
 function readConnectionView(record: Record<string, unknown>): ConnectorConnectionView {
+  const statusReason =
+    optionalString(record, 'status_reason', 'statusReason').statusReason ??
+    optionalString(record, 'error_reason', 'errorReason').errorReason;
   return freeze({
     ...optionalString(record, 'status', 'status'),
     ...optionalNumber(record, 'connected_at_ms', 'connectedAtMs'),
     ...optionalNumber(record, 'expires_at_ms', 'expiresAtMs'),
     ...optionalNumber(record, 'last_used_at_ms', 'lastUsedAtMs'),
-    ...optionalString(record, 'status_reason', 'statusReason'),
+    ...(statusReason ? { statusReason } : {}),
   });
 }
 

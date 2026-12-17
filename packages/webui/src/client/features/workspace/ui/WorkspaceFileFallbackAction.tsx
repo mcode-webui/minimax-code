@@ -90,7 +90,7 @@ export function WorkspaceFileFallbackAction({
       aria-label="在系统中打开"
       title="在系统中打开"
       data-testid="workspace-open-external"
-      onClick={(event) => { if (event.isTrusted) openExternally(); }}
+      onClick={() => openExternally()}
     >
       <IconExternalLink aria-hidden="true" className="size-[18px]" size={18} stroke={1.7} />
     </WebuiButton>

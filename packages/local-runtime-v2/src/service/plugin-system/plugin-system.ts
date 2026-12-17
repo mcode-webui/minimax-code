@@ -79,7 +79,6 @@ import {
 } from './plugin/runtime/snapshot-inputs.js';
 import {
   PluginPackageStorage,
-  type StagedLocalPluginRoot,
 } from './plugin/runtime/package-storage.js';
 import {
   materializeOfficialPluginArchive,

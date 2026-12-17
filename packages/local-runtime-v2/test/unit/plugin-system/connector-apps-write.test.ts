@@ -8,12 +8,15 @@
 
 import { readFileSync } from 'node:fs';
 
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { ConnectorCloudClient } from '../../../src/service/plugin-system/app/cloud-client.js';
 import {
   buildConnectorOAuthReturnUrl,
+  connectorReturnOriginsForConsoleBase,
   ConnectorOAuthUrlError,
+  PRODUCTION_CONNECTOR_RETURN_ORIGINS,
 } from '../../../src/service/plugin-system/app/connector-oauth-url.js';
 
 interface Call {
@@ -89,6 +92,26 @@ describe('the OAuth completion URL', () => {
     expect(new URL(buildConnectorOAuthReturnUrl(context, 'https://fixture.invalid', ['https://fixture.invalid'])).origin).toBe('https://fixture.invalid');
   });
 
+  it('derives a deployment origin policy from the configured console base while keeping production defaults', () => {
+    const origins = connectorReturnOriginsForConsoleBase('https://fixture.invalid/console?x=1');
+    expect(origins).toEqual(
+      expect.arrayContaining([...PRODUCTION_CONNECTOR_RETURN_ORIGINS, 'https://fixture.invalid']),
+    );
+    expect(connectorReturnOriginsForConsoleBase('not-a-url')).toEqual([
+      ...PRODUCTION_CONNECTOR_RETURN_ORIGINS,
+    ]);
+    const context = {
+      surface: 'web' as const,
+      origin: 'management' as const,
+      provider: 'github',
+      appDisplayName: 'GitHub',
+      clientRequestId: 'r',
+    };
+    expect(buildConnectorOAuthReturnUrl(context, 'https://fixture.invalid', origins)).toBe(
+      'https://fixture.invalid/connectors/oauth?phase=complete&surface=web&origin=management&provider=github&app_display_name=GitHub&client_request_id=r',
+    );
+  });
+
   it('omits plugin parameters for the management origin', () => {
     const url = new URL(
       buildConnectorOAuthReturnUrl(
@@ -151,18 +174,41 @@ describe('account writes without a local gate', () => {
   });
 
   it('leaves no environment gate in the runtime wiring', () => {
+    const forbidden = new Set([
+      'MAVIS_CONNECTOR_ACCOUNT_WRITES',
+      'allowAccountWrites',
+      'allowOfficialUninstall',
+      'assertAccountWriteAllowed',
+      'OFFICIAL_PLUGIN_UNINSTALL_DISABLED',
+    ]);
     const sources = [
       new URL('../../../src/service/plugin-system/initialize.ts', import.meta.url),
       new URL('../../../src/service/plugin-system/app/cloud-client.ts', import.meta.url),
       new URL('../../../src/service/plugin-system/plugin/runtime/desktop-facade.ts', import.meta.url),
-    ]
-      .map((url) => readFileSync(url, 'utf8'))
-      .join('\n');
-    expect(sources).not.toContain('MAVIS_CONNECTOR_ACCOUNT_WRITES');
-    expect(sources).not.toContain('allowAccountWrites');
-    expect(sources).not.toContain('allowOfficialUninstall');
-    expect(sources).not.toContain('assertAccountWriteAllowed');
-    expect(sources).not.toContain('OFFICIAL_PLUGIN_UNINSTALL_DISABLED');
+    ];
+    const hits: { file: string; line: number; text: string }[] = [];
+    for (const url of sources) {
+      const text = readFileSync(url, 'utf8');
+      const file = ts.createSourceFile(
+        url.pathname,
+        text,
+        ts.ScriptTarget.Latest,
+        true,
+        ts.ScriptKind.TS,
+      );
+      const visit = (node: ts.Node): void => {
+        if (
+          (ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+          forbidden.has(node.text)
+        ) {
+          const position = file.getLineAndCharacterOfPosition(node.getStart(file));
+          hits.push({ file: url.pathname, line: position.line + 1, text: node.text });
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(file);
+    }
+    expect(hits).toEqual([]);
   });
 });
 
@@ -195,6 +241,25 @@ describe('connect', () => {
       client_request_id: 'req-1',
       return_url:
         'https://agent.minimax.cn/connectors/oauth?phase=complete&surface=web&origin=management&provider=github&app_display_name=GitHub&client_request_id=req-1',
+    });
+  });
+
+  it('keeps status and error reasons on the connect outcome for the WebUI', async () => {
+    const client = clientWith((input) =>
+      input.path?.endsWith('/github')
+        ? detail('oauth_mcp')
+        : { status: 'error', error_reason: 'github_app_installation_required' },
+    );
+    const outcome = await client.connect({
+      provider: 'github',
+      origin: 'management',
+      appDisplayName: 'GitHub',
+      clientRequestId: 'req-reason',
+    });
+    expect(outcome).toMatchObject({
+      kind: 'oauth',
+      status: 'error',
+      errorReason: 'github_app_installation_required',
     });
   });
 

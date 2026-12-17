@@ -109,7 +109,7 @@ import { WebuiApplicationProvider } from "../bindings/application-context.js";
 import { useWebuiBrowserCapabilities } from "../bindings/browser-capabilities.js";
 import { useWebuiApplicationOptional } from "../bindings/application-context.js";
 import { WebuiMiniAppWorkflowsProvider } from "../features/miniapp/bindings/use-miniapp-workflows.js";
-import { WebuiConnectorWorkflowsProvider } from "../features/connectors/bindings/use-connectors.js";
+import { WebuiConnectorWorkflowsProvider } from "../features/connectors/bindings/use-connectors.public.js";
 import { WebuiConnectorAppDetailDialog } from "../features/connectors/ui/ConnectorAppDetailDialog.public.js";
 import { WebuiConnectorWriteHost } from "../features/connectors/ui/ConnectorWriteHost.public.js";
 import { MiniAppLaunchpadPage } from "../features/miniapp/ui/MiniAppLaunchpadPage.public.js";

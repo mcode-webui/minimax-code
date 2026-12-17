@@ -25,7 +25,10 @@ import { applyDesignMediaAction, serveDesignAsset } from "./design-assets.js";
 import { serveSpaceContent, uploadSpaceFile } from "./space.js";
 import { readRequestBody } from "./session-transfer.js";
 import { respondJson } from "./responses.js";
-import { pluginManagementOperation } from "../operation/plugin-management.js";
+import { PLUGIN_FEEDBACK_MAX_REQUEST_BYTES } from "../../shared/plugin-management.js";
+import { PLUGIN_MANAGEMENT_OPERATION_NAME } from "../../shared/operation-names.js";
+import { invokeWebuiOperation } from "../operation/operation-dispatch.js";
+import type { WebuiOperationRegistryEntry } from "../operation/operation-contract.js";
 import type { WebuiHarnessPort } from "../../runtime/port.js";
 import type { WebuiBrowserExtensionPackage } from "../browser-bridge/extension-package.js";
 
@@ -48,6 +51,8 @@ export interface WebuiHttpRouterContext {
    */
   readonly browserExtensionPackage?: WebuiBrowserExtensionPackage;
   readonly port: WebuiHarnessPort;
+  /** The assembled operation registry; HTTP-only transports invoke it like the wire path. */
+  readonly operations: ReadonlyMap<string, WebuiOperationRegistryEntry>;
   /**
    * The host's answer to a request to stop the server.
    *
@@ -101,17 +106,48 @@ export async function serveHttpRequest(
   }
   if (feedbackAttachmentAction) {
     if (request.method !== "POST" || url.search) { rejectHttp(response, 405, "Method Not Allowed"); return; }
-    const maxBytes = 6 * (4 * Math.ceil(10 * 1024 * 1024 / 3)) + 16384;
-    if (Number(request.headers["content-length"] ?? 0) > maxBytes) { response.setHeader("Connection", "close"); request.resume(); rejectHttp(response, 413, "Payload Too Large"); return; }
+    if (Number(request.headers["content-length"] ?? 0) > PLUGIN_FEEDBACK_MAX_REQUEST_BYTES) {
+      response.setHeader("Connection", "close");
+      request.resume();
+      rejectHttp(response, 413, "Payload Too Large");
+      return;
+    }
     try {
-      const bytes = await readRequestBody(request, maxBytes, { keepConnectionOnLimit: true });
-      const value: unknown = JSON.parse(bytes.toString("utf8"));
-      const validated = pluginManagementOperation.validate(value);
-      if (!validated.ok || validated.body.action !== "submitPluginFeedback" || !Array.isArray(validated.body.input?.attachments) || !validated.body.input.attachments.length) { rejectHttp(response, 400, "Invalid feedback submission"); return; }
-      if (!context.port.pluginManagement) { rejectHttp(response, 501, "Feedback unavailable"); return; }
-      const result = await context.port.pluginManagement(validated.body);
-      if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Invalid feedback receipt");
-      respondJson(response, 200, result as Record<string, unknown>);
+      const bytes = await readRequestBody(request, PLUGIN_FEEDBACK_MAX_REQUEST_BYTES, { keepConnectionOnLimit: true });
+      let value: unknown;
+      try {
+        value = JSON.parse(bytes.toString("utf8"));
+      } catch {
+        respondJson(response, 400, { code: "invalid_body", message: "Feedback submission body must be JSON" });
+        return;
+      }
+      if (
+        value === null ||
+        typeof value !== "object" ||
+        Array.isArray(value) ||
+        (value as { readonly action?: unknown }).action !== "submitPluginFeedback"
+      ) {
+        respondJson(response, 400, { code: "invalid_body", message: "Feedback submission action is invalid" });
+        return;
+      }
+      const invoked = await invokeWebuiOperation(
+        context.operations,
+        PLUGIN_MANAGEMENT_OPERATION_NAME,
+        value,
+        { requestId: "plugin-feedback-http" },
+      );
+      if (!invoked.ok) {
+        respondJson(response, invoked.code === "capability_unavailable" ? 501 : 400, {
+          code: invoked.code,
+          message: invoked.message,
+        });
+        return;
+      }
+      if (!invoked.body || typeof invoked.body !== "object" || Array.isArray(invoked.body)) {
+        respondJson(response, 502, { code: "invalid_response", message: "Feedback submission returned an invalid receipt" });
+        return;
+      }
+      respondJson(response, 200, invoked.body as Record<string, unknown>);
     } catch (error) {
       const tooLarge = !!error && typeof error === "object" && "code" in error && error.code === "payload_too_large";
       if (tooLarge) response.setHeader("Connection", "close");

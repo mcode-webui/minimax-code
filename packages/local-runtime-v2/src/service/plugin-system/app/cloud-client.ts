@@ -268,6 +268,8 @@ export class ConnectorCloudClient {
   ): Promise<{
     readonly authorizationUrl?: string;
     readonly status?: string;
+    readonly statusReason?: string;
+    readonly errorReason?: string;
     readonly connection?: ConnectorConnectionView;
     readonly actions?: ConnectorActionState;
   }> {

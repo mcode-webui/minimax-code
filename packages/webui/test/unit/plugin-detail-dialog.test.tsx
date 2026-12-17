@@ -353,10 +353,12 @@ describe("the catalogue hosts the plugin detail", () => {
     expect(catalogue).toContain("{...(onOpenSettingsPage ? { onOpenSettingsPage } : {})}");
   });
 
-  it("refreshes the open plugin detail after a disconnect succeeds", () => {
-    expect(catalogue).toContain('connectorWrite.operation !== "disconnect"');
-    expect(catalogue).toContain("refreshOpenPluginDetail(detailTarget)");
-    expect(catalogue).toContain("getMarketplacePlugin");
+  it("derives the open plugin detail's App rows from the Connector owner", () => {
+    expect(catalogue).toContain("withWebuiPluginAppStatuses");
+    expect(catalogue).toContain("connectorAppStatusOverlay");
+    expect(catalogue).toContain("connectorWorkflows?.loadApps");
+    expect(catalogue).not.toContain("refreshOpenPluginDetail");
+    expect(catalogue).not.toContain('connectorWrite.operation !== "disconnect"');
   });
 
   it("reports uninstall side-effect warnings from the mutation result", () => {

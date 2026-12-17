@@ -39,7 +39,7 @@ import {
   readConnectorStatusView,
   readConnectorWaitingStatus,
   type ConnectorStatusView,
-} from "../projection/connector-view.js";
+} from "../projection/connector-view.public.js";
 
 export interface WebuiConnectorListing {
   readonly state: ConnectorReadState;
@@ -154,6 +154,7 @@ export function createWebuiConnectorWorkflows(deps: {
   let pollTimer: unknown;
   let pollInFlight = false;
   let pollSettled = true;
+  let pollWaitingPaused = false;
   let pollResumedAtAttempt: number | null = null;
   let pollDeadline: number | null = null;
 
@@ -174,6 +175,7 @@ export function createWebuiConnectorWorkflows(deps: {
       pollTimer = undefined;
     }
     pollSettled = true;
+    pollWaitingPaused = false;
     pollProvider = undefined;
     pollInFlight = false;
   };
@@ -190,7 +192,7 @@ export function createWebuiConnectorWorkflows(deps: {
       readonly error?: string;
       readonly notice?: string;
     },
-  ): void => {
+  ): Promise<void> => {
     stopPolling();
     setWrite({
       provider,
@@ -199,7 +201,9 @@ export function createWebuiConnectorWorkflows(deps: {
       ...(extra.error ? { error: extra.error } : {}),
       ...(extra.notice ? { notice: extra.notice } : {}),
     });
-    if (outcome === "succeeded") void reloadListing();
+    if (outcome !== "succeeded") return Promise.resolve();
+    void reloadListing();
+    return refreshDetailAfterWrite(provider);
   };
 
   const reloadListing = async (): Promise<void> => {
@@ -233,24 +237,24 @@ export function createWebuiConnectorWorkflows(deps: {
     reason?: unknown,
   ): void => {
     if (kind === "connected") {
-      finishWrite(provider, "succeeded", { operation: "connect" });
+      void finishWrite(provider, "succeeded", { operation: "connect" });
       return;
     }
     if (kind === "failed") {
-      finishWrite(provider, "failed", {
+      void finishWrite(provider, "failed", {
         operation: "connect",
         error: "连接未完成：云端报告需要重新连接或出错。",
       });
       return;
     }
     if (kind === "timeout") {
-      finishWrite(provider, "failed", {
+      void finishWrite(provider, "failed", {
         operation: "connect",
         error: "授权超时：未在等待时间内完成连接。",
       });
       return;
     }
-    finishWrite(provider, "failed", {
+    void finishWrite(provider, "failed", {
       operation: "connect",
       error: webuiPluginFailureTextFrom(reason),
     });
@@ -308,6 +312,7 @@ export function createWebuiConnectorWorkflows(deps: {
       pollTimer = undefined;
     }
     pollInFlight = true;
+    const resumedFromWaiting = pollWaitingPaused;
     try {
       const answer = await call({ action: "getStatus", input: { provider } });
       if (runId !== pollRunId || pollSettled) return;
@@ -319,8 +324,8 @@ export function createWebuiConnectorWorkflows(deps: {
       );
       if (waiting) {
         // Waiting for an external step is still in progress and is not settled
-        // as a timeout; keep probing on the last schedule delay until the
-        // person completes it or the provider reports a real terminal state.
+        // as a timeout; it counts against the same bounded schedule, then pauses
+        // its timer until the person returns or focuses the page.
         if (state.write.waiting !== waiting) {
           setWrite({
             ...state.write,
@@ -330,11 +335,26 @@ export function createWebuiConnectorWorkflows(deps: {
             waiting,
           });
         }
+        pollAttempt += 1;
+        if (
+          (pollDeadline === null && pollAttempt >= CONNECTOR_POLL_DELAYS_MS.length) ||
+          (pollDeadline !== null && poll.now() >= pollDeadline)
+        ) {
+          pollWaitingPaused = true;
+          return;
+        }
         pollTimer = poll.setTimeout(
           () => void runPoll(runId),
-          CONNECTOR_POLL_DELAYS_MS[CONNECTOR_POLL_DELAYS_MS.length - 1],
+          CONNECTOR_POLL_DELAYS_MS[Math.min(pollAttempt, CONNECTOR_POLL_DELAYS_MS.length - 1)],
         );
         return;
+      }
+      if (resumedFromWaiting) {
+        // The external step ended; start a fresh bounded OAuth schedule instead
+        // of timing out on the attempts spent waiting.
+        pollWaitingPaused = false;
+        pollAttempt = 0;
+        pollResumedAtAttempt = null;
       }
       if (status === "connected") {
         settlePoll(provider, "connected");
@@ -393,6 +413,7 @@ export function createWebuiConnectorWorkflows(deps: {
     pollProvider = provider;
     pollAttempt = 0;
     pollSettled = false;
+    pollWaitingPaused = false;
     pollInFlight = false;
     pollResumedAtAttempt = null;
     pollDeadline = options.maxWaitMs === undefined ? null : poll.now() + options.maxWaitMs;
@@ -401,12 +422,12 @@ export function createWebuiConnectorWorkflows(deps: {
     pollTimer = poll.setTimeout(() => void runPoll(runId), CONNECTOR_POLL_DELAYS_MS[0]);
   };
 
-  const applyConnectOutcome = (
+  const applyConnectOutcome = async (
     provider: string,
     context: ConnectorConnectContext,
     outcome: ConnectorConnectOutcomeView,
     clientRequestId: string,
-  ): void => {
+  ): Promise<void> => {
     if (outcome.kind === "credential_required") {
       const fields: readonly ConnectorCredentialFieldRow[] = outcome.connector?.credentialFields ?? [];
       setWrite({
@@ -423,7 +444,10 @@ export function createWebuiConnectorWorkflows(deps: {
       return;
     }
     const status = outcome.status;
-    const waiting = readConnectorWaitingStatus(status);
+    const waiting = readConnectorWaitingStatus(
+      status,
+      outcome.statusReason ?? outcome.errorReason ?? outcome.connection?.statusReason,
+    );
     if (outcome.authorizationUrl) {
       setWrite({
         provider,
@@ -437,7 +461,7 @@ export function createWebuiConnectorWorkflows(deps: {
       return;
     }
     if (status === "connected") {
-      finishWrite(provider, "succeeded", { operation: "connect" });
+      await finishWrite(provider, "succeeded", { operation: "connect" });
       return;
     }
     if (waiting) {
@@ -452,7 +476,7 @@ export function createWebuiConnectorWorkflows(deps: {
       return;
     }
     if (status === "needs_reconnect" || status === "error") {
-      finishWrite(provider, "failed", {
+      await finishWrite(provider, "failed", {
         operation: "connect",
         error: "连接失败：云端报告需要重新连接或出错。",
       });
@@ -643,7 +667,7 @@ export function createWebuiConnectorWorkflows(deps: {
           });
           return;
         }
-        applyConnectOutcome(context.provider, context, outcome, clientRequestId);
+        await applyConnectOutcome(context.provider, context, outcome, clientRequestId);
       } catch (reason) {
         if (generation !== writeGeneration) return;
         finishWrite(context.provider, "failed", {
@@ -683,11 +707,17 @@ export function createWebuiConnectorWorkflows(deps: {
         });
         if (generation !== writeGeneration) return;
         const outcome = projectConnectorConnectOutcome(answer);
-        if (!outcome || outcome.status === "error" || outcome.status === "needs_reconnect") {
+        const waiting = outcome
+          ? readConnectorWaitingStatus(
+              outcome.status,
+              outcome.statusReason ?? outcome.errorReason ?? outcome.connection?.statusReason,
+            )
+          : undefined;
+        if (!outcome || ((outcome.status === "error" || outcome.status === "needs_reconnect") && !waiting)) {
           setWrite({ provider: input.provider, state: "credential", operation: "connect", clientRequestId: input.clientRequestId, credential, error: "凭据提交未完成，请检查后重试。" });
           return;
         }
-        applyConnectOutcome(input.provider, context, outcome, input.clientRequestId);
+        await applyConnectOutcome(input.provider, context, outcome, input.clientRequestId);
       } catch {
         if (generation !== writeGeneration) return;
         // The failure is not echoed here because it may contain credentials.
@@ -723,11 +753,10 @@ export function createWebuiConnectorWorkflows(deps: {
           result.revoked === false
             ? "已断开连接，但 GitHub 授权可能未完全撤销，请在 GitHub 设置中确认。"
             : "已断开连接。";
-        finishWrite(provider, "succeeded", { operation: "disconnect", notice });
-        await refreshDetailAfterWrite(provider);
+        await finishWrite(provider, "succeeded", { operation: "disconnect", notice });
       } catch (reason) {
         if (generation !== writeGeneration) return;
-        finishWrite(provider, "failed", {
+        await finishWrite(provider, "failed", {
           operation: "disconnect",
           error: webuiPluginFailureTextFrom(reason),
         });
@@ -743,7 +772,9 @@ export function createWebuiConnectorWorkflows(deps: {
 
     notifyResume() {
       if (pollSettled || pollProvider === undefined) return;
-      if (pollResumedAtAttempt === null) pollResumedAtAttempt = pollAttempt;
+      if (!pollWaitingPaused && pollResumedAtAttempt === null) {
+        pollResumedAtAttempt = pollAttempt;
+      }
       probe();
     },
 

@@ -40,7 +40,10 @@ import type {
   WebuiPluginShowcaseCase,
 } from "../projection/plugin-detail-view.js";
 import type { ConnectorWriteState } from "../../connectors/contracts/connector-port.js";
-import { connectorWaitingCopy, readConnectorStatus } from "../../connectors/projection/connector-view.js";
+import {
+  connectorWaitingCopy,
+  connectorWaitingLabel,
+} from "../../connectors/projection/connector-view.public.js";
 
 function ShowcaseMedia({ item }: { readonly item: WebuiPluginShowcaseCase }): ReactElement | null {
   const [page, setPage] = useState(0);
@@ -340,7 +343,7 @@ export function PluginDetailDialog({
                       writeHere.state === "disconnecting");
                   const label = busyHere
                     ? writeHere?.waiting
-                      ? readConnectorStatus(writeHere.waiting).label
+                      ? connectorWaitingLabel(writeHere.waiting)
                       : writeHere?.state === "polling"
                         ? "等待授权…"
                         : writeHere?.state === "disconnecting"

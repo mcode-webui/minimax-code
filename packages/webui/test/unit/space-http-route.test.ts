@@ -91,6 +91,7 @@ describe("Space HTTP routes", () => {
         dev: false,
         clientDir: undefined,
         port,
+        operations: new Map(),
       });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

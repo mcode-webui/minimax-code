@@ -6,6 +6,12 @@
 // that invents one does not read as connected.
 
 import {
+  PLUGIN_APP_STATUS_LABELS,
+  pluginAppConnectionStatus,
+  pluginAppWaitingCopy,
+  pluginAppWaitingStatus,
+} from "@mavis/shared/questionnaire";
+import {
   CONNECTOR_STATUS_UNKNOWN,
   type ConnectorActions,
   type ConnectorAppRow,
@@ -15,6 +21,7 @@ import {
   type ConnectorDisconnectView,
   type ConnectorToolRow,
   type ConnectorWaitingStatus,
+  type ConnectorWriteState,
 } from "../contracts/connector-port.js";
 
 export type ConnectorTone = "positive" | "warning" | "danger" | "muted";
@@ -33,53 +40,45 @@ const KNOWN_STATUSES: Readonly<
   Record<string, Omit<ConnectorStatusView, "key">>
 > = {
   connected: {
-    label: "已连接",
+    label: PLUGIN_APP_STATUS_LABELS.connected,
     detail: "连接有效，可直接使用该应用的授权。",
     tone: "positive",
   },
   needs_reconnect: {
-    label: "需要重新连接",
+    label: PLUGIN_APP_STATUS_LABELS.needs_reconnect,
     detail: "授权已失效或被撤销，需要重新连接后才能使用。",
     tone: "warning",
   },
   error: {
-    label: "连接异常",
+    label: PLUGIN_APP_STATUS_LABELS.error,
     detail: "云端报告连接出错；连接记录仍在，但当前不可用。",
     tone: "danger",
   },
   disconnected: {
-    label: "待连接",
+    label: PLUGIN_APP_STATUS_LABELS.disconnected,
     detail: "云端报告该应用尚未连接。",
     tone: "muted",
   },
   disabled: {
-    label: "已停用",
+    label: PLUGIN_APP_STATUS_LABELS.disabled,
     detail: "云端报告该应用已停用。",
     tone: "muted",
   },
   connecting: {
-    label: "连接中",
+    label: PLUGIN_APP_STATUS_LABELS.connecting,
     detail: "授权流程尚未完成。",
     tone: "warning",
   },
   github_app_installation_required: {
-    label: "需安装 GitHub App",
-    detail: "请为需要访问的仓库安装 GitHub App，安装完成后返回 MiniMax 即可自动完成连接。",
+    label: PLUGIN_APP_STATUS_LABELS.github_app_installation_required,
+    detail: pluginAppWaitingCopy("github_app_installation_required"),
     tone: "warning",
   },
   github_app_installation_pending: {
-    label: "等待 GitHub App 安装",
-    detail: "GitHub App 安装当前不可用。请联系安装方或组织管理员检查安装状态，处理完成后返回 MiniMax 即可自动完成连接。",
+    label: PLUGIN_APP_STATUS_LABELS.github_app_installation_pending,
+    detail: pluginAppWaitingCopy("github_app_installation_pending"),
     tone: "warning",
   },
-};
-
-/** Desktop's copy for steps the person completes on GitHub before polling can settle. */
-export const CONNECTOR_WAITING_COPY: Readonly<Record<ConnectorWaitingStatus, string>> = {
-  github_app_installation_required:
-    "请为需要访问的仓库安装 GitHub App，安装完成后返回 MiniMax 即可自动完成连接。",
-  github_app_installation_pending:
-    "GitHub App 安装当前不可用。请联系安装方或组织管理员检查安装状态，处理完成后返回 MiniMax 即可自动完成连接。",
 };
 
 /**
@@ -92,15 +91,7 @@ export function readConnectorWaitingStatus(
   status: string | undefined,
   statusReason?: string,
 ): ConnectorWaitingStatus | undefined {
-  for (const candidate of [status, statusReason]) {
-    if (
-      candidate === "github_app_installation_required" ||
-      candidate === "github_app_installation_pending"
-    ) {
-      return candidate;
-    }
-  }
-  return undefined;
+  return pluginAppWaitingStatus(status, statusReason);
 }
 
 /** The status view for a status and its reason, letting a waiting step win over a generic error. */
@@ -111,9 +102,56 @@ export function readConnectorStatusView(
   return readConnectorStatus(readConnectorWaitingStatus(status, statusReason) ?? status);
 }
 
+/** The visible label for a waiting state, shared with the plugin App row. */
+export function connectorWaitingLabel(waiting: ConnectorWaitingStatus): string {
+  return PLUGIN_APP_STATUS_LABELS[waiting];
+}
+
 /** The visible copy for a waiting state. */
 export function connectorWaitingCopy(waiting: ConnectorWaitingStatus): string {
-  return CONNECTOR_WAITING_COPY[waiting];
+  return pluginAppWaitingCopy(waiting);
+}
+
+/** A Connector owner's current statement about one provider's connection state. */
+export interface ConnectorAppStatusOverlay {
+  readonly status?: string;
+  readonly statusReason?: string;
+}
+
+/** The Connector owner's state the overlay is read from; structural so view layers need no application import. */
+export interface ConnectorAppStatusSource {
+  readonly listing?: { readonly apps?: readonly ConnectorAppRow[] };
+  readonly detail?: {
+    readonly provider: string;
+    readonly app?: ConnectorAppRow;
+    readonly status?: ConnectorStatusView;
+  };
+  readonly write?: ConnectorWriteState;
+}
+
+/** One provider's status from the Connector owner, or undefined when it has no fresher statement. */
+export function connectorAppStatusOverlay(
+  provider: string,
+  source: ConnectorAppStatusSource,
+): ConnectorAppStatusOverlay | undefined {
+  const write = source.write?.provider === provider ? source.write : undefined;
+  if (write?.state === "succeeded") {
+    if (write.operation === "connect") return { status: "connected" };
+    if (write.operation === "disconnect") return { status: "disconnected" };
+  }
+  if (write?.waiting) return { status: write.waiting };
+  const detail = source.detail?.provider === provider ? source.detail : undefined;
+  const listed = source.listing?.apps?.find((app) => app.provider === provider);
+  const app = detail?.app ?? listed;
+  const detailStatus =
+    detail?.status && detail.status.key !== CONNECTOR_STATUS_UNKNOWN ? detail.status.key : undefined;
+  const status = detailStatus ?? pluginAppConnectionStatus(app);
+  const statusReason = app?.statusReason ?? app?.connection?.statusReason;
+  if (!status && !statusReason) return undefined;
+  return {
+    ...(status ? { status } : {}),
+    ...(statusReason ? { statusReason } : {}),
+  };
 }
 
 /**
@@ -154,12 +192,9 @@ export function connectorConnectionTimes(connection: ConnectorConnection | undef
   });
 }
 
-/** The status a list row shows: its own status, else its connection's, with a waiting step preferred. */
+/** The status a list row shows, using the one shared precedence and waiting rule. */
 export function readConnectorAppStatus(app: ConnectorAppRow): ConnectorStatusView {
-  return readConnectorStatusView(
-    app.status ?? app.connection?.status,
-    app.connection?.statusReason,
-  );
+  return readConnectorStatus(pluginAppConnectionStatus(app));
 }
 
 export function projectConnectorAppList(payload: unknown): readonly ConnectorAppRow[] {
@@ -198,6 +233,16 @@ export function projectConnectorConnectOutcome(
     kind,
     ...optional("authorizationUrl", str(value.authorizationUrl)),
     ...optional("status", str(value.status)),
+    ...optional(
+      "statusReason",
+      str(value.statusReason) ??
+        str(value.status_reason) ??
+        connection?.statusReason,
+    ),
+    ...optional(
+      "errorReason",
+      str(value.errorReason) ?? str(value.error_reason),
+    ),
     ...(connection ? { connection } : {}),
     ...(actions ? { actions } : {}),
     ...(connector ? { connector } : {}),
@@ -249,7 +294,11 @@ export function projectConnectorStatus(
   const connection = readConnection(value?.connection);
   const status = str(value?.status) ?? connection?.status ?? CONNECTOR_STATUS_UNKNOWN;
   const statusReason =
-    str(value?.statusReason) ?? str(value?.status_reason) ?? connection?.statusReason;
+    str(value?.statusReason) ??
+    str(value?.status_reason) ??
+    str(value?.errorReason) ??
+    str(value?.error_reason) ??
+    connection?.statusReason;
   return {
     status,
     ...(connection ? { connection } : {}),
@@ -271,6 +320,13 @@ function readApp(value: unknown): ConnectorAppRow | undefined {
     ...optional("darkLogoUrl", str(item.darkLogoUrl)),
     ...optional("description", str(item.description)),
     ...optional("status", str(item.status)),
+    ...optional(
+      "statusReason",
+      str(item.statusReason) ??
+        str(item.status_reason) ??
+        str(item.errorReason) ??
+        str(item.error_reason),
+    ),
     ...(connection ? { connection } : {}),
     ...(actions ? { actions } : {}),
     ...optional("authType", str(item.authType)),
@@ -287,7 +343,13 @@ function readConnection(value: unknown): ConnectorConnection | undefined {
     ...optional("connectedAtMs", num(item.connectedAtMs)),
     ...optional("expiresAtMs", num(item.expiresAtMs)),
     ...optional("lastUsedAtMs", num(item.lastUsedAtMs)),
-    ...optional("statusReason", str(item.statusReason)),
+    ...optional(
+      "statusReason",
+      str(item.statusReason) ??
+        str(item.status_reason) ??
+        str(item.errorReason) ??
+        str(item.error_reason),
+    ),
   };
 }
 

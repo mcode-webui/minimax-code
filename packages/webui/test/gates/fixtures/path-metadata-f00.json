@@ -1031,6 +1031,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/connectors/bindings/use-connectors.public.tsx",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-bindings",
+      "business": "connectors",
+      "home": "target"
+    },
+    {
       "path": "client/features/connectors/contracts/connector-port.ts",
       "layers": [
         "contracts"
@@ -1041,6 +1050,15 @@
     },
     {
       "path": "client/features/connectors/projection/connector-view.ts",
+      "layers": [
+        "view"
+      ],
+      "role": "feature-projection",
+      "business": "connectors",
+      "home": "target"
+    },
+    {
+      "path": "client/features/connectors/projection/connector-view.public.ts",
       "layers": [
         "view"
       ],

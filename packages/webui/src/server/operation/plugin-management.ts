@@ -1,7 +1,8 @@
 import { WebuiErrorCode } from "../../shared/envelope.js";
-import type {
-  WebuiPluginManagementAction,
-  WebuiPluginManagementRequest,
+import {
+  isPluginFeedbackAttachmentList,
+  type WebuiPluginManagementAction,
+  type WebuiPluginManagementRequest,
 } from "../../shared/plugin-management.js";
 import type { WebuiOperation } from "./operation-contract.js";
 import { PLUGIN_MANAGEMENT_OPERATION_NAME } from "../../shared/operation-names.js";
@@ -501,6 +502,10 @@ export const pluginManagementOperation: WebuiOperation<
     const invalidMcpAuthTarget =
       (action === "startMcpAuth" || action === "clearMcpAuth") &&
       !isMcpAuthTarget(input.target);
+    const invalidFeedbackAttachments =
+      action === "submitPluginFeedback" &&
+      input.attachments !== undefined &&
+      !isPluginFeedbackAttachmentList(input.attachments);
     if (
       invalidField ||
       missingField ||
@@ -509,7 +514,8 @@ export const pluginManagementOperation: WebuiOperation<
       invalidPluginSource ||
       invalidGithubSource ||
       invalidSparsePaths ||
-      invalidMcpAuthTarget
+      invalidMcpAuthTarget ||
+      invalidFeedbackAttachments
     )
       return {
         ok: false,

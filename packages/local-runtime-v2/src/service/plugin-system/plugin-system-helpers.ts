@@ -182,7 +182,7 @@ export type LocalPluginSelector =
   | { readonly name: string; readonly marketplace?: string };
 
 export function findLocalPlugin(
-  snapshot:PluginSnapshot,
+  snapshot: PluginSnapshot,
   selector: LocalPluginSelector,
 ): PluginSnapshot['localPlugins'][number] | undefined {
   if (typeof selector !== 'string' && selector.marketplace !== undefined) {

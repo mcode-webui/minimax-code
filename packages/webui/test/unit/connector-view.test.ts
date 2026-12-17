@@ -4,17 +4,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  connectorAppStatusOverlay,
   connectorConnectionTimes,
   connectorWaitingCopy,
   projectConnectorAppDetail,
   projectConnectorAppList,
+  projectConnectorConnectOutcome,
   projectConnectorStatus,
   projectConnectorTools,
   readConnectorAppStatus,
   readConnectorStatus,
   readConnectorStatusView,
   readConnectorWaitingStatus,
-} from "../../src/client/features/connectors/projection/connector-view.js";
+} from "../../src/client/features/connectors/projection/connector-view.public.js";
 
 describe("connector status labels", () => {
   it("names the states Desktop's App tab knows", () => {
@@ -142,6 +144,35 @@ describe("connector answer projection", () => {
         connection: { status: "disconnected", statusReason: "github_app_installation_pending" },
       }),
     ).toMatchObject({ status: "disconnected", statusReason: "github_app_installation_pending" });
+  });
+
+  it("projects connect outcome reasons and overlays the owner's row", () => {
+    const outcome = projectConnectorConnectOutcome({
+      kind: "oauth",
+      status: "error",
+      errorReason: "github_app_installation_required",
+    });
+    expect(outcome).toMatchObject({
+      status: "error",
+      errorReason: "github_app_installation_required",
+    });
+    expect(readConnectorStatusView(outcome?.status, outcome?.errorReason).key).toBe(
+      "github_app_installation_required",
+    );
+    expect(
+      connectorAppStatusOverlay("github", {
+        write: {
+          provider: "github",
+          state: "succeeded",
+          operation: "disconnect",
+        },
+      }),
+    ).toEqual({ status: "disconnected" });
+    expect(
+      connectorAppStatusOverlay("gitlab", {
+        listing: { apps: [{ provider: "gitlab", status: "connected" }] },
+      }),
+    ).toEqual({ status: "connected" });
   });
 
   it("reads tools and drops an unnamed one", () => {

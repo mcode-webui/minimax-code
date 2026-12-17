@@ -4,6 +4,8 @@
 // below is a projection of a cloud answer, so a field the answer did not state
 // stays optional here and is rendered as 未知 rather than as a default.
 
+import type { PluginAppWaitingStatus } from "@mavis/shared/questionnaire";
+
 import type { WebuiConnectorAppsRequest } from "../../../../shared/connector-apps.js";
 
 export interface ConnectorPort {
@@ -40,6 +42,7 @@ export interface ConnectorAppRow {
   darkLogoUrl?: string;
   description?: string;
   status?: string;
+  statusReason?: string;
   connection?: ConnectorConnection;
   actions?: ConnectorActions;
   authType?: string;
@@ -54,6 +57,10 @@ export interface ConnectorConnectOutcomeView {
   kind: "credential_required" | "oauth" | "platform_managed" | "credential";
   authorizationUrl?: string;
   status?: string;
+  /** The cloud's waiting reason beside a generic status, when stated. */
+  statusReason?: string;
+  /** Desktop's callback spelling of the same waiting reason. */
+  errorReason?: string;
   connection?: ConnectorConnection;
   actions?: ConnectorActions;
   connector?: ConnectorAppRow;
@@ -88,9 +95,7 @@ export interface ConnectorCredentialSubmission {
 export type ConnectorWriteOperation = "connect" | "disconnect";
 
 /** Provider states that wait for a step the person takes outside MiniMax. */
-export type ConnectorWaitingStatus =
-  | "github_app_installation_required"
-  | "github_app_installation_pending";
+export type ConnectorWaitingStatus = PluginAppWaitingStatus;
 
 export interface ConnectorWriteState {
   readonly provider?: string;

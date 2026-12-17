@@ -20,6 +20,8 @@
 //     was never wired, or a row whose provider the catalogue does not hold, keeps
 //     the declared identity and shows the neutral pending state.
 
+import { pluginAppConnectionStatus, pluginAppStatusLabel } from "@mavis/shared/questionnaire";
+
 import type { WebuiPluginRow } from "../contracts/plugin-rows.js";
 import { readWebuiPluginRow as read } from "../contracts/plugin-rows.js";
 
@@ -148,18 +150,6 @@ export interface WebuiPluginDetailView {
   /** False while busy or when the marketplace marks the entry unavailable. */
   readonly canInstall: boolean;
 }
-
-/** The App status labels the reference surface shows; nothing else is invented. */
-const APP_STATUS_LABELS: Readonly<Record<string, string>> = {
-  connected: "已连接",
-  connecting: "连接中",
-  needs_reconnect: "需要重新连接",
-  error: "连接异常",
-  disconnected: "待连接",
-  disabled: "已停用",
-  github_app_installation_required: "需安装 GitHub App",
-  github_app_installation_pending: "等待 GitHub App 安装",
-};
 
 /**
  * Shown when nothing reported the App's state.
@@ -330,19 +320,60 @@ function readApps(value: unknown): readonly WebuiPluginAppRow[] {
   return rows(value).map((app) => {
     const provider = read(app, "provider");
     const connection = asRow(app.connection);
-    // Match the Connector view: the explicit top-level status wins when both exist.
-    const status = read(app, "status") || read(connection, "status") || undefined;
+    // Use the shared Connector precedence: waiting reason over a generic error,
+    // and an explicit top-level status over its connection.
+    const status = pluginAppConnectionStatus({
+      status: read(app, "status"),
+      statusReason: read(app, "statusReason", "status_reason", "errorReason", "error_reason"),
+      connection: {
+        status: read(connection, "status"),
+        statusReason: read(
+          connection,
+          "statusReason",
+          "status_reason",
+          "errorReason",
+          "error_reason",
+        ),
+      },
+    });
     return {
       provider,
       displayName: read(app, "displayName", "display_name") || provider,
       ...optionalLogo(app),
       ...(status ? { status } : {}),
       // An unlisted status keeps its own word rather than being mapped to a guess.
-      statusLabel: status ? (APP_STATUS_LABELS[status] ?? status) : APP_UNKNOWN_LABEL,
+      statusLabel: status ? (pluginAppStatusLabel(status) ?? status) : APP_UNKNOWN_LABEL,
       hasConnection: Object.keys(connection).length > 0,
       ...readAppActions(app.actions),
     };
   });
+}
+
+/** Overlay the Connector owner's fresher status onto the plugin detail's App rows. */
+export function withWebuiPluginAppStatuses(
+  detail: WebuiPluginDetailView | undefined,
+  overlay: (
+    provider: string,
+  ) => { readonly status?: string; readonly statusReason?: string } | undefined,
+): WebuiPluginDetailView | undefined {
+  if (!detail) return detail;
+  return {
+    ...detail,
+    apps: detail.apps.map((app) => {
+      const patch = overlay(app.provider);
+      if (!patch || (!patch.status && !patch.statusReason)) return app;
+      const status =
+        pluginAppConnectionStatus({
+          status: patch.status ?? app.status,
+          statusReason: patch.statusReason,
+        }) ?? app.status;
+      return {
+        ...app,
+        ...(status ? { status } : {}),
+        statusLabel: status ? (pluginAppStatusLabel(status) ?? status) : APP_UNKNOWN_LABEL,
+      };
+    }),
+  };
 }
 
 function readAppActions(value: unknown): { readonly actions?: WebuiPluginAppActions } {

@@ -1,10 +1,10 @@
-import type { PluginId } from "@mavis/shared";
+import type { PluginId } from '@mavis/shared';
 
-import { PluginSystemError } from "../../errors.js";
-import { PluginPackageContractError } from "../package/package-contract.js";
-import { readLinkedPluginPackage } from "../package/package-readers.js";
-import { PluginReaderError } from "../package/reader-errors.js";
-import type { ReadPluginPackage } from "../package/types.js";
+import { PluginSystemError } from '../../errors.js';
+import { PluginPackageContractError } from '../package/package-contract.js';
+import { readLinkedPluginPackage } from '../package/package-readers.js';
+import { PluginReaderError } from '../package/reader-errors.js';
+import type { ReadPluginPackage } from '../package/types.js';
 
 /**
  * Local installation prerequisites shared by the lifecycle:
@@ -28,8 +28,8 @@ export function hasInstallableLocalCapability(plugin: ReadPluginPackage): boolea
 export function assertInstallableLocalPackage(plugin: ReadPluginPackage): void {
   if (!hasInstallableLocalCapability(plugin)) {
     throw new PluginSystemError(
-      "PLUGIN_NO_SUPPORTED_CAPABILITY",
-      "Plugin contains no valid App, Skill, MCP, Hook, Agent, or Mini App capability",
+      'PLUGIN_NO_SUPPORTED_CAPABILITY',
+      'Plugin contains no valid App, Skill, MCP, Hook, Agent, or Mini App capability',
     );
   }
 }

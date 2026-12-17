@@ -25,6 +25,7 @@ import { PluginDetailDialog } from "./PluginDetailDialog.js";
 import { SkillDetailDialog } from "./SkillDetailDialog.js";
 import {
   projectWebuiPluginDetail,
+  withWebuiPluginAppStatuses,
   type WebuiPluginDetailView,
   type WebuiPluginSkillRow,
 } from "../projection/plugin-detail-view.js";
@@ -67,7 +68,8 @@ import { WebuiConnectorWriteHost } from "../../connectors/ui/ConnectorWriteHost.
 import {
   useWebuiConnectorWorkflows,
   useWebuiConnectorWorkflowsState,
-} from "../../connectors/bindings/use-connectors.js";
+} from "../../connectors/bindings/use-connectors.public.js";
+import { connectorAppStatusOverlay } from "../../connectors/projection/connector-view.public.js";
 import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
 import {
   readWebuiUninstallWarning,
@@ -300,39 +302,8 @@ export function PluginCatalogue({
   // late answer cannot populate a replacement dialog.
   const workflows = useWebuiPluginWorkflows();
   const connectorWorkflows = useWebuiConnectorWorkflows();
-  const connectorWrite = useWebuiConnectorWorkflowsState().write;
-  /**
-   * Re-read the open plugin detail without clearing it, so a Connector write
-   * that changes an App row (disconnect) updates the row in place.
-   */
-  const refreshOpenPluginDetail = (target: {
-    readonly pluginName: string;
-    readonly source?: number;
-    readonly marketplace?: string;
-  }): void => {
-    if (!workflows) return;
-    const request = pluginPreviewRequestRef.current;
-    void workflows
-      .getMarketplacePlugin({
-        pluginName: target.pluginName,
-        ...(target.source === undefined ? {} : { source: target.source }),
-        ...(target.marketplace === undefined ? {} : { marketplace: target.marketplace }),
-      })
-      .then((result) => {
-        if (pluginPreviewRequestRef.current !== request) return;
-        setDetail(projectWebuiPluginDetail(result));
-      })
-      .catch(() => undefined);
-  };
-  const lastConnectorWrite = useRef(connectorWrite);
-  useEffect(() => {
-    const previous = lastConnectorWrite.current;
-    lastConnectorWrite.current = connectorWrite;
-    if (previous === connectorWrite) return;
-    if (connectorWrite.state !== "succeeded" || connectorWrite.operation !== "disconnect") return;
-    if (detailTarget === null) return;
-    refreshOpenPluginDetail(detailTarget);
-  }, [connectorWrite, detailTarget, workflows]);
+  const connectorSnapshot = useWebuiConnectorWorkflowsState();
+  const connectorWrite = connectorSnapshot.write;
   const toast = useWebuiToast();
   const mcpAuth = useWebuiMcpAuthController({
     onAuthorized: (target) => {
@@ -347,6 +318,13 @@ export function PluginCatalogue({
   const miniAppWorkflows = useWebuiMiniAppPermissionCommands();
   const permissionSlice = useWebuiMiniAppPermissionSlice(detail?.miniapp?.pluginId);
   const listing = snapshot.listing;
+  const shownDetail = useMemo(
+    () =>
+      withWebuiPluginAppStatuses(detail, (provider) =>
+        connectorAppStatusOverlay(provider, connectorSnapshot),
+      ),
+    [connectorSnapshot, detail],
+  );
   const data = listing.rows;
   const marketPluginTotal = listing.pluginTotal ?? 0;
   /* The skill hub reports `hasMore`/`nextCursor` where the plugin marketplace
@@ -516,6 +494,9 @@ export function PluginCatalogue({
     setDetailError("");
     setDetailTrialError("");
     setDetailLoading(true);
+    // Refresh the Connector owner's list so the App rows derive their state from
+    // the same source the 应用 page reads instead of re-reading plugin detail.
+    void connectorWorkflows?.loadApps({ keyword: connectorSnapshot.listing.keyword });
     if (!workflows) {
       setDetailLoading(false);
       setDetailError("插件管理未连接到运行时");
@@ -1463,10 +1444,10 @@ export function PluginCatalogue({
         open={detailTarget !== null}
         loading={detailLoading}
         {...(detailError ? { error: detailError } : {})}
-        {...(detail ? { detail } : {})}
-        {...(detail?.previewMiniappPermissions ? { declaredPermissions: detail.previewMiniappPermissions.map(permissionLabel) } : {})}
+        {...(shownDetail ? { detail: shownDetail } : {})}
+        {...(shownDetail?.previewMiniappPermissions ? { declaredPermissions: shownDetail.previewMiniappPermissions.map(permissionLabel) } : {})}
         busy={busy || snapshot.mutating}
-        {...(detail && detailTarget?.source === InstalledPluginSource.OFFICIAL && workflows ? { onFeedback: () => setFeedbackTarget({ name: detail.name, displayName: detail.displayName }) } : {})}
+        {...(shownDetail && detailTarget?.source === InstalledPluginSource.OFFICIAL && workflows ? { onFeedback: () => setFeedbackTarget({ name: shownDetail.name, displayName: shownDetail.displayName }) } : {})}
         {...(permissionSlice
           ? {
               permissionsApplyHint: "修改立即生效，无需重启",

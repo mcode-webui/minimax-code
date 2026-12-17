@@ -13,7 +13,10 @@
 
 import { describe, expect, it } from "vitest";
 
-import { projectWebuiPluginDetail } from "../../src/client/features/plugins/projection/plugin-detail-view.js";
+import {
+  projectWebuiPluginDetail,
+  withWebuiPluginAppStatuses,
+} from "../../src/client/features/plugins/projection/plugin-detail-view.js";
 
 /** The cloud shape: snake_case wire names, showcase, dependencies, update flag. */
 const official = {
@@ -107,6 +110,26 @@ describe("the official detail projection", () => {
     ] } });
     expect(view?.apps.map((app) => app.statusLabel)).toEqual(["已连接", "待连接", "已连接", "状态未知"]);
     expect(view?.canInstall).toBe(true);
+  });
+
+  it("keeps a waiting reason over a generic status and merges the Connector owner's fresher row", () => {
+    const view = projectWebuiPluginDetail({
+      plugin: {
+        ...official.plugin,
+        apps: [
+          { provider: "github", status: "error", status_reason: "github_app_installation_required" },
+          { provider: "gitlab", status: "disconnected" },
+        ],
+      },
+    });
+    expect(view?.apps.find((app) => app.provider === "github")?.statusLabel).toBe("需安装 GitHub App");
+    const merged = withWebuiPluginAppStatuses(view, (provider) =>
+      provider === "gitlab" ? { status: "connected" } : undefined,
+    );
+    expect(merged?.apps.find((app) => app.provider === "gitlab")).toMatchObject({
+      status: "connected",
+      statusLabel: "已连接",
+    });
   });
 
   it("preserves true, false and absent local modification states", () => {

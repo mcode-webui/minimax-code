@@ -39,7 +39,7 @@ export interface WorkspaceFileOpenOptions {
   readonly path: string;
   readonly opener?: (target: string) => Promise<void>;
   readonly canOpenExternally?: () => boolean;
-  readonly audit?: OpenExternalAuditSink;
+  readonly audit: OpenExternalAuditSink;
   readonly platform?: NodeJS.Platform;
   readonly now?: () => Date;
 }
@@ -113,27 +113,35 @@ export function createFileOpenAuditSink(dataDir: string): OpenExternalAuditSink 
 export async function openWorkspaceFileExternally(
   options: WorkspaceFileOpenOptions,
 ): Promise<WebuiOpenExternalResult> {
-  let dispatched = false;
   const now = options.now ?? (() => new Date());
-  const audit = async (entry: Omit<OpenExternalAuditEntry, "at">): Promise<void> => {
-    if (!options.audit) throw new Error("Audit sink unavailable");
-    await options.audit({ at: now().toISOString(), ...entry });
+  const audit = async (entry: Omit<OpenExternalAuditEntry, "at">): Promise<boolean> => {
+    try {
+      await options.audit({ at: now().toISOString(), ...entry });
+      return true;
+    } catch {
+      return false;
+    }
   };
-  // Fail closed before dispatch if intent cannot be audited. If the outcome write
-  // fails after dispatch, report the audit failure and whether dispatch occurred.
-  try {
+  const auditFailed = (dispatched: boolean): WebuiOpenExternalResult => ({
+    ok: false,
+    code: "AUDIT_FAILED",
+    message: dispatched
+      ? "The opener was started, but its outcome could not be audited."
+      : "The request could not be audited; the file was not dispatched.",
+    dispatched,
+  });
   const refused = async (
     code: Extract<WebuiOpenExternalResult, { ok: false }>["code"],
     message: string,
   ): Promise<WebuiOpenExternalResult> => {
-    await audit({
+    const audited = await audit({
       workspaceDir: options.workspaceDir,
       requestedPath: options.path,
       outcome: "denied",
       code,
       reason: message,
     });
-    return { ok: false, code, message };
+    return audited ? { ok: false, code, message } : auditFailed(false);
   };
 
   const workspaceDir = typeof options.workspaceDir === "string" ? options.workspaceDir.trim() : "";
@@ -185,13 +193,17 @@ export async function openWorkspaceFileExternally(
   const canOpen = options.canOpenExternally ?? (() => defaultCanOpenExternally());
   if (!canOpen()) {
     const reason = "No OS desktop session is available; using the browser preview instead.";
-    await audit({
-      workspaceDir,
-      requestedPath,
-      resolvedPath: realTarget,
-      outcome: "browser_fallback",
-      reason,
-    });
+    if (
+      !(await audit({
+        workspaceDir,
+        requestedPath,
+        resolvedPath: realTarget,
+        outcome: "browser_fallback",
+        reason,
+      }))
+    ) {
+      return auditFailed(false);
+    }
     return {
       ok: true,
       status: "browser_fallback",
@@ -205,20 +217,27 @@ export async function openWorkspaceFileExternally(
   const opener =
     options.opener ??
     ((target: string) => openPathWithSystem(target, options.platform ?? process.platform));
-  await audit({ workspaceDir, requestedPath, resolvedPath: realTarget, outcome: "dispatch_pending" });
+  if (
+    !(await audit({ workspaceDir, requestedPath, resolvedPath: realTarget, outcome: "dispatch_pending" }))
+  ) {
+    return auditFailed(false);
+  }
   try {
     await opener(realTarget);
-    dispatched = true;
   } catch (error) {
     if (isMissingOpenerError(error)) {
       const reason = "The OS opener is not installed; using the browser preview instead.";
-      await audit({
-        workspaceDir,
-        requestedPath,
-        resolvedPath: realTarget,
-        outcome: "browser_fallback",
-        reason,
-      });
+      if (
+        !(await audit({
+          workspaceDir,
+          requestedPath,
+          resolvedPath: realTarget,
+          outcome: "browser_fallback",
+          reason,
+        }))
+      ) {
+        return auditFailed(false);
+      }
       return {
         ok: true,
         status: "browser_fallback",
@@ -230,24 +249,29 @@ export async function openWorkspaceFileExternally(
     }
     const message =
       error instanceof Error ? error.message : "The OS could not open that file.";
-    await audit({
+    if (
+      !(await audit({
+        workspaceDir,
+        requestedPath,
+        resolvedPath: realTarget,
+        outcome: "failed",
+        code: "OPEN_FAILED",
+        reason: message,
+      }))
+    ) {
+      return auditFailed(false);
+    }
+    return { ok: false, code: "OPEN_FAILED", message };
+  }
+  if (
+    !(await audit({
       workspaceDir,
       requestedPath,
       resolvedPath: realTarget,
-      outcome: "failed",
-      code: "OPEN_FAILED",
-      reason: message,
-    });
-    return { ok: false, code: "OPEN_FAILED", message };
+      outcome: "dispatched",
+    }))
+  ) {
+    return auditFailed(true);
   }
-  await audit({
-    workspaceDir,
-    requestedPath,
-    resolvedPath: realTarget,
-    outcome: "dispatched",
-  });
   return { ok: true, status: "dispatched", path: requestedPath, resolvedPath: realTarget };
-  } catch {
-    return { ok: false, code: "AUDIT_FAILED", message: dispatched ? "The opener was started, but its outcome could not be audited." : "The request could not be audited; the file was not dispatched.", dispatched };
-  }
 }

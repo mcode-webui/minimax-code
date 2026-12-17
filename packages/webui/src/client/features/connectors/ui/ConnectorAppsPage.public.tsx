@@ -23,12 +23,12 @@ import {
 import {
   useWebuiConnectorWorkflows,
   useWebuiConnectorWorkflowsState,
-} from "../bindings/use-connectors.js";
+} from "../bindings/use-connectors.public.js";
 import {
   connectorConnectionTimes,
   connectorWaitingCopy,
   readConnectorAppStatus,
-} from "../projection/connector-view.js";
+} from "../projection/connector-view.public.js";
 import type { ConnectorAppRow, ConnectorWriteState } from "../contracts/connector-port.js";
 import { WebuiConnectorAppDetailDialog } from "./ConnectorAppDetailDialog.public.js";
 

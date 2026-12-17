@@ -12,6 +12,7 @@ import type {
 } from "../miniapp/index.js";
 import { initializeHostConnectorSystem } from "../host-connector-system/index.js";
 import { ConnectorCloudClient } from "./app/cloud-client.js";
+import { connectorReturnOriginsForConsoleBase } from "./app/connector-oauth-url.js";
 import { DesktopConnectorRuntime } from "./app/runtime.js";
 import { PluginSystemCloudTransport } from "./cloud-transport.js";
 import { submitPluginWish, submitPluginFeedback } from "./plugin/runtime/plugin-wish.js";
@@ -140,8 +141,9 @@ export function initializePluginService(
     });
   const pluginMcpRuntime = createPluginMcpRuntime();
   const repository = new SqlitePluginRepository(compatibility.database);
+  const cloudBaseUrl = resolveCloudBaseUrl();
   const cloudTransport = new PluginSystemCloudTransport({
-    baseUrl: resolveCloudBaseUrl(),
+    baseUrl: cloudBaseUrl,
     fetchImpl: compatibility.fetchImpl,
     authContextGetter: compatibility.authContextGetter,
     appVersion: compatibility.appVersion,
@@ -158,7 +160,8 @@ export function initializePluginService(
     fetchImpl: compatibility.fetchImpl,
   });
   const connectorClient = new ConnectorCloudClient(cloudTransport, {
-    consoleBaseUrl: resolveCloudBaseUrl(),
+    consoleBaseUrl: cloudBaseUrl,
+    allowedReturnOrigins: connectorReturnOriginsForConsoleBase(cloudBaseUrl),
     // The Connector cloud surface rejects a non-release client version; WebUI
     // identifies as the desktop release it mirrors, on reads and writes alike.
     desktopVersion: MARKETPLACE_VISIBILITY_DESKTOP_VERSION,

@@ -15,6 +15,7 @@
 // Framework-free: no React, no DOM; the poll environment and request-id source
 // are injected so the schedule is unit-tested with a fake clock.
 
+import { pluginAppWriteResultCopy } from "@mavis/shared/questionnaire";
 import { webuiPluginFailureTextFrom } from "../../../projection/common/plugin-failure-text.js";
 import type {
   ConnectorAppRow,
@@ -166,6 +167,12 @@ export function createWebuiConnectorWorkflows(deps: {
     const capability = deps.port.connectorApps;
     if (!capability) return Promise.reject(new Error("Connector applications are not available in this runtime."));
     return capability(request);
+  };
+  const connectorDisplayName = (provider: string): string => {
+    const fromDetail =
+      state.detail?.provider === provider ? state.detail.app?.displayName : undefined;
+    const fromListing = state.listing.apps.find((app) => app.provider === provider)?.displayName;
+    return fromDetail ?? fromListing ?? provider;
   };
 
   const stopPolling = (): void => {
@@ -727,6 +734,7 @@ export function createWebuiConnectorWorkflows(deps: {
 
     async disconnect(provider) {
       const generation = ++writeGeneration;
+      const displayName = connectorDisplayName(provider);
       stopPolling();
       if (!deps.port.connectorApps) {
         setWrite({
@@ -751,8 +759,8 @@ export function createWebuiConnectorWorkflows(deps: {
         }
         const notice =
           result.revoked === false
-            ? "已断开连接，但 GitHub 授权可能未完全撤销，请在 GitHub 设置中确认。"
-            : "已断开连接。";
+            ? pluginAppWriteResultCopy("github_revocation_incomplete", displayName)
+            : pluginAppWriteResultCopy("disconnect_success", displayName);
         await finishWrite(provider, "succeeded", { operation: "disconnect", notice });
       } catch (reason) {
         if (generation !== writeGeneration) return;

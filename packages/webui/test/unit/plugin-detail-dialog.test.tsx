@@ -229,6 +229,10 @@ describe("the plugin detail dialog", () => {
     expect(busy).toContain("连接中");
     expect(busy).toContain('data-testid="plugin-detail-app-connect-progress"');
 
+    const polling = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "polling", operation: "connect" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(polling).toContain("连接中");
+    expect(polling).not.toContain("等待授权");
+
     const credential = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "credential", clientRequestId: "req-1", credential: { provider: "github", appDisplayName: "GitHub", fields: [] } }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
     expect(credential).toContain("请在凭据对话框中填写 GitHub 的连接信息。");
 
@@ -278,8 +282,8 @@ describe("the plugin detail dialog", () => {
         mcpServers: [],
       },
     });
-    const disconnected = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "succeeded", operation: "disconnect", notice: "已断开连接。" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
-    expect(disconnected).toContain("已断开连接");
+    const disconnected = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "succeeded", operation: "disconnect", notice: "GitHub 已断开连接" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(disconnected).toContain("GitHub 已断开连接");
     expect(disconnected).not.toContain("连接成功");
     expect(disconnected).toContain('data-testid="plugin-detail-app-connect-result"');
 

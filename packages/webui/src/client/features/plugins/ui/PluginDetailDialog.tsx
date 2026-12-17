@@ -349,7 +349,7 @@ export function PluginDetailDialog({
                     ? writeHere?.waiting
                       ? connectorWaitingLabel(writeHere.waiting)
                       : writeHere?.state === "polling"
-                        ? "等待授权…"
+                        ? PLUGIN_APP_CONTROL_LABELS.connecting
                         : writeHere?.state === "disconnecting"
                           ? PLUGIN_APP_CONTROL_LABELS.disconnecting
                           : PLUGIN_APP_CONTROL_LABELS.connecting
@@ -449,7 +449,7 @@ export function PluginDetailDialog({
                     : write.state === "polling"
                       ? write.waiting
                         ? connectorWaitingCopy(write.waiting)
-                        : "等待授权完成…"
+                        : PLUGIN_APP_CONTROL_LABELS.connecting
                       : write.state === "disconnecting"
                         ? PLUGIN_APP_CONTROL_LABELS.disconnecting
                         : PLUGIN_APP_CONTROL_LABELS.connecting;

@@ -245,12 +245,21 @@ export const PLUGIN_APP_CONTROL_LABELS: Readonly<
 
 /** Desktop's write-result sentences for an App row action (plugin_marketplace.app.*). */
 export const PLUGIN_APP_WRITE_RESULT_COPY: Readonly<
-  Record<'connect_success' | 'connect_failed' | 'disconnect_success' | 'disconnect_failed', string>
+  Record<
+    | 'connect_success'
+    | 'connect_failed'
+    | 'disconnect_success'
+    | 'disconnect_failed'
+    | 'github_revocation_incomplete',
+    string
+  >
 > = {
   connect_success: '{{name}} 连接成功',
   connect_failed: '{{name}} 连接失败',
   disconnect_success: '{{name}} 已断开连接',
   disconnect_failed: '{{name}} 断开失败',
+  github_revocation_incomplete:
+    '已在 MiniMax 断开 {{name}} 连接，但 GitHub 侧撤销未完成。如需撤销访问，请前往 GitHub 设置操作。',
 };
 
 export function pluginAppWriteResultCopy(

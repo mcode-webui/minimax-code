@@ -69,6 +69,14 @@ describe("the connector apps page", () => {
     expect(dialog).toContain("PLUGIN_APP_CONTROL_LABELS.disconnect");
     expect(pluginDialog).toContain("PLUGIN_APP_CONTROL_LABELS.connecting");
     expect(pluginDialog).toContain("pluginAppWriteResultCopy(");
+    // Desktop's App detail control uses the locale status label, never a
+    // runtime-supplied connect_button_text (which rendered an English 待连接
+    // button as "Authorize").
+    expect(page).not.toContain("connectButtonText");
+    expect(dialog).not.toContain("connectButtonText");
+    expect(page).not.toContain("等待授权");
+    expect(dialog).not.toContain("等待授权");
+    expect(pluginDialog).not.toContain("等待授权");
   });
 
   it("shows the GitHub App waiting copy in both shared write surfaces instead of a timeout", () => {

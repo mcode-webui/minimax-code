@@ -181,10 +181,9 @@ function ConnectorAppListRow({
   const canDisconnect = app.actions?.canDisconnect ?? connectedish;
   const canConnect = app.actions?.canConnect ?? status.key !== "connected";
   const connectLabel =
-    app.actions?.connectButtonText ??
-    (status.key === "needs_reconnect" || status.key === "error"
+    status.key === "needs_reconnect" || status.key === "error"
       ? PLUGIN_APP_CONTROL_LABELS.reconnect
-      : PLUGIN_APP_CONTROL_LABELS.connect);
+      : PLUGIN_APP_CONTROL_LABELS.connect;
   return (
     <PluginRow hoverable>
       <PluginRowIcon>
@@ -208,9 +207,11 @@ function ConnectorAppListRow({
       <PluginRowCopy>
         <h2>{name}</h2>
         <p>{description}</p>
-        {connectorConnectionTimes(app.connection).map((time) => (
-          <p key={time.label}>{time.label}：{time.value}{time.expired ? "（已过期）" : ""}</p>
-        ))}
+        {status.key === "connected"
+          ? connectorConnectionTimes(app.connection).map((time) => (
+              <p key={time.label}>{time.label}：{time.value}{time.expired ? "（已过期）" : ""}</p>
+            ))
+          : null}
       </PluginRowCopy>
       <PluginRowActions className="webui-plugin-row-action">
         <span
@@ -228,7 +229,7 @@ function ConnectorAppListRow({
               : writeState.state === "polling"
                 ? writeState.waiting
                   ? connectorWaitingCopy(writeState.waiting)
-                  : "等待授权…"
+                  : PLUGIN_APP_CONTROL_LABELS.connecting
                 : PLUGIN_APP_CONTROL_LABELS.disconnecting}
           </span>
         ) : (

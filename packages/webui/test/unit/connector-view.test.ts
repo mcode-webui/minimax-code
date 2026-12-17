@@ -47,6 +47,9 @@ describe("connector status labels", () => {
     expect(pluginAppWriteResultCopy("connect_failed", "GitHub")).toBe("GitHub 连接失败");
     expect(pluginAppWriteResultCopy("disconnect_success", "GitHub")).toBe("GitHub 已断开连接");
     expect(pluginAppWriteResultCopy("disconnect_failed", "GitHub")).toBe("GitHub 断开失败");
+    expect(pluginAppWriteResultCopy("github_revocation_incomplete", "GitHub")).toBe(
+      "已在 MiniMax 断开 GitHub 连接，但 GitHub 侧撤销未完成。如需撤销访问，请前往 GitHub 设置操作。",
+    );
   });
 
   it("renders an absent or unrecognized status as 未知 without erasing its name", () => {
@@ -112,6 +115,16 @@ describe("connection times", () => {
     expect(rows.map((row) => row.label)).toEqual(["连接时间", "最后使用", "过期时间"]);
     expect(rows[2]?.expired).toBe(true);
     expect(connectorConnectionTimes({ expiresAtMs: 5_000 }, 4_000)[0]?.expired).toBeUndefined();
+  });
+
+  it("treats epoch zero and non-positive timestamps as absent instead of 1970", () => {
+    expect(
+      connectorConnectionTimes(
+        { connectedAtMs: 0, lastUsedAtMs: 0, expiresAtMs: 0 },
+        4_000,
+      ),
+    ).toEqual([]);
+    expect(connectorConnectionTimes({ connectedAtMs: -1, lastUsedAtMs: 1_000 }, 4_000)).toHaveLength(1);
   });
 });
 

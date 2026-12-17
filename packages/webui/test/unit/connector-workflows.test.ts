@@ -586,7 +586,9 @@ describe("disconnecting", () => {
     await owner.loadApps();
     await owner.disconnect("github");
     expect(owner.getSnapshot().write).toMatchObject({ provider: "github", state: "succeeded" });
-    expect(owner.getSnapshot().write.notice).toContain("GitHub");
+    expect(owner.getSnapshot().write.notice).toBe(
+      "已在 MiniMax 断开 GitHub 连接，但 GitHub 侧撤销未完成。如需撤销访问，请前往 GitHub 设置操作。",
+    );
     expect(owner.getSnapshot().listing.apps[0]).toMatchObject({ status: "disconnected" });
   });
 
@@ -666,7 +668,7 @@ describe("disconnect results and live detail refresh", () => {
       state: "succeeded",
       operation: "disconnect",
     });
-    expect(write.notice).toContain("已断开连接");
+    expect(write.notice).toBe("GitHub 已断开连接");
     expect(write.notice).not.toContain("连接成功");
     expect(owner.getSnapshot().detail?.status?.key).toBe("disconnected");
     expect(owner.getSnapshot().detail?.app?.status).toBe("disconnected");

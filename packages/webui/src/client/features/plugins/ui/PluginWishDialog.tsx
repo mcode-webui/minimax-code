@@ -4,7 +4,7 @@
 // feedback ticket client, so the dialog says what happened and keeps the draft
 // when the request fails.
 
-import { useEffect, useState, type ClipboardEvent, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type ReactElement } from "react";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
@@ -136,13 +136,33 @@ export function PluginFeedbackDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  // Desktop keeps an unsent report-issue draft per plugin (module 33958,
+  // `plugin_feedback:${pluginName}`), saving it on cancel and restoring it on
+  // reopen; only a successful submit clears it.
+  const draftsRef = useRef(
+    new Map<
+      string,
+      { readonly description: string; readonly contact: string; readonly attachments: readonly File[] }
+    >(),
+  );
+  const openNameRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    setDescription("");
-    setContact("");
-    setAttachments([]);
+    const nextName = target?.name;
+    const previousName = openNameRef.current;
+    if (nextName === previousName) return;
+    if (previousName) {
+      draftsRef.current.set(previousName, { description, contact, attachments });
+    }
+    if (nextName) {
+      const draft = draftsRef.current.get(nextName);
+      setDescription(draft?.description ?? "");
+      setContact(draft?.contact ?? "");
+      setAttachments(draft?.attachments ?? []);
+    }
     setError("");
     setSuccess("");
+    openNameRef.current = nextName;
   }, [target?.name]);
 
   const addAttachments = (files: readonly File[]): void => {
@@ -183,6 +203,7 @@ export function PluginFeedbackDialog({
       setDescription("");
       setContact("");
       setAttachments([]);
+      if (target?.name) draftsRef.current.delete(target.name);
       setSuccess("问题已提交，感谢反馈。");
     } catch {
       setError("提交失败，请检查登录状态或稍后重试。你的内容仍在这里。");

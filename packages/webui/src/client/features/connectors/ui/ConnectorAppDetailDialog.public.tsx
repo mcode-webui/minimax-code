@@ -194,10 +194,9 @@ function ConnectorAppDetailBody({
   const canDisconnect = app?.actions?.canDisconnect ?? connectedish;
   const canConnect = app?.actions?.canConnect ?? statusView.key !== "connected";
   const connectLabel =
-    app?.actions?.connectButtonText ??
-    (statusView.key === "needs_reconnect" || statusView.key === "error"
+    statusView.key === "needs_reconnect" || statusView.key === "error"
       ? PLUGIN_APP_CONTROL_LABELS.reconnect
-      : PLUGIN_APP_CONTROL_LABELS.connect);
+      : PLUGIN_APP_CONTROL_LABELS.connect;
   return (
     <div className="webui-connector-detail">
       <section className="webui-connector-detail-section" aria-label="连接状态">
@@ -206,9 +205,11 @@ function ConnectorAppDetailBody({
           {statusView.label}
         </p>
         <p className="webui-connector-detail-note">{statusView.detail}</p>
-        {connectorConnectionTimes(app?.connection).map((time) => (
-          <p key={time.label} className="webui-connector-detail-note">{time.label}：{time.value}{time.expired ? "（已过期）" : ""}</p>
-        ))}
+        {statusView.key === "connected"
+          ? connectorConnectionTimes(app?.connection).map((time) => (
+              <p key={time.label} className="webui-connector-detail-note">{time.label}：{time.value}{time.expired ? "（已过期）" : ""}</p>
+            ))
+          : null}
         {app?.connection?.statusReason ? (
           <p className="webui-connector-detail-note">{app.connection.statusReason}</p>
         ) : null}
@@ -221,7 +222,7 @@ function ConnectorAppDetailBody({
                   : write.state === "polling"
                     ? write.waiting
                       ? connectorWaitingCopy(write.waiting)
-                      : "等待授权完成…"
+                      : PLUGIN_APP_CONTROL_LABELS.connecting
                     : PLUGIN_APP_CONTROL_LABELS.disconnecting}
               </span>
               <WebuiButton variant="outline-secondary" size="compact" onClick={onCancelWrite}>

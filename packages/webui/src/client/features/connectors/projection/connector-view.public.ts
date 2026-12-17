@@ -184,7 +184,9 @@ export function connectorConnectionTimes(connection: ConnectorConnection | undef
     ["过期时间", connection.expiresAtMs],
   ] as const;
   return fields.flatMap(([label, value]) => {
-    if (typeof value !== "number" || !Number.isFinite(value)) return [];
+    // An omitted field or epoch zero is not a recorded time; Desktop renders no
+    // connection-time row at all, so never turn a placeholder into 1970.
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return [];
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) return [];
     const expired = label === "过期时间" && value <= now;

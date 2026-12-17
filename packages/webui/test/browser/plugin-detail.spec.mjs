@@ -349,6 +349,8 @@ test("plugin feedback requires a click, retains failed text, and retries on succ
   await detail.getByTestId("plugin-detail-menu").click();
   await page.getByRole("menuitem", { name: "报告问题" }).click();
   form = page.getByRole("dialog", { name: "报告问题：GitHub" });
+  // Desktop keeps the unsent draft for the same plugin after cancel/reopen.
+  await expect(form.getByLabel("问题描述（必填）")).toHaveValue("合成问题");
   await form.getByLabel("问题描述（必填）").fill("合成问题");
   await page.evaluate(() => window.__fixture.refuseOperation("pluginManagement", "PLUGIN_FEEDBACK_FAILED", "synthetic failure"));
   await form.getByRole("button", { name: "提交", exact: true }).click();
@@ -637,6 +639,12 @@ test("plugin feedback sends only retained synthetic screenshots on submit and ke
   await form.getByRole("button", { name: "取消" }).click(); expect(sent).toHaveLength(0);
   await detail.getByTestId("plugin-detail-menu").click(); await page.getByRole("menuitem", { name: "报告问题" }).click();
   form = page.getByRole("dialog", { name: "报告问题：GitHub" });
+  // Desktop restores the unsent draft (description and screenshots) per plugin.
+  await expect(form.getByLabel("问题描述（必填）")).toHaveValue("合成问题");
+  await expect(form.getByText("keep.png")).toBeVisible();
+  await expect(form.getByText("pasted.png")).toBeVisible();
+  await form.getByText("keep.png").getByRole("button", { name: "移除" }).click();
+  await form.getByText("pasted.png").getByRole("button", { name: "移除" }).click();
   await form.getByLabel("问题描述（必填）").fill("合成问题");
   await form.locator("input[type=file]").setInputFiles([{ name: "keep.png", mimeType: "image/png", buffer: png }, { name: "remove.png", mimeType: "image/png", buffer: png }]);
   await form.getByText("remove.png").getByRole("button", { name: "移除" }).click();

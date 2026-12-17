@@ -5,6 +5,7 @@ import type { createNativeDirectoryRoute } from "./native-directory.js";
 // status codes and bodies are the ones the service wrote before.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { randomUUID } from "node:crypto";
 
 import {
   credentialPresented,
@@ -130,12 +131,23 @@ export async function serveHttpRequest(
         respondJson(response, 400, { code: "invalid_body", message: "Feedback submission action is invalid" });
         return;
       }
-      const invoked = await invokeWebuiOperation(
-        context.operations,
-        PLUGIN_MANAGEMENT_OPERATION_NAME,
-        value,
-        { requestId: "plugin-feedback-http" },
-      );
+      const controller = new AbortController();
+      const abortIfClientGone = (): void => {
+        if (!response.writableEnded) controller.abort();
+      };
+      response.once("close", abortIfClientGone);
+      let invoked: Awaited<ReturnType<typeof invokeWebuiOperation>>;
+      try {
+        invoked = await invokeWebuiOperation(
+          context.operations,
+          PLUGIN_MANAGEMENT_OPERATION_NAME,
+          value,
+          { requestId: `http-${randomUUID()}`, signal: controller.signal },
+        );
+      } finally {
+        response.removeListener("close", abortIfClientGone);
+      }
+      if (controller.signal.aborted) return;
       if (!invoked.ok) {
         respondJson(response, invoked.code === "capability_unavailable" ? 501 : 400, {
           code: invoked.code,

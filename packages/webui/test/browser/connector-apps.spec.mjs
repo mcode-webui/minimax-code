@@ -243,9 +243,10 @@ test("the plugin detail's App status control starts an OAuth connect through the
         status: "connecting",
       });
       window.__fixture.setConnectorAppsResult("getStatus", [{ status: "connecting" }, { status: "connected" }]);
-      window.__fixture.setConnectorAppsResult("listConnected", {
-        apps: [{ provider: "github", displayName: "GitHub", status: "connected" }],
-      });
+      window.__fixture.setConnectorAppsResult("listConnected", [
+        { apps: [{ provider: "github", displayName: "GitHub", status: "disconnected" }] },
+        { apps: [{ provider: "github", displayName: "GitHub", status: "connected" }] },
+      ]);
     });
   });
   await openApp(page, "#session=A");
@@ -318,9 +319,10 @@ test("the plugin detail's App status control uses the credential form for a cred
         },
       });
       window.__fixture.setConnectorAppsResult("connectWithCredentials", { kind: "credential", status: "connected" });
-      window.__fixture.setConnectorAppsResult("listConnected", {
-        apps: [{ provider: "gitlab", displayName: "GitLab", status: "connected" }],
-      });
+      window.__fixture.setConnectorAppsResult("listConnected", [
+        { apps: [{ provider: "gitlab", displayName: "GitLab", status: "disconnected" }] },
+        { apps: [{ provider: "gitlab", displayName: "GitLab", status: "connected" }] },
+      ]);
     });
   });
   await openApp(page, "#session=A");
@@ -351,11 +353,14 @@ test("the plugin detail's App status control uses the credential form for a cred
   expect(await page.content()).not.toContain("synthetic-token-value");
 });
 
-test("an account with no connections says so", async ({ page }) => {
+test("an account with no connections says so and offers the plugin connect entry", async ({ page }) => {
   await stageConnectors(page, { listConnected: { apps: [] } });
   const apps = await openConnectorApps(page);
   await expect(apps.getByTestId("connector-apps-empty")).toBeVisible();
   await expect(apps.locator(".webui-plugin-row")).toHaveCount(0);
+  const browse = apps.getByTestId("connector-apps-browse-plugins");
+  await expect(browse).toBeVisible();
+  await expect(browse).toContainText("连接");
 });
 
 test("connecting an OAuth app opens the server-issued URL and polls to connected", async ({ page }) => {

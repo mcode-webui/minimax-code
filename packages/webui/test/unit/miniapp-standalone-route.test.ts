@@ -23,6 +23,8 @@ import {
 } from "../../src/client/projection/common/router.js";
 import { serveHttpRequest } from "../../src/server/http/router.js";
 import { createOperationRegistry } from "../../src/server/operation/operations.js";
+import { pluginManagementOperation } from "../../src/server/operation/plugin-management.js";
+import { PLUGIN_MANAGEMENT_OPERATION_NAME } from "../../src/shared/operation-names.js";
 import type { WebuiHarnessPort } from "../../src/runtime/port.js";
 
 const TOKEN = "standalone-route-token";
@@ -192,5 +194,76 @@ describe("feedback attachment HTTP admission", () => {
       expect((await fetch(url, { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: invalidAttachment })).status).toBe(400);
       expect(received).toHaveLength(1);
     } finally { server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); }
+  });
+
+  it("generates one request id per feedback request and forwards client abort on the signal", async () => {
+    const contexts: { readonly requestId: string; readonly signal?: AbortSignal }[] = [];
+    let entered!: () => void;
+    const enteredPromise = new Promise<void>((resolve) => { entered = resolve; });
+    let aborted!: () => void;
+    const abortedPromise = new Promise<void>((resolve) => { aborted = resolve; });
+    const operations = new Map([
+      [
+        PLUGIN_MANAGEMENT_OPERATION_NAME,
+        {
+          operation: pluginManagementOperation,
+          handle: async (context: { readonly requestId: string; readonly signal?: AbortSignal }) => {
+            contexts.push(context);
+            if (contexts.length === 1) return { body: { submitted: true } };
+            entered();
+            if (context.signal?.aborted) aborted();
+            context.signal?.addEventListener("abort", () => aborted(), { once: true });
+            return new Promise<{ body: { submitted: true } }>((resolve) => {
+              context.signal?.addEventListener(
+                "abort",
+                () => resolve({ body: { submitted: true } }),
+                { once: true },
+              );
+            });
+          },
+        },
+      ],
+    ]);
+    let port: number | undefined;
+    const harnessPort = {} as WebuiHarnessPort;
+    const server = http.createServer((request, response) => {
+      void serveHttpRequest(request, response, { host: "127.0.0.1", boundTcpPort: () => port, configuredTcpPort: 0, credential: { token: TOKEN }, dev: false, clientDir: undefined, port: harnessPort, operations });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    port = typeof address === "object" && address ? address.port : undefined;
+    const url = "http://127.0.0.1:" + port + "/plugin-feedback/submit";
+    const body = JSON.stringify({
+      action: "submitPluginFeedback",
+      input: { pluginName: "synthetic", description: "problem" },
+    });
+    try {
+      const first = await fetch(url, { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body });
+      expect(first.status).toBe(200);
+      expect(contexts).toHaveLength(1);
+      expect(contexts[0]!.requestId).not.toBe("plugin-feedback-http");
+      expect(contexts[0]!.requestId).not.toBe("http");
+      expect(contexts[0]!.requestId.length).toBeGreaterThan(0);
+      expect(contexts[0]!.signal).toBeInstanceOf(AbortSignal);
+      expect(contexts[0]!.signal?.aborted).toBe(false);
+
+      const client = new AbortController();
+      const pending = fetch(url, {
+        method: "POST",
+        headers: { authorization: "Bearer " + TOKEN },
+        body,
+        signal: client.signal,
+      });
+      await enteredPromise;
+      client.abort();
+      await expect(pending).rejects.toThrow();
+      await abortedPromise;
+      expect(contexts).toHaveLength(2);
+      expect(contexts[1]!.requestId).not.toBe(contexts[0]!.requestId);
+      expect(contexts[1]!.signal?.aborted).toBe(true);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

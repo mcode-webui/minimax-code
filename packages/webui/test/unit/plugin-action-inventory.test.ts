@@ -252,16 +252,17 @@ describe("the action populations are exhaustive and non-duplicated", () => {
 
 describe("the typed adapter's inputs are the validator's inputs, field for field", () => {
   const adapterSrc = read(new URL("features/plugins/contracts/plugin-actions.ts", CLIENT));
-  const typedBlock = adapterSrc.slice(
-    adapterSrc.indexOf("export interface WebuiPluginActionInputs"),
-    adapterSrc.indexOf("export type WebuiPluginActionInput"),
-  );
   const parse = (source: string, name: string): ts.SourceFile =>
     ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const propertyName = (name: ts.PropertyName): string | undefined =>
     ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)
       ? name.text
       : undefined;
+  const unwrapType = (type: ts.TypeNode): ts.TypeNode => {
+    let current = type;
+    while (ts.isParenthesizedTypeNode(current)) current = current.type;
+    return current;
+  };
   const objectFields = (
     object: ts.ObjectLiteralExpression,
     queryFields: readonly string[],
@@ -361,13 +362,63 @@ describe("the typed adapter's inputs are the validator's inputs, field for field
   }
 
   it("keeps submitPluginFeedback attachments a nested image-row array", () => {
-    const block = typedBlock.slice(
-      typedBlock.indexOf("  submitPluginFeedback:"),
-      typedBlock.indexOf("  dismissPluginRecommendation:"),
+    const member = inputsInterface.members.find(
+      (candidate): candidate is ts.PropertySignature =>
+        ts.isPropertySignature(candidate) &&
+        propertyName(candidate.name) === "submitPluginFeedback",
     );
-    expect(block).toMatch(
-      /readonly attachments\?: readonly \{\s*readonly name: string;\s*readonly mime: string;\s*readonly content: string;?\s*\}\[\]/u,
+    expect(member).toBeDefined();
+    const shape = member?.type;
+    expect(shape !== undefined && ts.isTypeLiteralNode(shape)).toBe(true);
+    if (!shape || !ts.isTypeLiteralNode(shape)) return;
+    const attachments = shape.members.find(
+      (candidate): candidate is ts.PropertySignature =>
+        ts.isPropertySignature(candidate) && propertyName(candidate.name) === "attachments",
     );
+    expect(attachments?.questionToken).toBeDefined();
+    expect(
+      attachments?.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ReadonlyKeyword,
+      ),
+    ).toBe(true);
+    const attachmentsType = attachments?.type;
+    const arrayOperator = attachmentsType ? unwrapType(attachmentsType) : undefined;
+    expect(
+      arrayOperator !== undefined &&
+        ts.isTypeOperatorNode(arrayOperator) &&
+        arrayOperator.operator === ts.SyntaxKind.ReadonlyKeyword,
+    ).toBe(true);
+    if (!arrayOperator || !ts.isTypeOperatorNode(arrayOperator)) return;
+    const arrayType = unwrapType(arrayOperator.type);
+    expect(ts.isArrayTypeNode(arrayType)).toBe(true);
+    if (!ts.isArrayTypeNode(arrayType)) return;
+    const row = unwrapType(arrayType.elementType);
+    expect(row !== undefined && ts.isTypeLiteralNode(row)).toBe(true);
+    if (!ts.isTypeLiteralNode(row)) return;
+    const fields = row.members.flatMap((entry) => {
+      if (!ts.isPropertySignature(entry)) return [];
+      const name = propertyName(entry.name);
+      if (!name) return [];
+      return [
+        {
+          name,
+          readonly:
+            entry.modifiers?.some(
+              (modifier) => modifier.kind === ts.SyntaxKind.ReadonlyKeyword,
+            ) === true,
+          type:
+            entry.type?.kind === ts.SyntaxKind.StringKeyword
+              ? "string"
+              : entry.type?.getText(),
+        },
+      ];
+    });
+    expect(sorted(fields.map((field) => field.name))).toEqual([
+      "content",
+      "mime",
+      "name",
+    ]);
+    expect(fields.every((field) => field.readonly && field.type === "string")).toBe(true);
     expect(sorted(typedFields.submitPluginFeedback ?? [])).toEqual([
       "attachments",
       "contact",

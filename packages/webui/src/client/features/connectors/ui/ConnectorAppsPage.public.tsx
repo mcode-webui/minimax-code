@@ -23,7 +23,7 @@ import {
 import {
   useWebuiConnectorWorkflows,
   useWebuiConnectorWorkflowsState,
-} from "../bindings/use-connectors.public.js";
+} from "../bindings/use-connectors.js";
 import {
   connectorConnectionTimes,
   connectorWaitingCopy,
@@ -34,8 +34,11 @@ import { WebuiConnectorAppDetailDialog } from "./ConnectorAppDetailDialog.public
 
 export function WebuiConnectorAppsPage({
   query,
+  onBrowsePlugins,
 }: {
   readonly query: string;
+  /** Switch to the plugin list, where a plugin detail exposes its App connect control. */
+  readonly onBrowsePlugins?: () => void;
 }): ReactElement {
   const workflows = useWebuiConnectorWorkflows();
   const snapshot = useWebuiConnectorWorkflowsState();
@@ -103,6 +106,18 @@ export function WebuiConnectorAppsPage({
           testId="connector-apps-empty"
           title="暂无已连接的应用"
           description="在应用或插件中使用连接功能后，授权状态会显示在这里。"
+          action={
+            onBrowsePlugins ? (
+              <WebuiButton
+                variant="outline-secondary"
+                size="compact"
+                data-testid="connector-apps-browse-plugins"
+                onClick={onBrowsePlugins}
+              >
+                去插件页连接应用
+              </WebuiButton>
+            ) : undefined
+          }
         />
       ) : (
         <PluginRowList>

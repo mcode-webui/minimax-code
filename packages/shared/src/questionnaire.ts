@@ -221,6 +221,7 @@ export const PLUGIN_APP_STATUS_LABELS: Readonly<Record<string, string>> = {
   disabled: '已停用',
   github_app_installation_required: '需安装 GitHub App',
   github_app_installation_pending: '等待 GitHub App 安装',
+  unknown: '状态未知',
 };
 
 function nonEmptyText(value: unknown): string | undefined {

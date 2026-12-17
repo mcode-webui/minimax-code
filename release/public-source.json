@@ -5606,6 +5606,7 @@
     "packages/webui/src/client/features/composer/ui/slash-palette.ts",
     "packages/webui/src/client/features/connectors/application/connector-workflows.ts",
     "packages/webui/src/client/features/connectors/bindings/use-connectors.public.tsx",
+    "packages/webui/src/client/features/connectors/bindings/use-connectors.tsx",
     "packages/webui/src/client/features/connectors/contracts/connector-port.ts",
     "packages/webui/src/client/features/connectors/projection/connector-view.public.ts",
     "packages/webui/src/client/features/connectors/ui/ConnectorAppDetailDialog.public.tsx",

@@ -132,6 +132,49 @@ describe("the official detail projection", () => {
     });
   });
 
+  it("syncs App actions and drops the stale server hint when the owner's status wins", () => {
+    const view = projectWebuiPluginDetail({
+      plugin: {
+        summary: { name: "official" },
+        apps: [
+          {
+            provider: "github",
+            display_name: "GitHub",
+            status: "disconnected",
+            actions: {
+              canConnect: true,
+              canDisconnect: false,
+              connectButtonText: "连接",
+              disabledReason: "旧的服务端提示",
+            },
+          },
+        ],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    const connected = withWebuiPluginAppStatuses(view, (provider) =>
+      provider === "github" ? { status: "connected" } : undefined,
+    );
+    expect(connected?.apps[0]).toMatchObject({
+      status: "connected",
+      statusLabel: "已连接",
+      actions: {
+        canConnect: false,
+        canDisconnect: true,
+        connectButtonText: "连接",
+      },
+    });
+    expect(connected?.apps[0]?.actions?.disabledReason).toBeUndefined();
+    const disconnected = withWebuiPluginAppStatuses(connected, (provider) =>
+      provider === "github" ? { status: "disconnected" } : undefined,
+    );
+    expect(disconnected?.apps[0]?.actions).toMatchObject({
+      canConnect: true,
+      canDisconnect: false,
+    });
+  });
+
   it("preserves true, false and absent local modification states", () => {
     const readState = (state: unknown) => projectWebuiPluginDetail({ plugin: { ...official.plugin, summary: { ...official.plugin.summary, ...(state === undefined ? {} : { hasLocalChanges: state }) } } })?.hasLocalChanges;
     expect(readState(true)).toBe(true);

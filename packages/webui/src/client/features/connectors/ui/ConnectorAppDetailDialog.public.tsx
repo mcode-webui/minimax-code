@@ -19,7 +19,7 @@ import { FeedbackEmpty, FeedbackError, FeedbackSkeleton } from "../../../ui/feed
 import {
   useWebuiConnectorWorkflows,
   useWebuiConnectorWorkflowsState,
-} from "../bindings/use-connectors.public.js";
+} from "../bindings/use-connectors.js";
 import {
   connectorConnectionTimes,
   connectorWaitingCopy,

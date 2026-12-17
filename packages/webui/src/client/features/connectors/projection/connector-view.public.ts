@@ -166,7 +166,7 @@ export function readConnectorStatus(status: string | undefined): ConnectorStatus
   if (known) return { key, ...known };
   return {
     key,
-    label: "状态未知",
+    label: PLUGIN_APP_STATUS_LABELS.unknown,
     detail:
       key === CONNECTOR_STATUS_UNKNOWN
         ? "云端没有报告这个应用的连接状态。"

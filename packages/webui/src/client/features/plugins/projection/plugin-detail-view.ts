@@ -20,7 +20,11 @@
 //     was never wired, or a row whose provider the catalogue does not hold, keeps
 //     the declared identity and shows the neutral pending state.
 
-import { pluginAppConnectionStatus, pluginAppStatusLabel } from "@mavis/shared/questionnaire";
+import {
+  PLUGIN_APP_STATUS_LABELS,
+  pluginAppConnectionStatus,
+  pluginAppStatusLabel,
+} from "@mavis/shared/questionnaire";
 
 import type { WebuiPluginRow } from "../contracts/plugin-rows.js";
 import { readWebuiPluginRow as read } from "../contracts/plugin-rows.js";
@@ -157,9 +161,10 @@ export interface WebuiPluginDetailView {
  * Deliberately not 待连接: that is the label for a *reported* disconnected App,
  * and using it for an unknown one turns "we were not told" into "we checked and
  * you are not connected" — which, for a signed-in account whose catalogue did not
- * answer, is a false statement about the person's connection.
+ * answer, is a false statement about the person's connection. The copy lives in
+ * the shared status display table with the other App labels.
  */
-const APP_UNKNOWN_LABEL = "状态未知";
+const APP_UNKNOWN_LABEL = PLUGIN_APP_STATUS_LABELS.unknown;
 
 /**
  * Project one detail answer.
@@ -371,8 +376,26 @@ export function withWebuiPluginAppStatuses(
         ...app,
         ...(status ? { status } : {}),
         statusLabel: status ? (pluginAppStatusLabel(status) ?? status) : APP_UNKNOWN_LABEL,
+        // The detail's actions describe the old server snapshot; once the
+        // Connector owner supplies a fresher state they are stale hints.
+        ...(app.actions && status ? { actions: syncAppActions(app.actions, status) } : {}),
       };
     }),
+  };
+}
+
+/** Drop the stale server hint and align the actions with the fresher status. */
+function syncAppActions(
+  actions: WebuiPluginAppActions,
+  status: string,
+): WebuiPluginAppActions {
+  return {
+    ...(actions.connectButtonText ? { connectButtonText: actions.connectButtonText } : {}),
+    canConnect: status !== "connected" && status !== "connecting",
+    canDisconnect:
+      status === "connected" ||
+      status === "needs_reconnect" ||
+      status === "error",
   };
 }
 

@@ -20,11 +20,15 @@
 //     inert only when it does not.
 
 import { describe, expect, it, vi } from "vitest";
+import ts from "typescript";
 import { Children, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PluginDetailDialog } from "../../src/client/features/plugins/ui/PluginDetailDialog.js";
 import { PluginManagementList } from "../../src/client/features/plugins/ui/PluginManagementList.js";
-import { projectWebuiPluginDetail } from "../../src/client/features/plugins/projection/plugin-detail-view.js";
+import {
+  projectWebuiPluginDetail,
+  withWebuiPluginAppStatuses,
+} from "../../src/client/features/plugins/projection/plugin-detail-view.js";
 import {
   readWebuiUninstallWarning,
   webuiUninstallWarningText,
@@ -237,6 +241,34 @@ describe("the plugin detail dialog", () => {
     expect(failure).toContain('data-testid="plugin-detail-app-connect-error"');
   });
 
+  it("drops the stale server action hint once the Connector owner reports connected", () => {
+    const projected = projectWebuiPluginDetail({
+      plugin: {
+        summary: { name: "official" },
+        apps: [
+          {
+            provider: "github",
+            display_name: "GitHub",
+            status: "disconnected",
+            actions: { canConnect: true, disabledReason: "旧的服务端提示" },
+          },
+        ],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    const merged = withWebuiPluginAppStatuses(projected, (provider) =>
+      provider === "github" ? { status: "connected" } : undefined,
+    );
+    renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={merged} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(captured.body).not.toContain("旧的服务端提示");
+    const button = findElement(
+      captured.body as ReactNode,
+      (props) => props["data-testid"] === "plugin-detail-app-status",
+    );
+    expect(button?.title).toBe("查看 GitHub 的连接操作");
+  });
+
   it("reports disconnect success and failure by the write's own operation", () => {
     const detail = projectWebuiPluginDetail({
       plugin: {
@@ -354,11 +386,29 @@ describe("the catalogue hosts the plugin detail", () => {
   });
 
   it("derives the open plugin detail's App rows from the Connector owner", () => {
-    expect(catalogue).toContain("withWebuiPluginAppStatuses");
-    expect(catalogue).toContain("connectorAppStatusOverlay");
-    expect(catalogue).toContain("connectorWorkflows?.loadApps");
-    expect(catalogue).not.toContain("refreshOpenPluginDetail");
-    expect(catalogue).not.toContain('connectorWrite.operation !== "disconnect"');
+    const source = readWebuiSource("features/plugins/ui/PluginCatalogue.tsx");
+    const file = ts.createSourceFile(
+      "PluginCatalogue.tsx",
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    );
+    const identifiers = new Set<string>();
+    const calls = new Set<string>();
+    const propertyAccesses = new Set<string>();
+    const visit = (node: ts.Node): void => {
+      if (ts.isIdentifier(node)) identifiers.add(node.text);
+      if (ts.isCallExpression(node)) calls.add(node.expression.getText(file));
+      if (ts.isPropertyAccessExpression(node)) propertyAccesses.add(node.getText(file));
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+    expect(calls.has("withWebuiPluginAppStatuses")).toBe(true);
+    expect(calls.has("connectorAppStatusOverlay")).toBe(true);
+    expect(calls.has("connectorWorkflows?.loadApps")).toBe(true);
+    expect(identifiers.has("refreshOpenPluginDetail")).toBe(false);
+    expect(propertyAccesses.has("connectorWrite.operation")).toBe(false);
   });
 
   it("reports uninstall side-effect warnings from the mutation result", () => {

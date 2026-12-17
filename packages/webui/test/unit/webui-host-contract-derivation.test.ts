@@ -57,8 +57,8 @@ type MismatchedResultNames = {
 /**
  * Forwarded members whose declared result is `unknown`.
  *
- * The runtime itself declares `unknown` for these ten — the provider-mutation
- * family, the permission-mode pair, `pluginManagement`, `upsertMiniMaxApiKey` and
+ * The runtime itself declares `unknown` for these eleven — the provider-mutation
+ * family, the permission-mode pair, `pluginManagement`, `connectorApps`, `upsertMiniMaxApiKey` and
  * `refreshModels` — so no derivation from its declaration is more precise than
  * `unknown`, and every comparison against `unknown` succeeds. They are named here so
  * the set is countable, and so a *new* member declared `unknown` (the mirror used to
@@ -76,6 +76,7 @@ type DeclaredUnknownResult = {
 
 const UNKNOWN_RESULT_NAMES = [
   "pluginManagement",
+  "connectorApps",
   "getPermissionMode",
   "setPermissionMode",
   "createUserModelProvider",

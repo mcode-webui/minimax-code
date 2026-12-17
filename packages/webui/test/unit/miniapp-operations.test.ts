@@ -24,6 +24,7 @@ import { createHarnessPortFromHost } from "../../src/runtime/harness/adapter.js"
 import { MINIAPP_CAPABILITY_ABSENT } from "../../src/runtime/port.js";
 import type { WebuiOperationPort } from "../../src/server/operation/bind-handlers.js";
 import { createMiniAppHandlerEntries } from "../../src/server/operation/handlers/miniapp.js";
+import { createMiniAppLaunchpadHandlerEntries } from "../../src/server/operation/handlers/miniapp-launchpad.js";
 import {
   callMiniAppToolOperation,
   listMiniAppsOperation,
@@ -61,6 +62,11 @@ const VIEW_PLUGIN = "operation.miniapp.view";
 const REPLACE_PLUGIN = "operation.miniapp.replace";
 const STOP_PLUGIN = "operation.miniapp.stop";
 const UNREACHABLE_PLUGIN = "operation.miniapp.unreachable";
+const RESTART_PLUGIN = "operation.miniapp.restart";
+const UPDATE_PLUGIN = "operation.miniapp.update";
+const NO_UPDATE_PLUGIN = "operation.miniapp.no-update";
+const REOPEN_FAIL_PLUGIN = "operation.miniapp.reopen-fail";
+const PROXY_FAIL_PLUGIN = "operation.miniapp.proxy-fail";
 
 interface Seen {
   readonly headers: http.IncomingHttpHeaders;
@@ -100,6 +106,16 @@ afterAll(async () => {
 interface FacadeCalls {
   readonly opened: Array<{ readonly pluginId: string; readonly signal?: AbortSignal }>;
   readonly stopped: string[];
+  readonly restarted: string[];
+  readonly updated: Array<{ readonly pluginId: string; readonly signal?: AbortSignal }>;
+  readonly surfaceReports: Array<{
+    readonly tabs: readonly {
+      readonly pluginId: string;
+      readonly sessionId?: string;
+      readonly state: "visible" | "hidden";
+      readonly hiddenAtMs?: number;
+    }[];
+  }>;
   /** Every session id the lease asked about. */
   readonly sessions: string[];
   /** Makes the next open of this plugin answer with a fresh credential. */
@@ -118,6 +134,16 @@ type SessionAnswer = "live" | "missing" | "broken";
 function createFacade(): { readonly port: WebuiOperationPort; readonly calls: FacadeCalls } {
   const opened: Array<{ pluginId: string; signal?: AbortSignal }> = [];
   const stopped: string[] = [];
+  const restarted: string[] = [];
+  const updated: Array<{ pluginId: string; signal?: AbortSignal }> = [];
+  const surfaceReports: Array<{
+    tabs: readonly {
+      pluginId: string;
+      sessionId?: string;
+      state: "visible" | "hidden";
+      hiddenAtMs?: number;
+    }[];
+  }> = [];
   const sessions: string[] = [];
   const sessionAnswers = new Map<string, SessionAnswer>();
   const credentials = new Map<string, string>();
@@ -132,6 +158,8 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
     },
     async openMiniApp(request: { pluginId: string; signal?: AbortSignal }) {
       opened.push(request);
+      if (request.pluginId === REOPEN_FAIL_PLUGIN)
+        throw new Error("proxy could not be re-opened");
       return {
         miniApp: summary(request.pluginId),
         launch: {
@@ -145,6 +173,64 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
     },
     async stopMiniApp(request: { pluginId: string }) {
       stopped.push(request.pluginId);
+    },
+    async reportMiniAppSurfaces(request: (typeof surfaceReports)[number]) {
+      surfaceReports.push(request);
+      return { success: true as const };
+    },
+    async listMiniAppLaunchpad() {
+      return {
+        creations: [
+          {
+            id: "creation-1",
+            pluginId: "fixture.miniapp",
+            title: "Fixture creation",
+            status: "building",
+            createdAt: 1_000,
+          },
+        ],
+      };
+    },
+    async getMiniAppCreation(request: { creationId?: string; sessionId?: string }) {
+      return {
+        id: request.creationId ?? "creation-1",
+        pluginId: "fixture.miniapp",
+        requirements: "Fixture requirements",
+        status: "building" as const,
+        createdAt: 1_000,
+      };
+    },
+    async startMiniAppCreation(request: { requestId: string; requirements: string }) {
+      return {
+        id: request.requestId,
+        pluginId: "fixture.miniapp",
+        requirements: request.requirements,
+        status: "building" as const,
+        createdAt: 1_000,
+      };
+    },
+    async stopMiniAppCreation() {
+      return { success: true as const };
+    },
+    async removeMiniAppCreation() {
+      return { success: true as const };
+    },
+    async restartMiniApp(request: { pluginId: string }) {
+      restarted.push(request.pluginId);
+    },
+    async transcribeMiniAppSpeech(request: {
+      pluginId: string;
+      onPartial?: (text: string) => void;
+    }) {
+      request.onPartial?.("你");
+      return "你好";
+    },
+    async updateMiniApp(request: { pluginId: string }) {
+      updated.push(request);
+      if (request.pluginId === NO_UPDATE_PLUGIN)
+        throw Object.assign(new Error("Mini App has no pending update"), {
+          code: "MINIAPP_NO_UPDATE",
+        });
     },
     async getSession(request: { id: string }) {
       sessions.push(request.id);
@@ -164,6 +250,9 @@ function createFacade(): { readonly port: WebuiOperationPort; readonly calls: Fa
     calls: {
       opened,
       stopped,
+      restarted,
+      updated,
+      surfaceReports,
       sessions,
       rotateCredential: (pluginId, credential) => credentials.set(pluginId, credential),
       setSession: (sessionId, answer) => sessionAnswers.set(sessionId, answer),
@@ -265,6 +354,31 @@ function get(url: string): Promise<Fetched> {
     });
     request.on("error", reject);
     request.end();
+  });
+}
+
+function post(url: string, body: Buffer, headers: Record<string, string> = {}): Promise<Fetched> {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      url,
+      { method: "POST", agent: false, headers },
+      (response) => {
+        let text = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => {
+          text += chunk;
+        });
+        response.on("end", () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            body: text,
+            headers: response.headers,
+          }),
+        );
+      },
+    );
+    request.on("error", reject);
+    request.end(body);
   });
 }
 
@@ -460,6 +574,50 @@ describe("listMiniApps", () => {
   });
 });
 
+describe("reportMiniAppSurfaces", () => {
+  it("sends the union of fresh client snapshots and replaces that client's previous one", async () => {
+    const { port, calls } = createFacade();
+    const handle = createHandlers(port);
+
+    await handle("reportMiniAppSurfaces", {
+      clientId: "one",
+      tabs: [{ pluginId: "a", state: "visible" }],
+    });
+    expect(calls.surfaceReports.at(-1)).toEqual({
+      tabs: [{ pluginId: "a", state: "visible" }],
+    });
+
+    await handle("reportMiniAppSurfaces", {
+      clientId: "two",
+      tabs: [{ pluginId: "b", state: "hidden", hiddenAtMs: 5 }],
+    });
+    expect(calls.surfaceReports.at(-1)).toEqual({
+      tabs: [
+        { pluginId: "a", state: "visible" },
+        { pluginId: "b", state: "hidden", hiddenAtMs: 5 },
+      ],
+    });
+
+    await handle("reportMiniAppSurfaces", { clientId: "one", tabs: [] });
+    expect(calls.surfaceReports.at(-1)).toEqual({
+      tabs: [{ pluginId: "b", state: "hidden", hiddenAtMs: 5 }],
+    });
+  });
+
+  it("refuses a malformed snapshot before reaching the runtime", async () => {
+    const { port, calls } = createFacade();
+    const handle = createHandlers(port);
+
+    await expect(
+      handle("reportMiniAppSurfaces", {
+        clientId: "one",
+        tabs: [{ pluginId: "a", state: "wrong" }],
+      }),
+    ).rejects.toThrow("rejected");
+    expect(calls.surfaceReports).toEqual([]);
+  });
+});
+
 describe("openMiniApp over a real loopback proxy", () => {
   it("answers with the proxy's URL and never the Mini App's own coordinates", async () => {
     const { port } = createFacade();
@@ -630,6 +788,278 @@ describe("stopMiniApp", () => {
   });
 });
 
+describe("restartMiniApp / updateMiniApp", () => {
+  it("restarts the runtime, then re-opens the proxy for the new generation", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    const viewPath = `/${segmentOf(RESTART_PLUGIN)}${SURFACE_PATH}`;
+    try {
+      const body = (await handle("restartMiniApp", { pluginId: RESTART_PLUGIN })) as {
+        readonly success: true;
+        readonly view: { readonly viewUrl: string };
+      };
+      expect(body.success).toBe(true);
+      expect(calls.restarted).toEqual([RESTART_PLUGIN]);
+      expect(starter.records).toHaveLength(1);
+      expect(body.view.viewUrl).toBe(`http://127.0.0.1:${starter.port()}${viewPath}`);
+      expect(JSON.stringify(body)).not.toContain(CREDENTIAL);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("applies an update and answers with the re-opened view", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      const body = (await handle("updateMiniApp", { pluginId: UPDATE_PLUGIN })) as {
+        readonly success: true;
+        readonly view: { readonly viewUrl: string };
+      };
+      expect(body.success).toBe(true);
+      expect(calls.updated.map((request) => request.pluginId)).toEqual([UPDATE_PLUGIN]);
+      expect(body.view.viewUrl).toContain(`/${segmentOf(UPDATE_PLUGIN)}${SURFACE_PATH}`);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("keeps the runtime's no-update refusal and starts nothing", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      const failure = await handle("updateMiniApp", { pluginId: NO_UPDATE_PLUGIN }).catch(
+        (error: unknown) => error,
+      );
+      expect((failure as { readonly code?: unknown }).code).toBe("MINIAPP_NO_UPDATE");
+      expect(calls.updated.map((request) => request.pluginId)).toEqual([NO_UPDATE_PLUGIN]);
+      expect(starter.records).toHaveLength(0);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("reports a replacement that cannot start as restart_failed", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      const failure = await handle("restartMiniApp", { pluginId: REOPEN_FAIL_PLUGIN }).catch(
+        (error: unknown) => error,
+      );
+      expect((failure as { readonly code?: unknown }).code).toBe("restart_failed");
+      // A launch that never happened has no custody to release.
+      expect(calls.stopped).toEqual([]);
+      expect(starter.records).toHaveLength(0);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("reports a proxy that cannot serve the replacement as reopenFailed", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const startProxy = async (registration: MiniAppProxyRegistration) => {
+      if (registration.target.pluginId === PROXY_FAIL_PLUGIN)
+        throw new Error("proxy listener failed");
+      return starter.startProxy(registration);
+    };
+    const handle = createHandlers(port, startProxy);
+    try {
+      const body = await handle("restartMiniApp", { pluginId: PROXY_FAIL_PLUGIN });
+      expect(body).toEqual({ success: true, reopenFailed: true });
+      // The update committed and the app runs; only this service's page is gone.
+      expect(calls.stopped).toEqual([]);
+      expect(starter.records).toHaveLength(0);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("does not stop a start that the runtime refused", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      await expect(handle("openMiniApp", { pluginId: REOPEN_FAIL_PLUGIN })).rejects.toThrow(
+        "proxy could not be re-opened",
+      );
+      expect(calls.stopped).toEqual([]);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("replaces the old registration and issues a new connection on restart", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      const opened = (await handle("openMiniApp", { pluginId: RESTART_PLUGIN })) as {
+        readonly connection?: number;
+      };
+      const restarted = (await handle("restartMiniApp", { pluginId: RESTART_PLUGIN })) as {
+        readonly view: { readonly connection?: number };
+      };
+      expect(calls.restarted).toEqual([RESTART_PLUGIN]);
+      expect(starter.records).toHaveLength(2);
+      // The old listener is closed, so a page still holding its URL is gone.
+      expect(starter.records[0]?.closed).toBe(true);
+      expect(starter.records[1]?.closed).toBe(false);
+      expect(restarted.view.connection).not.toBe(opened.connection);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+
+  it("validates the plugin id before the runtime is asked", async () => {
+    const { port, calls } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      for (const name of ["restartMiniApp", "updateMiniApp"]) {
+        for (const body of [undefined, {}, { pluginId: "" }, { pluginId: 7 }]) {
+          const failure = await handle(name, body).catch((error: unknown) => error);
+          expect((failure as Error).message).toContain(`rejected: ${name} body`);
+        }
+      }
+      expect(calls.restarted).toEqual([]);
+      expect(calls.updated).toEqual([]);
+      expect(starter.records).toHaveLength(0);
+    } finally {
+      await starter.closeAll();
+    }
+  });
+});
+
+describe("listMiniAppLaunchpad", () => {
+  function createLaunchpadHandlers(port: WebuiOperationPort) {
+    const entries = createMiniAppLaunchpadHandlerEntries(port);
+    return async (name: string, body: unknown) => {
+      const entry = entries.get(name);
+      if (!entry) throw new Error(`no Launchpad handler for ${name}`);
+      const validated = entry.operation.validate(body);
+      if (!validated.ok) throw new Error(`rejected: ${validated.message}`);
+      return bodyOf(await entry.handle({ requestId: `request-${name}` }, validated.body));
+    };
+  }
+
+  it("answers the account's records and takes no body", async () => {
+    const { port } = createFacade();
+    const handle = createLaunchpadHandlers(port);
+
+    await expect(handle("listMiniAppLaunchpad", undefined)).resolves.toEqual({
+      creations: [
+        {
+          id: "creation-1",
+          pluginId: "fixture.miniapp",
+          title: "Fixture creation",
+          status: "building",
+          createdAt: 1_000,
+        },
+      ],
+    });
+    await expect(handle("listMiniAppLaunchpad", {})).rejects.toThrow(
+      "rejected: listMiniAppLaunchpad does not accept a body",
+    );
+  });
+
+  it("refuses when the host composes no Launchpad", async () => {
+    const handle = createLaunchpadHandlers({} as WebuiOperationPort);
+
+    const failure = await handle("listMiniAppLaunchpad", undefined).catch(
+      (error: unknown) => error,
+    );
+    expect((failure as { readonly code?: unknown }).code).toBe(
+      WebuiErrorCode.capabilityUnavailable,
+    );
+  });
+});
+
+describe("the creation commands", () => {
+  function createLaunchpadHandlers(port: WebuiOperationPort) {
+    const entries = createMiniAppLaunchpadHandlerEntries(port);
+    return async (name: string, body: unknown) => {
+      const entry = entries.get(name);
+      if (!entry) throw new Error(`no Launchpad handler for ${name}`);
+      const validated = entry.operation.validate(body);
+      if (!validated.ok) throw new Error(`rejected: ${validated.message}`);
+      return bodyOf(await entry.handle({ requestId: `request-${name}` }, validated.body));
+    };
+  }
+
+  it("starts a creation and answers with the record", async () => {
+    const { port } = createFacade();
+    const handle = createLaunchpadHandlers(port);
+
+    await expect(
+      handle("startMiniAppCreation", {
+        requestId: "creation-2",
+        requirements: "记住筛选条件",
+      }),
+    ).resolves.toMatchObject({
+      id: "creation-2",
+      requirements: "记住筛选条件",
+      status: "building",
+    });
+  });
+
+  it("stops and removes by creation id", async () => {
+    const { port } = createFacade();
+    const handle = createLaunchpadHandlers(port);
+
+    await expect(handle("stopMiniAppCreation", { creationId: "creation-1" })).resolves.toEqual({
+      success: true,
+    });
+    await expect(handle("removeMiniAppCreation", { creationId: "creation-1" })).resolves.toEqual({
+      success: true,
+    });
+  });
+
+  it("rejects malformed creation commands before the runtime is asked", async () => {
+    const { port } = createFacade();
+    const handle = createLaunchpadHandlers(port);
+
+    for (const [name, body] of [
+      ["startMiniAppCreation", { requirements: "missing request id" }],
+      ["startMiniAppCreation", { requestId: "bad id!", requirements: "x" }],
+      ["startMiniAppCreation", { requestId: "creation-3", requirements: "x".repeat(12_001) }],
+      ["stopMiniAppCreation", {}],
+      ["removeMiniAppCreation", { creationId: "" }],
+      ["getMiniAppCreation", {}],
+      ["getMiniAppCreation", { creationId: "a", sessionId: "b" }],
+    ] as const) {
+      const failure = await handle(name, body).catch((error: unknown) => error);
+      expect((failure as Error).message).toContain(`rejected: ${name}`);
+    }
+  });
+});
+
+describe("page speech through the proxy", () => {
+  it("serves the Host transcript with partial frames after an open", async () => {
+    const { port } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    try {
+      await handle("openMiniApp", { pluginId: UPDATE_PLUGIN });
+      const response = await post(
+        `http://127.0.0.1:${starter.port()}/__miniapp/${segmentOf(UPDATE_PLUGIN)}/speech/transcribe`,
+        Buffer.from([1, 2, 3, 4]),
+        { "content-type": "application/octet-stream" },
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers["content-type"]).toContain("text/event-stream");
+      expect(response.body).toContain('"text":"你","final":false');
+      expect(response.body).toContain('"text":"你好","final":true');
+    } finally {
+      await starter.closeAll();
+    }
+  });
+});
+
 describe("the runtime adapter behind the port", () => {
   const runtimeSummary = {
     pluginId: "fixture.miniapp",
@@ -663,6 +1093,36 @@ describe("the runtime adapter behind the port", () => {
         stopMiniApp: async (request: { pluginId: string }) => {
           calls.push(`stopMiniApp:${request.pluginId}`);
         },
+        listMiniAppLaunchpad: async () => {
+          calls.push("listMiniAppLaunchpad");
+          return {
+            ok: true,
+            state: {
+              creations: [
+                {
+                  id: "creation-1",
+                  pluginId: "fixture.miniapp",
+                  title: "Fixture creation",
+                  status: "building",
+                  createdAt: 1_000,
+                  // Detail-only fields must not survive the wire conversion.
+                  requirements: "private requirements body",
+                  workspaceDir: "/private/workspace",
+                },
+              ],
+            },
+          };
+        },
+        getMiniAppCreation: async () => ({
+          ok: true,
+          creation: { id: "creation-1", pluginId: "fixture.miniapp" },
+        }),
+        startMiniAppCreation: async () => ({
+          ok: true,
+          creation: { id: "creation-1", pluginId: "fixture.miniapp" },
+        }),
+        stopMiniAppCreation: async () => ({ ok: true, success: true }),
+        removeMiniAppCreation: async () => ({ ok: true, success: true }),
       } as never,
     };
     return { port: createHarnessPortFromHost(host), calls };
@@ -712,6 +1172,40 @@ describe("the runtime adapter behind the port", () => {
 
     await expect(port.stopMiniApp!({ pluginId: "fixture.miniapp" })).resolves.toBeUndefined();
     expect(calls).toEqual(["stopMiniApp:fixture.miniapp"]);
+  });
+
+  it("publishes Launchpad rows without the detail fields", async () => {
+    const { port, calls } = scriptedHost();
+
+    const state = await port.listMiniAppLaunchpad!();
+
+    expect(calls).toEqual(["listMiniAppLaunchpad"]);
+    expect(state).toEqual({
+      creations: [
+        {
+          id: "creation-1",
+          pluginId: "fixture.miniapp",
+          title: "Fixture creation",
+          status: "building",
+          createdAt: 1_000,
+        },
+      ],
+    });
+    expect(JSON.stringify(state)).not.toContain("private");
+  });
+
+  it("refuses the whole Launchpad when the host has only the list member", async () => {
+    const port = createHarnessPortFromHost({
+      apiHost: { close: async () => {} },
+      cliService: {
+        listMiniAppLaunchpad: async () => ({ ok: true, state: { creations: [] } }),
+      } as never,
+    });
+
+    const failure = await port.listMiniAppLaunchpad!().catch((error: unknown) => error);
+    expect((failure as { readonly code?: unknown }).code).toBe(
+      WebuiErrorCode.capabilityUnavailable,
+    );
   });
 
   it("refuses when the runtime's facade has no Mini App cell", async () => {

@@ -5335,6 +5335,7 @@ describe("the service shutdown", () => {
         },
         prepare: async () => undefined,
         boundPort: () => undefined,
+        originIsolation: () => "shared",
       },
       tcpPort: 0,
     });
@@ -5388,3 +5389,44 @@ describe("the service shutdown", () => {
 });
 
 // Avoid the unused-import lint when the test scope skips a scenario.
+
+describe("WebUI marketplace config source", () => {
+  it("reads explicit disable from the runtime config path, not the host dataDir", async () => {
+    const { createWebuiRuntimeHost } = await import("../../src/runtime/index.js");
+    const configDir = await mkdtemp(path.join(os.tmpdir(), "webui-market-config-"));
+    const hostDir = await mkdtemp(path.join(os.tmpdir(), "webui-market-host-"));
+    const previous = process.env.MINIMAX_DATA_DIR;
+    try {
+      await writeFile(
+        path.join(configDir, "config.yaml"),
+        "beta:\n  pluginMarketplaces: false\n",
+        "utf8",
+      );
+      // The runtime resolves its config from this directory; the host is built
+      // with a different dataDir, which is the case the old assembly got wrong.
+      process.env.MINIMAX_DATA_DIR = configDir;
+      let forwarded: Record<string, unknown> | undefined;
+      const assembled = await createWebuiRuntimeHost({
+        dataDir: hostDir,
+        factory: async (options) => {
+          forwarded = options as unknown as Record<string, unknown>;
+          return {
+            apiHost: { close: async () => undefined },
+            dataDir: options.dataDir,
+          };
+        },
+      });
+      await assembled.harnessPort.close();
+
+      const getter = forwarded?.configGetter as
+        | (() => { beta?: { pluginMarketplaces?: boolean } })
+        | undefined;
+      expect(getter?.().beta?.pluginMarketplaces).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env.MINIMAX_DATA_DIR;
+      else process.env.MINIMAX_DATA_DIR = previous;
+      await removeDataDir(configDir);
+      await removeDataDir(hostDir);
+    }
+  });
+});

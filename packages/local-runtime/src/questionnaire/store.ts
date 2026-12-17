@@ -92,6 +92,7 @@ export interface QuestionnaireRequestStore {
     sessionId: string,
     createdAtCutoff?: number,
   ): Promise<QuestionnaireRequestRecord | null>;
+  findPluginPreparationsBySession(sessionId: string): Promise<QuestionnaireRequestRecord[]>;
   findUnresolvedForRewind(sessionId: string): Promise<QuestionnaireRequestRecord[]>;
   deleteUnresolvedForRewind(input: {
     sessionId: string;

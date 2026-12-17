@@ -50,6 +50,14 @@ export interface WebuiQuestionnaireStep {
   readonly required: boolean;
 }
 
+/** Readiness of an inline Plugin recommendation card, mirrored from the runtime. */
+export type WebuiPluginPreparationReadiness =
+  | "needs-install"
+  | "needs-enable"
+  | "needs-app-connection"
+  | "ready"
+  | "unknown";
+
 export interface WebuiQuestionnaireRequest {
   readonly schemaVersion: number;
   readonly id: string;
@@ -91,6 +99,13 @@ export interface WebuiQuestionnaireRequest {
     readonly planReview?: {
       readonly markdown: string;
       readonly path: string;
+    };
+    readonly pluginPreparation?: {
+      readonly pluginName: string;
+      readonly reason: string;
+      readonly requiredApps?: readonly string[];
+      readonly readiness?: WebuiPluginPreparationReadiness;
+      readonly outcome?: "ready" | "declined";
     };
   };
 }

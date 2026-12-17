@@ -142,4 +142,54 @@
   .webui-questionnaire-multi-hint {
     margin: var(--spacing_4) var(--spacing_8);
   }
+  .webui-plugin-preparation {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_8);
+    padding: var(--spacing_16);
+    border: 0.5px solid var(--border_default);
+    border-radius: var(--radius_16);
+    background: var(--bg_grouped_secondary_elevated);
+  }
+
+  .webui-plugin-preparation-heading {
+    font-size: var(--size_12);
+    color: var(--text_default_tertiary);
+  }
+
+  .webui-plugin-preparation-name {
+    margin: 0;
+    font-size: var(--size_16);
+    color: var(--text_default_primary);
+  }
+
+  .webui-plugin-preparation-reason {
+    margin: 0;
+    font-size: var(--size_14);
+    color: var(--text_default_secondary);
+  }
+
+  .webui-plugin-preparation-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing_8);
+    justify-content: flex-end;
+  }
+
+  .webui-plugin-preparation-hint {
+    margin: 0;
+    font-size: var(--size_14);
+    color: var(--text_default_secondary);
+  }
+
+  .webui-plugin-preparation-state {
+    margin: 0;
+    font-size: var(--size_12);
+    color: var(--text_default_tertiary);
+  }
+
+  .webui-plugin-preparation-error {
+    font-size: var(--size_14);
+    color: var(--text_status_error);
+  }
 }

@@ -153,7 +153,7 @@ const ALL_SESSIONS: readonly WebuiClientSession[] = [
   session({ sessionId: "s5", title: "查看今日日志", workspaceDir: "/work/misc-scratch" }),
 ];
 
-const UNASSIGNED = "__webui_unassigned_project__";
+const UNASSIGNED = "default";
 
 /** The project rows a rail would hold for `query`, mirroring the two stages. */
 const railProjects = (query: string): readonly WebuiProjectGroup[] => {

@@ -22,6 +22,7 @@ import { createWorkspaceAdapter } from "./workspace.js";
 import { createSettingsAdapter } from "./settings.js";
 import { createModelsPluginsAdapter } from "./models-plugins.js";
 import { createMiniAppAdapter } from "./miniapp.js";
+import { createMiniAppLaunchpadAdapter } from "./miniapp-launchpad.js";
 import { createMiniAppAgentAdapter } from "./miniapp-agent.js";
 import { createAccountAdapter } from "./account.js";
 import { createCronAdapter } from "./cron.js";
@@ -29,6 +30,8 @@ import { createSshAdapter } from "./ssh.js";
 import { createRemoteControlAdapter } from "./remote-control.js";
 import { createChannelAdapter } from "./channel.js";
 import { createDesignAdapter } from "./design.js";
+import { createSpaceAdapter } from "./space.js";
+import { createExtensionAdapter } from "./extension.js";
 import { runWebuiCommand } from "../commands/runner.js";
 import { importWebuiSessionTransfer } from "../session-transfer.js";
 
@@ -75,10 +78,19 @@ export function createHarnessPortFromHost(
   /** One host release and outcome, shared by concurrent close callers. */
   let closePromise: Promise<void> | undefined;
   const resourceDisposers: (() => Promise<void>)[] = [];
+  const uiRequestBroker = host.uiRequestBroker;
   const port: Omit<WebuiHarnessPort, "runCommand" | "importSessionTransferWorkflow"> = {
     version() {
       return version;
     },
+    ...(uiRequestBroker
+      ? {
+          replyUiRequest: async (request) => {
+            const reason = uiRequestBroker.reply(request.requestId, request.reply);
+            return { accepted: reason === "accepted", reason };
+          },
+        }
+      : {}),
     async invalidateAuth() {
       host.invalidateAuth?.();
     },
@@ -87,9 +99,12 @@ export function createHarnessPortFromHost(
     ...createInteractionsAdapter(host),
     ...createWorkspaceAdapter(host),
     ...createDesignAdapter(host),
+    ...createSpaceAdapter(host),
+    ...createExtensionAdapter(host),
     ...createSettingsAdapter(host),
     ...createModelsPluginsAdapter(host),
     ...createMiniAppAdapter(host),
+    ...createMiniAppLaunchpadAdapter(host),
     ...createMiniAppAgentAdapter(host),
     ...createAccountAdapter(host),
     ...createCronAdapter(host),

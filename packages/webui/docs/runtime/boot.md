@@ -46,6 +46,14 @@ reduced to passing capability flags into the host.
 Any failure after a resource was acquired releases what was acquired, and startup errors are folded
 into one error or an `AggregateError` labelled "WebUI runtime startup failed".
 
+## Connector account writes
+
+Connector account connect, credential submission and disconnect, and official Plugin uninstall,
+are sent to the cloud without a local opt-in switch, matching Desktop 3.1.24's Connector client.
+The former local account-write environment switch has been removed and is no longer read; the
+cloud decides whether a write is accepted or refused. Reads and Connector tool calls remain
+separate from account writes.
+
 ## Close order
 
 `lifecycle.ts` is the single owner of `close()`, idempotent. Process resources registered through

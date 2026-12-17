@@ -64,6 +64,16 @@ export interface SettingsPort {
   readonly setPtcSwitch?: (request: {
     readonly enabled: boolean;
   }) => Promise<WebuiPtcSwitchView>;
+  /** The next-message suggestion switch. Absent on a host that cannot answer. */
+  readonly getPromptSuggestionEnabled?: () => Promise<boolean>;
+  readonly setPromptSuggestionEnabled?: (request: {
+    readonly enabled: boolean;
+  }) => Promise<boolean>;
+  /** The Mini App creation suggestion switch. */
+  readonly getMiniAppSuggestionEnabled?: () => Promise<boolean>;
+  readonly setMiniAppSuggestionEnabled?: (request: {
+    readonly enabled: boolean;
+  }) => Promise<boolean>;
   readonly getMiniMaxApiKeyStatus?: () => Promise<Record<string, unknown>>;
   readonly getCodexOAuthStatus?: () => Promise<Record<string, unknown>>;
   readonly getMiniMaxModelSource?: () => Promise<"token_plan" | "minimax_api_key">;

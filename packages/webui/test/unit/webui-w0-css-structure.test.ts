@@ -488,6 +488,8 @@ describe("W0 · stylesheet composition", () => {
       // The published markdown renderer's appearance and the code palette.
       "./markdown.css",
       "../features/plugins/ui/plugins.css",
+      // The 应用 page's connector rows and read-only detail body.
+      "../features/connectors/ui/connectors.css",
       // The shared button contract: the base, the sizes and the variants.
       "./button.css",
       "../features/settings/ui/settings.css",
@@ -499,6 +501,8 @@ describe("W0 · stylesheet composition", () => {
       "../features/workspace/ui/workspace.css",
       "../features/design/ui/design.css",
       "../features/scheduling/ui/scheduling.css",
+      "../features/space/ui/space.css",
+      "../features/extension/ui/extension.css",
       "../features/workspace/ui/workspace-progress.css",
       "../features/browser/ui/browser.css",
       "../features/goal/ui/goal.css",

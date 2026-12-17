@@ -12,6 +12,16 @@
 export const VERSION_OPERATION_NAME = "version" as const;
 export const LIST_SESSIONS_OPERATION_NAME = "listSessions" as const;
 export const LIST_VISIBLE_PROJECTS_OPERATION_NAME = "listVisibleProjects" as const;
+export const GET_SIDEBAR_STATE_OPERATION_NAME = "getSidebarState" as const;
+export const PIN_SIDEBAR_ITEM_OPERATION_NAME = "pinSidebarItem" as const;
+export const UPDATE_SIDEBAR_SECTION_OPERATION_NAME = "updateSidebarSection" as const;
+export const CREATE_SIDEBAR_SECTION_OPERATION_NAME = "createSidebarSection" as const;
+export const DELETE_SIDEBAR_SECTION_OPERATION_NAME = "deleteSidebarSection" as const;
+export const MOVE_SIDEBAR_ITEM_OPERATION_NAME = "moveSidebarItem" as const;
+export const SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME = "setSidebarBlockOrder" as const;
+export const SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME = "setSidebarSessionOrder" as const;
+export const SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME = "setSidebarPinnedOrder" as const;
+export const RENAME_PROJECT_OPERATION_NAME = "renameProject" as const;
 export const GET_SESSION_TREE_OPERATION_NAME = "getSessionTree" as const;
 export const CREATE_SESSION_OPERATION_NAME = "createSession" as const;
 export const GET_SESSION_OPERATION_NAME = "getSession" as const;
@@ -32,6 +42,8 @@ export const CLEAR_GOAL_OPERATION_NAME = "clearGoal" as const;
 export const LIST_WORKSPACE_FILE_TREE_OPERATION_NAME = "listWorkspaceFileTree" as const;
 export const BROWSE_WORKSPACE_DIRS_OPERATION_NAME = "browseWorkspaceDirs" as const;
 export const READ_WORKSPACE_FILE_OPERATION_NAME = "readWorkspaceFile" as const;
+/** Hand one workspace file to the OS default application, with an audit trail. */
+export const OPEN_EXTERNAL_OPERATION_NAME = "openExternal" as const;
 export const GET_WORKSPACE_ENVIRONMENT_OPERATION_NAME = "getWorkspaceEnvironment" as const;
 export const MUTATE_WORKSPACE_GIT_OPERATION_NAME = "mutateWorkspaceGit" as const;
 export const GET_WORKSPACE_REVIEW_SUMMARY_OPERATION_NAME = "getWorkspaceReviewSummary" as const;
@@ -43,6 +55,14 @@ export const APPLY_CANVAS_OPERATION_NAME = "applyCanvas" as const;
 export const GET_DESIGN_STATE_OPERATION_NAME = "getDesignState" as const;
 export const APPLY_DESIGN_ACTION_OPERATION_NAME = "applyDesignAction" as const;
 export const READ_WORKSPACE_ARCHIVE_OPERATION_NAME = "readWorkspaceArchive" as const;
+/**
+ * One published skill package's `SKILL.md` body.
+ *
+ * A server-local read, like `browseWorkspaceDirs`: the browser cannot fetch the
+ * package itself, so this process fetches it and answers the single file the
+ * skill detail shows.
+ */
+export const READ_SKILL_PACKAGE_CONTENT_OPERATION_NAME = "readSkillPackageContent" as const;
 export const EXTRACT_WORKSPACE_ARCHIVE_OPERATION_NAME = "extractWorkspaceArchive" as const;
 export const CREATE_TERMINAL_OPERATION_NAME = "createTerminal" as const;
 export const LIST_TERMINALS_OPERATION_NAME = "listTerminals" as const;
@@ -98,6 +118,8 @@ export const SEND_MESSAGE_OPERATION_NAME = "sendMessage" as const;
 export const ENQUEUE_MESSAGE_OPERATION_NAME = "enqueueMessage" as const;
 export const RESUME_SESSION_OPERATION_NAME = "resumeSession" as const;
 export const WATCH_EVENTS_OPERATION_NAME = "watchEvents" as const;
+/** The mounted browser's answer to one `ui.request` event. */
+export const REPLY_UI_REQUEST_OPERATION_NAME = "replyUiRequest" as const;
 export const LIST_PENDING_PERMISSIONS_OPERATION_NAME =
   "listPendingPermissions" as const;
 export const GET_PENDING_QUESTIONNAIRE_OPERATION_NAME =
@@ -113,6 +135,9 @@ export const LIST_MODELS_OPERATION_NAME = "listModels" as const;
 export const SELECT_MODEL_OPERATION_NAME = "selectModel" as const;
 export const LIST_SKILLS_OPERATION_NAME = "listSkills" as const;
 export const PLUGIN_MANAGEMENT_OPERATION_NAME = "pluginManagement" as const;
+export const CONNECTOR_APPS_OPERATION_NAME = "connectorApps" as const;
+export const SPACE_OPERATION_NAME = "space" as const;
+export const EXTENSION_OPERATION_NAME = "extension" as const;
 export const GET_PERMISSION_MODE_OPERATION_NAME = "getPermissionMode" as const;
 export const SET_PERMISSION_MODE_OPERATION_NAME = "setPermissionMode" as const;
 export const GET_SESSION_USAGE_OPERATION_NAME = "getSessionUsage" as const;
@@ -170,6 +195,12 @@ export const GET_MEMORY_SETTINGS_OPERATION_NAME = "getMemorySettings" as const;
 export const SET_MEMORY_SETTINGS_OPERATION_NAME = "setMemorySettings" as const;
 export const GET_PTC_SWITCH_OPERATION_NAME = "getPtcSwitch" as const;
 export const SET_PTC_SWITCH_OPERATION_NAME = "setPtcSwitch" as const;
+export const GET_PROMPT_SUGGESTION_OPERATION_NAME = "getPromptSuggestion" as const;
+export const CANCEL_PROMPT_SUGGESTION_OPERATION_NAME = "cancelPromptSuggestion" as const;
+export const GET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME = "getPromptSuggestionEnabled" as const;
+export const SET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME = "setPromptSuggestionEnabled" as const;
+export const GET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME = "getMiniAppSuggestionEnabled" as const;
+export const SET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME = "setMiniAppSuggestionEnabled" as const;
 // The Mini App surface. Four operations over one runtime capability: the
 // catalogue, the launch, the stop, and the standalone presentation lease.
 // `openMiniApp` answers with a loopback view URL rather than the Mini App's own
@@ -178,12 +209,33 @@ export const SET_PTC_SWITCH_OPERATION_NAME = "setPtcSwitch" as const;
 // its lifetime is the standalone document's, not one round trip's (ADR 0020:
 // the lease is released when that client's socket closes).
 export const LIST_MINI_APPS_OPERATION_NAME = "listMiniApps" as const;
+/** The Launchpad's creation records for the signed-in account. */
+export const LIST_MINI_APP_LAUNCHPAD_OPERATION_NAME = "listMiniAppLaunchpad" as const;
+export const GET_MINI_APP_CREATION_OPERATION_NAME = "getMiniAppCreation" as const;
+export const START_MINI_APP_CREATION_OPERATION_NAME = "startMiniAppCreation" as const;
+export const STOP_MINI_APP_CREATION_OPERATION_NAME = "stopMiniAppCreation" as const;
+export const REMOVE_MINI_APP_CREATION_OPERATION_NAME = "removeMiniAppCreation" as const;
+/** Proposes up to two Mini App ideas from recent conversations. */
+export const SUGGEST_MINI_APP_CREATION_IDEAS_OPERATION_NAME = "suggestMiniAppCreationIdeas" as const;
+/** Opens or recovers the maintenance conversation of one Mini App. */
+export const MAINTAIN_MINI_APP_CREATION_OPERATION_NAME = "maintainMiniAppCreation" as const;
+/** Reviews and admits one Mini App suggestion card. */
+export const REVIEW_MINI_APP_SUGGESTION_OPERATION_NAME = "reviewMiniAppSuggestion" as const;
+/** Dismisses or cancels one Mini App suggestion card. */
+export const DISMISS_MINI_APP_SUGGESTION_OPERATION_NAME = "dismissMiniAppSuggestion" as const;
+export const CANCEL_MINI_APP_SUGGESTION_OPERATION_NAME = "cancelMiniAppSuggestion" as const;
 export const OPEN_MINI_APP_OPERATION_NAME = "openMiniApp" as const;
 export const STOP_MINI_APP_OPERATION_NAME = "stopMiniApp" as const;
+/** Restarts one Mini App in place; the server re-opens its proxy for the new generation. */
+export const RESTART_MINI_APP_OPERATION_NAME = "restartMiniApp" as const;
+/** Applies a pending package update; the server re-opens the proxy on the new package. */
+export const UPDATE_MINI_APP_OPERATION_NAME = "updateMiniApp" as const;
 /** The declared permissions of one Mini App, with the stored switches. */
 export const LIST_MINI_APP_PERMISSIONS_OPERATION_NAME = "listMiniAppPermissions" as const;
 /** Stores one Mini App permission switch and answers the same list. */
 export const SET_MINI_APP_PERMISSION_OPERATION_NAME = "setMiniAppPermission" as const;
+/** One package's permission list, pushed whenever a switch changes on any client. */
+export const WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME = "watchMiniAppPermissions" as const;
 /**
  * One request from a framed page's tool channel.
  *
@@ -198,6 +250,8 @@ export const WATCH_MINI_APP_TOOL_APPROVALS_OPERATION_NAME = "watchMiniAppToolApp
 export const REPLY_MINI_APP_TOOL_APPROVAL_OPERATION_NAME = "replyMiniAppToolApproval" as const;
 export const WATCH_MINI_APP_PRESENTATION_OPERATION_NAME = "watchMiniAppPresentation" as const;
 export const WATCH_MINI_APP_PRESENTER_OPERATION_NAME = "watchMiniAppPresenter" as const;
+/** One client document's visible/hidden Mini App tabs, for Host memory protection. */
+export const REPORT_MINI_APP_SURFACES_OPERATION_NAME = "reportMiniAppSurfaces" as const;
 /**
  * One followed Mini App turn (`run` / `answer`).
  *
@@ -319,6 +373,25 @@ import type {
   WebuiSessionTreeRequest,
   WebuiUpdateSessionRequest,
   WebuiUpdateSessionResult,
+  WebuiSidebarState,
+  WebuiSidebarPinRequest,
+  WebuiSidebarPinResult,
+  WebuiSidebarSectionUpdateRequest,
+  WebuiSidebarSectionUpdateResult,
+  WebuiSidebarSectionCreateRequest,
+  WebuiSidebarSectionCreateResult,
+  WebuiSidebarSectionDeleteRequest,
+  WebuiSidebarSectionDeleteResult,
+  WebuiSidebarItemMoveRequest,
+  WebuiSidebarItemMoveResult,
+  WebuiSidebarBlockOrderRequest,
+  WebuiSidebarBlockOrderResult,
+  WebuiSidebarSessionOrderRequest,
+  WebuiSidebarSessionOrderResult,
+  WebuiSidebarPinnedOrderRequest,
+  WebuiSidebarPinnedOrderResult,
+  WebuiProjectRenameRequest,
+  WebuiProjectRenameResult,
 } from "./contracts/session.js";
 import type {
   WebuiMessagesRequest,
@@ -329,6 +402,8 @@ import type {
   WebuiSendMessageRequest,
   WebuiSendMessageResult,
   WebuiStreamResult,
+  WebuiUiRequestReplyRequest,
+  WebuiUiRequestReplyResult,
   WebuiWatchEventsResult,
 } from "./contracts/stream.js";
 import type {
@@ -357,6 +432,7 @@ import type {
   WebuiWorkspaceFile,
   WebuiWorkspaceFileContent,
   WebuiWorkspaceGitMutationRequest,
+  WebuiOpenExternalResult,
 } from "./contracts/workspace.js";
 import type {
   WebuiWorkspaceReviewDiffs,
@@ -479,13 +555,35 @@ import type {
   WebuiRunCommandResult,
 } from "./contracts/terminal.js";
 import type { WebuiPluginManagementRequest } from "./plugin-management.js";
+import type { WebuiConnectorAppsRequest } from "./connector-apps.js";
+import type {
+  WebuiExtensionRequest,
+  WebuiExtensionResponse,
+} from "./contracts/extension.js";
+import type {
+  WebuiSpaceRequest,
+  WebuiSpaceResponse,
+} from "./contracts/space.js";
 import type {
   WebuiMiniAppCatalogue,
   WebuiMiniAppPermissionList,
   WebuiMiniAppPresentationIntent,
   WebuiMiniAppPresentationState,
+  WebuiMiniAppRestartResult,
+  WebuiMiniAppSurfaceReport,
   WebuiMiniAppView,
 } from "./contracts/miniapp.js";
+import type {
+  WebuiMiniAppCreation,
+  WebuiMiniAppCreationMaintenanceInput,
+  WebuiMiniAppCreationLookup,
+  WebuiMiniAppCreationMutation,
+  WebuiMiniAppIdeasResult,
+  WebuiMiniAppLaunchpadState,
+  WebuiMiniAppSuggestionMutation,
+  WebuiMiniAppSuggestionReviewRequest,
+  WebuiMiniAppSuggestionReviewResult,
+} from "./contracts/miniapp-launchpad.js";
 import type {
   WebuiMiniAppAgentCallRequest,
   WebuiMiniAppAgentCallResponse,
@@ -520,6 +618,43 @@ export interface OperationSpec {
   listVisibleProjects: {
     request: { readonly limit?: number };
     response: readonly WebuiProjectRecord[];
+  };
+  getSidebarState: { request: undefined; response: WebuiSidebarState };
+  pinSidebarItem: {
+    request: WebuiSidebarPinRequest;
+    response: WebuiSidebarPinResult;
+  };
+  updateSidebarSection: {
+    request: WebuiSidebarSectionUpdateRequest;
+    response: WebuiSidebarSectionUpdateResult;
+  };
+  createSidebarSection: {
+    request: WebuiSidebarSectionCreateRequest;
+    response: WebuiSidebarSectionCreateResult;
+  };
+  deleteSidebarSection: {
+    request: WebuiSidebarSectionDeleteRequest;
+    response: WebuiSidebarSectionDeleteResult;
+  };
+  moveSidebarItem: {
+    request: WebuiSidebarItemMoveRequest;
+    response: WebuiSidebarItemMoveResult;
+  };
+  setSidebarBlockOrder: {
+    request: WebuiSidebarBlockOrderRequest;
+    response: WebuiSidebarBlockOrderResult;
+  };
+  setSidebarSessionOrder: {
+    request: WebuiSidebarSessionOrderRequest;
+    response: WebuiSidebarSessionOrderResult;
+  };
+  setSidebarPinnedOrder: {
+    request: WebuiSidebarPinnedOrderRequest;
+    response: WebuiSidebarPinnedOrderResult;
+  };
+  renameProject: {
+    request: WebuiProjectRenameRequest;
+    response: WebuiProjectRenameResult;
   };
   getSessionTree: {
     request: WebuiSessionTreeRequest;
@@ -586,6 +721,10 @@ export interface OperationSpec {
     request: { readonly workspaceDir: string; readonly path: string };
     response: WebuiWorkspaceFileContent;
   };
+  openExternal: {
+    request: { readonly sessionId: string; readonly path: string };
+    response: WebuiOpenExternalResult;
+  };
   getWorkspaceEnvironment: {
     request: { readonly workspaceDir: string };
     response: WebuiWorkspaceEnvironment;
@@ -639,6 +778,10 @@ export interface OperationSpec {
   readWorkspaceArchive: {
     request: { readonly workspaceDir: string; readonly path: string; readonly prefix?: string };
     response: WebuiWorkspaceArchiveListing;
+  };
+  readSkillPackageContent: {
+    request: { readonly sourceUrl: string };
+    response: { readonly content: string };
   };
   extractWorkspaceArchive: {
     request: {
@@ -755,6 +898,10 @@ export interface OperationSpec {
     response: WebuiResumeStreamEnvelope;
   };
   watchEvents: { request: Record<string, unknown>; response: WebuiWatchEventsResult };
+  replyUiRequest: {
+    request: WebuiUiRequestReplyRequest;
+    response: WebuiUiRequestReplyResult;
+  };
   listPendingPermissions: {
     request: Record<string, unknown>;
     response: { readonly requests: readonly WebuiPendingPermission[] };
@@ -826,6 +973,18 @@ export interface OperationSpec {
   pluginManagement: {
     request: WebuiPluginManagementRequest;
     response: unknown;
+  };
+  connectorApps: {
+    request: WebuiConnectorAppsRequest;
+    response: unknown;
+  };
+  space: {
+    request: WebuiSpaceRequest;
+    response: WebuiSpaceResponse;
+  };
+  extension: {
+    request: WebuiExtensionRequest;
+    response: WebuiExtensionResponse;
   };
   getPermissionMode: { request: Record<string, never>; response: unknown };
   setPermissionMode: {
@@ -969,6 +1128,26 @@ export interface OperationSpec {
   };
   getPtcSwitch: { request: undefined; response: WebuiPtcSwitchView };
   setPtcSwitch: { request: WebuiSetPtcSwitchRequest; response: WebuiPtcSwitchView };
+  /** Restores the cached next-message suggestion for one exact settled Turn. */
+  getPromptSuggestion: {
+    request: import("./contracts/suggestions.js").WebuiPromptSuggestionRequest;
+    response: import("./contracts/suggestions.js").WebuiPromptSuggestionResult;
+  };
+  /** Cancels (or tombstones) the next-message suggestion for one Turn. */
+  cancelPromptSuggestion: {
+    request: import("./contracts/suggestions.js").WebuiPromptSuggestionRequest;
+    response: import("./contracts/suggestions.js").WebuiCancelPromptSuggestionResult;
+  };
+  getPromptSuggestionEnabled: { request: undefined; response: boolean };
+  setPromptSuggestionEnabled: {
+    request: { readonly enabled: boolean };
+    response: boolean;
+  };
+  getMiniAppSuggestionEnabled: { request: undefined; response: boolean };
+  setMiniAppSuggestionEnabled: {
+    request: { readonly enabled: boolean };
+    response: boolean;
+  };
   /**
    * The Mini App catalogue. A row's `runtime.status` is why this is not just a
    * plugin list: the picker offers "open" or "stop" from it. A row's
@@ -977,6 +1156,56 @@ export interface OperationSpec {
    * `WebuiMiniAppList`.
    */
   listMiniApps: { request: undefined; response: WebuiMiniAppCatalogue };
+  /** The Launchpad list read; the account is the server's, so no body travels. */
+  listMiniAppLaunchpad: { request: undefined; response: WebuiMiniAppLaunchpadState };
+  /** One creation record, by id or by the Session it authorises. */
+  getMiniAppCreation: {
+    request: WebuiMiniAppCreationLookup;
+    response: WebuiMiniAppCreation;
+  };
+  /** Starts one authoring Session and records the creation. */
+  startMiniAppCreation: {
+    request: {
+      readonly requestId: string;
+      readonly requirements: string;
+      readonly workspaceDir?: string;
+      readonly sourceSessionId?: string;
+      readonly sourceSummary?: string;
+      readonly recommendationId?: string;
+    };
+    response: WebuiMiniAppCreation;
+  };
+  stopMiniAppCreation: {
+    request: { readonly creationId: string };
+    response: WebuiMiniAppCreationMutation;
+  };
+  removeMiniAppCreation: {
+    request: { readonly creationId: string };
+    response: WebuiMiniAppCreationMutation;
+  };
+  /** Proposes up to two Mini App ideas from the account's recent conversations. */
+  suggestMiniAppCreationIdeas: {
+    request: { readonly language: "zh" | "en" };
+    response: WebuiMiniAppIdeasResult;
+  };
+  /** Opens the maintenance conversation, optionally recovering a missing/archived one. */
+  maintainMiniAppCreation: {
+    request: WebuiMiniAppCreationMaintenanceInput;
+    response: WebuiMiniAppCreation;
+  };
+  /** Reviews and admits one suggestion card before it is displayed. */
+  reviewMiniAppSuggestion: {
+    request: WebuiMiniAppSuggestionReviewRequest;
+    response: WebuiMiniAppSuggestionReviewResult;
+  };
+  dismissMiniAppSuggestion: {
+    request: { readonly requestId: string };
+    response: WebuiMiniAppSuggestionMutation;
+  };
+  cancelMiniAppSuggestion: {
+    request: { readonly requestId: string };
+    response: WebuiMiniAppSuggestionMutation;
+  };
   /**
    * Starts one Mini App and names where to frame it.
    *
@@ -993,6 +1222,26 @@ export interface OperationSpec {
   stopMiniApp: {
     request: { readonly pluginId: string };
     response: { readonly success: true };
+  };
+  /** One client document's complete visible/hidden Mini App tab snapshot. */
+  reportMiniAppSurfaces: {
+    request: WebuiMiniAppSurfaceReport;
+    response: { readonly success: true };
+  };
+  /**
+   * Restarts one Mini App in place and answers with the re-opened view.
+   *
+   * The replacement is a new generation, so the response carries a fresh proxy
+   * URL rather than only an acknowledgement.
+   */
+  restartMiniApp: {
+    request: { readonly pluginId: string };
+    response: WebuiMiniAppRestartResult;
+  };
+  /** Applies a pending package update and answers with the new package's view. */
+  updateMiniApp: {
+    request: { readonly pluginId: string };
+    response: WebuiMiniAppRestartResult;
   };
   /**
    * One package's declared Mini App permissions with their stored switches.
@@ -1017,6 +1266,18 @@ export interface OperationSpec {
       readonly enabled: boolean;
     };
     response: WebuiMiniAppPermissionList;
+  };
+  /**
+   * One package's declared permissions and switches, as they change.
+   *
+   * A stream rather than polling: a client that framed the page must end its
+   * host subscriptions and rebuild its device grant as soon as another client
+   * revokes a switch. The first frame is the current list; every later frame
+   * is the complete list after a stored change.
+   */
+  watchMiniAppPermissions: {
+    request: { readonly pluginId: string };
+    response: WebuiMiniAppPermissionStreamEnvelope;
   };
   /**
    * One page tool request, answered with the channel's own shape.
@@ -1324,6 +1585,7 @@ export const WEBUI_STREAM_OPERATION_NAMES = [
   WATCH_BROWSER_WEB_TABS_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTATION_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTER_OPERATION_NAME,
+  WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME,
   WATCH_MINI_APP_AGENT_TURN_OPERATION_NAME,
   WATCH_MINI_APP_AGENT_OBSERVATIONS_OPERATION_NAME,
   WATCH_REMOTE_CONTROL_STATUS_OPERATION_NAME,
@@ -1397,6 +1659,14 @@ export interface WebuiMiniAppPresentationStreamEnvelope {
   readonly stream: {
     readonly ok: true;
     readonly source: AsyncIterable<WebuiMiniAppPresentationState>;
+  };
+}
+
+/** The `{ stream }` envelope for one package's permission list. */
+export interface WebuiMiniAppPermissionStreamEnvelope {
+  readonly stream: {
+    readonly ok: true;
+    readonly source: AsyncIterable<WebuiMiniAppPermissionList>;
   };
 }
 

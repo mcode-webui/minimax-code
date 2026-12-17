@@ -16,6 +16,10 @@ import {
   type PluginMarketplaceSummary,
   type PluginMarketplaceTag,
   type PluginInstallationPolicy as PluginInstallationPolicyType,
+  type PluginShowcase,
+  type PluginShowcaseConfig,
+  type PluginShowcaseMedia,
+  type PluginShowcaseReference,
   type SkillHubItem,
 } from '@mavis/protocol/local';
 
@@ -56,7 +60,7 @@ export interface PluginDownloadAuthorization {
   readonly expiresAtMs: number;
 }
 
-export type PluginMutationAction = 'install' | 'uninstall' | 'enable' | 'disable';
+export type PluginMutationAction = 'install' | 'uninstall' | 'enable' | 'disable' | 'update';
 
 /** Typed CloudPluginService client. It never calls the Desktop HTTP front door. */
 export class PluginRegistryClient {
@@ -284,7 +288,137 @@ function readMarketplaceDetail(value: unknown): PluginMarketplaceDetail {
       requireStringValue,
     ),
     ...optionalArrayProjection(record, ['agents', 'agents'], 'agents', readPluginAgent),
+    ...(field(record, 'showcase_config', 'showcaseConfig') === undefined
+      ? {}
+      : {
+          showcaseConfig: readShowcaseConfig(
+            field(record, 'showcase_config', 'showcaseConfig'),
+          ),
+        }),
+    ...optionalArrayProjection(
+      record,
+      ['dependencies', 'dependencies'],
+      'dependencies',
+      requireStringValue,
+    ),
   };
+}
+
+/**
+ * The showcase section, read exactly as far as a card renders it.
+ *
+ * A case without its prompt (`text`/`query`) would render as a blank pill, so a
+ * malformed case is refused here instead of being projected into a section that
+ * looks present and does nothing.
+ */
+function readShowcaseConfig(value: unknown): PluginShowcaseConfig {
+  // Showcase is display metadata: a malformed case is skipped like Desktop's
+  // projection rather than failing the whole plugin detail.
+  if (!isRecord(value) || !Array.isArray(value.items)) return { items: [] };
+  return { items: value.items.flatMap(readShowcase) };
+}
+
+function readShowcase(value: unknown): PluginShowcase[] {
+  if (!isRecord(value)) return [];
+  const id = trimmedString(value.id);
+  const query = trimmedString(value.query);
+  if (!id || !query) return [];
+  const text = trimmedString(value.text) ?? query;
+  const media = readShowcaseMedia(field(value, 'media', 'media'));
+  const referenceImages = readShowcaseReferences(
+    field(value, 'reference_images', 'referenceImages'),
+  );
+  const referenceFiles = readShowcaseReferences(
+    field(value, 'reference_files', 'referenceFiles'),
+  );
+  return [{
+    id,
+    text,
+    query,
+    ...(media ? { media } : {}),
+    ...(referenceImages ? { referenceImages } : {}),
+    ...(referenceFiles ? { referenceFiles } : {}),
+  }];
+}
+
+/** Thrift schema maps media `type` to an enum number; package JSON uses the name. */
+const SHOWCASE_MEDIA_TYPES_BY_NUMBER: Readonly<Record<number, string>> = {
+  1: 'image',
+  2: 'video',
+  3: 'ppt',
+  4: 'word',
+  5: 'excel',
+  6: 'pdf',
+};
+const SHOWCASE_MEDIA_TYPE_NAMES = new Set(Object.values(SHOWCASE_MEDIA_TYPES_BY_NUMBER));
+
+function readShowcaseMediaType(value: unknown): string | undefined {
+  if (typeof value === 'number') return SHOWCASE_MEDIA_TYPES_BY_NUMBER[value];
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  return SHOWCASE_MEDIA_TYPE_NAMES.has(normalized) ? normalized : undefined;
+}
+
+function readShowcaseMedia(value: unknown): PluginShowcaseMedia | undefined {
+  if (!isRecord(value)) return undefined;
+  const type = readShowcaseMediaType(field(value, 'type', 'type'));
+  const url = trimmedString(field(value, 'url', 'url'));
+  if (!type || !url) return undefined;
+  return {
+    type,
+    url,
+    ...optionalDisplayString(value, 'poster_url', 'posterUrl', 'posterUrl'),
+    ...optionalDisplayString(value, 'alt', 'alt', 'alt'),
+    ...optionalDisplayStrings(value, ['page_urls', 'pageUrls'], 'pageUrls'),
+    ...optionalDisplayString(value, 'file_url', 'fileUrl', 'fileUrl'),
+    ...optionalDisplayString(value, 'file_name', 'fileName', 'fileName'),
+  };
+}
+
+function readShowcaseReferences(value: unknown): PluginShowcaseReference[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return [];
+  const references: PluginShowcaseReference[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const url = trimmedString(field(item, 'url', 'url'));
+    if (!url) continue;
+    const fileName = trimmedString(field(item, 'file_name', 'fileName'));
+    const mimeType = trimmedString(field(item, 'mime_type', 'mimeType'));
+    const sizeBytes = field(item, 'size_bytes', 'sizeBytes');
+    references.push({
+      url,
+      ...(fileName ? { fileName } : {}),
+      ...(mimeType ? { mimeType } : {}),
+      ...(typeof sizeBytes === 'number' && Number.isFinite(sizeBytes) ? { sizeBytes } : {}),
+    });
+  }
+  return references;
+}
+
+function trimmedString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+function optionalDisplayString(
+  record: Record<string, unknown>,
+  snake: string,
+  camel: string,
+  key: string,
+): Record<string, string> {
+  const value = trimmedString(field(record, snake, camel));
+  return value === undefined ? {} : { [key]: value };
+}
+
+function optionalDisplayStrings(
+  record: Record<string, unknown>,
+  keys: readonly [string, string],
+  key: string,
+): Record<string, string[]> {
+  const value = field(record, keys[0], keys[1]);
+  if (!Array.isArray(value)) return {};
+  const strings = value.filter((item): item is string => typeof item === 'string' && item.trim() !== '');
+  return strings.length === 0 ? {} : { [key]: strings };
 }
 
 /** Official Marketplace Plugin subagent as the registry API returns it. */
@@ -319,6 +453,16 @@ function readMarketplaceSummary(value: unknown): PluginMarketplaceSummary {
     enabled: requireBoolean(record, 'enabled', 'enabled'),
     ...optionalNumberProjection(record, 'category', 'category', 'category'),
     installationPolicy: readInstallationPolicy(record),
+    ...optionalStringProjection(record, 'marketplace', 'marketplace', 'marketplace'),
+    ...optionalStringProjection(record, 'name_owner', 'nameOwner', 'nameOwner'),
+    ...optionalStringProjection(
+      record,
+      'unavailable_reason',
+      'unavailableReason',
+      'unavailableReason',
+    ),
+    ...optionalBooleanProjection(record, 'update_available', 'updateAvailable', 'updateAvailable'),
+    ...optionalBooleanProjection(record, 'has_local_changes', 'hasLocalChanges', 'hasLocalChanges'),
   };
 }
 
@@ -356,6 +500,7 @@ function readInstalledSummary(value: unknown): InstalledPluginSummary {
     enabled: requireBoolean(record, 'enabled', 'enabled'),
     ...optionalNumberProjection(record, 'category', 'category', 'category'),
     installationPolicy: readInstallationPolicy(record),
+    ...optionalBooleanProjection(record, 'update_available', 'updateAvailable', 'updateAvailable'),
   };
 }
 

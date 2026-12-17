@@ -1,6 +1,20 @@
 import type { ResolvedMcpServer } from '@mavis/mcp';
 import type { PluginHookCommandHandler } from '@mavis/plugin-hooks';
-import type { MiniAppDeviceAccessItem } from '@mavis/shared/miniapp-surface';
+import type { PluginPostInstallAction, PluginShowcaseConfig } from '@mavis/protocol/local';
+import type {
+  MiniAppAgentCapability,
+  MiniAppDeviceAccessItem,
+  MiniAppFileHandler,
+  MiniAppHostAccessItem,
+  MiniAppSurfaceWindow,
+} from '@mavis/shared/miniapp-surface';
+
+/**
+ * Re-exported so this package's own modules read every manifest type from one
+ * place: a reader that reached into the protocol package for the action would
+ * import the same name twice under two homes.
+ */
+export type { PluginPostInstallAction };
 
 export const MARKETPLACE_CATEGORY_NAMES = [
   'Office',
@@ -30,8 +44,9 @@ type PluginManifestKind =
 
 export interface PluginReaderDiagnostic {
   readonly code: string;
-  readonly capability?: 'MCP' | 'SKILL' | 'APP' | 'HOOK' | 'AGENT';
+  readonly capability?: 'MCP' | 'SKILL' | 'APP' | 'HOOK' | 'AGENT' | 'EXTENSION';
   readonly name?: string;
+  readonly fix?: string;
 }
 
 export interface PluginAppReference {
@@ -146,10 +161,13 @@ export interface MiniAppContribution {
   readonly manifestPath: string;
   readonly artifacts: MiniAppArtifacts;
   readonly runtime: MiniAppProcessRuntime;
-  readonly surface: { readonly path: string };
+  readonly surface: {
+    readonly path: string;
+    readonly window?: MiniAppSurfaceWindow;
+  };
   readonly mcpEndpoints: readonly MiniAppMcpEndpoint[];
   readonly hostConnectorAccess?: { readonly providers: readonly string[] };
-  readonly agentAccess?: readonly ('session.run' | 'session.read')[];
+  readonly agentAccess?: readonly MiniAppAgentCapability[];
   /** Agent runs of this Mini App at once; absent means the Host default. */
   readonly agentConcurrency?: number;
   /** The Host release the package requires, as declared; absent means no requirement. */
@@ -158,6 +176,10 @@ export interface MiniAppContribution {
   readonly toolAccess?: readonly 'call'[];
   /** Device permissions the page may hold, each a user switch. */
   readonly deviceAccess?: readonly MiniAppDeviceAccessItem[];
+  /** Host observations the page may make; each declaration has its own user switch. */
+  readonly hostAccess?: readonly MiniAppHostAccessItem[];
+  /** File extensions this Mini App opens, and the page that handles each. */
+  readonly fileHandlers?: readonly MiniAppFileHandler[];
 }
 
 type ScannedMiniAppContribution = MiniAppContribution & {
@@ -185,8 +207,13 @@ export interface ReadPluginPackage {
   readonly skills: readonly PluginSkill[];
   readonly hostBindings?: readonly PluginHostBinding[];
   readonly hooks?: readonly PluginHookCommandHandler[];
+  /** Hooks documents that declare an extension module (`modules` key), relative to the package. */
+  readonly extensionModules?: readonly string[];
   /** MiniMax (official and local) and compatible-format packages carry subagents. */
   readonly agents?: readonly PluginAgent[];
+  /** The action a local package asks the client to offer once it is installed. */
+  readonly postInstall?: PluginPostInstallAction;
+  readonly showcaseConfig?: PluginShowcaseConfig;
   readonly miniapp?: MiniAppContribution;
   readonly diagnostics: readonly PluginReaderDiagnostic[];
 }

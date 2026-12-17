@@ -8,6 +8,7 @@
 // The runtime names five states and the row offers a different action for each,
 // so the decision lives here rather than being re-derived in two components.
 
+import type { MiniAppFileHandler } from "@mavis/shared/miniapp-surface";
 import { InstalledPluginSource } from "@mavis/protocol/local";
 
 import type {
@@ -62,6 +63,13 @@ export interface WebuiMiniAppRow {
    * knows which one a package is.
    */
   readonly source?: "official" | "local";
+  /**
+   * The marketplace carries a newer package than the one this client accepted.
+   *
+   * The row offers "update" only when the runtime says there is somewhere to go;
+   * absent means current, never "unknown".
+   */
+  readonly updateAvailable: boolean;
   /** The runtime guard confirms another client owns this plugin's process. */
   readonly ownedElsewhere: boolean;
   /** Owner's client label, when the live process lease exposes it. */
@@ -75,6 +83,8 @@ export interface WebuiMiniAppRow {
   readonly detached: boolean;
   /** How many times a standalone presentation has been acquired. Moves on each. */
   readonly presentationRevision: number;
+  /** File handlers the serving package declares, when it declares any. */
+  readonly fileHandlers?: readonly MiniAppFileHandler[];
 }
 
 /** The state in words. A closed union in, a label out — never "unknown". */
@@ -90,6 +100,8 @@ export function webuiMiniAppStatusLabel(status: WebuiMiniAppRuntimeStatus): stri
       return "启动失败";
     case "stopped":
       return "已停止";
+    case "sleeping":
+      return "休眠中";
   }
 }
 
@@ -123,10 +135,12 @@ export function webuiMiniAppRows(
         miniApp.runtime.status === "starting" ||
         miniApp.runtime.ownership === "other-client",
       enabled,
+      updateAvailable: miniApp.updateAvailable === true,
       ownedElsewhere: miniApp.runtime.ownership === "other-client",
       ...(ownerClient && ownerClient !== "其他客户端" ? { ownerClient } : {}),
       detached: miniApp.detached,
       presentationRevision: miniApp.presentationRevision,
+      ...(miniApp.fileHandlers?.length ? { fileHandlers: miniApp.fileHandlers } : {}),
     };
   });
 }
@@ -145,6 +159,58 @@ export function webuiMiniAppWindowName(pluginId: string): string {
   return `webui-miniapp:${pluginId}`;
 }
 
+/**
+ * What a permission switch says about this browser when declaring it is not enough.
+ *
+ * `device:notifications` has a runtime switch and a manifest declaration, but a cross-origin Mini
+ * App page cannot obtain the browser's Notification permission and WebUI has no host notification
+ * channel yet. The panel says so instead of implying the switch produces system notifications.
+ */
+export function webuiMiniAppPermissionNote(permissionId: string): string | undefined {
+  if (permissionId.startsWith("connector:")) {
+    return "此开关限制 Mini App 子进程对该连接器的访问，不限制页面工具通道；页面工具调用另受工具权限和审批约束。账号连接需在「应用」页操作。";
+  }
+  if (permissionId === "device:notifications" || permissionId === "device.notifications") {
+    return "浏览器 WebUI 当前无法为 Mini App 提供系统原生通知；此开关仅保留声明状态，不会触发系统通知。";
+  }
+  return undefined;
+}
+
+const MINIAPP_PERMISSION_LABELS: Readonly<Record<string, string>> = {
+  "agent:run": "发起 Agent 任务",
+  "agent.session.run": "发起 Agent 任务",
+  "session:read": "读取你的对话",
+  "agent.session.read": "读取你的对话",
+  "host:navigation.read": "感知 Host 页面切换",
+  "host.navigation.read": "感知 Host 页面切换",
+  "host.navigation": "感知 Host 页面切换",
+  "tool:call": "调用你安装的工具",
+  "tool.call": "调用你安装的工具",
+  "connector.use": "连接器权限",
+  "device:microphone": "使用麦克风",
+  "device.microphone": "使用麦克风",
+  "device:camera": "使用摄像头",
+  "device.camera": "使用摄像头",
+  "device:notifications": "通知权限声明",
+  "device.notifications": "通知权限声明",
+};
+
+/** The Connector provider a `connector:<provider>` permission names, if any. */
+export function webuiMiniAppConnectorPermissionProvider(
+  permissionId: string,
+): string | undefined {
+  if (!permissionId.startsWith("connector:")) return undefined;
+  const provider = permissionId.slice("connector:".length);
+  return provider.length > 0 ? provider : undefined;
+}
+
+/** The words a permission switch shows, for both the public and legacy ids. */
+export function webuiMiniAppPermissionLabel(permissionId: string): string {
+  const provider = webuiMiniAppConnectorPermissionProvider(permissionId);
+  if (provider) return `使用连接器（${provider}）`;
+  return MINIAPP_PERMISSION_LABELS[permissionId] ?? permissionId;
+}
+
 /** The rows that are up, in catalogue order. */
 export function webuiMiniAppRunningRows(
   rows: readonly WebuiMiniAppRow[],
@@ -161,7 +227,7 @@ export function webuiMiniAppRunningRows(
 export function webuiMiniAppCapacityText(rows: readonly WebuiMiniAppRow[]): string {
   const names = webuiMiniAppRunningRows(rows).map((row) => row.name);
   const running = names.length > 0 ? names.join("、") : "其他应用";
-  return `同时最多运行 ${WEBUI_MINIAPP_CAPACITY} 个 Mini App，正在运行：${running}。请先停止一个再打开。`;
+  return `同时运行的 Mini App 已达上限，正在运行：${running}。请先停止一个再打开。`;
 }
 
 /**
@@ -176,6 +242,10 @@ export function webuiMiniAppRefusalText(input: {
   readonly rows: readonly WebuiMiniAppRow[];
 }): string {
   if (input.code === "BUSY") return webuiMiniAppCapacityText(input.rows);
+  if (input.code === "MINIAPP_NO_UPDATE") return "当前没有可用的新版本。";
+  if (input.code === "MINIAPP_NOT_AVAILABLE") return "该 Mini App 已不可用。";
+  if (input.code === "update_failed") return "更新已提交，但新版本未能启动。";
+  if (input.code === "restart_failed") return "重启已提交，但新版本未能启动。";
   if (input.code === "OWNED_ELSEWHERE") return `已在其他客户端运行：${input.message.replace(/\b(?:electron|desktop)\b/giu, "其他客户端")}`;
   return input.message;
 }
@@ -249,5 +319,6 @@ export function webuiMiniAppStopReason(row: WebuiMiniAppRow | undefined): string
     return row.errorCode ? `运行失败（${webuiMiniAppFailureCodeText(row.errorCode)}）。` : "运行失败。";
   }
   if (row.status === "stopped") return "运行已停止。";
+  if (row.status === "sleeping") return "已休眠。";
   return undefined;
 }

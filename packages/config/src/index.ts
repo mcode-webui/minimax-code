@@ -102,6 +102,11 @@ export {
 } from './prompt-suggestion-config.js';
 export type { PromptSuggestionRemotePolicy } from './prompt-suggestion-config.js';
 export {
+  parseMiniAppSuggestionConfig,
+  withEffectiveMiniAppSuggestion,
+} from './miniapp-suggestion-config.js';
+export type { MiniAppSuggestionConfig } from './miniapp-suggestion-config.js';
+export {
   BRAND,
   DEFAULT_PORT,
   getConfig,
@@ -123,6 +128,7 @@ export {
   allowsManagedMinimaxProviderOverride,
   isBetaFeatureProdReady,
   resolveBetaFeature,
+  readExplicitBetaFeature,
   betaResolutionContextFor,
   currentBetaResolutionContext,
   productionBetaResolutionContext,

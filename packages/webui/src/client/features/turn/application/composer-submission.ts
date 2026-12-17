@@ -114,6 +114,7 @@ export function submitWebuiTurn(
     readonly enqueueMessage?: WebuiClientMessageEnqueuer;
     readonly submitTask?: WebuiTaskSessionSubmitter;
     readonly createSessionWorkspaceDir?: string;
+    readonly homeAgentName?: string;
     readonly teamModeOff?: boolean;
   },
 ): WebuiSubmissionTicket {
@@ -196,7 +197,7 @@ export function submitWebuiTurn(
       // destination-wins and purge guards, and it reports whether the created
       // session may be selected.
       const outcome = await submitTask.submit({
-        name: "main",
+        name: args.homeAgentName?.trim() || "main",
         ...(workspaceDir === undefined ? {} : { workspaceDir }),
         ...(args.teamModeOff === undefined ? {} : { teamModeOff: args.teamModeOff }),
       });

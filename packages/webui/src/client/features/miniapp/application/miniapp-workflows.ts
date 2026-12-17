@@ -22,6 +22,7 @@
 //     tool, whose `open` reaches this client through the host presenter.
 
 import { webuiPluginFailureText } from "../../../projection/common/plugin-failure-text.js";
+import { randomId } from "../../../../shared/random-id.js";
 import type { PluginPort } from "../../plugins/contracts/plugin-port.js";
 import { createWebuiPluginActions } from "../../plugins/contracts/plugin-actions.js";
 import type {
@@ -29,6 +30,7 @@ import type {
   WebuiMiniAppCatalogueRow,
   WebuiMiniAppPermissionItem,
   WebuiMiniAppPresentationIntent,
+  WebuiMiniAppSurfaceTab,
 } from "../../../../shared/contracts/miniapp.js";
 import type {
   WebuiMiniAppAgentCallRequest,
@@ -57,11 +59,25 @@ import {
 export type WebuiMiniAppPortSlice = Pick<
   MiniAppPort,
   | "listMiniApps"
+  | "listMiniAppLaunchpad"
+  | "getMiniAppCreation"
+  | "startMiniAppCreation"
+  | "stopMiniAppCreation"
+  | "removeMiniAppCreation"
+  | "suggestMiniAppCreationIdeas"
+  | "maintainMiniAppCreation"
+  | "reviewMiniAppSuggestion"
+  | "dismissMiniAppSuggestion"
+  | "cancelMiniAppSuggestion"
   | "listMiniAppPermissions"
   | "setMiniAppPermission"
+  | "watchMiniAppPermissions"
   | "watchMiniAppPresenter"
   | "openMiniApp"
   | "stopMiniApp"
+  | "reportMiniAppSurfaces"
+  | "restartMiniApp"
+  | "updateMiniApp"
   | "watchMiniAppPresentation"
   | "miniappStandaloneUrl"
   | "watchMiniAppAgentTurn"
@@ -287,6 +303,20 @@ export interface WebuiMiniAppWorkflows {
   /** Stop one Mini App and clear its view, recording why. */
   readonly stop: (pluginId: string) => Promise<void>;
   /**
+   * Restart one Mini App and adopt the replacement's view.
+   *
+   * The runtime swaps the process; the server answers with the re-opened proxy, so
+   * the frame this document shows is reloaded on the new generation. `false` means
+   * the runtime refused and the reason is on the row.
+   */
+  readonly restart: (pluginId: string) => Promise<boolean>;
+  /**
+   * Apply a pending package update and adopt the new package's view.
+   *
+   * `MINIAPP_NO_UPDATE` is a refusal here, not a success: nothing was replaced.
+   */
+  readonly update: (pluginId: string) => Promise<boolean>;
+  /**
    * Reconcile the open views with the runtime's own answer.
    *
    * A Mini App can stop without this client asking — the process exits, the
@@ -315,6 +345,13 @@ export interface WebuiMiniAppWorkflows {
   readonly presentInline: (
     pluginId: string,
   ) => Promise<"presented" | "waiting" | "blocked">;
+
+  /**
+   * Replace this document's visible/hidden Mini App tabs for Host memory
+   * protection. Best effort: a host that does not wire the report keeps its own
+   * protection rules, and a failed report never reaches the person as a toast.
+   */
+  readonly reportSurfaces: (tabs: readonly WebuiMiniAppSurfaceTab[]) => void;
 
   /**
    * The standalone page for one Mini App, or `undefined` when the host does not
@@ -563,17 +600,59 @@ export function createWebuiMiniAppWorkflows(deps: {
     pluginId: string,
     patch: Partial<WebuiMiniAppPermissionSlice>,
   ): void => {
-    set((current) => ({
-      ...current,
-      permissions: {
-        ...current.permissions,
-        [pluginId]: {
-          items: current.permissions[pluginId]?.items ?? [],
-          loading: false,
-          ...patch,
+    set((current) => {
+      const merged = {
+        items: current.permissions[pluginId]?.items ?? [],
+        loading: false,
+        ...patch,
+      };
+      const next: WebuiMiniAppPermissionSlice = {
+        items: merged.items,
+        loading: merged.loading,
+        ...(merged.error !== undefined ? { error: merged.error } : {}),
+        ...(merged.saving !== undefined ? { saving: merged.saving } : {}),
+      };
+      return {
+        ...current,
+        permissions: {
+          ...current.permissions,
+          [pluginId]: next,
         },
+      };
+    });
+  };
+
+  const permissionWatchers = new Map<string, () => void>();
+  const startPermissionWatch = (pluginId: string): void => {
+    if (disposed || permissionWatchers.has(pluginId)) return;
+    const watch = port.watchMiniAppPermissions;
+    if (!watch) return;
+    const stop = watch.call(
+      port,
+      { pluginId },
+      (result) => {
+        if (disposed) return;
+        if (result.pluginId !== pluginId) return;
+        const existing = state.permissions[pluginId];
+        if (
+          existing !== undefined &&
+          existing.loading === false &&
+          existing.error === undefined &&
+          JSON.stringify(existing.items) === JSON.stringify(result.items)
+        ) {
+          return;
+        }
+        patchPermissions(pluginId, {
+          items: result.items,
+          loading: false,
+        });
       },
-    }));
+      (error) => {
+        if (disposed) return;
+        patchPermissions(pluginId, { loading: false, error: refusalOf(error).message });
+      },
+    );
+    permissionWatchers.set(pluginId, stop);
   };
 
   const clearSaving = (pluginId: string): void => {
@@ -591,6 +670,7 @@ export function createWebuiMiniAppWorkflows(deps: {
   const loadPermissions = async (pluginId: string): Promise<void> => {
     const list = port.listMiniAppPermissions;
     if (!list) return;
+    startPermissionWatch(pluginId);
     patchPermissions(pluginId, { loading: true });
     try {
       const result = await list.call(port, pluginId);
@@ -622,12 +702,54 @@ export function createWebuiMiniAppWorkflows(deps: {
     }
   };
 
-  const open = async (
+  /**
+   * Adopt a launch the server already produced.
+   *
+   * Open, restart and update all end here: the presentation record, the
+   * catalogue refresh and the revision reconciliation are one path, so a
+   * restart cannot render differently from an open on the same answer.
+   */
+  const applyView = async (
     pluginId: string,
-    path?: string,
+    view: { readonly viewUrl: string; readonly connection?: number },
+    isCurrent: () => boolean,
+  ): Promise<boolean> => {
+    setPresentation(pluginId, {
+      kind: "open",
+      viewUrl: view.viewUrl,
+      connection: view.connection ?? 0,
+      presentationRevision: state.listing.rows.find((row) => row.pluginId === pluginId)
+        ?.presentationRevision ?? 0,
+    });
+    // The catalogue can open a Mini App without mounting its panel view, so
+    // nothing else would refresh the runtime status after a successful start.
+    await loadListing(true);
+    if (!isCurrent()) return false;
+    const presentationRevision = state.listing.rows.find(
+      (row) => row.pluginId === pluginId,
+    )?.presentationRevision;
+    if (presentationRevision !== undefined) {
+      const current = state.presentations[pluginId];
+      if (current?.kind === "open" && current.connection === (view.connection ?? 0)) {
+        setPresentation(pluginId, { ...current, presentationRevision });
+      }
+    }
+    return true;
+  };
+
+  /**
+   * One lifecycle call that ends in a framed view: open, restart or update.
+   *
+   * They differ only in the runtime mutation; the presentation record, the
+   * permission read that precedes a new document, and the failure handling are
+   * one path, so a restart cannot behave differently from an open on the same
+   * refusal.
+   */
+  const startPresentation = async (
+    pluginId: string,
+    perform: () => Promise<{ readonly viewUrl: string; readonly connection?: number }>,
     isInterested: () => boolean = () => !disposed,
   ): Promise<boolean> => {
-    if (disposed || !available || !port.openMiniApp) return false;
     const revision = revise(pluginId);
     const isCurrent = (): boolean => currentOperation(pluginId, revision) && isInterested();
     set((current) => ({ ...current, opening: pluginId }));
@@ -639,40 +761,16 @@ export function createWebuiMiniAppWorkflows(deps: {
     // `loadPermissions` keeps its own failure: a host that cannot answer must not
     // stop the app from opening.
     try {
-      const [view] = await Promise.all([
-        port.openMiniApp({
-          pluginId,
-          ...(path !== undefined ? { path } : {}),
-        }),
-        loadPermissions(pluginId),
-      ]);
+      const [view] = await Promise.all([perform(), loadPermissions(pluginId)]);
       if (!isCurrent()) return false;
-      setPresentation(pluginId, {
-        kind: "open",
-        viewUrl: view.viewUrl,
-        connection: view.connection ?? 0,
-        presentationRevision: state.listing.rows.find((row) => row.pluginId === pluginId)
-          ?.presentationRevision ?? 0,
-      });
-      // The catalogue can open a Mini App without mounting its panel view, so
-      // nothing else would refresh the runtime status after a successful start.
-      await loadListing(true);
-      if (!isCurrent()) return false;
-      const presentationRevision = state.listing.rows.find((row) => row.pluginId === pluginId)?.presentationRevision;
-      if (presentationRevision !== undefined) {
-        const current = state.presentations[pluginId];
-        if (current?.kind === "open" && current.connection === (view.connection ?? 0)) {
-          setPresentation(pluginId, { ...current, presentationRevision });
-        }
-      }
-      return true;
+      return applyView(pluginId, view, isCurrent);
     } catch (error) {
       if (!isCurrent()) return false;
       const refusal = refusalOf(error);
       setPresentation(pluginId, { kind: "failed", refusal });
       setRefusal(pluginId, refusal);
-      // The runtime refused to start, so the row it refused about is stale: a
-      // capacity refusal names the running apps, and those names come from here.
+      // The runtime refused, so the row it refused about is stale: a capacity
+      // refusal names the running apps, and those names come from here.
       await loadListing(true);
       if (!isCurrent()) return false;
       setRefusal(pluginId, refusal);
@@ -690,6 +788,87 @@ export function createWebuiMiniAppWorkflows(deps: {
         return next;
       });
     }
+  };
+
+  const open = (pluginId: string, path?: string, isInterested?: () => boolean): Promise<boolean> => {
+    if (disposed || !available || !port.openMiniApp) return Promise.resolve(false);
+    return startPresentation(
+      pluginId,
+      () =>
+        port.openMiniApp!({
+          pluginId,
+          ...(path !== undefined ? { path } : {}),
+        }),
+      isInterested,
+    );
+  };
+
+  /**
+   * A mutation that already committed may fail only to re-open its page.
+   *
+   * That is not a failed restart: the runtime is serving the replacement, and
+   * the person can open it again. The row says so instead of reporting the
+   * mutation as failed or silently leaving a dead frame.
+   */
+  const relaunch = async (
+    pluginId: string,
+    perform: () => Promise<{
+      readonly view?: { readonly viewUrl: string; readonly connection?: number };
+      readonly reopenFailed?: boolean;
+    }>,
+    reopenFailedReason: string,
+  ): Promise<boolean> => {
+    if (disposed || !available) return false;
+    const revision = revise(pluginId);
+    const isCurrent = (): boolean => currentOperation(pluginId, revision);
+    set((current) => ({ ...current, opening: pluginId }));
+    setPresentation(pluginId, { kind: "opening" });
+    setRefusal(pluginId, undefined);
+    try {
+      const result = await perform();
+      if (!isCurrent()) return false;
+      if (result.reopenFailed || !result.view) {
+        setPresentation(pluginId, { kind: "stopped", reason: reopenFailedReason });
+        await loadListing(true);
+        return true;
+      }
+      await loadPermissions(pluginId);
+      return isCurrent() ? applyView(pluginId, result.view, isCurrent) : false;
+    } catch (error) {
+      if (!isCurrent()) return false;
+      const refusal = refusalOf(error);
+      setPresentation(pluginId, { kind: "failed", refusal });
+      setRefusal(pluginId, refusal);
+      await loadListing(true);
+      // A mutation that failed may still have replaced what this document was
+      // observing; restart the read-only clock if the fresh catalogue says so.
+      scheduleObservation();
+      return false;
+    } finally {
+      if (currentOperation(pluginId, revision)) {
+        set((current) =>
+          current.opening === pluginId ? { ...current, opening: undefined } : current,
+        );
+      }
+    }
+  };
+
+  const restart = (pluginId: string): Promise<boolean> => {
+    if (disposed || !available || !port.restartMiniApp) return Promise.resolve(false);
+    return relaunch(
+      pluginId,
+      () => port.restartMiniApp!({ pluginId }),
+      "已重启，但页面未能重新打开，请重新打开。",
+    );
+  };
+
+  const update = (pluginId: string): Promise<boolean> => {
+    if (disposed || !available || !port.updateMiniApp) return Promise.resolve(false);
+    return relaunch(
+      pluginId,
+      () => port.updateMiniApp!({ pluginId }),
+      "已更新，但页面未能重新打开，请重新打开。",
+    );
   };
 
   const refreshInline = async (pluginId: string, isCurrent: () => boolean = () => !disposed): Promise<void> => {
@@ -810,6 +989,29 @@ export function createWebuiMiniAppWorkflows(deps: {
     readonly sessionId?: string;
   }): string | undefined => port.miniappStandaloneUrl?.(input);
 
+  const surfaceClientId = `webui-miniapp-${randomId()}`;
+  let pendingSurfaces: readonly WebuiMiniAppSurfaceTab[] | undefined;
+  let sendingSurfaces = false;
+  const flushSurfaces = (): void => {
+    if (disposed || sendingSurfaces || pendingSurfaces === undefined || !port.reportMiniAppSurfaces)
+      return;
+    const tabs = pendingSurfaces;
+    pendingSurfaces = undefined;
+    sendingSurfaces = true;
+    void port
+      .reportMiniAppSurfaces({ clientId: surfaceClientId, tabs })
+      .catch(() => undefined)
+      .finally(() => {
+        sendingSurfaces = false;
+        flushSurfaces();
+      });
+  };
+  const reportSurfaces = (tabs: readonly WebuiMiniAppSurfaceTab[]): void => {
+    if (disposed || !port.reportMiniAppSurfaces) return;
+    pendingSurfaces = tabs;
+    flushSurfaces();
+  };
+
   /**
    * Take the standalone lease, and keep it until the returned release is called.
    *
@@ -899,14 +1101,17 @@ export function createWebuiMiniAppWorkflows(deps: {
     if (catalogue === undefined) return (await open(pluginId, undefined, isCurrent)) ? "presented" : "blocked";
     const row = catalogue.miniApps.find((candidate) => candidate.pluginId === pluginId);
     if (row?.detached === true) return "waiting";
-    if (row?.runtime.status === "stopped") {
+    if (row?.runtime.status === "stopped" || row?.runtime.status === "sleeping") {
       // Terminal, and not this client's doing: the runtime is down and nobody here
       // asked it to stop, which is the cross-document case — this view was waiting
       // on another document's lease when that document stopped the app. #256's rule
       // is that a stopped runtime is reported and never reconnected without a
       // person, so the state is recorded (which is what makes the surface say why
       // and offer its own retry) and the loop ends.
-      setPresentation(pluginId, { kind: "stopped", reason: "运行已停止。" });
+      setPresentation(pluginId, {
+        kind: "stopped",
+        reason: row.runtime.status === "sleeping" ? "已休眠。" : "运行已停止。",
+      });
       return "blocked";
     }
     // A local `open` may be stale after another browser document opened the
@@ -1346,6 +1551,8 @@ export function createWebuiMiniAppWorkflows(deps: {
       for (const cancel of selectionWaiters) cancel();
       for (const cancel of reconnectWaiters) cancel();
       for (const release of standaloneReleases) release();
+      for (const stop of permissionWatchers.values()) stop();
+      permissionWatchers.clear();
       if (state.agentShown) void closePanel(state.agentShown);
       listeners.clear();
     },
@@ -1364,10 +1571,13 @@ export function createWebuiMiniAppWorkflows(deps: {
     loadPermissions,
     setPermission,
     open,
+    restart,
+    update,
     refreshInline,
     stop,
     syncPresentations,
     presentInline,
+    reportSurfaces,
     standaloneUrl,
     claimStandalone,
     watchAgentObservations,

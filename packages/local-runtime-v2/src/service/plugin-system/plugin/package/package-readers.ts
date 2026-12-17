@@ -77,6 +77,26 @@ export async function readLocalMiniMaxPluginPackage(
   return digestScannedPackage(plugin, options);
 }
 
+/**
+ * Reads a linked root in place. A manifest file in the directory wins; the
+ * declared manifest applies only when the directory has none. Plugin data stays
+ * under `dataDir`, never beside the linked directory.
+ */
+export async function readLinkedPluginPackage(
+  rootPath: string,
+  options: { readonly dataDir: string; readonly declaredManifest?: Readonly<Record<string, unknown>> },
+): Promise<ScannedLocalPluginPackage> {
+  const root = await canonicalizePluginRoot(rootPath, { rejectSymlink: true });
+  const detected = await detectLocalPluginPackage(root.path, root);
+  if (detected) return digestScannedPackage(detected);
+  if (!options.declaredManifest) {
+    throw new PluginReaderError('PLUGIN_MANIFEST_MISSING', 'Plugin manifest is missing');
+  }
+  return digestScannedPackage(
+    await readCompatiblePluginPackage(root.path, { declaredManifest: options.declaredManifest }),
+  );
+}
+
 export async function scanLocalPluginPackages(pluginsRoot: string): Promise<LocalPluginScanResult> {
   try {
     await lstat(pluginsRoot);

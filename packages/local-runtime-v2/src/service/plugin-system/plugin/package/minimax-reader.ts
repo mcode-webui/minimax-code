@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { PluginShowcaseConfig, PluginShowcaseReference } from '@mavis/protocol/local';
 
 import { readAppReference } from '../../app/reader.js';
 import { readOfficialMcpFile } from '../../mcp/config.js';
@@ -21,6 +22,7 @@ import {
   type PluginHostBinding,
   type PluginHostBindingSurface,
   type PluginPackageSource,
+  type PluginPostInstallAction,
   type PluginReaderDiagnostic,
   type ReadPluginPackage,
 } from './types.js';
@@ -66,7 +68,24 @@ const MANIFEST_FIELDS = new Set([
   'hooks',
   'hostBindings',
   'agents',
+  // `postInstall` and `showcase` are read below. Appearance remains accepted
+  // without projection because this integration does not implement it.
+  'postInstall',
+  'showcase',
+  'appearance',
 ]);
+
+const POST_INSTALL_FIELDS = {
+  openUrl: new Set(['type', 'label', 'url', 'browser']),
+  openSettings: new Set(['type', 'label', 'page']),
+} as const;
+const POST_INSTALL_LABEL_MAX = 40;
+const POST_INSTALL_URL_MAX = 2048;
+/** A named browser only opens that vendor's extension store. */
+const POST_INSTALL_BROWSER_HOSTS = {
+  chrome: 'chromewebstore.google.com',
+  edge: 'microsoftedge.microsoft.com',
+} as const;
 
 export async function readMiniMaxPluginPackage(
   packageRoot: string,
@@ -79,7 +98,10 @@ export async function readMiniMaxPluginPackage(
   const { path: manifestPath, value } = await readPluginJsonObject(root, MANIFEST_PATH, {
     portable: true,
   });
-  const manifest = readManifest(value);
+  const { manifest, diagnostics: postInstallDiagnostics } = readManifest(
+    value,
+    options.source,
+  );
   const iconPath = await resolvePluginFile(root, manifest.icon, { portable: true });
   const darkIconPath = manifest.darkIcon
     ? await resolvePluginFile(root, manifest.darkIcon, { portable: true })
@@ -132,6 +154,7 @@ export async function readMiniMaxPluginPackage(
       skills.length +
       hostBindings.length +
       hookResult.hooks.length +
+      hookResult.extensionModules.length +
       agentResult.agents.length ===
       0 &&
     !miniapp
@@ -139,6 +162,7 @@ export async function readMiniMaxPluginPackage(
     failWithoutCapability(appResult.diagnostics);
   }
 
+  const showcase = readSafeShowcase(value.showcase);
   return {
     source: options.source,
     manifestKind: 'MINIMAX',
@@ -158,15 +182,62 @@ export async function readMiniMaxPluginPackage(
     skills,
     hostBindings,
     hooks: hookResult.hooks,
+    ...(hookResult.extensionModules.length > 0
+      ? { extensionModules: hookResult.extensionModules }
+      : {}),
     ...(agentResult.agents.length > 0 ? { agents: agentResult.agents } : {}),
+    ...(manifest.postInstall ? { postInstall: manifest.postInstall } : {}),
+    ...(showcase ? { showcaseConfig: showcase } : {}),
     ...(miniapp ? { miniapp } : {}),
     diagnostics: [
       ...appResult.diagnostics,
       ...hookResult.diagnostics,
       ...agentResult.diagnostics,
+      ...postInstallDiagnostics,
+      ...(value.showcase !== undefined && !showcase ? [{ code: 'SHOWCASE_INVALID_IGNORED', name: 'showcase' }] : []),
       ...ignoredManifestFieldDiagnostics(value, MANIFEST_FIELDS),
     ],
   };
+}
+
+/** A package's optional showcase is untrusted; never project unsafe URLs or unbounded fields. */
+function readSafeShowcase(value: unknown): PluginShowcaseConfig | undefined {
+  if (value === undefined) return undefined;
+  try {
+    const text = (v: unknown, max: number): string => {
+      if (typeof v !== 'string' || !v.trim() || v.length > max || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(v)) throw new Error('invalid showcase');
+      return v;
+    };
+    const url = (v: unknown): string => {
+      const raw = text(v, 2048);
+      const parsed = new URL(raw);
+      if (/[\u0000-\u0020\u007f]/u.test(raw) || parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('invalid showcase url');
+      return raw;
+    };
+    const references = (v: unknown): PluginShowcaseReference[] => {
+      if (!Array.isArray(v) || v.length > 20) throw new Error('invalid showcase references');
+      return v.map((ref) => {
+        if (!isRecord(ref)) throw new Error('invalid showcase reference');
+        return { url: url(ref.url), ...(ref.fileName === undefined ? {} : { fileName: text(ref.fileName, 255) }), ...(ref.mimeType === undefined ? {} : { mimeType: text(ref.mimeType, 128) }), ...(ref.sizeBytes === undefined ? {} : Number.isSafeInteger(ref.sizeBytes) && (ref.sizeBytes as number) >= 0 ? { sizeBytes: ref.sizeBytes as number } : (() => { throw new Error('invalid size'); })()) };
+      });
+    };
+    if (!isRecord(value) || !Array.isArray(value.items) || value.items.length > 50) throw new Error('invalid showcase');
+    return { items: value.items.map((item) => {
+      if (!isRecord(item)) throw new Error('invalid showcase item');
+      const media = item.media;
+      if (media !== undefined && !isRecord(media)) throw new Error('invalid showcase media');
+      const m = media as Record<string, unknown> | undefined;
+      let pages: string[] | undefined;
+      if (m?.pageUrls !== undefined) {
+        if (!Array.isArray(m.pageUrls) || m.pageUrls.length > 50) throw new Error('invalid showcase pages');
+        pages = m.pageUrls.map(url);
+      }
+      return { id: text(item.id, 128), text: text(item.text, 1000), query: text(item.query, 10000),
+        ...(m ? { media: { type: text(m.type, 32), url: url(m.url), ...(m.posterUrl === undefined ? {} : { posterUrl: url(m.posterUrl) }), ...(m.alt === undefined ? {} : { alt: text(m.alt, 500) }), ...(pages ? { pageUrls: pages } : {}), ...(m.fileUrl === undefined ? {} : { fileUrl: url(m.fileUrl) }), ...(m.fileName === undefined ? {} : { fileName: text(m.fileName, 255) }) } } : {}),
+        ...(item.referenceImages === undefined ? {} : { referenceImages: references(item.referenceImages) }),
+        ...(item.referenceFiles === undefined ? {} : { referenceFiles: references(item.referenceFiles) }) };
+    }) };
+  } catch { return undefined; }
 }
 
 /** An App-only package whose every reference was skipped reports why, not just emptiness. */
@@ -357,9 +428,13 @@ interface MiniMaxManifest {
   readonly hooks: string[];
   readonly hostBindings: string[];
   readonly agents: string[];
+  readonly postInstall?: PluginPostInstallAction;
 }
 
-function readManifest(value: Record<string, unknown>): MiniMaxManifest {
+function readManifest(
+  value: Record<string, unknown>,
+  source: Extract<PluginPackageSource, 'OFFICIAL' | 'LOCAL_MINIMAX'>,
+): { manifest: MiniMaxManifest; diagnostics: PluginReaderDiagnostic[] } {
   assertManifestEnvelope(value);
   const identity = readManifestIdentity(value);
   const icon = readManifestIcon(value.icon);
@@ -370,15 +445,92 @@ function readManifest(value: Record<string, unknown>): MiniMaxManifest {
   const capabilities = readManifestCapabilities(value);
   const agents =
     value.agents === undefined ? [] : referenceArray(value.agents, 'agents', AGENT_PATH);
+  const postInstall = readPostInstall(value.postInstall, source);
   return {
-    ...identity,
-    icon,
-    ...(darkIcon ? { darkIcon } : {}),
-    category,
-    exampleQueries,
-    ...capabilities,
-    agents,
+    manifest: {
+      ...identity,
+      icon,
+      ...(darkIcon ? { darkIcon } : {}),
+      category,
+      exampleQueries,
+      ...capabilities,
+      agents,
+      ...(postInstall.action ? { postInstall: postInstall.action } : {}),
+    },
+    diagnostics: postInstall.diagnostics,
   };
+}
+
+/**
+ * `postInstall` puts a button beside the install action, so only an official
+ * package may declare it: a local or imported package's declaration is dropped
+ * and reported rather than projected into the catalogue. Within that boundary a
+ * malformed declaration still never blocks installation — it is dropped and
+ * reported too. Only `https` URLs are accepted, and a browser-named action is
+ * limited to that vendor's extension store host. `openSettings` names one Host
+ * settings page (`page: 'browser'`) and carries no URL.
+ */
+function readPostInstall(
+  value: unknown,
+  source: Extract<PluginPackageSource, 'OFFICIAL' | 'LOCAL_MINIMAX'>,
+): {
+  action?: PluginPostInstallAction;
+  diagnostics: PluginReaderDiagnostic[];
+} {
+  if (value === undefined) return { diagnostics: [] };
+  if (source !== 'OFFICIAL') {
+    return { diagnostics: [{ code: 'POST_INSTALL_SOURCE_IGNORED', name: 'postInstall' }] };
+  }
+  const action = parsePostInstall(value);
+  return action
+    ? { action, diagnostics: [] }
+    : { diagnostics: [{ code: 'POST_INSTALL_INVALID_IGNORED', name: 'postInstall' }] };
+}
+
+function parsePostInstall(value: unknown): PluginPostInstallAction | undefined {
+  if (!isRecord(value)) return undefined;
+  const { type } = value;
+  if (type !== 'openUrl' && type !== 'openSettings') return undefined;
+  const allowed: ReadonlySet<string> = POST_INSTALL_FIELDS[type];
+  if (Object.keys(value).some((key) => !allowed.has(key))) return undefined;
+  const label = postInstallLabel(value.label);
+  if (!label) return undefined;
+  if (type === 'openSettings') {
+    return value.page === 'browser' ? { type, label, settingsPage: 'browser' } : undefined;
+  }
+  return parseOpenUrlPostInstall(value, label);
+}
+
+function parseOpenUrlPostInstall(
+  value: Record<string, unknown>,
+  label: string,
+): PluginPostInstallAction | undefined {
+  const url = postInstallUrl(value.url);
+  if (!url) return undefined;
+  if (value.browser === undefined) return { type: 'openUrl', label, url: url.href };
+  const browser = postInstallBrowser(value.browser);
+  if (!browser || url.hostname !== POST_INSTALL_BROWSER_HOSTS[browser]) return undefined;
+  return { type: 'openUrl', label, url: url.href, browser };
+}
+
+function postInstallLabel(value: unknown): string | undefined {
+  const label = typeof value === 'string' ? value.trim() : '';
+  return label && label.length <= POST_INSTALL_LABEL_MAX ? label : undefined;
+}
+
+function postInstallUrl(value: unknown): URL | undefined {
+  if (typeof value !== 'string' || value.length > POST_INSTALL_URL_MAX) return undefined;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  return url.protocol === 'https:' && !url.username && !url.password ? url : undefined;
+}
+
+function postInstallBrowser(value: unknown): keyof typeof POST_INSTALL_BROWSER_HOSTS | undefined {
+  return value === 'chrome' || value === 'edge' ? value : undefined;
 }
 
 function assertManifestEnvelope(value: Record<string, unknown>): void {

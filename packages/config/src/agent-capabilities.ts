@@ -67,6 +67,7 @@ export const AGENT_BUILTIN_SKILL_IDS = [
   'pptx',
   'skill-creator',
   'skill-refiner',
+  'space',
   'visual-page',
   'x-link-reader',
   'xlsx',
@@ -91,6 +92,7 @@ export const AGENT_CAPABILITY_OWNED_SKILL_IDS = [
   'minimax-code-product',
   'miniapp-creator',
   'plugin-management',
+  'extension-creator',
 ] as const;
 
 export interface AgentCapabilityConfig {

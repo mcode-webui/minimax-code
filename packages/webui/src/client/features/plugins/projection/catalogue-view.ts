@@ -4,7 +4,7 @@ import {
 } from "../contracts/plugin-rows.js";
 import { describeWebuiMcpServerStatus } from "./mcp-status.js";
 
-export type WebuiPluginArea = "plugins" | "skills" | "apps" | "mcp" | "agents";
+export type WebuiPluginArea = "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
 
 export interface WebuiPluginCatalogueRow {
   readonly source: WebuiPluginRow;
@@ -13,6 +13,9 @@ export interface WebuiPluginCatalogueRow {
   readonly description: string;
   readonly iconUrl: string;
   readonly pluginSource: number | undefined;
+  readonly marketplace: string | undefined;
+  readonly updateAvailable: boolean;
+  readonly hasLocalChanges?: boolean;
   readonly locationUri: string | undefined;
   readonly creatorInfo: Record<string, unknown> | undefined;
   readonly appStatus: string;
@@ -82,6 +85,10 @@ export function projectWebuiPluginCatalogue({
         iconUrl: readWebuiPluginRow(source, "iconUrl", "icon_url"),
         pluginSource:
           typeof source.source === "number" ? source.source : undefined,
+        marketplace:
+          typeof source.marketplace === "string" ? source.marketplace : undefined,
+        updateAvailable: source.updateAvailable === true,
+        ...(typeof (source.hasLocalChanges ?? source.has_local_changes) === 'boolean' ? { hasLocalChanges: (source.hasLocalChanges ?? source.has_local_changes) as boolean } : {}),
         locationUri:
           typeof source.locationUri === "string"
             ? source.locationUri

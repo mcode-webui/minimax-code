@@ -50,6 +50,26 @@ export interface Booted {
 
 const booted: Booted[] = [];
 const previousDataDir = process.env.MINIMAX_DATA_DIR;
+const dataDirLeases = new Map<string, { count: number; remove: boolean }>();
+
+function acquireDataDirLease(dataDir: string, remove: boolean): void {
+  const current = dataDirLeases.get(dataDir);
+  if (current) {
+    current.count += 1;
+    current.remove ||= remove;
+    return;
+  }
+  dataDirLeases.set(dataDir, { count: 1, remove });
+}
+
+async function releaseDataDirLease(dataDir: string): Promise<void> {
+  const current = dataDirLeases.get(dataDir);
+  if (!current) return;
+  current.count -= 1;
+  if (current.count > 0) return;
+  dataDirLeases.delete(dataDir);
+  if (current.remove) await removeRealHostDataDir(dataDir);
+}
 
 /** Releases every host this module booted. */
 export async function closeAllBootedHosts(): Promise<void> {
@@ -65,16 +85,29 @@ export async function closeAllBootedHosts(): Promise<void> {
  * the host, not part of the request path under test.
  */
 export async function bootRealHost(
-  options: { readonly dev?: boolean; readonly serveBuiltClient?: boolean; readonly fullAccess?: boolean } = {},
+  options: {
+    readonly dev?: boolean;
+    readonly serveBuiltClient?: boolean;
+    readonly fullAccess?: boolean;
+    readonly openExternal?: { readonly opener: (target: string) => Promise<void>; readonly canOpenExternally: () => boolean; readonly audit: () => void };
+    /** Reuse a data directory, e.g. to run two runtimes over the same shared records. */
+    readonly dataDir?: string;
+    /** Extra config.yaml text; the default keeps the operator's config out. */
+    readonly configYaml?: string;
+    readonly syntheticCloudFetch?: typeof fetch;
+    /** Remove a caller-supplied data directory when the last host on it closes. */
+    readonly removeDataDirOnClose?: boolean;
+  } = {},
 ): Promise<Booted> {
-  const dataDir = await mkdtemp(join(tmpdir(), "webui-miniapp-flow-"));
+  const dataDir = options.dataDir ?? (await mkdtemp(join(tmpdir(), "webui-miniapp-flow-")));
+  acquireDataDirLease(dataDir, options.removeDataDirOnClose ?? options.dataDir === undefined);
   const workspaceDir = join(dataDir, "workspace");
   await mkdir(workspaceDir, { recursive: true });
   // A config file that already exists stops `ensureConfigFile()` from copying the
   // operator's own config — and therefore their provider entries — into this run.
   await writeFile(
     join(dataDir, "config.yaml"),
-    "# webui miniapp-real-flow fixture — no provider entry, no credential.\n",
+    options.configYaml ?? "# webui miniapp-real-flow fixture — no provider entry, no credential.\n",
     { mode: 0o600 },
   );
   process.env.MINIMAX_DATA_DIR = dataDir;
@@ -83,6 +116,10 @@ export async function bootRealHost(
   const assembled = await createWebuiRuntimeHost({
     dataDir,
     appVersion: "miniapp-real-flow",
+    ...(options.syntheticCloudFetch ? { factory: async (runtimeOptions) => {
+      const { createLocalRuntimeHostV2 } = await import("@mavis/local-runtime-v2");
+      return createLocalRuntimeHostV2({ ...runtimeOptions, fetchImpl: options.syntheticCloudFetch, authContextGetter: () => ({ accessToken: "synthetic", realUserID: "synthetic" }) });
+    } } : {}),
     mcodeTools: {
       prepare: async () => ({
         requested: false,
@@ -98,7 +135,7 @@ export async function bootRealHost(
   const proxies = createMiniAppProxyRegistry({ port: 0, fullAccess: options.fullAccess });
   const service = new WebuiService({
     port,
-    operations: createOperationRegistry(port, terminal, undefined, undefined, proxies),
+    operations: createOperationRegistry(port, terminal, undefined, undefined, proxies, undefined, options.openExternal),
     terminal,
     tcpPort: 0,
     credential: { token: CREDENTIAL_TOKEN },
@@ -118,7 +155,7 @@ export async function bootRealHost(
       await service.close().catch(() => undefined);
       await proxies.closeAll().catch(() => undefined);
       await assembled.host.apiHost.close().catch(() => undefined);
-      await removeRealHostDataDir(dataDir);
+      await releaseDataDirLease(dataDir);
     },
   };
   booted.push(entry);
@@ -127,6 +164,13 @@ export async function bootRealHost(
 
 export interface Client {
   call(operation: string, body?: unknown): Promise<Record<string, unknown>>;
+  /** Opens one stream on its own socket and resolves after the first event. */
+  watch(
+    operation: string,
+    body: unknown,
+    onFrame: (frame: Record<string, unknown>) => void,
+    onError?: (frame: Record<string, unknown>) => void,
+  ): Promise<{ close(): void }>;
   close(): void;
 }
 
@@ -160,10 +204,63 @@ export function connect(url: string): Promise<Client> {
       if (body !== undefined) frame.body = body;
       ws.send(JSON.stringify(frame));
     });
+  const watch = (
+    operation: string,
+    body: unknown,
+    onFrame: (frame: Record<string, unknown>) => void,
+    onError?: (frame: Record<string, unknown>) => void,
+  ) =>
+    new Promise<{ close(): void }>((resolve, reject) => {
+      const stream = new WebSocket(url);
+      stream.on("error", (error) => reject(error));
+      const requestId = `w${(counter += 1)}`;
+      let ready = false;
+      const onMessage = (raw: RawData) => {
+        let frame: Record<string, unknown>;
+        try {
+          frame = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
+        } catch (error) {
+          if (!ready) {
+            ready = true;
+            reject(error);
+          }
+          return;
+        }
+        if (frame.requestId !== requestId) return;
+        if (frame.kind === "event") {
+          onFrame((frame.body ?? {}) as Record<string, unknown>);
+          if (!ready) {
+            ready = true;
+            resolve({ close: () => stream.close() });
+          }
+          return;
+        }
+        if (frame.kind === "error") {
+          onError?.(frame);
+          if (!ready) {
+            ready = true;
+            stream.close();
+            reject(new Error(String(frame.message ?? frame.code ?? "stream refused")));
+          }
+        }
+      };
+      stream.on("message", onMessage);
+      stream.addEventListener("open", () => {
+        const frame: Record<string, unknown> = {
+          protocolVersion: WEBUI_PROTOCOL_VERSION,
+          kind: "request",
+          requestId,
+          operation,
+        };
+        if (body !== undefined) frame.body = body;
+        stream.send(JSON.stringify(frame));
+      });
+    });
   return new Promise((resolve) => {
     ws.addEventListener("open", () => {
       resolve({
         call,
+        watch,
         close: () => ws.close(),
       });
     });
@@ -179,7 +276,18 @@ export function connect(url: string): Promise<Client> {
  */
 export async function writeMiniAppPackage(
   root: string,
-  options: { readonly name: string; readonly entry?: string; readonly broken?: boolean },
+  options: {
+    readonly name: string;
+    readonly entry?: string;
+    readonly broken?: boolean;
+    readonly permissions?: Readonly<Record<string, readonly string[]>>;
+    /** Extra fields merged into the Mini App manifest, e.g. surface or legacy permissions. */
+    readonly manifestExtra?: Readonly<Record<string, unknown>>;
+    /** The HTML the default Mini App node server serves for every request. */
+    readonly page?: string;
+    /** A complete node entry source instead of the default static server. */
+    readonly node?: string;
+  },
 ): Promise<void> {
   const entry = options.entry ?? "server.js";
   await mkdir(join(root, ".minimax-plugin"), { recursive: true });
@@ -219,32 +327,37 @@ export async function writeMiniAppPackage(
       artifacts: { client: ["./miniapp/client"], node: ["./miniapp/node"] },
       runtime: { kind: "process", entry: `./miniapp/node/${entry}` },
       surface: { path: "/dashboard" },
+      ...(options.permissions ? { permissions: options.permissions } : {}),
+      ...(options.manifestExtra ?? {}),
     }),
   );
+  const page = options.page ??
+    `<!doctype html><title>${PAGE_MARKER}</title><p id="marker">${PAGE_MARKER}</p>\n`;
   await writeFile(
     join(root, "miniapp", "client", "index.html"),
-    `<!doctype html><title>${PAGE_MARKER}</title><p id="marker">${PAGE_MARKER}</p>\n`,
+    page,
   );
   await writeFile(
     join(root, "miniapp", "node", entry),
-    [
-      "import { createServer } from 'node:http';",
-      "",
-      options.broken ? "throw new Error('the Mini App entry refused to start');" : "",
-      "// The page is embedded rather than read from the package: the runner runs the",
-      "// node artifact, and the artifact layout around it is the runtime's business.",
-      `const page = '<!doctype html><title>${PAGE_MARKER}</title><p id="marker">${PAGE_MARKER}</p>';`,
-      "",
-      "export const start = async (context) => {",
-      "  const server = createServer((request, response) => {",
-      "    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });",
-      "    response.end(page);",
-      "  });",
-      "  await new Promise((resolve) => server.listen(context.listen.port, context.listen.host, resolve));",
-      "  return { async dispose() { await new Promise((resolve) => server.close(resolve)); } };",
-      "};",
-      "",
-    ].join("\n"),
+    options.node ??
+      [
+        "import { createServer } from 'node:http';",
+        "",
+        options.broken ? "throw new Error('the Mini App entry refused to start');" : "",
+        "// The page is embedded rather than read from the package: the runner runs the",
+        "// node artifact, and the artifact layout around it is the runtime's business.",
+        `const page = ${JSON.stringify(page)};`,
+        "",
+        "export const start = async (context) => {",
+        "  const server = createServer((request, response) => {",
+        "    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });",
+        "    response.end(page);",
+        "  });",
+        "  await new Promise((resolve) => server.listen(context.listen.port, context.listen.host, resolve));",
+        "  return { async dispose() { await new Promise((resolve) => server.close(resolve)); } };",
+        "};",
+        "",
+      ].join("\n"),
   );
 }
 
@@ -255,7 +368,14 @@ export async function writeMiniAppPackage(
 export async function publishLocalPackage(
   dataDir: string,
   name: string,
-  options: { readonly entry?: string; readonly broken?: boolean } = {},
+  options: {
+    readonly entry?: string;
+    readonly broken?: boolean;
+    readonly permissions?: Readonly<Record<string, readonly string[]>>;
+    readonly manifestExtra?: Readonly<Record<string, unknown>>;
+    readonly page?: string;
+    readonly node?: string;
+  } = {},
 ): Promise<void> {
   const stagingParent = join(dataDir, "v2", "plugin-import");
   await mkdir(stagingParent, { recursive: true });

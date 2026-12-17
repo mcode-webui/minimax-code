@@ -1,4 +1,5 @@
 import type { LocalAgentRuntimeManagementPort } from "@mavis/local-runtime";
+import type { SkillFileInfo } from "@mavis/protocol/local";
 
 import type { CanvasService } from "../service/canvas/contracts.js";
 import type { McpSettingsService } from "../service/mcp/contracts.js";
@@ -8,6 +9,7 @@ import type { LocalRuntimeApplication } from "./session/process-local-applicatio
 export type CliPluginManagementAction =
   | "listApps"
   | "listMarketplacePlugins"
+  | "getMarketplacePlugin"
   | "listInstalledPlugins"
   | "previewGithubPlugin"
   | "importGithubPlugin"
@@ -15,10 +17,26 @@ export type CliPluginManagementAction =
   | "uninstallPlugin"
   | "enablePlugin"
   | "disablePlugin"
+  | "updatePlugin"
+  | "submitPluginWish"
+  | "submitPluginFeedback"
+  | "dismissPluginRecommendation"
+  | "getPluginRecommendationSettings"
+  | "setPluginRecommendationSettings"
+  | "refreshPlugins"
+  | "listEnabledPlugins"
+  | "listPluginMarketplaces"
+  | "addPluginMarketplace"
+  | "refreshPluginMarketplaces"
+  | "setPluginMarketplaceAutoUpdate"
+  | "removePluginMarketplace"
   | "listRuntimeSkills"
   | "listManageableSkills"
   | "setSkillEnabled"
   | "deleteSkill"
+  | "getSkill"
+  | "listSkillFiles"
+  | "readSkillFile"
   | "listSkillHub"
   | "installSkill"
   | "createSkill"
@@ -29,6 +47,11 @@ export type CliPluginManagementAction =
   | "deleteMcpServer"
   | "setMcpServerEnabled"
   | "testMcpServer"
+  | "listMcpAuthStates"
+  | "startMcpAuth"
+  | "completeMcpAuth"
+  | "cancelMcpAuth"
+  | "clearMcpAuth"
   | "listAgents"
   | "readAgentAvatar"
   | "getAgent"
@@ -41,8 +64,30 @@ export interface CliPluginManagementRequest {
   readonly input?: Record<string, unknown>;
 }
 
+/**
+ * The Connector application surface the management page owns.
+ *
+ * Reads plus the writes Desktop performs first-party: start a connection (the
+ * runtime builds the OAuth completion URL), submit credential fields, and end
+ * a connection. The browser never names a cloud origin or holds a credential.
+ */
+export type CliConnectorAppsAction =
+  | "listConnected"
+  | "getDetail"
+  | "getStatus"
+  | "listTools"
+  | "connect"
+  | "connectWithCredentials"
+  | "disconnect";
+
+export interface CliConnectorAppsRequest {
+  readonly action: CliConnectorAppsAction;
+  readonly input?: Record<string, unknown>;
+}
+
 export interface CliManagementApplication {
   pluginManagement(request: CliPluginManagementRequest): Promise<unknown>;
+  connectorApps(request: CliConnectorAppsRequest): Promise<unknown>;
   readWorkspaceFile(input: {
     workspaceDir: string;
     path: string;
@@ -61,6 +106,7 @@ export function createCliManagementApplication(options: {
 }): CliManagementApplication {
   return {
     pluginManagement: (request) => pluginManagement(options, request),
+    connectorApps: (request) => connectorApps(options, request),
     readWorkspaceFile: ({ workspaceDir, path }) =>
       readWorkspaceFile(workspaceDir, path),
     readCanvas: (input) => options.canvas.read(input),
@@ -68,7 +114,7 @@ export function createCliManagementApplication(options: {
   };
 }
 
-type FieldKind = "string" | "number" | "boolean" | "object";
+type FieldKind = "string" | "number" | "boolean" | "object" | "array";
 interface InputShape {
   readonly required?: Readonly<Record<string, FieldKind>>;
   readonly optional?: Readonly<Record<string, FieldKind>>;
@@ -81,11 +127,16 @@ const queryFields = {
 } as const;
 const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   listApps: {},
+  getMarketplacePlugin: {
+    required: { pluginName: "string" },
+    optional: { source: "number", marketplace: "string" },
+  },
   listMarketplacePlugins: {
     optional: {
       ...queryFields,
       cursor: "string",
       source: "number",
+      marketplace: "string",
       category: "number",
       skillCursor: "string",
       skillLimit: "number",
@@ -93,7 +144,19 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
       skillSortType: "number",
     },
   },
-  listInstalledPlugins: { optional: queryFields },
+  listInstalledPlugins: { optional: { ...queryFields, cursor: "string" } },
+  refreshPlugins: {},
+  listEnabledPlugins: {},
+  listPluginMarketplaces: {},
+  addPluginMarketplace: {
+    required: { source: "string" },
+    optional: { ref: "string", sparsePaths: "array" },
+  },
+  refreshPluginMarketplaces: { optional: { marketplaceName: "string" } },
+  setPluginMarketplaceAutoUpdate: {
+    required: { marketplaceName: "string", autoUpdate: "boolean" },
+  },
+  removePluginMarketplace: { required: { marketplaceName: "string" } },
   previewGithubPlugin: { required: { url: "string" } },
   importGithubPlugin: {
     optional: {
@@ -105,19 +168,30 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   },
   installPlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
   },
   uninstallPlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
   },
   enablePlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
   },
   disablePlugin: {
     required: { pluginName: "string" },
-    optional: { source: "number" },
+    optional: { source: "number", marketplace: "string" },
+  },
+  updatePlugin: {
+    required: { pluginName: "string" },
+    optional: { source: "number", marketplace: "string" },
+  },
+  submitPluginWish: { required: { description: "string" } },
+  submitPluginFeedback: { required: { pluginName: "string", description: "string" }, optional: { contact: "string", attachments: "array" } },
+  dismissPluginRecommendation: { required: { pluginName: "string" } },
+  getPluginRecommendationSettings: {},
+  setPluginRecommendationSettings: {
+    optional: { enabled: "boolean", resetDismissed: "boolean" },
   },
   listRuntimeSkills: {
     optional: {
@@ -142,6 +216,18 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   deleteSkill: {
     required: { skillName: "string" },
     optional: { locationUri: "string" },
+  },
+  getSkill: {
+    required: { skillName: "string" },
+    optional: { agentName: "string", locationUri: "string", includeBody: "boolean" },
+  },
+  listSkillFiles: {
+    required: { skillName: "string" },
+    optional: { agentName: "string", locationUri: "string" },
+  },
+  readSkillFile: {
+    required: { skillName: "string", path: "string" },
+    optional: { agentName: "string", locationUri: "string" },
   },
   listSkillHub: {
     optional: {
@@ -175,6 +261,18 @@ const inputShapes: Readonly<Record<CliPluginManagementAction, InputShape>> = {
   deleteMcpServer: { required: { name: "string" } },
   setMcpServerEnabled: { required: { name: "string", enabled: "boolean" } },
   testMcpServer: { required: { name: "string" } },
+  listMcpAuthStates: {
+    optional: { sessionId: "string", workspaceRoot: "string" },
+  },
+  startMcpAuth: {
+    required: { target: "object" },
+    optional: { force: "boolean" },
+  },
+  completeMcpAuth: {
+    required: { attemptId: "string", callbackUrl: "string" },
+  },
+  cancelMcpAuth: { required: { attemptId: "string" } },
+  clearMcpAuth: { required: { target: "object" } },
   listAgents: {
     optional: {
       limit: "number",
@@ -265,11 +363,24 @@ async function pluginManagement(
         },
       });
     }
+    case "getMarketplacePlugin":
+      return options.application.plugins.getMarketplacePlugin({
+        pluginName: required("pluginName"),
+        ...(pluginSource(input) !== undefined
+          ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
+      });
     case "installPlugin":
       return options.application.plugins.installPlugin({
         pluginName: required("pluginName"),
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
           : {}),
       });
     case "uninstallPlugin":
@@ -278,12 +389,18 @@ async function pluginManagement(
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
           : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
       });
     case "enablePlugin":
       return options.application.plugins.enablePlugin({
         pluginName: required("pluginName"),
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
           : {}),
       });
     case "disablePlugin":
@@ -292,6 +409,77 @@ async function pluginManagement(
         ...(pluginSource(input) !== undefined
           ? { source: pluginSource(input) }
           : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
+      });
+    case "updatePlugin":
+      return options.application.plugins.updatePlugin({
+        pluginName: required("pluginName"),
+        ...(pluginSource(input) !== undefined
+          ? { source: pluginSource(input) }
+          : {}),
+        ...(typeof input.marketplace === "string" && input.marketplace.trim()
+          ? { marketplace: input.marketplace.trim() }
+          : {}),
+      });
+    case "getPluginRecommendationSettings":
+      return options.application.plugins.getPluginRecommendationSettings();
+    case "setPluginRecommendationSettings":
+      return options.application.plugins.setPluginRecommendationSettings({
+        ...(typeof input.enabled === "boolean" ? { enabled: input.enabled } : {}),
+        ...(input.resetDismissed === true ? { resetDismissed: true } : {}),
+      });
+    case "dismissPluginRecommendation":
+      return options.application.plugins.dismissPluginRecommendation(
+        required("pluginName"),
+      );
+    case "submitPluginFeedback":
+      return options.application.plugins.submitPluginFeedback({
+        pluginName: required("pluginName"), description: required("description"),
+        contact: typeof input.contact === "string" ? input.contact : "",
+        ...(Array.isArray(input.attachments) ? { attachments: input.attachments } : {}),
+      });
+    case "submitPluginWish":
+      return options.application.plugins.submitPluginWish({
+        description: required("description"),
+      });
+    case "refreshPlugins":
+      return options.application.plugins.refresh();
+    case "listEnabledPlugins":
+      return options.application.plugins.listEnabledPlugins({
+        ...(input as Record<string, unknown>),
+      } as Parameters<LocalRuntimeApplication["plugins"]["listEnabledPlugins"]>[0]);
+    case "listPluginMarketplaces":
+      return options.application.plugins.listPluginMarketplaces(
+        input as Parameters<LocalRuntimeApplication["plugins"]["listPluginMarketplaces"]>[0],
+      );
+    case "addPluginMarketplace":
+      return options.application.plugins.addPluginMarketplace({
+        source: required("source"),
+        ...(typeof input.ref === "string" ? { ref: input.ref } : {}),
+        ...(Array.isArray(input.sparsePaths)
+          ? {
+              sparsePaths: input.sparsePaths.filter(
+                (item): item is string => typeof item === "string",
+              ),
+            }
+          : {}),
+      });
+    case "refreshPluginMarketplaces":
+      return options.application.plugins.refreshPluginMarketplaces({
+        ...(typeof input.marketplaceName === "string"
+          ? { marketplaceName: input.marketplaceName }
+          : {}),
+      });
+    case "setPluginMarketplaceAutoUpdate":
+      return options.application.plugins.setPluginMarketplaceAutoUpdate({
+        marketplaceName: required("marketplaceName"),
+        autoUpdate: input.autoUpdate === true,
+      });
+    case "removePluginMarketplace":
+      return options.application.plugins.removePluginMarketplace({
+        marketplaceName: required("marketplaceName"),
       });
     case "listRuntimeSkills":
       return options.application.skills.listRuntimeSkills(
@@ -320,6 +508,43 @@ async function pluginManagement(
           ? { locationUri: input.locationUri }
           : {}),
       });
+    case "getSkill":
+      return options.application.skills.getSkill(
+        {
+          skillName: required("skillName"),
+          ...(typeof input.agentName === "string"
+            ? { agentName: input.agentName }
+            : {}),
+          ...(typeof input.locationUri === "string"
+            ? { locationUri: input.locationUri }
+            : {}),
+        },
+        input.includeBody === true ? { includeBody: true } : {},
+      );
+    case "listSkillFiles":
+      return projectSkillFiles(
+        await options.application.skills.listSkillFiles({
+        skillName: required("skillName"),
+        ...(typeof input.agentName === "string"
+          ? { agentName: input.agentName }
+          : {}),
+        ...(typeof input.locationUri === "string"
+          ? { locationUri: input.locationUri }
+          : {}),
+        }),
+      );
+    case "readSkillFile":
+      return projectSkillFileContent(
+        await options.application.skills.readSkillFile({
+        skillName: required("skillName"),
+        path: required("path"),
+        ...(typeof input.agentName === "string"
+          ? { agentName: input.agentName }
+          : {}),
+        ...(typeof input.locationUri === "string"
+          ? { locationUri: input.locationUri }
+          : {}),
+      }));
     case "listSkillHub":
       return options.application.skills.listSkillHub(
         input as Parameters<
@@ -364,6 +589,42 @@ async function pluginManagement(
       return options.mcp.setEnabled(required("name"), input.enabled as boolean);
     case "testMcpServer":
       return options.mcp.test(required("name"));
+    case "listMcpAuthStates": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return {
+        states: await mcpAuth.listStates({
+          ...(typeof input.sessionId === "string"
+            ? { sessionId: input.sessionId }
+            : {}),
+          ...(typeof input.workspaceRoot === "string"
+            ? { workspaceRoot: input.workspaceRoot }
+            : {}),
+        }),
+      };
+    }
+    case "startMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.start(input.target as Parameters<typeof mcpAuth.start>[0], {
+        ...(input.force === true ? { force: true } : {}),
+      });
+    }
+    case "completeMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.complete(required("attemptId"), required("callbackUrl"));
+    }
+    case "cancelMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.cancel(required("attemptId"));
+    }
+    case "clearMcpAuth": {
+      const mcpAuth = options.application.mcpAuth;
+      if (!mcpAuth) throw new Error("MCP Auth is unavailable");
+      return mcpAuth.clear(input.target as Parameters<typeof mcpAuth.clear>[0]);
+    }
     case "listAgents":
       return requireAgentManagement(options).listAgents(
         input as Parameters<LocalAgentRuntimeManagementPort["listAgents"]>[0],
@@ -409,6 +670,179 @@ async function pluginManagement(
   }
 }
 
+/**
+ * The wire shape of a skill's file list.
+ *
+ * The runtime's service answers `undefined` for a skill that does not resolve and
+ * an array otherwise; the protocol says `{ files }` and no key for the first case.
+ * Projecting here keeps the two apart instead of sending `undefined` where the
+ * client reads a field.
+ */
+function projectSkillFiles(
+  files: readonly SkillFileInfo[] | undefined,
+): { readonly files?: readonly SkillFileInfo[] } {
+  return files === undefined ? {} : { files };
+}
+
+/** The same projection for one file: absent content, absent key. */
+function projectSkillFileContent(
+  content: string | undefined,
+): { readonly content?: string } {
+  return content === undefined ? {} : { content };
+}
+
+const connectorInputShapes: Readonly<
+  Record<CliConnectorAppsAction, InputShape>
+> = {
+  listConnected: { optional: { keyword: "string" } },
+  getDetail: { required: { provider: "string" } },
+  getStatus: { required: { provider: "string" } },
+  listTools: {
+    required: { provider: "string" },
+    optional: { includeDisabled: "boolean" },
+  },
+  connect: {
+    required: {
+      provider: "string",
+      origin: "string",
+      appDisplayName: "string",
+      clientRequestId: "string",
+    },
+    optional: { pluginName: "string", pluginDisplayName: "string" },
+  },
+  connectWithCredentials: {
+    required: { provider: "string", clientRequestId: "string", credentials: "array" },
+  },
+  disconnect: { required: { provider: "string" } },
+};
+
+async function connectorApps(
+  options: Parameters<typeof createCliManagementApplication>[0],
+  request: CliConnectorAppsRequest,
+): Promise<unknown> {
+  const input = validateConnectorRequest(request);
+  const plugins = options.application.plugins;
+  switch (request.action) {
+    case "listConnected": {
+      const keyword = input.keyword;
+      return {
+        apps: await plugins.listConnectedConnectorApps(
+          typeof keyword === "string" && keyword.trim() ? { keyword: keyword.trim() } : {},
+        ),
+      };
+    }
+    case "getDetail":
+      return { app: await plugins.getConnectorApp(requiredString(input, "provider")) };
+    case "getStatus":
+      return plugins.getConnectorAppStatus(requiredString(input, "provider"));
+    case "listTools":
+      return {
+        tools: await plugins.listConnectorAppTools(requiredString(input, "provider"), {
+          ...(typeof input.includeDisabled === "boolean"
+            ? { includeDisabled: input.includeDisabled }
+            : {}),
+        }),
+      };
+    case "connect":
+      return plugins.connectConnectorApp({
+        provider: requiredString(input, "provider"),
+        origin: requiredString(input, "origin") as "management" | "plugin",
+        appDisplayName: requiredString(input, "appDisplayName"),
+        ...(typeof input.pluginName === "string" ? { pluginName: input.pluginName } : {}),
+        ...(typeof input.pluginDisplayName === "string"
+          ? { pluginDisplayName: input.pluginDisplayName }
+          : {}),
+        clientRequestId: requiredString(input, "clientRequestId"),
+      });
+    case "connectWithCredentials": {
+      const credentials = (input.credentials as unknown[]).map((entry) => {
+        const record = entry as Record<string, unknown>;
+        return { name: record.name as string, value: record.value as string };
+      });
+      return plugins.connectConnectorAppWithCredentials({
+        provider: requiredString(input, "provider"),
+        clientRequestId: requiredString(input, "clientRequestId"),
+        credentials,
+      });
+    }
+    case "disconnect":
+      return plugins.disconnectConnectorApp(requiredString(input, "provider"));
+  }
+}
+
+const CONNECTOR_CLIENT_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/u;
+
+function matchesConnectorKind(value: unknown, kind: FieldKind): boolean {
+  if (kind === "array") return Array.isArray(value);
+  if (kind === "object") return isRecord(value);
+  return typeof value === kind;
+}
+
+function validateConnectorRequest(
+  request: CliConnectorAppsRequest,
+): Record<string, unknown> {
+  if (!request || !Object.hasOwn(connectorInputShapes, request.action)) {
+    throw new Error("Unsupported connector apps action.");
+  }
+  const input = request.input ?? {};
+  if (!isRecord(input)) throw new Error("Connector apps input must be an object.");
+  const shape = connectorInputShapes[request.action];
+  const allowed = { ...shape.required, ...shape.optional } as Record<
+    string,
+    FieldKind
+  >;
+  for (const [key, value] of Object.entries(input)) {
+    const kind = allowed[key];
+    if (!kind || !matchesConnectorKind(value, kind)) {
+      throw new Error(`Connector apps input is invalid for ${request.action}.`);
+    }
+  }
+  for (const [key, kind] of Object.entries(shape.required ?? {})) {
+    const value = input[key];
+    if (
+      !(key in input) ||
+      !matchesConnectorKind(value, kind) ||
+      (kind === "string" && !(value as string).trim())
+    ) {
+      throw new Error(
+        `Connector apps input requires ${key} for ${request.action}.`,
+      );
+    }
+  }
+  if (request.action === "connect") {
+    const origin = input.origin;
+    if (origin !== "management" && origin !== "plugin") {
+      throw new Error("Connector apps connect origin is invalid.");
+    }
+    if (origin === "plugin" && typeof input.pluginName !== "string")
+      throw new Error("Connector apps connect from a plugin needs pluginName.");
+    if (!CONNECTOR_CLIENT_REQUEST_ID.test(input.clientRequestId as string))
+      throw new Error("Connector apps clientRequestId is invalid.");
+  }
+  if (request.action === "connectWithCredentials") {
+    if (!CONNECTOR_CLIENT_REQUEST_ID.test(input.clientRequestId as string))
+      throw new Error("Connector apps clientRequestId is invalid.");
+    const credentials = input.credentials as unknown[];
+    if (credentials.length === 0)
+      throw new Error("Connector apps credentials must not be empty.");
+    for (const entry of credentials) {
+      if (
+        !isRecord(entry) ||
+        typeof entry.name !== "string" ||
+        !entry.name.trim() ||
+        typeof entry.value !== "string"
+      ) {
+        throw new Error("Connector apps credential entry is invalid.");
+      }
+    }
+  }
+  return input;
+}
+
+function requiredString(input: Record<string, unknown>, key: string): string {
+  return input[key] as string;
+}
+
 function validateRequest(
   request: CliPluginManagementRequest,
 ): Record<string, unknown> {
@@ -425,10 +859,7 @@ function validateRequest(
   >;
   for (const [key, value] of Object.entries(input)) {
     const kind = allowed[key];
-    if (
-      !kind ||
-      (kind === "object" ? !isRecord(value) : typeof value !== kind)
-    ) {
+    if (!kind || !matchesFieldKind(kind, value)) {
       throw new Error(
         `Plugin management input is invalid for ${request.action}.`,
       );
@@ -438,16 +869,30 @@ function validateRequest(
     const value = input[key];
     if (
       !(key in input) ||
-      (kind === "object" ? !isRecord(value) : typeof value !== kind) ||
+      !matchesFieldKind(kind, value) ||
       (kind === "string" && !(value as string).trim())
     ) {
       throw new Error(`Plugin management input is missing ${key}.`);
     }
   }
+  if (
+    request.action === "addPluginMarketplace" &&
+    input.sparsePaths !== undefined &&
+    (!Array.isArray(input.sparsePaths) ||
+      input.sparsePaths.some((item) => typeof item !== "string"))
+  ) {
+    throw new Error("Plugin management input is invalid for addPluginMarketplace.");
+  }
   if (request.action === "importGithubPlugin" && !validGithubSource(input)) {
     throw new Error(
       "Plugin management input is invalid for importGithubPlugin.",
     );
+  }
+  if (
+    (request.action === "startMcpAuth" || request.action === "clearMcpAuth") &&
+    !isMcpAuthTarget(input.target)
+  ) {
+    throw new Error(`Plugin management input is invalid for ${request.action}.`);
   }
   if (
     (request.action === "createMcpServer" ||
@@ -601,6 +1046,42 @@ function isAgentDefinition(value: unknown): boolean {
       return false;
   }
   return true;
+}
+
+/** The same target identity the delivery boundary accepts. */
+function isMcpAuthTarget(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const keys = Object.keys(value);
+  const only = (allowed: readonly string[]): boolean => keys.every((key) => allowed.includes(key));
+  if (value.kind === "user") {
+    return typeof value.serverName === "string" && value.serverName.trim().length > 0 &&
+      only(["kind", "serverName"]);
+  }
+  if (value.kind === "project") {
+    return (
+      typeof value.serverName === "string" && value.serverName.trim().length > 0 &&
+      typeof value.sessionId === "string" && value.sessionId.trim().length > 0 &&
+      typeof value.workspaceRoot === "string" && value.workspaceRoot.trim().length > 0 &&
+      only(["kind", "serverName", "sessionId", "workspaceRoot"])
+    );
+  }
+  if (value.kind === "plugin") {
+    return (
+      typeof value.serverName === "string" && value.serverName.trim().length > 0 &&
+      typeof value.pluginName === "string" && value.pluginName.trim().length > 0 &&
+      typeof value.pluginMarketplace === "string" && value.pluginMarketplace.trim().length > 0 &&
+      typeof value.pluginSource === "string" && value.pluginSource.trim().length > 0 &&
+      only(["kind", "serverName", "pluginName", "pluginMarketplace", "pluginSource"])
+    );
+  }
+  return false;
+}
+
+/** One runtime field-shape check for both required and optional fields. */
+function matchesFieldKind(kind: FieldKind, value: unknown): boolean {
+  if (kind === "array") return Array.isArray(value);
+  if (kind === "object") return isRecord(value);
+  return typeof value === kind;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

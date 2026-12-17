@@ -139,6 +139,145 @@ describe('local native turn tools', () => {
     }
   });
 
+  it('registers space_* tools, gates them on the space skill, and drives the authenticated drive gateway', async () => {
+    vi.stubEnv('MAVIS_BUILD_ENV', 'test');
+    vi.stubEnv('MAVIS_REGION', 'en');
+    const dataDir = await mkdtemp(join(tmpdir(), 'native-space-'));
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/minimax-cloud/api/v1/drive/folder/children')) {
+        return new Response(
+          JSON.stringify({
+            nodes: [
+              {
+                node_id: 'node-1',
+                node_type: 2,
+                parent_id: '',
+                name: 'report.txt',
+                size_bytes: 12,
+                updated_at: 10,
+              },
+            ],
+            has_more: false,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/minimax-cloud/api/v1/drive/folder')) {
+        return new Response(
+          JSON.stringify({
+            node: {
+              node_id: 'folder-1',
+              node_type: 1,
+              parent_id: '',
+              name: 'Project A',
+              size_bytes: 0,
+              updated_at: 20,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    const mcpService = new LocalMcpService(() => dataDir);
+    try {
+      initSkillService({
+        configGetter: () => ({ dataDir, defaultModel: 'test/model' }),
+        skillRegistryRoots: [
+          {
+            id: 'builtin-space-test',
+            kind: 'builtin',
+            rootPath: join(packageRoot, 'assets/skills'),
+          },
+        ],
+      });
+      const sources = await buildLocalTurnToolSources({
+        toolsDisabled: false,
+        workspaceRoot: dataDir,
+        agentName: 'mavis',
+        dataDir,
+        sessionId: 'space-session',
+        mcpService,
+        threadGoal: { runtimeToolsFor: async () => [] } as never,
+        emitBusEvent: vi.fn(),
+        authContextGetter: () => ({ accessToken: 'space-token' }),
+        fetchImpl,
+        routingContextGetter: () => ({ bedrockLane: 'space-lane' }),
+      });
+      const nativeTools = sources.nativeTools;
+      expect(nativeTools.map((tool) => tool.def.name)).toEqual(
+        expect.arrayContaining([
+          'space_list',
+          'space_stat',
+          'space_search',
+          'space_download',
+          'space_download_url',
+          'space_upload',
+          'space_mkdir',
+          'space_move',
+          'space_rename',
+          'space_delete',
+          'space_favorite',
+          'space_quota',
+        ]),
+      );
+      const context = {
+        sessionId: 'space-session',
+        turnId: 'space-turn',
+        agentName: 'mavis',
+      };
+      const spaceList = nativeTools.find((tool) => tool.def.name === 'space_list')!;
+      const spaceMkdir = nativeTools.find((tool) => tool.def.name === 'space_mkdir')!;
+      const gated = await spaceList.impl.execute(context, { space_path: '/' });
+      expect(gated.details).toMatchObject({
+        ok: false,
+        code: 'SKILL_REQUIRED',
+        skill: 'space',
+      });
+      expect(fetchImpl).not.toHaveBeenCalled();
+
+      const skill = nativeTools.find((tool) => tool.def.name === 'skill')!;
+      const loaded = await skill.impl.execute(context, { name: 'space' });
+      expect(loaded.text).toContain('# Space');
+
+      const listed = await spaceList.impl.execute(context, { space_path: '/' });
+      expect(listed.isError).toBeFalsy();
+      expect(JSON.parse(listed.text)).toMatchObject({
+        dir: '/',
+        items: [{ node_id: 'node-1', name: 'report.txt', type: 'file' }],
+        has_more: false,
+      });
+      const [url, init] = fetchImpl.mock.calls[0]!;
+      expect(String(url)).toMatch(
+        /\/minimax-cloud\/api\/v1\/drive\/folder\/children\?/,
+      );
+      expect(init?.method).toBe('GET');
+      expect(new Headers(init?.headers).get('authorization')).toBe(
+        'Bearer space-token',
+      );
+
+      const created = await spaceMkdir.impl.execute(context, {
+        space_path: '/Project A',
+      });
+      expect(created.isError).toBeFalsy();
+      expect(JSON.parse(created.text)).toMatchObject({
+        node: { node_id: 'folder-1', name: 'Project A', path: '/Project A/' },
+      });
+      const [mkdirUrl, mkdirInit] = fetchImpl.mock.calls[1]!;
+      expect(String(mkdirUrl)).toMatch(/\/minimax-cloud\/api\/v1\/drive\/folder$/);
+      expect(mkdirInit?.method).toBe('POST');
+      expect(JSON.parse(mkdirInit?.body as string)).toMatchObject({
+        name: 'Project A',
+        parent_id: '',
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      await mcpService.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it('omits Memory from Custom and factless tool catalogs while retaining full Mavis Memory', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'local-native-memory-scope-'));
     try {

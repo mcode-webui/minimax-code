@@ -40,9 +40,9 @@ import {
 } from "@mavis/protocol/local";
 
 /** The transport method this owner drives. Absent means "not wired". */
-export type WebuiPluginPortSlice = Pick<PluginPort, "pluginManagement">;
+export type WebuiPluginPortSlice = Pick<PluginPort, "pluginManagement" | "readSkillPackageContent">;
 
-export type WebuiPluginArea = "plugins" | "skills" | "apps" | "mcp" | "agents";
+export type WebuiPluginArea = "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
 export type WebuiPluginView = "market" | "personal";
 
 export interface WebuiPluginSelection {
@@ -98,7 +98,8 @@ export const initialWebuiPluginWorkflowsState: WebuiPluginWorkflowsState = {
 const LISTING_ROW_KEY: Readonly<Record<WebuiPluginArea, string>> = {
   plugins: "plugins",
   skills: "skills",
-  apps: "miniApps",
+  miniapps: "miniApps",
+  connectors: "connectors",
   mcp: "servers",
   agents: "agents",
 };
@@ -155,10 +156,63 @@ export interface WebuiPluginWorkflows {
     input: WebuiPluginActionInputs["previewGithubPlugin"],
   ) => Promise<unknown>;
 
+  /**
+   * One catalogue entry's detail, cached per (source, marketplace, name).
+   *
+   * Opening the same row twice — a card, then its skill, then back — is one
+   * read, and two clicks racing each other share it. A failed read is not
+   * cached, so a retry re-asks the source instead of replaying the failure.
+   */
+  readonly getMarketplacePlugin: (
+    input: WebuiPluginActionInputs["getMarketplacePlugin"],
+  ) => Promise<unknown>;
+  /** One skill's own record, with its `SKILL.md` when `includeBody` is set. */
+  readonly getSkill: (input: WebuiPluginActionInputs["getSkill"]) => Promise<unknown>;
+  readonly listSkillFiles: (input: WebuiPluginActionInputs["listSkillFiles"]) => Promise<unknown>;
+  readonly readSkillFile: (input: WebuiPluginActionInputs["readSkillFile"]) => Promise<unknown>;
+  /**
+   * The `SKILL.md` body of a published package.
+   *
+   * Not cached here: the server owns that answer and its bounds, and a failed
+   * read must be retryable from the surface. Throws the server's named failure
+   * so the dialog can say why.
+   */
+  readonly readSkillPackageContent: (sourceUrl: string) => Promise<string>;
+
   readonly installPlugin: (input: WebuiPluginActionInputs["installPlugin"]) => Promise<unknown>;
   readonly uninstallPlugin: (input: WebuiPluginActionInputs["uninstallPlugin"]) => Promise<unknown>;
   readonly enablePlugin: (input: WebuiPluginActionInputs["enablePlugin"]) => Promise<unknown>;
   readonly disablePlugin: (input: WebuiPluginActionInputs["disablePlugin"]) => Promise<unknown>;
+  readonly updatePlugin: (input: WebuiPluginActionInputs["updatePlugin"]) => Promise<unknown>;
+  readonly submitPluginFeedback: (input: WebuiPluginActionInputs["submitPluginFeedback"]) => Promise<unknown>;
+  readonly submitPluginWish: (
+    input: WebuiPluginActionInputs["submitPluginWish"],
+  ) => Promise<unknown>;
+  readonly dismissPluginRecommendation: (
+    input: WebuiPluginActionInputs["dismissPluginRecommendation"],
+  ) => Promise<unknown>;
+  readonly getPluginRecommendationSettings: () => Promise<unknown>;
+  readonly setPluginRecommendationSettings: (
+    input: WebuiPluginActionInputs["setPluginRecommendationSettings"],
+  ) => Promise<unknown>;
+  readonly refreshPlugins: () => Promise<unknown>;
+  readonly listEnabledPlugins: () => Promise<unknown>;
+  readonly listPluginMarketplaces: () => Promise<unknown>;
+  readonly listMarketplacePlugins: (
+    input: WebuiPluginActionInputs["listMarketplacePlugins"],
+  ) => Promise<unknown>;
+  readonly addPluginMarketplace: (
+    input: WebuiPluginActionInputs["addPluginMarketplace"],
+  ) => Promise<unknown>;
+  readonly refreshPluginMarketplaces: (
+    input: WebuiPluginActionInputs["refreshPluginMarketplaces"],
+  ) => Promise<unknown>;
+  readonly setPluginMarketplaceAutoUpdate: (
+    input: WebuiPluginActionInputs["setPluginMarketplaceAutoUpdate"],
+  ) => Promise<unknown>;
+  readonly removePluginMarketplace: (
+    input: WebuiPluginActionInputs["removePluginMarketplace"],
+  ) => Promise<unknown>;
   readonly importGithubPlugin: (
     input: WebuiPluginActionInputs["importGithubPlugin"],
   ) => Promise<unknown>;
@@ -173,6 +227,22 @@ export interface WebuiPluginWorkflows {
   readonly deleteMcpServer: (input: WebuiPluginActionInputs["deleteMcpServer"]) => Promise<unknown>;
   readonly setMcpServerEnabled: (input: WebuiPluginActionInputs["setMcpServerEnabled"]) => Promise<unknown>;
   readonly testMcpServer: (input: WebuiPluginActionInputs["testMcpServer"]) => Promise<unknown>;
+  /** Authorization state of the user, project and plugin MCP servers. */
+  readonly listMcpAuthStates: (
+    input?: WebuiPluginActionInputs["listMcpAuthStates"],
+  ) => Promise<unknown>;
+  readonly startMcpAuth: (
+    input: WebuiPluginActionInputs["startMcpAuth"],
+  ) => Promise<unknown>;
+  readonly completeMcpAuth: (
+    input: WebuiPluginActionInputs["completeMcpAuth"],
+  ) => Promise<unknown>;
+  readonly cancelMcpAuth: (
+    input: WebuiPluginActionInputs["cancelMcpAuth"],
+  ) => Promise<unknown>;
+  readonly clearMcpAuth: (
+    input: WebuiPluginActionInputs["clearMcpAuth"],
+  ) => Promise<unknown>;
 
   readonly createAgent: (input: WebuiPluginActionInputs["createAgent"]) => Promise<unknown>;
   readonly updateAgent: (input: WebuiPluginActionInputs["updateAgent"]) => Promise<unknown>;
@@ -188,21 +258,31 @@ function runWebuiPluginIntent(
       return workflows.installPlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "uninstallPlugin":
       return workflows.uninstallPlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "enablePlugin":
       return workflows.enablePlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "disablePlugin":
       return workflows.disablePlugin({
         pluginName: intent.pluginName,
         ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
+      });
+    case "updatePlugin":
+      return workflows.updatePlugin({
+        pluginName: intent.pluginName,
+        ...(intent.source === undefined ? {} : { source: intent.source }),
+        ...(intent.marketplace === undefined ? {} : { marketplace: intent.marketplace }),
       });
     case "importGithubPlugin":
       return workflows.importGithubPlugin({ source: intent.source });
@@ -263,6 +343,10 @@ function runWebuiPluginIntent(
       });
     case "testMcpServer":
       return workflows.testMcpServer({ name: intent.name });
+    case "clearMcpAuth":
+      return workflows.clearMcpAuth({
+        target: { kind: "user", serverName: intent.pluginName },
+      });
     case "createAgent":
       return workflows.createAgent({
         name: intent.name,
@@ -337,6 +421,13 @@ export function createWebuiPluginWorkflows(deps: {
 
   const actions: WebuiPluginActions = createWebuiPluginActions(port);
   const listingCache = new Map<string, WebuiPluginListingState>();
+  /**
+   * Detail reads, keyed by source, marketplace and name.
+   *
+   * The promise is cached rather than the value, so a second click while the
+   * first read is in flight joins it instead of starting a duplicate.
+   */
+  const detailCache = new Map<string, Promise<unknown>>();
 
   /**
    * One typed dispatch.
@@ -441,6 +532,11 @@ export function createWebuiPluginWorkflows(deps: {
     readonly skillTotal?: number | null;
   }> => {
     const { area, view, query, category } = selection;
+    const installedPages = () => collectWebuiPages(async (cursor) => {
+      const page = await call("listInstalledPlugins", { limit: 100, keyword: query || undefined, cursor });
+      const record = page as Record<string, unknown> | undefined;
+      return { items: webuiPluginRows(page, "plugins"), hasMore: record?.hasMore === true, nextCursor: record?.nextCursor, cursorResetRequired: record?.cursorResetRequired === true };
+    }, { label: "Installed plugins", isCurrent });
     if (area === "plugins" && view === "market") {
       const [market, installed] = await Promise.all([
         (async () => {
@@ -461,15 +557,17 @@ export function createWebuiPluginWorkflows(deps: {
           }, { label: "Plugin marketplace", isCurrent });
           return { plugins, tagDefinitions, pluginTotal };
         })(),
-        call("listInstalledPlugins", { limit: 200 }),
+        installedPages(),
       ]);
       const installedNames = new Set(
-        webuiPluginRows(installed, "plugins")
+        installed
           .filter((item) => item.source === InstalledPluginSource.OFFICIAL)
           .map((item) => rowValue(item, "name", "pluginName", "plugin_name", "pluginId").toLowerCase()),
       );
       const rows: Record<string, unknown>[] = webuiPluginRows(market, "plugins").map((item) => ({
         ...item,
+        // This listing is explicitly requested from the official source.
+        source: InstalledPluginSource.OFFICIAL,
         installed:
           item.installed === true ||
           item.installExists === true ||
@@ -493,7 +591,7 @@ export function createWebuiPluginWorkflows(deps: {
     }
     if (area === "plugins" && view === "personal") {
       const [installed, marketplace] = await Promise.all([
-        call("listInstalledPlugins", { limit: 100, keyword: query || undefined }),
+        installedPages(),
         call("listMarketplacePlugins", { limit: 100 }),
       ]);
       const metadata = new Map<string, { iconUrl: string; tags: unknown; displayName: string }>();
@@ -509,7 +607,7 @@ export function createWebuiPluginWorkflows(deps: {
           if (name) metadata.set(name, value);
         }
       }
-      const rows = webuiPluginRows(installed, "plugins").map((item) => {
+      const rows = installed.map((item) => {
         const match =
           metadata.get(rowValue(item, "name", "pluginName", "plugin_name", "pluginId").toLocaleLowerCase()) ||
           metadata.get(rowValue(item, "displayName", "display_name").toLocaleLowerCase());
@@ -523,7 +621,7 @@ export function createWebuiPluginWorkflows(deps: {
       return { rows };
     }
     if (area === "plugins") {
-      return { rows: webuiPluginRows(await call("listInstalledPlugins", { limit: 100, keyword: query || undefined }), "plugins") };
+      return { rows: await installedPages() };
     }
     if (area === "skills" && view === "market") {
       const result = await call("listSkillHub", { limit: 100, keyword: query || undefined });
@@ -547,11 +645,45 @@ export function createWebuiPluginWorkflows(deps: {
       }, { label: "Manageable skills", isCurrent });
       return { rows: skills, skillTotal: null };
     }
-    if (area === "apps") {
+    if (area === "miniapps") {
       return { rows: webuiPluginRows(await call("listApps"), "miniApps") };
     }
+    if (area === "connectors") {
+      // The Connector business owns these reads; this listing never serves them.
+      return { rows: [] };
+    }
     if (area === "mcp") {
-      return { rows: webuiPluginRows(await call("listMcpServers", { keyword: query || undefined }), "servers") };
+      const [servers, auth] = await Promise.all([
+        call("listMcpServers", { keyword: query || undefined }),
+        call("listMcpAuthStates").catch(() => undefined),
+      ]);
+      const authByName = new Map<string, Record<string, unknown>>();
+      for (const state of webuiPluginRows(auth, "states")) {
+        const target = state.target;
+        if (!target || typeof target !== "object") continue;
+        const { kind, serverName } = target as { kind?: unknown; serverName?: unknown };
+        if (kind !== "user" || typeof serverName !== "string") continue;
+        authByName.set(serverName.toLocaleLowerCase(), state);
+      }
+      return {
+        rows: webuiPluginRows(servers, "servers").map((row) => {
+          const state = authByName.get(rowValue(row, "name").toLocaleLowerCase());
+          return state
+            ? {
+                ...row,
+                authState: state.authState,
+                ...(state.reason !== undefined ? { authReason: state.reason } : {}),
+                ...(state.attemptId !== undefined ? { authAttemptId: state.attemptId } : {}),
+                ...(state.missingScopes !== undefined
+                  ? { authMissingScopes: state.missingScopes }
+                  : {}),
+                ...(state.serverOrigin !== undefined
+                  ? { authServerOrigin: state.serverOrigin }
+                  : {}),
+              }
+            : row;
+        }),
+      };
     }
     const result = await call("listAgents", {
       limit: 100,
@@ -593,6 +725,10 @@ export function createWebuiPluginWorkflows(deps: {
     });
     try {
       const result = await call(action, input);
+      // A detail answered "not installed" before this mutation; nothing else
+      // tells it otherwise, so the cached read is dropped rather than serving a
+      // stale label and a button that installs a second time.
+      detailCache.clear();
       deps.onMutated?.(action, input);
       set((current) => ({ ...current, revision: current.revision + 1 }));
       await reload();
@@ -643,10 +779,54 @@ export function createWebuiPluginWorkflows(deps: {
         .filter((agent) => agent.name.length > 0);
     },
     previewGithubPlugin: (input) => call("previewGithubPlugin", input),
+    getMarketplacePlugin: (input) => {
+      const key = JSON.stringify([input.source ?? 0, input.marketplace ?? "", input.pluginName]);
+      const cached = detailCache.get(key);
+      if (cached) return cached;
+      const pending = call("getMarketplacePlugin", input).catch((reason: unknown) => {
+        // A failure is not an answer: the next open re-reads the source.
+        detailCache.delete(key);
+        throw reason;
+      });
+      detailCache.set(key, pending);
+      return pending;
+    },
+    getSkill: (input) => call("getSkill", input),
+    listSkillFiles: (input) => call("listSkillFiles", input),
+    readSkillFile: (input) => call("readSkillFile", input),
+    readSkillPackageContent: async (sourceUrl) => {
+      const read = port.readSkillPackageContent;
+      if (!read) throw new Error("当前宿主未提供技能包读取");
+      const result = await read({ sourceUrl });
+      const content = typeof result?.content === "string" ? result.content : "";
+      // The server refuses an empty body rather than answering one, so a blank
+      // answer means this host's reader is not wired: reporting it as success
+      // would turn a missing capability into an empty skill.
+      if (!content.trim()) throw new Error("技能包没有返回 SKILL.md 内容");
+      return content;
+    },
     installPlugin: (input) => mutate("installPlugin", input),
     uninstallPlugin: (input) => mutate("uninstallPlugin", input),
     enablePlugin: (input) => mutate("enablePlugin", input),
     disablePlugin: (input) => mutate("disablePlugin", input),
+    updatePlugin: (input) => mutate("updatePlugin", input),
+    submitPluginWish: (input) => call("submitPluginWish", input),
+    submitPluginFeedback: (input) => call("submitPluginFeedback", input),
+    dismissPluginRecommendation: (input) =>
+      call("dismissPluginRecommendation", input),
+    getPluginRecommendationSettings: () =>
+      call("getPluginRecommendationSettings", {}),
+    setPluginRecommendationSettings: (input) =>
+      call("setPluginRecommendationSettings", input),
+    refreshPlugins: () => mutate("refreshPlugins", undefined),
+    listEnabledPlugins: () => call("listEnabledPlugins"),
+    listPluginMarketplaces: () => call("listPluginMarketplaces"),
+    listMarketplacePlugins: (input) => call("listMarketplacePlugins", input),
+    addPluginMarketplace: (input) => mutate("addPluginMarketplace", input),
+    refreshPluginMarketplaces: (input) => mutate("refreshPluginMarketplaces", input),
+    setPluginMarketplaceAutoUpdate: (input) =>
+      mutate("setPluginMarketplaceAutoUpdate", input),
+    removePluginMarketplace: (input) => mutate("removePluginMarketplace", input),
     importGithubPlugin: (input) => mutate("importGithubPlugin", input),
     installSkill: (input) => mutate("installSkill", input),
     createSkill: (input) => mutate("createSkill", input),
@@ -657,6 +837,20 @@ export function createWebuiPluginWorkflows(deps: {
     deleteMcpServer: (input) => mutate("deleteMcpServer", input),
     setMcpServerEnabled: (input) => mutate("setMcpServerEnabled", input),
     testMcpServer: (input) => mutate("testMcpServer", input),
+    listMcpAuthStates: (input) => call("listMcpAuthStates", input),
+    startMcpAuth: (input) => call("startMcpAuth", input),
+    completeMcpAuth: async (input) => {
+      const result = await call("completeMcpAuth", input);
+      await reload();
+      set((current) => ({ ...current, revision: current.revision + 1 }));
+      return result;
+    },
+    cancelMcpAuth: (input) => call("cancelMcpAuth", input),
+    clearMcpAuth: async (input) => {
+      const result = await call("clearMcpAuth", input);
+      await reload();
+      return result;
+    },
     createAgent: (input) => mutate("createAgent", input),
     updateAgent: (input) => mutate("updateAgent", input),
     deleteAgent: (input) => mutate("deleteAgent", input),

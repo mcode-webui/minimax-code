@@ -1,12 +1,13 @@
-import { realpathSync, watch, type FSWatcher } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { realpathSync, watch, type FSWatcher } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 
 import {
   deferred,
   settleInBackground,
   waitUntilSettledOrDeadline,
   type Deferred,
-} from '../../plugin-system-helpers.js';
+} from "../../plugin-system-helpers.js";
 
 const DEFAULT_DEBOUNCE_MS = 150;
 const EVENT_DELIVERY_GRACE_MS = 20;
@@ -16,57 +17,75 @@ export interface LocalPluginDirectoryWatcherPort {
   start(): Promise<void>;
   whenIdle(): Promise<void>;
   close(): void;
+  /** Re-watch the link registry's roots after a link mutation. */
+  refreshRoots?(): Promise<void>;
 }
 
-/** Coalesces external changes below `<dataDir>/plugins` into one runtime rebuild. */
+export interface LocalPluginWatcherRoots {
+  readonly owned: string;
+  readonly linked?: () => Promise<readonly string[]>;
+}
+
+/**
+ * Coalesces external changes below `<dataDir>/plugins` and every linked root
+ * into one runtime rebuild.
+ */
 export class LocalPluginDirectoryWatcher implements LocalPluginDirectoryWatcherPort {
-  private watcher: FSWatcher | undefined;
+  private readonly roots: LocalPluginWatcherRoots;
+  private readonly watchers = new Map<string, FSWatcher>();
   private timer: NodeJS.Timeout | undefined;
   private idle: Deferred<void> | undefined;
   private requestedGeneration = 0;
   private running = false;
+  private started = false;
   private closed = false;
 
   constructor(
-    private readonly root: string,
+    roots: LocalPluginWatcherRoots | string,
     private readonly onChange: () => Promise<void>,
     private readonly debounceMs = DEFAULT_DEBOUNCE_MS,
     private readonly admissionWaitTimeoutMs = DEFAULT_ADMISSION_WAIT_TIMEOUT_MS,
-  ) {}
+  ) {
+    this.roots = typeof roots === "string" ? { owned: roots } : roots;
+  }
 
   async start(): Promise<void> {
-    if (this.watcher || this.closed) return;
+    if (this.started || this.closed) return;
+    this.started = true;
     try {
-      await mkdir(this.root, { recursive: true });
-      if (this.closed) return;
-      this.watcher = this.createWatcher(this.root, () => this.markChanged());
+      await mkdir(this.roots.owned, { recursive: true });
     } catch {
       // Native watching is an optimization. Explicit Marketplace refresh and
       // mutation APIs remain available when the platform cannot create it.
-      return;
     }
-    // A watcher error must not surface as an uncaught EventEmitter error and
-    // terminate the Desktop process. Keep the last published snapshot; the
-    // explicit Marketplace refresh remains the recovery path.
-    this.watcher.on('error', () => {
-      this.watcher?.close();
-      this.watcher = undefined;
-      if (this.timer) clearTimeout(this.timer);
-      this.timer = undefined;
-      if (!this.running) this.settleIdle();
-    });
+    await this.refreshRoots();
+  }
+
+  async refreshRoots(): Promise<void> {
+    if (!this.started || this.closed) return;
+    let linked: readonly string[] = [];
+    try {
+      linked = (await this.roots.linked?.()) ?? [];
+    } catch {
+      // An unreadable link registry leaves only the owned root watched.
+    }
+    if (this.closed) return;
+    const desired = new Set([this.roots.owned, ...linked]);
+    for (const [root, watcher] of this.watchers) {
+      if (desired.has(root)) continue;
+      watcher.close();
+      this.watchers.delete(root);
+    }
+    for (const root of desired) {
+      if (!this.watchers.has(root)) this.watchRoot(root);
+    }
   }
 
   protected createWatcher(root: string, onChange: () => void): FSWatcher {
     // Windows reports a changed file under its long name, and libuv compares
     // that name against the directory string the watch was given. A directory
-    // reached through its 8.3 short alias — which is how the plugin directory
-    // under a short-named home directory spells itself — therefore fails
-    // libuv's own `!_wcsnicmp(filename, dir, dirlen)` assertion, and that
-    // assertion takes the process down rather than raising an error.
-    //
-    // `realpathSync.native` resolves the alias to the long path; the
-    // JavaScript implementation of `realpathSync` does not.
+    // reached through its 8.3 short alias fails libuv's own assertion, so
+    // resolve the alias to the long path before watching.
     let watchPath = root;
     try {
       watchPath = realpathSync.native(root);
@@ -74,6 +93,29 @@ export class LocalPluginDirectoryWatcher implements LocalPluginDirectoryWatcherP
       watchPath = root;
     }
     return watch(watchPath, { persistent: false, recursive: true }, onChange);
+  }
+
+  private watchRoot(root: string): void {
+    let watcher: FSWatcher;
+    try {
+      watcher = this.createWatcher(root, () => this.markChanged());
+    } catch {
+      // A missing linked root is listed as unavailable; a later refresh retries.
+      return;
+    }
+    this.watchers.set(root, watcher);
+    // A watcher error must not surface as an uncaught EventEmitter error and
+    // terminate the host. Keep the last published snapshot and the other roots;
+    // the explicit Marketplace refresh remains the recovery path.
+    watcher.on("error", () => {
+      watcher.close();
+      if (this.watchers.get(root) === watcher) this.watchers.delete(root);
+      if (this.watchers.size === 0) {
+        if (this.timer) clearTimeout(this.timer);
+        this.timer = undefined;
+        if (!this.running) this.settleIdle();
+      }
+    });
   }
 
   async whenIdle(): Promise<void> {
@@ -89,8 +131,8 @@ export class LocalPluginDirectoryWatcher implements LocalPluginDirectoryWatcherP
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.watcher?.close();
-    this.watcher = undefined;
+    for (const watcher of this.watchers.values()) watcher.close();
+    this.watchers.clear();
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     if (!this.running) this.settleIdle();
@@ -142,4 +184,28 @@ export class LocalPluginDirectoryWatcher implements LocalPluginDirectoryWatcherP
     this.idle?.resolve();
     this.idle = undefined;
   }
+}
+
+/**
+ * Watches `<dataDir>/plugins` and every linked root unless the owner supplies
+ * its own watcher (test seam).
+ */
+export function createLocalPluginDirectoryWatcher(
+  owner: {
+    readonly dataDir: string;
+    readonly localDirectoryWatcherFactory?: (
+      onChange: () => Promise<void>,
+    ) => LocalPluginDirectoryWatcherPort;
+  },
+  onChange: () => Promise<void>,
+  linked?: () => Promise<readonly string[]>,
+): LocalPluginDirectoryWatcherPort {
+  if (owner.localDirectoryWatcherFactory) return owner.localDirectoryWatcherFactory(onChange);
+  return new LocalPluginDirectoryWatcher(
+    {
+      owned: path.join(owner.dataDir, "plugins"),
+      ...(linked ? { linked } : {}),
+    },
+    onChange,
+  );
 }

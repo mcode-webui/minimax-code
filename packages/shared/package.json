@@ -56,6 +56,10 @@
       "types": "./src/questionnaire.ts",
       "import": "./dist/questionnaire.js"
     },
+    "./plugin-extension": {
+      "types": "./src/plugin-extension.ts",
+      "import": "./dist/plugin-extension.js"
+    },
     "./keyed-operation-lane": {
       "types": "./src/keyed-operation-lane.ts",
       "import": "./dist/keyed-operation-lane.js"
@@ -146,6 +150,14 @@
     "./miniapp-surface": {
       "types": "./src/miniapp-surface.ts",
       "import": "./dist/miniapp-surface.js"
+    },
+    "./miniapp-permissions": {
+      "types": "./src/miniapp-permissions.ts",
+      "import": "./dist/miniapp-permissions.js"
+    },
+    "./miniapp-host": {
+      "types": "./src/miniapp-host.ts",
+      "import": "./dist/miniapp-host.js"
     },
     "./agent-mention": {
       "types": "./src/agent-mention/index.ts",
@@ -274,6 +286,10 @@
       "types": "./src/miniapp-suggestion.ts",
       "import": "./dist/miniapp-suggestion.js"
     },
+    "./task-suggestions": {
+      "types": "./src/task-suggestions.ts",
+      "import": "./dist/task-suggestions.js"
+    },
     "./nested-runtime-guard": {
       "types": "./src/nested-runtime-guard.ts",
       "import": "./dist/nested-runtime-guard.js"
@@ -350,6 +366,14 @@
     "./goal-verifier-purpose": {
       "types": "./src/goal-verifier-purpose.ts",
       "import": "./dist/goal-verifier-purpose.js"
+    },
+    "./miniapp-launchpad": {
+      "types": "./src/miniapp-launchpad.ts",
+      "import": "./dist/miniapp-launchpad.js"
+    },
+    "./miniapp-speech": {
+      "types": "./src/miniapp-speech.ts",
+      "import": "./dist/miniapp-speech.js"
     }
   },
   "types": "./src/index.ts",
@@ -522,6 +546,12 @@
       ],
       "nested-runtime-guard": [
         "src/nested-runtime-guard.ts"
+      ],
+      "miniapp-launchpad": [
+        "src/miniapp-launchpad.ts"
+      ],
+      "miniapp-speech": [
+        "src/miniapp-speech.ts"
       ]
     }
   },

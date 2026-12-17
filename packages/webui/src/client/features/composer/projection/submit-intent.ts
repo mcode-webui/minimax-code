@@ -37,6 +37,7 @@ export interface BuildWebuiComposerSubmitIntentInput {
   readonly planMode: boolean;
   readonly goalEnabled: boolean;
   readonly agentName: string;
+  readonly homeAgentName?: string;
   readonly createSessionWorkspaceDir?: string;
   readonly teamModeOff: boolean;
   /** A model picked while the composer had no session yet. */
@@ -57,6 +58,7 @@ export function buildWebuiComposerSubmitIntent({
   planMode,
   goalEnabled,
   agentName,
+  homeAgentName,
   createSessionWorkspaceDir,
   teamModeOff,
   pendingHomeModelSelection,
@@ -73,6 +75,7 @@ export function buildWebuiComposerSubmitIntent({
     planMode,
     goalEnabled,
     agentName,
+    ...(homeAgentName ? { homeAgentName } : {}),
     ...(createSessionWorkspaceDir ? { createSessionWorkspaceDir } : {}),
     ...(teamModeOff ? { teamModeOff: true } : {}),
     ...(pendingHomeModelSelection && prepareModelSelection

@@ -87,6 +87,11 @@ export interface LocalRuntimeConfig {
    */
   builtinSkillsDir?: string;
   beta?: LocalBetaConfig;
+  /**
+   * The resolved plugin policy. Present when the host resolves the full config;
+   * plugin-consuming code reads it here instead of casting beyond the type.
+   */
+  plugins?: Config['plugins'];
   advisor?: Config['advisor'];
   agents?: Config['agents'];
   skills?: Config['skills'];
@@ -100,6 +105,7 @@ export interface LocalRuntimeConfig {
   promptConfig?: Config['promptConfig'];
   runawayGuard?: Config['runawayGuard'];
   promptSuggestion?: Config['promptSuggestion'];
+  miniAppSuggestion?: Config['miniAppSuggestion'];
   toolResultCompaction?: Config['toolResultCompaction'];
   mcp?: {
     nativeToolAllowlist?: string[];

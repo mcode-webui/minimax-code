@@ -81,6 +81,11 @@ export { shellTokenize } from './tools/shell-tokenize.js';
 export { isSameResolvedPath, reachesRootInOtherCase } from './tools/path-identity.js';
 export { READ_ONLY_TOOLS, TEMPLATE_SUFFIXES } from './tools/fs-permission.js';
 export { WRITE_TOOLS } from './tools/fs-input.js';
+export { ExtensionToolPermissionChecker } from './tools/extension-checker.js';
+export {
+  EXTENSION_DEV_ROOT_SEGMENTS,
+  EXTENSION_DEV_SESSION_SEGMENT,
+} from './tools/extension-dev-directory.js';
 export { resolveWriteTargetLocation, type WriteTargetLocation } from './tools/fs-input.js';
 export type { ToolPermissionChecker } from './engine.js';
 export { createToolPermissionContext } from './context.js';
@@ -126,6 +131,7 @@ export type {
 
 // ── MCP rule identity `(plugin, server, tool)` ──
 export {
+  decideMcpAllow,
   MCP_ALLOW_NOT_INHERITED,
   MCP_PLUGIN_RULE_PREFIX,
   mcpPluginRuleKey,

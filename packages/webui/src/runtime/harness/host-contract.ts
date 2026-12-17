@@ -14,6 +14,7 @@
 import type { CliService } from "@mavis/local-runtime-v2/cli-service";
 import type { WebuiDesignService } from "../design/design-service.js";
 import type { NativeDesignExecution } from "@mavis/local-runtime-v2/process-local";
+import type { MiniAppVisibleSurface } from "@mavis/shared/miniapp-surface";
 /**
  * The request one host member takes, as the host itself declares it.
  *
@@ -148,6 +149,35 @@ type HostResult<K extends keyof CliService> = CliService[K] extends (...args: ne
 
 export interface WebuiRuntimeCliService {
   listVisibleProjects?(limit?: number): Promise<readonly WebuiProjectRecord[]>;
+  /** Runtime pins plus the sidebar-sections state the rail renders from. */
+  getSidebarState(): Promise<HostResult<"getSidebarState">>;
+  pinSidebarItem(
+    request: WebuiHostRequest<"pinSidebarItem">,
+  ): Promise<HostResult<"pinSidebarItem">>;
+  updateSidebarSection(
+    request: WebuiHostRequest<"updateSidebarSection">,
+  ): Promise<HostResult<"updateSidebarSection">>;
+  createSidebarSection(
+    request: WebuiHostRequest<"createSidebarSection">,
+  ): Promise<HostResult<"createSidebarSection">>;
+  deleteSidebarSection(
+    request: WebuiHostRequest<"deleteSidebarSection">,
+  ): Promise<HostResult<"deleteSidebarSection">>;
+  moveSidebarItem(
+    request: WebuiHostRequest<"moveSidebarItem">,
+  ): Promise<HostResult<"moveSidebarItem">>;
+  setSidebarBlockOrder(
+    request: WebuiHostRequest<"setSidebarBlockOrder">,
+  ): Promise<HostResult<"setSidebarBlockOrder">>;
+  setSidebarSessionOrder(
+    request: WebuiHostRequest<"setSidebarSessionOrder">,
+  ): Promise<HostResult<"setSidebarSessionOrder">>;
+  setSidebarPinnedOrder(
+    request: WebuiHostRequest<"setSidebarPinnedOrder">,
+  ): Promise<HostResult<"setSidebarPinnedOrder">>;
+  renameProject(
+    request: WebuiHostRequest<"renameProject">,
+  ): Promise<HostResult<"renameProject">>;
   /**
    * The projects together with the sessions under them.
    *
@@ -174,6 +204,11 @@ export interface WebuiRuntimeCliService {
   pluginManagement(
     request: import("../../shared/plugin-management.js").WebuiPluginManagementRequest,
   ): Promise<HostResult<"pluginManagement">>;
+  connectorApps(
+    request: import("../../shared/connector-apps.js").WebuiConnectorAppsRequest,
+  ): Promise<HostResult<"connectorApps">>;
+  space?(request: WebuiHostRequest<"space">): Promise<HostResult<"space">>;
+  extension?(request: WebuiHostRequest<"extension">): Promise<HostResult<"extension">>;
   /** Converted: see `listSessions`. */
   getSessionTree(
     request: WebuiSessionTreeRequest,
@@ -444,6 +479,14 @@ export interface WebuiRuntimeCliService {
   abortSession(request: {
     readonly id: string;
   }): Promise<{ readonly success?: boolean }>;
+  getPromptSuggestion?(request: {
+    readonly id: string;
+    readonly turnId: string;
+  }): Promise<HostResult<"getPromptSuggestion">>;
+  cancelPromptSuggestion?(request: {
+    readonly id: string;
+    readonly turnId: string;
+  }): Promise<HostResult<"cancelPromptSuggestion">>;
   listQueueMessages(request: { readonly id: string }): Promise<{
     readonly items?: readonly WebuiQueueItem[];
     readonly paused?: boolean;
@@ -498,6 +541,10 @@ export interface WebuiRuntimeCliService {
   setPtcSwitch?(request: {
     readonly enabled: boolean;
   }): Promise<WebuiPtcSwitchView>;
+  getPromptSuggestionEnabled?(): Promise<boolean> | undefined;
+  setPromptSuggestionEnabled?(enabled: boolean): Promise<boolean> | undefined;
+  getMiniAppSuggestionEnabled?(): Promise<boolean> | undefined;
+  setMiniAppSuggestionEnabled?(enabled: boolean): Promise<boolean> | undefined;
   /**
    * The four browser authorization switches.
    *
@@ -643,6 +690,48 @@ export interface WebuiRuntimeCliService {
    */
   listMiniApps?(): Promise<HostResult<"listMiniApps">>;
   /**
+   * The Launchpad's creation records.
+   *
+   * Optional like the other cells: a host whose runtime composes no Launchpad
+   * answers `capability_unavailable`, not an empty history. The result is the
+   * runtime's own response shape; the adapter converts it into the wire DTO.
+   */
+  listMiniAppLaunchpad?(): Promise<HostResult<"listMiniAppLaunchpad">>;
+  /** One creation record, by id or by the Session it authorises. */
+  getMiniAppCreation?(input: {
+    readonly creationId?: string;
+    readonly sessionId?: string;
+  }): Promise<HostResult<"getMiniAppCreation">>;
+  /** Starts one authoring Session and records the creation. */
+  startMiniAppCreation?(input: {
+    readonly requestId: string;
+    readonly requirements: string;
+    readonly workspaceDir?: string;
+    readonly sourceSessionId?: string;
+    readonly sourceSummary?: string;
+    readonly recommendationId?: string;
+  }): Promise<HostResult<"startMiniAppCreation">>;
+  stopMiniAppCreation?(creationId: string): Promise<HostResult<"stopMiniAppCreation">>;
+  removeMiniAppCreation?(creationId: string): Promise<HostResult<"removeMiniAppCreation">>;
+  /** Proposes up to two ideas from recent conversations. */
+  suggestMiniAppCreationIdeas?(
+    language: "zh" | "en",
+  ): Promise<HostResult<"suggestMiniAppCreationIdeas">>;
+  /** Opens or recovers the maintenance conversation of an existing local app. */
+  maintainMiniAppCreation?(input: {
+    readonly pluginId: string;
+    readonly recover: boolean;
+  }): Promise<HostResult<"maintainMiniAppCreation">>;
+  /** Reviews and admits one Mini App suggestion card. */
+  reviewMiniAppSuggestion?(input: {
+    readonly requestId: string;
+    readonly sessionId: string;
+    readonly sourceMessageId: string;
+    readonly prepareOnly?: boolean;
+  }): Promise<HostResult<"reviewMiniAppSuggestion">>;
+  dismissMiniAppSuggestion?(requestId: string): Promise<HostResult<"dismissMiniAppSuggestion">>;
+  cancelMiniAppSuggestion?(requestId: string): Promise<HostResult<"cancelMiniAppSuggestion">>;
+  /**
    * The installed set, including a Mini App the person disabled.
    *
    * Optional: a host whose runtime predates the installed read answers only
@@ -656,6 +745,34 @@ export interface WebuiRuntimeCliService {
   stopMiniApp?(
     request: WebuiHostRequest<"stopMiniApp">,
   ): Promise<HostResult<"stopMiniApp">>;
+  /** The latest Mini App surface snapshot a WebUI client reported. */
+  reportMiniAppSurfaces?(input: {
+    readonly tabs: readonly MiniAppVisibleSurface[];
+  }): Promise<{ readonly success: true }>;
+  /**
+   * One page speech utterance.
+   *
+   * Optional with the cell: a host whose runtime predates page speech answers
+   * `capability_unavailable` on the proxy route instead of uploading silence.
+   */
+  transcribeMiniAppSpeech?(request: {
+    readonly pluginId: string;
+    readonly pcm: Uint8Array;
+    readonly signal?: AbortSignal;
+    readonly onPartial?: (text: string) => void;
+  }): Promise<HostResult<"transcribeMiniAppSpeech">>;
+  /**
+   * Restart and update mutate the runtime's publication and nothing more.
+   *
+   * Optional with the same absent-member rule as the rest of the cell: a host whose
+   * runtime predates them refuses only these two operations.
+   */
+  restartMiniApp?(
+    input: { readonly pluginId: string; readonly signal?: AbortSignal },
+  ): Promise<void>;
+  updateMiniApp?(
+    input: { readonly pluginId: string; readonly signal?: AbortSignal },
+  ): Promise<void>;
   /**
    * One package's declared Mini App permissions with the stored switches.
    *
@@ -670,6 +787,8 @@ export interface WebuiRuntimeCliService {
   setMiniAppPermission?(
     input: WebuiHostRequest<"setMiniAppPermission">,
   ): Promise<HostResult<"setMiniAppPermission">>;
+  /** One package's permission list as it changes, with the current list first. */
+  watchMiniAppPermissions?: CliService["watchMiniAppPermissions"];
   /**
    * One request from a framed page's tool channel.
    *
@@ -734,12 +853,87 @@ export interface WebuiRuntimeCliService {
   listCronTaskRuns?: CliService["listCronTaskRuns"];
 }
 
+export type WebuiUiRequestInput = {
+  readonly sessionId: string;
+} & import("@mavis/shared/global-events").GlobalUiRequestTarget;
+
+/**
+ * The pending-request broker behind the runtime desktop tools.
+ *
+ * `request` publishes one `ui.request` event and settles when the mounted
+ * browser answers; `reply` is the browser's answer coming back through the
+ * `replyUiRequest` operation.
+ */
+export interface WebuiUiRequestBroker {
+  request(
+    input: WebuiUiRequestInput,
+    signal?: AbortSignal,
+  ): Promise<WebuiUiRequestResult>;
+  reply(
+    requestId: string,
+    reply: import("../../shared/contracts/stream.js").WebuiUiRequestReply,
+  ): "accepted" | "already-settled" | "unknown";
+  pendingCount(): number;
+}
+
+export type WebuiUiRequestResult =
+  | { readonly ok: true; readonly data: Readonly<Record<string, unknown>> }
+  | {
+      readonly ok: false;
+      readonly code:
+        | "SKILL_REQUIRED"
+        | "UI_UNAVAILABLE"
+        | "UI_REQUEST_FAILED"
+        | "SESSION_NOT_ACTIVE"
+        | "CONTENT_BLOCKED"
+        | "CONTENT_REVIEW_UNAVAILABLE"
+        | "NOT_FOUND"
+        | "INVALID_ARGUMENT"
+        | "CONFLICT"
+        | "INTERNAL"
+        | "SESSION_CREATE_NO_CALLER"
+        | "SESSION_CREATE_INVALID_CONTENT"
+        | "SESSION_CREATE_INVALID_LOCATION"
+        | "SESSION_CREATE_INVALID_ARGUMENT"
+        | "SESSION_CREATE_INVALID_WORKSPACE"
+        | "SESSION_CREATE_UNKNOWN_PROJECT"
+        | "SESSION_CREATE_UNKNOWN_AGENT"
+        | "SESSION_CREATE_MODEL_UNRESOLVED"
+        | "SESSION_CREATE_ADMISSION_FAILED"
+        | "SESSION_CREATE_UNEXPECTED_ERROR";
+      readonly message: string;
+    };
+
+/** The WebUI's answer to the Runtime desktop tools' UI-dependent operations. */
+export interface WebuiUiRequestAdapter {
+  request(
+    input: WebuiUiRequestInput,
+    signal?: AbortSignal,
+  ): Promise<WebuiUiRequestResult>;
+}
+
 export interface WebuiRuntimeHostHandle {
+  /**
+   * The pending `ui.request` broker. The mounted shell answers through the
+   * `replyUiRequest` operation, and the waiting desktop tool receives that
+   * exact reply instead of an unconditional "requested" acknowledgement.
+   */
+  readonly uiRequestBroker?: WebuiUiRequestBroker;
   readonly designExecution?: NativeDesignExecution;
   readonly design?: WebuiDesignService;
   /** Register a process resource with the assembly's close owner. */
   readonly registerShutdownResource?: (dispose: () => Promise<void>) => void;
-  readonly apiHost: { close(): Promise<void> };
+  readonly apiHost: {
+    close(): Promise<void>;
+    /** Publish a global runtime event to every connected WebUI. */
+    publishGlobalEvent?: (
+      event: import("@mavis/shared/global-events").GlobalEventInput,
+    ) => void;
+    /** Bind the WebUI-owned desktop namespace adapters onto the runtime host. */
+    bindDesktopToolAdapters?: (adapters: {
+      readonly uiRequestAdapter?: WebuiUiRequestAdapter;
+    }) => void;
+  };
   readonly appVersion?: string;
   readonly dataDir?: string;
   /**

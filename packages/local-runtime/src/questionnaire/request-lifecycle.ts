@@ -12,6 +12,10 @@ import type {
 } from './contracts.js';
 import { GOAL_QUESTIONNAIRE_AUTO_REPLY_MS } from './contracts.js';
 import { LocalQuestionnaireError } from './errors.js';
+import {
+  PLUGIN_PREPARATION_MODE,
+  PLUGIN_PREPARATION_PRESENTATION,
+} from './plugin-preparation.js';
 import { emitQuestionnaireAsk } from './ask-delivery.js';
 import {
   generateQuestionnaireRequestId,
@@ -116,6 +120,9 @@ export class QuestionnaireRequestLifecycle {
       });
       request.mode = mode;
       if (modePayload !== undefined) request.modePayload = structuredClone(modePayload);
+      if (mode === PLUGIN_PREPARATION_MODE) {
+        request.presentation = { ...PLUGIN_PREPARATION_PRESENTATION };
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const code =

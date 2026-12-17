@@ -480,6 +480,18 @@
       "@mavis/shared/metrics-proxy": [
         "./packages/shared/src/metrics-proxy.ts"
       ],
+      "@mavis/shared/miniapp-host": [
+        "./packages/shared/src/miniapp-host.ts"
+      ],
+      "@mavis/shared/miniapp-launchpad": [
+        "./packages/shared/src/miniapp-launchpad.ts"
+      ],
+      "@mavis/shared/miniapp-permissions": [
+        "./packages/shared/src/miniapp-permissions.ts"
+      ],
+      "@mavis/shared/miniapp-speech": [
+        "./packages/shared/src/miniapp-speech.ts"
+      ],
       "@mavis/shared/miniapp-suggestion": [
         "./packages/shared/src/miniapp-suggestion.ts"
       ],
@@ -500,6 +512,9 @@
       ],
       "@mavis/shared/platform-error-codes": [
         "./packages/shared/src/platform-error-codes.ts"
+      ],
+      "@mavis/shared/plugin-extension": [
+        "./packages/shared/src/plugin-extension.ts"
       ],
       "@mavis/shared/plugin-id": [
         "./packages/shared/src/plugin-id.ts"
@@ -563,6 +578,9 @@
       ],
       "@mavis/shared/subagent-roles": [
         "./packages/shared/src/subagent-roles.ts"
+      ],
+      "@mavis/shared/task-suggestions": [
+        "./packages/shared/src/task-suggestions.ts"
       ],
       "@mavis/shared/thinking-effort": [
         "./packages/shared/src/thinking-effort.ts"

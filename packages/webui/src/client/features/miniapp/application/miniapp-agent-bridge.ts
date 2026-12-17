@@ -252,7 +252,8 @@ export function createWebuiMiniAppAgentBridge(
         // A closed stream is how a watch ends when the frame goes away; it is not a code
         // the page has to handle.
         const code = (error as { code?: string }).code;
-        finish(false, code === "stream_closed" ? undefined : code);
+        if (code === "stream_closed") finish(true);
+        else finish(false, code);
       },
     );
 

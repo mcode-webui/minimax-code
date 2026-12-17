@@ -17,14 +17,16 @@ import {
   PluginRowList,
 } from "../../plugins/ui/PluginRow.public.js";
 import { webuiPluginIconSource } from "./PluginIconSource.public.js";
+import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
 
 export type PluginManagementArea =
-  "plugins" | "skills" | "apps" | "mcp" | "agents";
+  "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
 type Area = Exclude<PluginManagementArea, "agents">;
 const categories: readonly { id: PluginManagementArea; label: string }[] = [
   { id: "plugins", label: "插件" },
   { id: "skills", label: "技能" },
-  { id: "apps", label: "应用" },
+  { id: "miniapps", label: "Mini App" },
+  { id: "connectors", label: "应用" },
   { id: "mcp", label: "MCP" },
   { id: "agents", label: "Agents" },
 ];
@@ -35,7 +37,8 @@ export function PluginManagementFilters({
   onAreaChange,
 }: {
   readonly area: PluginManagementArea;
-  readonly rowCount: number;
+  /** Omitted when the active area's count is owned by another business (Connectors). */
+  readonly rowCount?: number;
   readonly onAreaChange: (area: PluginManagementArea) => void;
 }): ReactElement {
   return (
@@ -49,7 +52,7 @@ export function PluginManagementFilters({
           onClick={() => onAreaChange(item.id)}
         >
           <span>{item.label}</span>
-          {area === item.id ? (
+          {area === item.id && rowCount !== undefined ? (
             <span className="webui-plugin-count">{rowCount}</span>
           ) : null}
         </WebuiButton>
@@ -65,6 +68,7 @@ export function PluginManagementList({
   onMutate,
   onConfirmMutation,
   onPrepareMcp,
+  onOpenDetail,
 }: {
   readonly area: Area;
   readonly rows: readonly WebuiPluginCatalogueRow[];
@@ -75,6 +79,14 @@ export function PluginManagementList({
     intent: WebuiPluginIntent,
   ) => void | Promise<unknown>;
   readonly onPrepareMcp: (row: WebuiPluginCatalogueRow["source"]) => void | Promise<unknown>;
+  /**
+   * Open a managed row's detail, when the row has one to open.
+   *
+   * Installed plugins and managed skills both have a detail; MCP servers and
+   * agents have their own editors, so they pass no opener and the row is
+   * unchanged.
+   */
+  readonly onOpenDetail?: ((row: WebuiPluginCatalogueRow) => void) | undefined;
 }): ReactElement {
   const [openMenuKey, setOpenMenuKey] = useState<string>();
   const renderActionsMenu = (key: string, name: string, children: ReactNode): ReactElement => (
@@ -131,6 +143,9 @@ export function PluginManagementList({
             ...(row.pluginSource === undefined
               ? {}
               : { source: row.pluginSource }),
+            ...(row.marketplace === undefined
+              ? {}
+              : { marketplace: row.marketplace }),
           });
           const menuKey = `${area}-${name}`;
           return (
@@ -169,15 +184,37 @@ export function PluginManagementList({
                 )}
               </PluginRowIcon>
               <PluginRowCopy>
-                <h2>{read(item, "displayName", "display_name") || name}</h2>
+                <h2>
+                  {onOpenDetail && (area === "plugins" || area === "skills") ? (
+                    <button
+                      type="button"
+                      className="webui-plugin-row-open"
+                      data-testid="plugin-open-detail"
+                      onClick={() => onOpenDetail(row)}
+                    >
+                      {read(item, "displayName", "display_name") || name}
+                    </button>
+                  ) : (
+                    read(item, "displayName", "display_name") || name
+                  )}
+                  {row.hasLocalChanges === true ? <span className="webui-plugin-update-badge">本地已修改</span> : null}
+                  {row.updateAvailable ? (
+                    <span className="webui-plugin-update-badge">可更新</span>
+                  ) : null}
+                </h2>
                 <p>{row.description || read(item, "transport")}</p>
+                {area === "mcp" && describeWebuiMcpAuth(item) ? (
+                  <span className="webui-plugin-mcp-auth-row-state">
+                    {describeWebuiMcpAuth(item)?.label}
+                  </span>
+                ) : null}
               </PluginRowCopy>
-              {area === "apps" ? (
+              {area === "miniapps" ? (
                 <span className="text-text_default_tertiary">
                   {row.appStatus}
                 </span>
               ) : null}
-              <PluginRowActions>
+              <PluginRowActions className="webui-plugin-row-action">
                 <ToggleSwitch
                   checked={isOn}
                   label={`启用 ${name}`}
@@ -211,6 +248,21 @@ export function PluginManagementList({
                     >
                       编辑
                     </WebuiMenuItem>
+                    {row.source.authState === "authorized" ||
+                    row.source.authState === "failed" ||
+                    row.source.authState === "needs_reauth" ? (
+                      <WebuiMenuItem
+                        onClick={() => {
+                          setOpenMenuKey(undefined);
+                          void onConfirmMutation("断开 MCP 授权", {
+                            kind: "clearMcpAuth",
+                            pluginName: name,
+                          });
+                        }}
+                      >
+                        断开授权
+                      </WebuiMenuItem>
+                    ) : null}
                     <WebuiMenuItem
                       danger
                       icon={<IconTrash size={18} stroke={1.7} />}
@@ -226,22 +278,46 @@ export function PluginManagementList({
                     </WebuiMenuItem>
                   </>
                 ) : area === "plugins" ? (
-                  <WebuiMenuItem
-                    danger
-                    icon={<IconTrash size={18} stroke={1.7} />}
-                    onClick={() => {
-                      setOpenMenuKey(undefined);
-                      void onConfirmMutation("卸载插件", {
-                        kind: "uninstallPlugin",
-                        pluginName: name,
-                        ...(row.pluginSource === undefined
-                          ? {}
-                          : { source: row.pluginSource }),
-                      });
-                    }}
-                  >
-                    卸载
-                  </WebuiMenuItem>
+                  <>
+                    {row.updateAvailable ? (
+                      <WebuiMenuItem
+                        onClick={() => {
+                          setOpenMenuKey(undefined);
+                          void onConfirmMutation("更新插件", {
+                            kind: "updatePlugin",
+                            pluginName: name,
+                            ...(row.pluginSource === undefined
+                              ? {}
+                              : { source: row.pluginSource }),
+                            ...(row.marketplace === undefined
+                              ? {}
+                              : { marketplace: row.marketplace }),
+                          });
+                        }}
+                      >
+                        更新
+                      </WebuiMenuItem>
+                    ) : null}
+                    <WebuiMenuItem
+                      danger
+                      icon={<IconTrash size={18} stroke={1.7} />}
+                      onClick={() => {
+                        setOpenMenuKey(undefined);
+                        void onConfirmMutation("卸载插件", {
+                          kind: "uninstallPlugin",
+                          pluginName: name,
+                          ...(row.pluginSource === undefined
+                            ? {}
+                            : { source: row.pluginSource }),
+                          ...(row.marketplace === undefined
+                            ? {}
+                            : { marketplace: row.marketplace }),
+                        });
+                      }}
+                    >
+                      卸载
+                    </WebuiMenuItem>
+                  </>
                 ) : (
                   <WebuiMenuItem
                     danger

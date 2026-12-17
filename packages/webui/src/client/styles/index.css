@@ -68,6 +68,7 @@
  * emits it at the `@tailwind components` directive below, so what the split had
  * to preserve is the rules' order relative to each other. */
 @import "../features/plugins/ui/plugins.css";
+@import "../features/connectors/ui/connectors.css";
 @import "./button.css";
 @import "../features/settings/ui/settings.css";
 @import "../features/models/ui/models.css";
@@ -78,6 +79,8 @@
 @import "../features/workspace/ui/workspace.css";
 @import "../features/design/ui/design.css";
 @import "../features/scheduling/ui/scheduling.css";
+@import "../features/space/ui/space.css";
+@import "../features/extension/ui/extension.css";
 @import "../features/workspace/ui/workspace-progress.css";
 @import "../features/browser/ui/browser.css";
 @import "../features/goal/ui/goal.css";

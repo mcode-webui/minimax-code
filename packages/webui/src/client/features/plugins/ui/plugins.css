@@ -508,6 +508,27 @@
   .webui-agent-list-item {
     align-items: center;
     min-height: 44px;
+    padding-right: 64px;
+  }
+  .webui-agent-list-row {
+    position: relative;
+  }
+  .webui-agent-row-actions {
+    position: absolute;
+    top: 50%;
+    right: 2px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing_2);
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .webui-agent-list-row:hover .webui-agent-row-actions,
+  .webui-agent-list-row:has(:focus-visible) .webui-agent-row-actions {
+    opacity: 1;
+    pointer-events: auto;
   }
   .webui-agent-list-item > .webui-agent-avatar {
     width: 32px;
@@ -865,4 +886,744 @@
   line-height: var(--line_height_20);
   text-align: center;
 }
+
+  /* ------------------------------------------------------- reference detail
+   *
+   * The reference's own numbers, read from its markup and the user's screenshot:
+   * a 600-wide surface (the screenshot is that surface at a ~1.145 device scale,
+   * 687 px), 20 radius, header `px-5 pb-2 pt-5 gap-4`, a 46 icon, an 18/26 title
+   * and a 12/16 author line, body `px-5 pb-5 pt-3` with 40 between blocks and 12
+   * inside the first one. The shell owns modal geometry, so these are scoped to
+   * this dialog's own testid rather than restated as shell rules.
+   */
+  [data-testid="plugin-detail-dialog"] {
+    width: min(600px, calc(100vw - 32px));
+    border-radius: 20px;
+  }
+
+  [data-testid="plugin-detail-dialog"] .webui-dialog-header {
+    align-items: flex-start;
+    gap: var(--spacing_16);
+    /* 20/20/5: the reference header is 74 tall for a 46 icon, and the shell's
+     * own bottom padding left it 3 over. The right side keeps the shell's 64 so
+     * the absolutely positioned close control does not sit over the actions. */
+    padding: 20px 64px 5px 20px;
+  }
+
+  /* The reference header: icon, then a column of title (18/26) and author (12/16). */
+  .webui-plugin-detail-header {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    align-items: flex-start;
+    gap: var(--spacing_16);
+  }
+
+  .webui-plugin-detail-heading {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+  }
+
+  /* The dialog's accessible name, for assistive technology only. */
+  .webui-dialog-title-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  [data-testid="plugin-detail-dialog"] .webui-dialog-body {
+    /* 12/20/17: the reference body ends 3 above the shell's 20, and 14 on the
+     * bottom keeps the content inside it so no scrollbar takes the band's width. */
+    padding: 12px 20px 14px;
+    scrollbar-gutter: auto;
+  }
+
+  .webui-plugin-detail-author {
+    font-size: var(--size_12);
+    line-height: var(--line_height_16);
+  }
+
+  .webui-plugin-detail-header .webui-plugin-detail-icon {
+    width: 46px;
+    height: 46px;
+  }
+
+  /* ---------------------------------------------------------------- detail */
+
+  /* The entry's name as the control, stretched over the card.
+   *
+   * The reference opens on a click anywhere in the card. Nesting the install
+   * button inside a clickable card would be interactive content inside an
+   * interactive element, so the name is the control and its overlay reaches the
+   * card's edges; the action sits above the overlay with its own stacking. */
+  .webui-plugin-row {
+    position: relative;
+  }
+
+  .webui-plugin-row-open::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .webui-plugin-row-action {
+    position: relative;
+    z-index: 1;
+  }
+
+  .webui-plugin-row-open {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .webui-plugin-row-open:hover {
+    text-decoration: underline;
+  }
+
+  .webui-plugin-detail-title {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing_12);
+    min-width: 0;
+  }
+
+  /* The reference header icon is a 48px rounded tile holding the plugin mark. */
+  .webui-plugin-detail-icon {
+    display: inline-flex;
+    width: 48px;
+    height: 48px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border: 1px solid var(--border_default);
+    border-radius: var(--radius_12);
+    background: var(--bg_default_primary);
+    color: var(--icon_default_tertiary);
+    font-size: var(--size_24);
+  }
+
+  .webui-plugin-detail-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .webui-plugin-detail-icon--skill {
+    background: var(--bg_grouped_tertiary);
+    color: var(--text_default_tertiary);
+  }
+
+  /* Measured against the reference header: the entry's name is 20/28. */
+  .webui-plugin-detail-name {
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--size_20);
+    font-weight: 600;
+    line-height: var(--line_height_28);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The reference's body rhythm: 40 between blocks, 12 inside one. */
+  .webui-plugin-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+
+  .webui-plugin-detail-description {
+    margin: 0;
+    color: var(--text_default_secondary);
+    font-size: var(--size_14);
+    line-height: var(--line_height_20);
+  }
+
+  .webui-plugin-detail-intro {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_12);
+  }
+
+  /* The showcase band: one gradient block, one pill per case, centred.
+   *
+   * The gradient's stops are the reference's own, sampled from the user's
+   * screenshot at four corners (#34cbfe top-left → #33b0ff bottom-right, palest
+   * patch #7bd7fc on the upper left). WebUI has no gradient token and the
+   * reference's colours are not in the ramp, so the measured values are stated
+   * as the reference's geometry rather than approximated with product colours. */
+  .webui-plugin-detail-showcase {
+    display: flex;
+    flex-direction: column;
+    /* 8 between cases and 20 above and below: the reference band measures 188
+     * for three 44px cases, which is those three numbers. */
+    gap: var(--spacing_8);
+    align-items: center;
+    padding: var(--spacing_20);
+    border-radius: var(--radius_12);
+    background: linear-gradient(160deg, #34cbfe 0%, #33b0ff 100%);
+  }
+
+  .webui-plugin-showcase-navigation { display: flex; align-items: center; gap: 12px; }
+  .webui-plugin-showcase-list { display: flex; flex-direction: column; align-items: center; gap: var(--spacing_8); }
+  .webui-plugin-showcase-carousel { display: flex; width: 100%; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; }
+  .webui-plugin-showcase-card { flex: 0 0 80%; min-width: 0; scroll-snap-align: center; }
+  [data-testid="plugin-showcase-video-preview"] video { display: block; width: 100%; max-height: 70vh; }
+
+  .webui-plugin-showcase-media img,
+  .webui-plugin-showcase-media video {
+    max-width: 100%;
+    max-height: 240px;
+    object-fit: contain;
+  }
+
+  .webui-plugin-showcase-pill {
+    display: inline-flex;
+    max-width: 100%;
+    align-items: center;
+    gap: var(--spacing_12);
+    padding: 10px var(--spacing_8) 10px var(--spacing_16);
+    border: 0;
+    border-radius: 999px;
+    background: var(--bg_default_primary);
+    color: var(--text_default_primary);
+    font-size: var(--size_14);
+    line-height: var(--line_height_20);
+    text-align: start;
+  }
+
+  .webui-plugin-showcase-pill:disabled {
+    cursor: default;
+    opacity: 1;
+  }
+
+  .webui-plugin-showcase-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .webui-plugin-showcase-arrow {
+    display: inline-flex;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: var(--bg_grouped_secondary);
+    color: var(--icon_default_tertiary);
+  }
+
+  /* The reference's titled section: its title, 4px, then the list. */
+  .webui-plugin-detail-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_4);
+  }
+
+  .webui-plugin-detail-section-title {
+    margin: 0;
+    color: var(--text_default_secondary);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
+  }
+
+  .webui-plugin-detail-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* 38 tall (44 in the user's scaled capture), which a 32px control fits inside. */
+  .webui-plugin-detail-row {
+    display: flex;
+    min-height: 38px;
+    align-items: center;
+    gap: var(--spacing_12);
+    /* 3 + a 32px control + 3 = the reference's 38px row. */
+    padding: 3px var(--spacing_12);
+    border-radius: var(--radius_8);
+    background: var(--bg_grouped_tertiary);
+  }
+
+  .webui-plugin-detail-row-icon {
+    display: inline-flex;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: var(--radius_8);
+    color: var(--icon_default_tertiary);
+  }
+
+  .webui-plugin-detail-row-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .webui-plugin-detail-row-name {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    font-size: var(--size_14);
+    line-height: var(--line_height_20);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .webui-plugin-detail-row-copy {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text_default_tertiary);
+    font-size: var(--size_12);
+    line-height: var(--line_height_16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .webui-plugin-detail-row-button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: var(--spacing_12);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+
+  /* The reference's App row control: 32 tall, rounded, on the row's own fill. */
+  .webui-plugin-detail-status {
+    display: inline-flex;
+    min-width: 72px;
+    height: 32px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0 var(--spacing_12);
+    border: 1px solid var(--border_default);
+    border-radius: var(--radius_8);
+    background: var(--bg_grouped_secondary);
+    color: var(--text_default_secondary);
+    font: inherit;
+    font-size: var(--size_12);
+    line-height: var(--line_height_16);
+  }
+
+  .webui-plugin-detail-status:hover,
+  .webui-plugin-detail-status:focus-visible {
+    cursor: pointer;
+    background: var(--bg_interaction_tertiary_hover);
+    color: var(--text_default_primary);
+  }
+
+  .webui-plugin-detail-app-write {
+    margin: var(--spacing_8) 0 0;
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+    line-height: var(--line_height_16);
+  }
+
+  .webui-plugin-detail-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing_12);
+    margin: 0;
+    padding: 0;
+    color: var(--text_default_tertiary);
+    font-size: var(--size_12);
+    line-height: var(--line_height_16);
+    list-style: none;
+  }
+
+  .webui-plugin-detail-error {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_12);
+    align-items: flex-start;
+  }
+
+  /* The header's overflow trigger sits beside the dialog's own close control. */
+  .webui-plugin-detail-menu {
+    flex: none;
+  }
+
+  .webui-plugin-detail-post-install {
+    align-self: flex-start;
+    color: var(--text_default_accent);
+    font-size: var(--size_14);
+    line-height: var(--line_height_20);
+    text-decoration: underline;
+    /* The same element is an anchor or a button, depending on the action's kind. */
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .webui-plugin-detail-post-install[aria-disabled="true"] {
+    color: var(--text_default_tertiary);
+    text-decoration: none;
+    cursor: default;
+  }
+
+  /* The reference action is one fill at the bottom of the dialog.
+   *
+   * `flex: 1` rather than `width: 100%`: the skill detail puts 试用 beside it, and
+   * a full-width child in a flex row squeezed its neighbour to a two-line sliver.
+   * Growing into the space left is the same look for the single-action dialog and
+   * a correct one when there are two. */
+  .webui-plugin-detail-primary {
+    flex: 1 1 auto;
+  }
+
+  /* The reference's footer action is 48 tall; the shell's dialog recipe is 37, so
+   * the height is set on this business's own class rather than on the shell's. */
+  /* The reference's footer action is `h-9`: 36, not the shell's 37 or the 48 a
+   * first reading of the scaled screenshot suggested. */
+  .webui-dialog-footer > .webui-plugin-detail-primary {
+    height: 36px;
+  }
+
+  .webui-dialog-footer > .webui-mavis-button:not(.webui-plugin-detail-primary) {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  /* ------------------------------------------------------------ skill detail */
+
+  .webui-plugin-skill-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_16);
+  }
+
+  /* `max-content` for the term: the reference shows 「作者」 whole, and an `auto`
+   * track let the column shrink to one glyph under the dialog's content width. */
+  .webui-plugin-skill-meta {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    align-items: baseline;
+    gap: var(--spacing_4) var(--spacing_12);
+    margin: 0;
+    color: var(--text_default_tertiary);
+    font-size: var(--size_12);
+    line-height: var(--line_height_16);
+  }
+
+  .webui-plugin-skill-meta dt {
+    white-space: nowrap;
+  }
+
+  .webui-plugin-skill-meta-path {
+    overflow-wrap: anywhere;
+  }
+
+  .webui-plugin-skill-meta dd {
+    margin: 0;
+    color: var(--text_default_secondary);
+  }
+
+  .webui-plugin-skill-tabs {
+    align-self: flex-start;
+  }
+
+  .webui-plugin-skill-preview {
+    max-height: 42vh;
+    overflow-y: auto;
+    font-size: var(--size_14);
+    line-height: var(--line_height_22);
+  }
+
+  /* The code tab is the same text, verbatim: monospaced and scrollable. */
+  .webui-plugin-skill-code {
+    max-height: 42vh;
+    margin: 0;
+    overflow: auto;
+    padding: var(--spacing_12);
+    border-radius: var(--radius_8);
+    background: var(--bg_grouped_tertiary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: var(--size_12);
+    line-height: var(--line_height_20);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* Marketplace sources: the row is a name, a location and one control
+   * cluster. The location wraps instead of widening the dialog. */
+  .webui-plugin-sources {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .webui-plugin-source-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing_12);
+    padding: var(--spacing_12);
+    border: 1px solid var(--border_default);
+    border-radius: var(--radius_8);
+    background: var(--bg_grouped_secondary);
+  }
+  .webui-plugin-source-copy {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--spacing_4);
+  }
+  .webui-plugin-source-copy span {
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+    overflow-wrap: anywhere;
+  }
+  .webui-plugin-source-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--spacing_8);
+  }
+  .webui-plugin-import-body-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--spacing_8);
+  }
+  .webui-plugin-import-error {
+    margin: 0;
+    color: var(--text_status_error);
+    font-size: var(--size_12);
+  }
+
+  /* MCP authorization notice: a row per server that needs the person, above
+   * the server list it belongs to. */
+  .webui-plugin-mcp-auth {
+    margin: 0 0 var(--spacing_12);
+    padding: var(--spacing_12);
+    border: 1px solid var(--border_status_warning);
+    border-radius: var(--radius_8);
+    background: var(--bg_grouped_secondary);
+  }
+  .webui-plugin-mcp-auth h2 {
+    margin: 0 0 var(--spacing_4);
+    font-size: var(--size_14);
+  }
+  .webui-plugin-mcp-auth p {
+    margin: 0 0 var(--spacing_8);
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+  }
+  .webui-plugin-mcp-auth ul {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .webui-plugin-mcp-auth li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing_8);
+  }
+  .webui-plugin-mcp-auth-state {
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+  }
+  .webui-plugin-mcp-auth-url {
+    margin: 0 0 var(--spacing_8);
+    overflow-wrap: anywhere;
+    font-size: var(--size_12);
+  }
+  .webui-plugin-source-error {
+    color: var(--text_status_error);
+    font-size: var(--size_12);
+  }
+  .webui-plugin-source-confirm {
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+  }
+  /* The session banner for MCP authorization: one line of context and one
+   * actionable row per server the runtime reported. */
+  .webui-mcp-auth-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing_8);
+    margin: 0 auto var(--spacing_8);
+    width: min(743px, 100%);
+    padding: var(--spacing_8) var(--spacing_12);
+    border: 1px solid var(--border_status_warning);
+    border-radius: var(--radius_8);
+    background: var(--bg_grouped_secondary);
+  }
+  .webui-mcp-auth-notice-copy {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_2);
+    min-width: 0;
+  }
+  .webui-mcp-auth-notice-copy span {
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+  }
+  .webui-mcp-auth-notice ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing_8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .webui-mcp-auth-notice li {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing_8);
+  }
+  .webui-mcp-auth-notice-server {
+    font-size: var(--size_12);
+  }
+  .webui-mcp-auth-notice-state {
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+  }
+  .webui-mcp-auth-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_12);
+  }
+  .webui-mcp-auth-dialog p {
+    margin: 0;
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+  }
+  .webui-mcp-auth-source {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--spacing_4) var(--spacing_12);
+    margin: 0;
+    font-size: var(--size_12);
+  }
+  .webui-mcp-auth-source dt {
+    color: var(--text_default_secondary);
+  }
+  .webui-mcp-auth-source dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .webui-mcp-auth-url {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing_8);
+    overflow-wrap: anywhere;
+  }
+  .webui-mcp-auth-dialog p.webui-mcp-auth-error {
+    color: var(--text_status_error);
+  }
+  .webui-plugin-mcp-auth-row-state {
+    color: var(--text_status_warning);
+    font-size: var(--size_12);
+  }
+  .webui-plugin-source-browse-head {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing_8);
+    font-size: var(--size_14);
+  }
+  .webui-plugin-update-badge {
+    margin-left: var(--spacing_8);
+    padding: 1px var(--spacing_6);
+    border-radius: var(--radius_4);
+    background: var(--bg_grouped_tertiary);
+    color: var(--text_status_blue);
+    font-size: var(--size_12);
+    font-weight: normal;
+  }
+  .webui-plugin-wish-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing_6);
+    font-size: var(--size_14);
+  }
+
+  .webui-plugin-wish-textarea {
+    min-height: 120px;
+    padding: var(--spacing_8);
+    border: 0.5px solid var(--border_default);
+    border-radius: var(--radius_8);
+    background: var(--bg_grouped_tertiary);
+    color: var(--text_default_primary);
+    font: inherit;
+    resize: vertical;
+  }
+
+  .webui-plugin-wish-message {
+    margin: var(--spacing_8) 0 0;
+    font-size: var(--size_14);
+    color: var(--text_status_success);
+  }
+
+  .webui-plugin-wish-message.is-error {
+    color: var(--text_status_error);
+  }
+
+  .webui-plugin-wish-tip {
+    margin: var(--spacing_6) 0 0;
+    font-size: var(--size_12);
+    color: var(--text_default_tertiary);
+  }
+  .webui-plugin-recommendation-state {
+    margin: var(--spacing_4) 0;
+    font-size: var(--size_14);
+    color: var(--text_default_secondary);
+  }
+
+  .webui-plugin-recommendation-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing_8);
+    margin-top: var(--spacing_12);
+  }
+
+  .webui-plugin-recommendation-error {
+    margin-top: var(--spacing_8);
+    font-size: var(--size_14);
+    color: var(--text_status_error);
+  }
+
+  .webui-plugin-recommendation-notice {
+    margin-top: var(--spacing_8);
+    font-size: var(--size_14);
+    color: var(--text_status_success);
+  }
 }

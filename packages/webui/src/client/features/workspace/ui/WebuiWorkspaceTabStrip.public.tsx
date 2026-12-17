@@ -33,7 +33,7 @@ import {
   type FormEvent,
   type ReactElement,
 } from "react";
-import { IconPlus } from "@tabler/icons-react";
+import { IconPlus, IconPuzzle } from "@tabler/icons-react";
 
 import {
   type WebuiBrowserTargetId,
@@ -110,6 +110,8 @@ export interface WebuiWorkspaceTabStripProps {
    * of "what is open".
    */
   readonly sessionId?: string;
+  /** Runs before a tab is closed, for content another business owns (extension panes). */
+  readonly onBeforeCloseTab?: (item: WorkspacePanelTab) => void | Promise<void>;
 }
 
 /**
@@ -220,6 +222,9 @@ function workspaceTabGlyph(item: WorkspacePanelTab): ReactElement {
   if (item.content.kind === "miniapp" || item.content.kind === "miniapp-picker") {
     return <WebuiIconSites className="webui-workspace-tab-file-icon" />;
   }
+  if (item.content.kind === "extension-pane") {
+    return <IconPuzzle aria-hidden="true" className="webui-workspace-tab-file-icon" size={16} stroke={1.7} />;
+  }
   if (item.content.kind !== "file-preview") {
     return <WebuiIconFile className="webui-workspace-tab-file-icon" />;
   }
@@ -285,6 +290,7 @@ export function WebuiWorkspaceTabStrip({
   state,
   dispatch,
   sessionId,
+  onBeforeCloseTab,
 }: WebuiWorkspaceTabStripProps): ReactElement {
   // The strip does not touch its own state. What it does is reconcile the
   // snapshot against the workspace's tabs: for each published web tab, dispatch
@@ -307,6 +313,7 @@ export function WebuiWorkspaceTabStrip({
     if (item.content.kind === "web") {
       await closeBrowserWebTab?.({ target: item.content.target });
     }
+    await onBeforeCloseTab?.(item);
     dispatch({ type: "close-tab", tabId: item.id });
   };
 

@@ -25,7 +25,11 @@ import type { PluginSnapshot } from "../../../src/service/plugin-system/plugin/r
 /** A package that contributes a Mini App, or one that does not. */
 function plugin(
   name: string,
-  options: { readonly source?: "LOCAL" | "OFFICIAL"; readonly miniapp?: boolean } = {},
+  options: {
+    readonly source?: "LOCAL" | "OFFICIAL";
+    readonly miniapp?: boolean;
+    readonly fileHandlers?: readonly { readonly id: string; readonly path: string; readonly extensions: readonly string[] }[];
+  } = {},
 ) {
   const source = options.source ?? "LOCAL";
   return {
@@ -43,6 +47,7 @@ function plugin(
             surface: { path: "/dashboard" },
             runtime: { lifecycle: "on-demand", entry: "server/index.js" },
             mcpEndpoints: [],
+            ...(options.fileHandlers ? { fileHandlers: options.fileHandlers } : {}),
           },
         }),
   };
@@ -111,6 +116,25 @@ describe("the installed Mini App inventory", () => {
       "local.enabled",
       "official.app",
     ]);
+  });
+
+  it("publishes a package's declared fileHandlers on its installed definition", () => {
+    const withHandlers = snapshot({
+      local: [
+        {
+          plugin: plugin("mesh.viewer", {
+            fileHandlers: [{ id: "mesh", path: "/viewer", extensions: [".stl"] }],
+          }),
+          enabled: true,
+        },
+        { plugin: plugin("plain.app"), enabled: true },
+      ],
+    });
+    const installed = listInstalledMiniAppDefinitions(withHandlers);
+    expect(installed.find((definition) => definition.candidate.pluginId === "mesh.viewer")?.fileHandlers).toEqual([
+      { id: "mesh", path: "/viewer", extensions: [".stl"] },
+    ]);
+    expect(installed.find((definition) => definition.candidate.pluginId === "plain.app")?.fileHandlers).toBeUndefined();
   });
 
   it("reads the same package as a Mini App in both projections", () => {

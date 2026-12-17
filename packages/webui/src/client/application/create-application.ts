@@ -42,11 +42,20 @@ import { createWebuiAccountWorkflows } from "../features/account/application/acc
 import { createWebuiModelsWorkflows } from "../features/models/application/models-workflows.js";
 import { createWebuiSettingsWorkflows } from "../features/settings/application/settings-workflows.js";
 import { createWebuiPluginWorkflows } from "../features/plugins/application/plugin-workflows.js";
+import { createWebuiConnectorWorkflows } from "../features/connectors/application/connector-workflows.js";
+import {
+  createWebuiMcpAuthAttention,
+  type WebuiMcpAuthAttention,
+} from "../features/plugins/application/mcp-auth-attention.js";
 import { createWebuiSchedulingOwner } from "../features/scheduling/application/scheduling-owner.js";
+import { createWebuiPromptSuggestionOwner } from "../features/composer/application/prompt-suggestion.js";
 import { createWebuiRemoteOwner } from "../features/remote/application/remote-owner.js";
+import { createWebuiSpaceOwner } from "../features/space/application/space-owner.js";
+import { createWebuiExtensionOwner } from "../features/extension/application/extension-owner.js";
 import { createWebuiChannelOwner } from "../features/channel/application/channel-owner.js";
 import { createWebuiRemoteControlOwner } from "../features/remote-control/application/remote-control-owner.js";
 import { createWebuiSshOwner } from "../features/ssh/application/ssh-owner.js";
+import { bumpLaunchpadRevision } from "../features/miniapp/application/launchpad-events.js";
 import { createWebuiMiniAppWorkflows } from "../features/miniapp/application/miniapp-workflows.js";
 import type { WebuiPluginManagementAction } from "../../shared/plugin-management.js";
 import { createWebuiComposerPluginCatalogue } from "../features/plugins/application/composer-catalogue.js";
@@ -128,6 +137,12 @@ import type {
   WebuiClientMessageLoader,
   WebuiClientMessagePage,
 } from "../features/transcript/contracts/message-view.js";
+import type {
+  WebuiRuntimeEvent,
+  WebuiUiRequestReply,
+  WebuiUiRequestReplyRequest,
+  WebuiUiRequestReplyResult,
+} from "../../shared/contracts/stream.js";
 import type { WebuiTranscriptCommands } from "../features/transcript/contracts/session-read-port.js";
 import type { WebuiStreamState } from "../features/turn/projection/stream-state.js";
 import {
@@ -154,6 +169,8 @@ export interface WebuiApplicationReads {
 export interface WebuiApplicationDeps {
   /** Opens the process-event channel. Called exactly once per instance. */
   readonly openEventChannel: WebuiOpenEventChannel;
+  /** Browser fetch injected by the root; the application may not read globalThis. */
+  readonly fetchImpl?: typeof fetch;
   /**
    * The one session store the instance owns. Supply it to bind the application
    * to a store created by the caller (the composition root creates exactly one
@@ -246,6 +263,13 @@ export interface WebuiApplicationDeps {
    * navigation, so it belongs to the composition root's platform layer.
    */
   readonly sessionExport?: Parameters<typeof createWebuiSessionWorkflows>[0]["exportSession"];
+  /**
+   * The browser's answer to one runtime `ui.request` event. Supplied by the
+   * composition root from the transport's `replyUiRequest` operation.
+   */
+  readonly uiRequestReply?: (
+    request: WebuiUiRequestReplyRequest,
+  ) => Promise<WebuiUiRequestReplyResult>;
 }
 
 /**
@@ -310,6 +334,21 @@ export interface WebuiApplication {
    * the selected slot rather than naming the sentinel.
    */
   readonly reads: WebuiApplicationReads;
+  /** Runtime UI requests (`ui.request`) delivered to any mounted shell. */
+  readonly uiRequests: {
+    readonly subscribe: (
+      listener: (event: WebuiRuntimeEvent) => void,
+    ) => () => void;
+    /** Answer one `ui.request` event; absent when the host wires no reply channel. */
+    readonly reply?: (
+      requestId: string,
+      reply: WebuiUiRequestReply,
+    ) => Promise<WebuiUiRequestReplyResult | undefined>;
+  };
+  /** Runtime-owned sidebar writes (`sidebar.changed`) for the rail to reload. */
+  readonly sidebarEvents: {
+    readonly subscribe: (listener: () => void) => () => void;
+  };
   readonly select: (sessionId: string | undefined) => void;
   readonly store: WebuiSessionStore;
   readonly leases: WebuiStreamLeaseController;
@@ -354,8 +393,15 @@ export interface WebuiApplication {
   readonly transcriptCommands: WebuiTranscriptCommands;
   /** The one owner of per-session activity writes. */
   readonly sessionActivity: WebuiSessionActivityController;
+  /**
+   * The session-scoped MCP authorization attention list, driven by the
+   * `mcp.auth_required` / `mcp.auth_updated` events the coordinator routes.
+   */
+  readonly mcpAuthAttention: WebuiMcpAuthAttention;
   /** The one owner of composer drafts and input history. */
   readonly composer: WebuiComposerStore;
+  /** The next-message suggestion cache and stale-Turn guards. */
+  readonly promptSuggestions: ReturnType<typeof createWebuiPromptSuggestionOwner>;
   readonly composerController: WebuiComposerController;
   /**
    * The port slices the assembly cut. Published so a surface reads the narrowed
@@ -379,6 +425,10 @@ export interface WebuiApplication {
   readonly schedulingOwner: ReturnType<typeof createWebuiSchedulingOwner>;
   /** The 远程 page's tab owner: which of its two tabs is showing. */
   readonly remoteOwner: ReturnType<typeof createWebuiRemoteOwner>;
+  /** The 资料空间 page owner. */
+  readonly spaceOwner: ReturnType<typeof createWebuiSpaceOwner>;
+  /** Plugin extension band and side-panel view owner. */
+  readonly extensionOwner: ReturnType<typeof createWebuiExtensionOwner>;
   /** The 接入 IM business's owner. */
   readonly channelOwner: ReturnType<typeof createWebuiChannelOwner>;
   /** The 远程控制 business's owner. */
@@ -391,6 +441,8 @@ export interface WebuiApplication {
   readonly modelsWorkflows: ReturnType<typeof createWebuiModelsWorkflows>;
   /** The plugin manager's owner. */
   readonly pluginWorkflows: ReturnType<typeof createWebuiPluginWorkflows>;
+  /** The Connector applications owner: the read-only 应用 page. */
+  readonly connectorWorkflows: ReturnType<typeof createWebuiConnectorWorkflows>;
   /** The Mini App business's owner: catalogue, presentations and refusals. */
   readonly miniAppWorkflows: ReturnType<typeof createWebuiMiniAppWorkflows>;
   readonly miniAppPresenter: ReturnType<typeof createWebuiMiniAppPresenterCoordinator>;
@@ -521,6 +573,7 @@ export function createWebuiApplication(
   const readActiveSessionId =
     deps.readActiveSessionId ?? (() => store.getSelectedSessionId());
   const sessionActivity = createWebuiSessionActivityController(store);
+  const mcpAuthAttention = createWebuiMcpAuthAttention();
   const composer = deps.composer ?? createWebuiComposerStore();
   // The opaque identity/freshness context. Created once per instance so a remount
   // gets fresh tokens, and published because every owner that keys a resource by
@@ -590,6 +643,8 @@ export function createWebuiApplication(
     void interactions.owner(sessionId).refresh();
     void goals.owner(sessionId).refreshGoal();
   };
+  const uiRequestListeners = new Set<(event: WebuiRuntimeEvent) => void>();
+  const sidebarChangedListeners = new Set<() => void>();
   const events = createWebuiEventCoordinator({
     store,
     leases,
@@ -602,6 +657,7 @@ export function createWebuiApplication(
         const payload = event.payload;
         if (typeof payload.id === "string" && typeof payload.sessionId === "string" && typeof payload.documentId === "string") design.present({ id: payload.id, sessionId: payload.sessionId, documentId: payload.documentId, createdAt: String(payload.createdAt ?? "") });
       },
+      promptSuggestionEvent: (event) => promptSuggestions.observe(event),
       setGoal: (sessionId, goal) => goals.owner(sessionId).applyGoal(goal),
       refreshGoal: (sessionId) => goals.owner(sessionId).refreshGoal(),
       invalidatePending: (sessionId) => interactions.owner(sessionId).invalidatePendingReads(),
@@ -652,6 +708,7 @@ export function createWebuiApplication(
       // mounted view arranges. It is resolved per event, so it cannot be missing
       // for the one event that mattered because a view was not on screen.
       workspaceGitChanged: (payload) => workspaceQueries.invalidateWorkspaceGit(payload),
+      launchpadUpdated: () => bumpLaunchpadRevision(),
       // Another client or the CLI changed a session's identity or presentation.
       // The sessions owner owns the catalogue those facts describe, so they go
       // there rather than into a per-session turn effect that has no stream to
@@ -659,6 +716,31 @@ export function createWebuiApplication(
       // cannot go stale whenever no view happens to be mounted.
       sessionFact: (fact) => sessionWorkflows.applyFact(fact),
       transcriptRewound: (sessionId) => replaceMutatedTranscript(sessionId, store.readSession(sessionId).stream.lastClaimedGeneration),
+      // MCP authorization facts: one session banner reads this list instead of
+      // each surface subscribing to the process channel on its own.
+      mcpAuthEvent: (event) => mcpAuthAttention.applyEvent(event),
+      uiRequest: (event) => {
+        for (const listener of [...uiRequestListeners]) listener(event);
+      },
+      sidebarChanged: (scope) => {
+        try {
+          if (scope === "projects" || scope === "sections") {
+            void Promise.resolve(sessionWorkflows.loadProjects()).catch(() => undefined);
+          }
+          if (scope !== "projects") {
+            void Promise.resolve(sessionWorkflows.refresh()).catch(() => undefined);
+          }
+        } catch {
+          // A refresh failure must not break event ingress.
+        }
+        for (const listener of [...sidebarChangedListeners]) {
+          try {
+            listener();
+          } catch {
+            // A rail reload failure must not break event ingress.
+          }
+        }
+      },
     },
   });
   const turns = createWebuiTurnCoordinator({
@@ -747,6 +829,30 @@ export function createWebuiApplication(
           if (result.rewound) await replaceMutatedTranscript(request.id, generation);
           return result;
         } }
+      : {}),
+    ...(slices.miniapp.reviewMiniAppSuggestion
+      ? {
+          reviewMiniAppSuggestion: (request) =>
+            slices.miniapp.reviewMiniAppSuggestion!(request),
+        }
+      : {}),
+    ...(slices.miniapp.dismissMiniAppSuggestion
+      ? {
+          dismissMiniAppSuggestion: (requestId) =>
+            slices.miniapp.dismissMiniAppSuggestion!({ requestId }),
+        }
+      : {}),
+    ...(slices.miniapp.cancelMiniAppSuggestion
+      ? {
+          cancelMiniAppSuggestion: (requestId) =>
+            slices.miniapp.cancelMiniAppSuggestion!({ requestId }),
+        }
+      : {}),
+    ...(slices.miniapp.startMiniAppCreation
+      ? {
+          startMiniAppCreation: (request) =>
+            slices.miniapp.startMiniAppCreation!(request),
+        }
       : {}),
   };
   const sessionWorkflows = createWebuiSessionWorkflows({
@@ -846,6 +952,7 @@ export function createWebuiApplication(
           // slot move happen once.
           submitTask: taskSessionWorkflows,
           applyGoal: (sessionId, goal) => goals.owner(sessionId).applyGoal(goal),
+          ...(input.homeAgentName ? { homeAgentName: input.homeAgentName } : {}),
           ...(input.createSessionWorkspaceDir ? { createSessionWorkspaceDir: input.createSessionWorkspaceDir } : {}),
           ...(input.teamModeOff ? { teamModeOff: true } : {}),
         },
@@ -896,6 +1003,11 @@ export function createWebuiApplication(
   // The 远程 page holds one fact: which of its two tabs is showing. Its tab bodies own their own
   // state, so the owner is the page's own and takes no port.
   const remoteOwner = createWebuiRemoteOwner();
+  const spaceOwner = createWebuiSpaceOwner({
+    port: slices.space,
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+  });
+  const extensionOwner = createWebuiExtensionOwner({ port: slices.extension });
   // The two tab bodies and the SSH surface each get their business's slice, not the composed
   // transport: a business sees its own capabilities and nothing else.
   const channelOwner = createWebuiChannelOwner({ port: slices.channel });
@@ -904,6 +1016,19 @@ export function createWebuiApplication(
   const settingsWorkflows = createWebuiSettingsWorkflows({
     port: slices.settings,
     identityEpochs,
+  });
+  // The next-message suggestion owner. It observes the one process-event
+  // channel for suggestion events; its reads are pure cache lookups.
+  const promptSuggestions = createWebuiPromptSuggestionOwner({
+    port: slices.composer,
+  });
+  // Settings is the authority for whether the suggestion may be shown at all:
+  // turning it off clears any cached suggestion immediately.
+  const unsubscribePromptSuggestionSetting = settingsWorkflows.subscribe(() => {
+    const resource = settingsWorkflows.getSnapshot().promptSuggestionEnabled;
+    if (resource.status === "ready" && typeof resource.value === "boolean") {
+      promptSuggestions.syncEnabled(resource.value);
+    }
   });
   // The terminal owner reads the current handshake and notifies its mounted
   // readers when reconnect changes the declared capability.
@@ -941,6 +1066,7 @@ export function createWebuiApplication(
   // The Mini App business's owner. It reads the Mini App capability and the
   // package lifecycle, because the catalogue's apps area performs both: a Mini App
   // is a plugin, so enabling or uninstalling one is a plugin write.
+  const connectorWorkflows = createWebuiConnectorWorkflows({ port: slices.plugins });
   const miniAppWorkflows = createWebuiMiniAppWorkflows({
     port: slices.miniapp,
     // The store is the shell's selection owner: a rail click, a fork and a delete
@@ -1068,6 +1194,7 @@ export function createWebuiApplication(
       // user-driven selection effects (which clear the home turn).
       if (initialSessionId !== undefined) selectSession(initialSessionId);
       else void modelsWorkflows.loadModels(undefined);
+      void settingsWorkflows.loadPromptSuggestionEnabled();
       channel = deps.openEventChannel();
       detach = events.attach(channel);
       lifecycle = "started";
@@ -1087,6 +1214,26 @@ export function createWebuiApplication(
       transcriptPage: (sessionId) =>
         selectWebuiSessionTranscriptPage(store.getSnapshot(), sessionId),
     },
+    uiRequests: {
+      subscribe: (listener) => {
+        uiRequestListeners.add(listener);
+        return () => {
+          uiRequestListeners.delete(listener);
+        };
+      },
+      reply: async (requestId, reply) => {
+        if (!deps.uiRequestReply) return undefined;
+        return deps.uiRequestReply({ requestId, reply });
+      },
+    },
+    sidebarEvents: {
+      subscribe: (listener) => {
+        sidebarChangedListeners.add(listener);
+        return () => {
+          sidebarChangedListeners.delete(listener);
+        };
+      },
+    },
     select: selectSession,
     store,
     leases,
@@ -1103,7 +1250,9 @@ export function createWebuiApplication(
     transcriptSettlement,
     transcriptCommands,
     sessionActivity,
+    mcpAuthAttention,
     composer,
+    promptSuggestions,
     composerController,
     portSlices: slices,
     terminalOwner,
@@ -1114,12 +1263,15 @@ export function createWebuiApplication(
     accountWorkflows,
     schedulingOwner,
     remoteOwner,
+    spaceOwner,
+    extensionOwner,
     channelOwner,
     remoteControlOwner,
     sshOwner,
     settingsWorkflows,
     modelsWorkflows,
     pluginWorkflows,
+    connectorWorkflows,
     miniAppWorkflows,
     miniAppPresenter,
     design,
@@ -1167,6 +1319,7 @@ export function createWebuiApplication(
         detach?.();
         detach = undefined;
       });
+      shutDown("MCP authorization attention", () => mcpAuthAttention.dispose());
       shutDown("transcript settlement owner", () => transcriptSettlement.dispose());
       shutDown("queue send workflow", () => queueSendWorkflow.dispose());
       // Close what this client is observing before fencing the store: the
@@ -1187,6 +1340,8 @@ export function createWebuiApplication(
       // single shared teardown would hide which family was missed next time.
       shutDown("models owner", () => modelsWorkflows.dispose());
       shutDown("settings owner", () => settingsWorkflows.dispose());
+      unsubscribePromptSuggestionSetting();
+      shutDown("prompt suggestion owner", () => promptSuggestions.dispose());
       shutDown("Mini App owner", () => miniAppWorkflows.dispose());
       shutDown("Mini App presenter", () => miniAppPresenter.dispose());
       shutDown("Design owner", () => design.dispose());

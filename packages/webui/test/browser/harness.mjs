@@ -112,7 +112,11 @@ function expectedServerId() {
 
 /** The harness server must report this run's server id. Needs no document. */
 async function assertHarnessServerHealth(page) {
-  const health = await page.request.get("http://127.0.0.1:4179/health");
+  const origin = test.info().config.metadata.webuiBrowserOrigin;
+  if (typeof origin !== "string" || !origin) {
+    throw new Error("The WebUI browser suite has no configured harness origin");
+  }
+  const health = await page.request.get(new URL("/health", origin).toString());
   expect(await health.json()).toEqual({ status: "ok", serverId: expectedServerId() });
 }
 

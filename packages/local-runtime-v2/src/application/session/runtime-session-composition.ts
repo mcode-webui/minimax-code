@@ -583,6 +583,8 @@ function createRuntimePinService(
           ...(agent.rootSessionId ? { rootSessionId: agent.rootSessionId } : {}),
           ...(agent.displayName ? { displayName: agent.displayName } : {}),
           ...(agent.defaultWorkspaceDir ? { defaultWorkspaceDir: agent.defaultWorkspaceDir } : {}),
+          ...(agent.agentRole ? { agentRole: agent.agentRole } : {}),
+          ...(agent.avatar ? { avatar: agent.avatar } : {}),
         };
       },
     },

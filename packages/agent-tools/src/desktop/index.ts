@@ -3,6 +3,7 @@ import { buildLocalAssignmentTools } from './local-assignment-tools.js';
 import { buildLocalSessionCreateTool } from './local-session-create-tool.js';
 import { buildLocalSidebarSectionTools } from './local-section-tools.js';
 import { buildLocalSidebarTools } from './local-sidebar-tools.js';
+import { buildLocalExtensionTool } from './local-extension-tool.js';
 import {
   buildLocalSidebarManageTools,
   buildLocalSidebarUiTools,
@@ -78,6 +79,7 @@ import type {
   LocalSidebarManageAdapter,
   LocalSidebarToolsAdapter,
   LocalUiRequestAdapter,
+  LocalExtensionToolAdapter,
 } from './types.js';
 
 export * from './builtin-defs.js';
@@ -201,6 +203,8 @@ export interface LocalToolRegistryDeps {
   appManageAdapter?: LocalAppManageAdapter;
   /** Capabilities only the desktop window has; absent on hosts without one. */
   uiRequestAdapter?: LocalUiRequestAdapter;
+  /** Plugin extension authoring; present only where the host has a real extension service. */
+  extensionToolAdapter?: LocalExtensionToolAdapter;
   /**
    * config.yaml `bunny.verdictGate`, already resolved by the caller. Absent or false omits
    * `review_of` and `assignment_claim_verdict`; true enables both on the assignment tool surface.
@@ -267,6 +271,9 @@ export function buildLocalToolRegistry(deps: LocalToolRegistryDeps): Map<string,
         sessionAdapter: deps.mavisSessionAdapter,
       }),
     );
+  }
+  if (deps.extensionToolAdapter) {
+    tools.push(buildLocalExtensionTool(deps.extensionToolAdapter));
   }
   if (deps.mavisAgentAdapter && deps.sidebarToolsAdapter) {
     tools.push(...buildLocalSidebarTools(deps.sidebarToolsAdapter));
@@ -369,6 +376,7 @@ export {
   buildLocalSidebarUiTools,
 } from './local-sidebar-manage-tools.js';
 
+export { buildLocalExtensionTool, ExtensionToolDef } from './local-extension-tool.js';
 export {
   CRON_TOOL_NAMES,
   MAVIS_CAPABILITY_TOOL_NAMES,

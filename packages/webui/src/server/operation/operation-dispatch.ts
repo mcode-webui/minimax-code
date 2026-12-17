@@ -28,6 +28,56 @@ function stableCodeOf(error: unknown): WebuiWireErrorCode {
   return WebuiErrorCode.harnessError;
 }
 
+export type WebuiOperationInvocation =
+  | { readonly ok: true; readonly body: unknown }
+  | { readonly ok: false; readonly code: string; readonly message: string };
+
+/**
+ * Invoke one unary operation through the same registry and validation as the
+ * WebSocket path, for transports such as the attachment HTTP endpoint.
+ */
+export async function invokeWebuiOperation(
+  operations: ReadonlyMap<string, WebuiOperationRegistryEntry>,
+  name: string,
+  body: unknown,
+  context: { readonly requestId: string; readonly signal?: AbortSignal } = {
+    requestId: "http",
+  },
+): Promise<WebuiOperationInvocation> {
+  const entry = operations.get(name);
+  if (!entry) {
+    return {
+      ok: false,
+      code: WebuiErrorCode.unknownOperation,
+      message: `unknown operation: ${name}`,
+    };
+  }
+  const validated = entry.operation.validate(body);
+  if (!validated.ok) {
+    return { ok: false, code: validated.code, message: validated.message };
+  }
+  try {
+    const result = await entry.handle(
+      { requestId: context.requestId, ...(context.signal ? { signal: context.signal } : {}) },
+      validated.body,
+    );
+    if ("stream" in result) {
+      return {
+        ok: false,
+        code: WebuiErrorCode.harnessError,
+        message: `operation ${name} returned a stream where a unary response was required`,
+      };
+    }
+    return { ok: true, body: result.body };
+  } catch (error) {
+    return {
+      ok: false,
+      code: stableCodeOf(error),
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 export async function dispatchWebuiFrame(
   ws: WebSocket,
   incoming: unknown,
@@ -146,6 +196,10 @@ export async function dispatchWebuiFrame(
           signal?.removeEventListener("abort", close);
           await finalise();
         }
+        // A stream opted into end-of-stream close (for example an observation
+        // whose permission was revoked) has no more frames to send, and the
+        // client learns of the normal end from the close.
+        if (entry.operation.closesStreamOnEnd && ws.readyState === ws.OPEN) ws.close();
         return;
       }
       sendFrame(ws, responseFrame(parsed.requestId, result.body));

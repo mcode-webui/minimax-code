@@ -45,6 +45,12 @@
  *   - `cu-desktop` — needs the Computer Use mode.
  *   - `control-in-app-browser` — needs the browser-use tooling.
  *   - `resume-codex` — offered to the `cli` capability profile only.
+ *
+ * Namespace-owned skills follow the tools the WebUI host actually registers:
+ * the mavis-backed agent/session/mcp namespaces, the Cron namespace, the
+ * plugin discovery tools and the Runtime-owned desktop namespaces (sidebar,
+ * panel, app management, session management) are present here because the
+ * WebUI host binds their adapters and UI request channel.
  */
 export interface CapabilitySurfaceBaseline {
   /** The skill ids the rendered `<available_skills>` catalog must carry. */
@@ -55,26 +61,42 @@ export interface CapabilitySurfaceBaseline {
 
 export const CAPABILITY_SURFACE_BASELINE: CapabilitySurfaceBaseline = {
   skills: [
+    "agent-manage",
+    "app-manage",
     "code-review",
     "create-agent",
+    "cron-manage",
     "deep-research",
     "deploy-website",
     "docx",
     "edit-deployed-website",
+    "extension-creator",
+    "im-routing",
     "init",
     "lark-tools",
     "llm-call",
     "mavis",
     "mavis-doctor",
     "mcode-tools-master",
+    "mcp-manage",
     "miniapp-creator",
     "minimax-code-product",
+    "panel-manage",
     "pdf",
     "plugin-creator",
+    "plugin-management",
     "pptx",
+    "session-dispatch",
+    "session-manage",
+    "sidebar-project",
+    "sidebar-section",
+    "sidebar-view",
     "skill-creator",
+    "skill-management",
     "skill-refiner",
+    "space",
     "visual-page",
+    "windows-tool-bootstrap",
     "x-link-reader",
     "xlsx",
   ],
@@ -83,6 +105,7 @@ export const CAPABILITY_SURFACE_BASELINE: CapabilitySurfaceBaseline = {
     "ask_user",
     "bash",
     "edit",
+    "extension",
     "get_goal",
     "glob",
     "grep",
@@ -91,6 +114,8 @@ export const CAPABILITY_SURFACE_BASELINE: CapabilitySurfaceBaseline = {
     "miniapp",
     "read",
     "request_feature_enable",
+    "request_plugin",
+    "search_plugins",
     "self_reminder",
     "skill",
     "task",

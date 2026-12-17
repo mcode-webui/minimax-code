@@ -1,3 +1,5 @@
+import type { MiniAppFileHandler } from '@mavis/shared/miniapp-surface';
+
 import { MINIAPP_AGENT_DEFAULT_CONCURRENCY, type MiniAppAgentPolicy } from '../../../../miniapp/contracts.js';
 
 import { PluginSystemError } from '../../../errors.js';
@@ -27,6 +29,7 @@ export interface MiniAppDefinition {
   readonly displayName?: string;
   readonly description?: string;
   readonly iconPath?: string;
+  readonly fileHandlers?: readonly MiniAppFileHandler[];
   readonly candidate: PluginMiniAppCandidate;
 }
 
@@ -73,6 +76,9 @@ export function listInstalledMiniAppDefinitions(
       ...(plugin.displayName ? { displayName: plugin.displayName } : {}),
       ...(plugin.description ? { description: plugin.description } : {}),
       ...(plugin.iconPath ? { iconPath: plugin.iconPath } : {}),
+      ...(plugin.miniapp?.fileHandlers?.length
+        ? { fileHandlers: plugin.miniapp.fileHandlers }
+        : {}),
       candidate: miniAppCandidateFromPackage({ plugin }),
     }))
     .sort((left, right) => left.candidate.pluginId.localeCompare(right.candidate.pluginId));

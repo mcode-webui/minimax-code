@@ -127,6 +127,8 @@ interface LocalSkillReadScope {
 }
 
 export interface LocalSkillService {
+  /** Releases registry file watchers owned by this service instance. */
+  close?(): void;
   listSkills(input: LocalSkillListInput): Promise<{
     skills: SkillInfo[];
     hasMore: boolean;
@@ -449,6 +451,10 @@ function createLocalSkillService(deps: LocalSkillServiceDeps): LocalSkillService
     onDidChangeRuntimeSkills(listener) {
       runtimeSkillChangeListeners.add(listener);
       return () => runtimeSkillChangeListeners.delete(listener);
+    },
+    close() {
+      registryProvider.close();
+      runtimeSkillChangeListeners.clear();
     },
   };
 }

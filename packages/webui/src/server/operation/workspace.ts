@@ -13,6 +13,7 @@ import type {
   WebuiWorkspaceFile,
   WebuiWorkspaceFileContent,
   WebuiWorkspaceGitMutationRequest,
+  WebuiOpenExternalResult,
 } from "../../shared/contracts/workspace.js";
 import type {
   WebuiWorkspaceReviewDiffs,
@@ -25,7 +26,7 @@ import {
   validateObjectBody,
   validateOptionalObjectBody,
 } from "./common.js";
-import { LIST_WORKSPACE_FILE_TREE_OPERATION_NAME, BROWSE_WORKSPACE_DIRS_OPERATION_NAME, READ_WORKSPACE_FILE_OPERATION_NAME, GET_WORKSPACE_ENVIRONMENT_OPERATION_NAME, MUTATE_WORKSPACE_GIT_OPERATION_NAME, GET_WORKSPACE_REVIEW_SUMMARY_OPERATION_NAME, LIST_WORKSPACE_REVIEW_FILE_DIFFS_OPERATION_NAME, GET_WORKSPACE_REVIEW_FILE_CONTENT_OPERATION_NAME, SEARCH_WORKSPACE_REVIEW_DIFFS_OPERATION_NAME, READ_CANVAS_OPERATION_NAME, APPLY_CANVAS_OPERATION_NAME, READ_WORKSPACE_ARCHIVE_OPERATION_NAME, EXTRACT_WORKSPACE_ARCHIVE_OPERATION_NAME, CREATE_TERMINAL_OPERATION_NAME, LIST_TERMINALS_OPERATION_NAME, WRITE_TERMINAL_OPERATION_NAME, RESIZE_TERMINAL_OPERATION_NAME, DISPOSE_TERMINAL_OPERATION_NAME, WATCH_TERMINAL_OPERATION_NAME } from "../../shared/operation-names.js";
+import { LIST_WORKSPACE_FILE_TREE_OPERATION_NAME, BROWSE_WORKSPACE_DIRS_OPERATION_NAME, READ_WORKSPACE_FILE_OPERATION_NAME, OPEN_EXTERNAL_OPERATION_NAME, GET_WORKSPACE_ENVIRONMENT_OPERATION_NAME, MUTATE_WORKSPACE_GIT_OPERATION_NAME, GET_WORKSPACE_REVIEW_SUMMARY_OPERATION_NAME, LIST_WORKSPACE_REVIEW_FILE_DIFFS_OPERATION_NAME, GET_WORKSPACE_REVIEW_FILE_CONTENT_OPERATION_NAME, SEARCH_WORKSPACE_REVIEW_DIFFS_OPERATION_NAME, READ_CANVAS_OPERATION_NAME, APPLY_CANVAS_OPERATION_NAME, READ_WORKSPACE_ARCHIVE_OPERATION_NAME, EXTRACT_WORKSPACE_ARCHIVE_OPERATION_NAME, CREATE_TERMINAL_OPERATION_NAME, LIST_TERMINALS_OPERATION_NAME, WRITE_TERMINAL_OPERATION_NAME, RESIZE_TERMINAL_OPERATION_NAME, DISPOSE_TERMINAL_OPERATION_NAME, WATCH_TERMINAL_OPERATION_NAME } from "../../shared/operation-names.js";
 
 /** Upper bound on one directory listing. A home directory can hold
  *  thousands of folders and the picker only needs a browsable page. */
@@ -140,6 +141,18 @@ export const readWorkspaceFileOperation: WebuiOperation<ReadWorkspaceFileBody, W
     if (!result.body.workspaceDir.trim() || !result.body.path.trim())
       return { ok: false, code: WebuiErrorCode.invalidBody, message: "workspaceDir and path must be non-empty strings" };
     return { ok: true, body: { workspaceDir: result.body.workspaceDir, path: result.body.path } };
+  },
+};
+export const openExternalOperation: WebuiOperation<{ readonly sessionId: string; readonly path: string }, WebuiOpenExternalResult> = {
+  name: OPEN_EXTERNAL_OPERATION_NAME,
+  validate: (body) => {
+    const result = validateObjectBody(OPEN_EXTERNAL_OPERATION_NAME, body);
+    if (!result.ok) return result;
+    if ("workspaceDir" in result.body)
+      return { ok: false, code: WebuiErrorCode.invalidBody, message: "workspaceDir is not accepted" };
+    if (typeof result.body.sessionId !== "string" || !result.body.sessionId.trim() || typeof result.body.path !== "string" || !result.body.path.trim())
+      return { ok: false, code: WebuiErrorCode.invalidBody, message: "sessionId and path must be non-empty strings" };
+    return { ok: true, body: { sessionId: result.body.sessionId, path: result.body.path } };
   },
 };
 export const getWorkspaceEnvironmentOperation: WebuiOperation<GetWorkspaceEnvironmentBody, WebuiWorkspaceEnvironment> = {

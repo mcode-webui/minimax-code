@@ -22,6 +22,7 @@ import {
   route,
 } from "../../src/client/projection/common/router.js";
 import { serveHttpRequest } from "../../src/server/http/router.js";
+import { createOperationRegistry } from "../../src/server/operation/operations.js";
 import type { WebuiHarnessPort } from "../../src/runtime/port.js";
 
 const TOKEN = "standalone-route-token";
@@ -31,6 +32,8 @@ describe("the client's routes", () => {
     expect(route("/")).toBe("archon");
     expect(route("/archon")).toBe("archon");
     expect(route("/miniapp")).toBe("miniapp");
+    expect(route("/launchpad")).toBe("launchpad");
+    expect(route("/launchpad/extra")).toBe("404");
     expect(route("/miniapp/extra")).toBe("404");
     expect(route("/nope")).toBe("404");
   });
@@ -107,6 +110,7 @@ describe("the service's standalone route", () => {
         // The only thing the router reads off the harness port on this path is the
         // data directory it injects into the page configuration.
         port: { version: async () => ({ dataDir }) } as unknown as WebuiHarnessPort,
+        operations: new Map(),
       });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -134,6 +138,14 @@ describe("the service's standalone route", () => {
     expect(served.body).toContain(TOKEN);
   });
 
+  it("serves the client document for the Launchpad route", async () => {
+    const served = await get(`/launchpad?token=${TOKEN}`);
+    expect(served.status).toBe(200);
+    expect(served.body).toContain('<div id="webui-root"></div>');
+    expect(served.body).toContain(TOKEN);
+    expect((await get("/launchpad?token=wrong")).status).toBe(401);
+  });
+
   it("still requires the service token on that route", async () => {
     const served = await get("/miniapp?plugin=demo.miniapp&session=session-9");
     expect(served.status).toBe(401);
@@ -141,5 +153,44 @@ describe("the service's standalone route", () => {
 
   it("does not widen the document routes to any path", async () => {
     expect((await get(`/miniapp-extra?token=${TOKEN}`)).status).toBe(404);
+  });
+});
+
+describe("feedback attachment HTTP admission", () => {
+  it("requires the host credential and same origin for bounded synthetic attachments", async () => {
+    const received: unknown[] = [];
+    let port: number | undefined;
+    const harnessPort = {
+      pluginManagement: async (input: unknown) => {
+        received.push(input);
+        return { submitted: true };
+      },
+    } as unknown as WebuiHarnessPort;
+    const operations = createOperationRegistry(harnessPort);
+    const server = http.createServer((request, response) => {
+      void serveHttpRequest(request, response, { host: "127.0.0.1", boundTcpPort: () => port, configuredTcpPort: 0, credential: { token: TOKEN }, dev: false, clientDir: undefined, port: harnessPort, operations });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address(); port = typeof address === "object" && address ? address.port : undefined;
+    const url = "http://127.0.0.1:" + port + "/plugin-feedback/submit";
+    const body = JSON.stringify({ action: "submitPluginFeedback", input: { pluginName: "synthetic", description: "problem", attachments: [{ name: "synthetic.png", mime: "image/png", content: "A".repeat(300_000) }] } });
+    try {
+      expect((await fetch(url, { method: "POST", body })).status).toBe(401);
+      expect((await fetch(url, { method: "POST", headers: { authorization: "Bearer " + TOKEN, origin: "https://foreign.invalid" }, body })).status).toBe(403);
+      const response = await fetch(url, { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body });
+      expect(response.status).toBe(200); expect(await response.json()).toEqual({ submitted: true });
+      expect(received).toHaveLength(1); expect(received[0]).toEqual(JSON.parse(body));
+      expect((await fetch(url, { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: JSON.stringify({ action: "submitPluginWish", input: { description: "no" } }) })).status).toBe(400);
+      const invalidAttachment = JSON.stringify({
+        action: "submitPluginFeedback",
+        input: {
+          pluginName: "synthetic",
+          description: "problem",
+          attachments: [{ name: "bad.svg", mime: "image/svg+xml", content: "YWJj" }],
+        },
+      });
+      expect((await fetch(url, { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: invalidAttachment })).status).toBe(400);
+      expect(received).toHaveLength(1);
+    } finally { server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); }
   });
 });

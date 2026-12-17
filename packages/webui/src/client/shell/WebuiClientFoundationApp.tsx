@@ -24,12 +24,21 @@ import { UserMenu } from "../features/account/ui/UserMenu.js";
 import { readWebuiMemoryHandoffPrompt, type MemoryHandoff } from "../features/settings/contracts/memory-handoff.js";
 import { WebuiWorkspacePanel } from "../features/workspace/ui/WorkspacePanels.js";
 import { webuiWorkspaceAutoOpenBrowser } from "../features/workspace/ui/WebuiWorkspaceTabStrip.public.js";
+import { webuiMiniAppHostNavigation } from "./miniapp-host-navigation.js";
+import type {
+  MiniAppFileHandler,
+  MiniAppFileOpen,
+  MiniAppHostOpenResponse,
+  MiniAppHostOpenTarget,
+} from "@mavis/shared/miniapp-surface";
+import { webuiMiniAppResolveWorkspaceFileOpen } from "../../shared/contracts/miniapp-files.js";
 
 import { MiniAppView } from "../features/miniapp/ui/MiniAppView.public.js";
 import { openDesignTab } from "../features/design/bindings/use-design.js";
 import { webuiRailIsDrawer, WEBUI_PROGRESS_PANEL_NARROW_QUERY } from "../ui/layout-thresholds.js";
 import { useOverlayLayer } from "../ui/overlay-coordinator.js";
 import { WebuiIconButton } from "../ui/button.js";
+import { FeedbackLiveRegion } from "../ui/feedback.js";
 import { WebuiMotionSlot, WebuiPage } from "../ui/page.js";
 import { useWebuiToast } from "../ui/toast.js";
 import { WebuiProgressOverviewPanel } from "../features/workspace/ui/WorkspaceProgressPanel.js";
@@ -41,9 +50,11 @@ import {
 } from "../features/workspace/projection/workspace-panel-state.js";
 import {
   initialWebuiShellSurface,
+  isLaunchpadSurface,
   isPluginManagementSurface,
   isRemoteSurface,
   isSchedulingSurface,
+  isSpaceSurface,
   reduceWebuiShellSurface,
   webuiPluginManagementArea,
   type WebuiPluginManagementArea,
@@ -52,7 +63,12 @@ import {
 import { formatUsageResetLabel } from "../features/account/projection/usage.public.js";
 import { PluginCatalogue } from "../features/plugins/ui/PluginCatalogue.js";
 import { WebuiComposer } from "../features/composer/ui/WebuiComposer.js";
+import {
+  answerWebuiComposerRequest,
+  appendWebuiComposerDraft,
+} from "../features/extension/application/composer-port.js";
 import { WebuiExternalDeletionNotice } from "../features/sessions/ui/ExternalDeletionDraftNotice.public.js";
+import { McpAuthNotice } from "../features/plugins/ui/McpAuthNotice.public.js";
 import { WebuiSessionTranscript } from "../features/transcript/ui/SessionTranscript.js";
 import { SessionRailRegion } from "../features/sessions/ui/SessionRailRegion.js";
 import { useSessionRailState } from "../features/sessions/bindings/use-session-rail-state.js";
@@ -84,12 +100,19 @@ import { WebuiPortSlicesProvider } from "../bindings/port-slices-context.js";
 import { WebuiSshOwnerProvider } from "../bindings/ssh-owner-context.js";
 import { WebuiRemoteControlOwnerProvider } from "../bindings/remote-control-owner-context.js";
 import { createPortal } from "react-dom";
+import { getPluginPreparationReadiness, pluginAppConnectionStatus } from "@mavis/shared/questionnaire";
+import { InstalledPluginSource } from "@mavis/protocol/local";
 import { SettingsModal } from "../features/settings/ui/SettingsModal.public.js";
+import type { SettingsTabKey } from "../features/settings/projection/settings-view.js";
 import { RemoteControlPairingDialogHost } from "../features/remote-control/ui/RemoteControlPanel.public.js";
 import { WebuiApplicationProvider } from "../bindings/application-context.js";
 import { useWebuiBrowserCapabilities } from "../bindings/browser-capabilities.js";
 import { useWebuiApplicationOptional } from "../bindings/application-context.js";
 import { WebuiMiniAppWorkflowsProvider } from "../features/miniapp/bindings/use-miniapp-workflows.js";
+import { WebuiConnectorWorkflowsProvider } from "../features/connectors/bindings/use-connectors.public.js";
+import { WebuiConnectorAppDetailDialog } from "../features/connectors/ui/ConnectorAppDetailDialog.public.js";
+import { WebuiConnectorWriteHost } from "../features/connectors/ui/ConnectorWriteHost.public.js";
+import { MiniAppLaunchpadPage } from "../features/miniapp/ui/MiniAppLaunchpadPage.public.js";
 import {
   WebuiPluginWorkflowsProvider,
   WebuiSessionWorkflowsProvider,
@@ -129,9 +152,11 @@ import { useNewTaskWorkspace } from "./use-new-task-workspace.js";
 import { useShellActivityWiring } from "./use-shell-activity-wiring.js";
 import { SchedulingPanel } from "../features/scheduling/ui/SchedulingPanel.public.js";
 import { RemotePage } from "../features/remote/ui/RemotePage.public.js";
+import { SpacePage } from "../features/space/ui/SpacePage.public.js";
 import { renderRemoteBody } from "../features/remote/ui/remote-tabs.js";
 import { useSessionRailActions } from "./use-session-rail-actions.js";
 import { WebuiZoneBoundary } from "./WebuiZoneBoundary.js";
+import { ExtensionBand } from "../features/extension/ui/ExtensionHost.public.js";
 
 export interface WebuiClientFoundationAppProps {
   // Non-method props only (seed / UI / SSR). The capability methods the shell
@@ -300,6 +325,7 @@ export function WebuiClientFoundationApp(
     void settingsWorkflows.loadVersion();
   }, [runtimeVersion, settingsWorkflows]);
   const pluginWorkflows = application.pluginWorkflows;
+  const connectorWorkflows = application.connectorWorkflows;
   // The Mini App business's owner: the catalogue, the views and the bridge's host
   // half. Provided at the root because two surfaces read it — the plugin
   // catalogue's apps area and the workspace panel's launcher — and neither may
@@ -328,6 +354,7 @@ export function WebuiClientFoundationApp(
   // conversation rather than floating above it, so the rail stays the only way
   // back out of it — every conversation navigation has to return here.
   const [shellSurface, setShellSurface] = useState(initialWebuiShellSurface);
+  const [preparationConnector, setPreparationConnector] = useState<{ pluginName: string; provider: string }>();
   const dispatchShellSurface = useCallback((command: WebuiShellSurfaceCommand) => {
     setShellSurface((current) => reduceWebuiShellSurface(current, command));
   }, []);
@@ -350,18 +377,38 @@ export function WebuiClientFoundationApp(
   }, [application, setSelectedSessionId]);
   const transcriptCommandsWithForkNavigation = useMemo(() => {
     const commands = application.transcriptCommands;
-    if (!commands.forkSession) return commands;
+    if (!commands.forkSession && !commands.startMiniAppCreation) return commands;
     return {
       ...commands,
-      forkSession: async (request: Parameters<NonNullable<typeof commands.forkSession>>[0]) => {
-        const result = await commands.forkSession!(request);
-        if (result.session?.sessionId) {
-          selectSession(result.session.sessionId);
-        }
-        return result;
-      },
+      ...(commands.forkSession
+        ? {
+            forkSession: async (
+              request: Parameters<NonNullable<typeof commands.forkSession>>[0],
+            ) => {
+              const result = await commands.forkSession!(request);
+              if (result.session?.sessionId) {
+                selectSession(result.session.sessionId);
+              }
+              return result;
+            },
+          }
+        : {}),
+      ...(commands.startMiniAppCreation
+        ? {
+            startMiniAppCreation: async (
+              request: Parameters<NonNullable<typeof commands.startMiniAppCreation>>[0],
+            ) => {
+              const creation = await commands.startMiniAppCreation!(request);
+              if (creation.sessionId) {
+                selectSession(creation.sessionId);
+                dispatchShellSurface({ type: "show-conversation" });
+              }
+              return creation;
+            },
+          }
+        : {}),
     };
-  }, [application.transcriptCommands, selectSession]);
+  }, [application.transcriptCommands, dispatchShellSurface, selectSession]);
   useEffect(() => {
     application.select(selectedSessionId);
   }, [application, selectedSessionId]);
@@ -409,6 +456,14 @@ export function WebuiClientFoundationApp(
   const composerKeyRef = useRef(composerKey);
   composerKeyRef.current = composerKey;
   const draft = composerState.drafts[composerKey] ?? "";
+  const [extensionSuggestion, setExtensionSuggestion] = useState<{
+    readonly sessionId: string;
+    readonly text: string;
+  } | null>(null);
+  const dismissedExtensionSuggestions = useRef(new Set<string>());
+  useEffect(() => {
+    setExtensionSuggestion(null);
+  }, [selectedSessionId]);
   const setDraft = useCallback(
     (next: string) => {
       composerStore.setDraft(composerKeyRef.current, next);
@@ -565,12 +620,14 @@ export function WebuiClientFoundationApp(
   const selectedSession = selectedSessionId ? catalog.entities.get(selectedSessionId) : undefined;
   const {
     newTaskWorkspaceDir,
+    newTaskAgentName,
     workspaceMenuOpen,
     setWorkspaceMenuOpen,
     recentWorkspaceDirs,
     handleWorkspaceChange,
     handleSessionCreatedViewEffect,
     startNewTask,
+    startAgentTask,
   } = useNewTaskWorkspace({
     // The workspace policy is the application's use case now: the shell still
     // owns the picker, the recent list and the navigation effects, and it asks
@@ -642,6 +699,10 @@ export function WebuiClientFoundationApp(
       )
     : [];
   const composerTeamModeOff = teamModeOffFor(selectedSessionId);
+  const [sidebarRefreshToken, setSidebarRefreshToken] = useState(0);
+  useEffect(() => application.sidebarEvents.subscribe(() => {
+    setSidebarRefreshToken((current) => current + 1);
+  }), [application]);
   const {
     railCollapsed,
     setRailCollapsed,
@@ -658,7 +719,22 @@ export function WebuiClientFoundationApp(
     railTreePage,
     pinnedSessions,
     pinnedProjects,
+    pinnedAgents,
+    sidebarRuntimeAvailable,
     projectNames,
+    sidebarSections,
+    onToggleSectionCollapsed,
+    onCreateSection,
+    onRenameSection,
+    onDeleteSection,
+    onMoveSessionToSection,
+    onMoveSessionToNewSection,
+    onMoveProjectToSection,
+    onMoveProjectToNewSection,
+    onApplyRailDropPlan,
+    onSetRailBlockOrder,
+    pinnedOrder,
+    onToggleAgentPin,
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,
     onArchiveProject: handleArchiveProject,
@@ -679,9 +755,25 @@ export function WebuiClientFoundationApp(
     selectedSession,
     selectSession,
     setPageError,
+    sidebarRuntime: portSlices.sessions,
+    sidebarRefreshToken,
+    onSidebarChanged: () => {
+      setSidebarRefreshToken((current) => current + 1);
+      void Promise.allSettled([
+        sessionWorkflows.refresh(),
+        sessionWorkflows.loadProjects(),
+      ]);
+    },
   });
   const pluginManagementArea = webuiPluginManagementArea(shellSurface);
   const pluginManagementOpen = isPluginManagementSurface(shellSurface);
+  const pinnedAgentNames = useMemo(
+    () =>
+      new Set(
+        Object.values(pinnedAgents).flatMap((agent) => [agent.id, agent.name]),
+      ),
+    [pinnedAgents],
+  );
   /**
    * The scheduled-task panel (ADR 0027). A surface of its own: scheduled tasks are not
    * session-scoped, so the rail is the way in and out, exactly as it is for plugin management.
@@ -696,12 +788,64 @@ export function WebuiClientFoundationApp(
     () => dispatchShellSurface({ type: "open-remote" }),
     [dispatchShellSurface],
   );
+  const spaceOpen = isSpaceSurface(shellSurface);
+  const openSpace = useCallback(
+    () => dispatchShellSurface({ type: "open-space" }),
+    [dispatchShellSurface],
+  );
+  const launchpadOpen = isLaunchpadSurface(shellSurface);
+  const openLaunchpad = useCallback(
+    () => dispatchShellSurface({ type: "open-launchpad" }),
+    [dispatchShellSurface],
+  );
   const openPluginManagement = useCallback((area: WebuiPluginManagementArea) => {
     dispatchShellSurface({ type: "open-plugin-management", area });
   }, [dispatchShellSurface]);
   // The panel/tab state belongs to the workspace business: the shell reads the
   // slice for the session it shows and dispatches; it owns neither.
   const workspacePanelOwner = workspaceQueries.panel;
+  const extensionOwner = application.extensionOwner;
+  const extensionSnapshot = useSyncExternalStore(
+    extensionOwner.subscribe,
+    extensionOwner.getSnapshot,
+    extensionOwner.getSnapshot,
+  );
+  useEffect(() => {
+    if (!selectedSessionId) return;
+    if (extensionSnapshot.sessionId !== selectedSessionId || extensionSnapshot.status !== "ready") return;
+    const panel = workspacePanelOwner.stateFor(selectedSessionId).workspacePanel;
+    const openPaneKeys = new Set(
+      extensionSnapshot.panes.map((pane) => `${pane.pluginId}:${pane.paneId}`),
+    );
+    for (const pane of extensionSnapshot.panes) {
+      const existing = panel.tabs.some(
+        (tab) =>
+          tab.content.kind === "extension-pane" &&
+          tab.content.sessionId === selectedSessionId &&
+          tab.content.pluginId === pane.pluginId &&
+          tab.content.paneId === pane.paneId,
+      );
+      if (!existing) {
+        workspacePanelOwner.dispatch(selectedSessionId, {
+          type: "open-extension-pane",
+          sessionId: selectedSessionId,
+          pluginId: pane.pluginId,
+          paneId: pane.paneId,
+          title: pane.title,
+        });
+      }
+    }
+    for (const tab of panel.tabs) {
+      if (tab.content.kind !== "extension-pane" || tab.content.sessionId !== selectedSessionId) continue;
+      if (openPaneKeys.has(`${tab.content.pluginId}:${tab.content.paneId}`)) continue;
+      workspacePanelOwner.dispatch(selectedSessionId, {
+        type: "close-extension-pane",
+        sessionId: selectedSessionId,
+        pluginId: tab.content.pluginId,
+        paneId: tab.content.paneId,
+      });
+    }
+  }, [extensionSnapshot, selectedSessionId, workspacePanelOwner]);
   useEffect(() => {
     let alive = true;
     let seen: string | undefined;
@@ -905,6 +1049,116 @@ export function WebuiClientFoundationApp(
     queries: workspaceQueries.files,
     selectedSessionId,
   });
+  // Runtime UI requests (`ui.request`): the Agent names a conversation, file
+  // or review view; the mounted shell performs it for the conversation on
+  // screen and replies through `replyUiRequest`. The panel belongs to the whole
+  // window, so a panel request from another conversation is refused with
+  // `SESSION_NOT_ACTIVE` rather than switching the user's chat.
+  useEffect(() => application.uiRequests.subscribe((event) => {
+    if (event.type !== "ui.request") return;
+    const payload = event.payload;
+    const operation = typeof payload.operation === "string" ? payload.operation : "";
+    const requestId = typeof payload.requestId === "string" ? payload.requestId : undefined;
+    const reply = (value: import("../../shared/contracts/stream.js").WebuiUiRequestReply) => {
+      if (!requestId || !application.uiRequests.reply) return;
+      void application.uiRequests.reply(requestId, value).catch(() => undefined);
+    };
+    const callerSessionId = typeof payload.sessionId === "string" ? payload.sessionId : undefined;
+    const rawTarget = payload.target;
+    const target = rawTarget && typeof rawTarget === "object" && !Array.isArray(rawTarget)
+      ? rawTarget as Record<string, unknown>
+      : {};
+    if (operation.startsWith("composer.")) {
+      const key = selectedSessionId ?? WEBUI_COMPOSER_HOME_KEY;
+      const result = answerWebuiComposerRequest(
+        {
+          operation,
+          ...(callerSessionId ? { sessionId: callerSessionId } : {}),
+          target,
+        },
+        {
+          ...(selectedSessionId ? { selectedSessionId } : {}),
+          draft: composerStore.readDraft(key),
+          phase: application.reads.stream(selectedSessionId).phase,
+          dialogOpen: browserDom.isDialogOpen(),
+          dismissed: callerSessionId
+            ? dismissedExtensionSuggestions.current.has(callerSessionId)
+            : false,
+          fillDraft: (text, mode) => {
+            if (!callerSessionId) return;
+            const current = composerStore.readDraft(callerSessionId);
+            composerStore.setDraft(
+              callerSessionId,
+              mode === "append" ? appendWebuiComposerDraft(current, text) : text,
+            );
+          },
+          showSuggestion: (text) => {
+            if (callerSessionId) setExtensionSuggestion({ sessionId: callerSessionId, text });
+          },
+        },
+      );
+      if (result) {
+        reply(result);
+        return;
+      }
+    }
+    if (operation === "session.open") {
+      const sessionId = typeof target.sessionId === "string" ? target.sessionId : undefined;
+      if (!sessionId) {
+        reply({ ok: false, code: "INVALID_ARGUMENT", message: "session.open needs a target session id." });
+        return;
+      }
+      selectSession(sessionId);
+      reply({ ok: true, data: { session_id: sessionId } });
+      return;
+    }
+    if (!callerSessionId || callerSessionId !== selectedSessionId) {
+      reply({
+        ok: false,
+        code: "SESSION_NOT_ACTIVE",
+        message: "That conversation is not the one on screen, so the panel was left untouched.",
+      });
+      return;
+    }
+    if (!selectedSession?.workspaceDir) {
+      reply({
+        ok: false,
+        code: "SESSION_NOT_ACTIVE",
+        message: "That conversation has no workspace to read from.",
+      });
+      return;
+    }
+    const workspaceDir = selectedSession.workspaceDir;
+    if (operation === "panel.open_file") {
+      const path = typeof target.path === "string" ? target.path : undefined;
+      if (!path) {
+        reply({ ok: false, code: "INVALID_ARGUMENT", message: "panel.open_file needs a target path." });
+        return;
+      }
+      const line = typeof target.line === "number" ? target.line : undefined;
+      const lineEnd = typeof target.lineEnd === "number" ? target.lineEnd : undefined;
+      dispatchWorkspacePanel({
+        type: "open-file",
+        sessionId: callerSessionId,
+        workspaceDir,
+        path,
+        ...(line !== undefined ? { lineStart: line } : {}),
+        ...(lineEnd !== undefined ? { lineEnd } : {}),
+      });
+      reply({ ok: true, data: { opened: "file", path } });
+      return;
+    }
+    if (operation === "panel.open_review") {
+      const path = typeof target.path === "string" ? target.path : undefined;
+      dispatchWorkspacePanel({
+        type: "open-workspace-review",
+        sessionId: callerSessionId,
+        workspaceDir,
+        ...(path !== undefined ? { selectedPath: path } : {}),
+      });
+      reply({ ok: true, data: { opened: "review", ...(path !== undefined ? { path } : {}) } });
+    }
+  }), [application, composerStore, selectedSessionId, selectedSession?.workspaceDir, selectSession, dispatchWorkspacePanel]);
   const [floatingMiniApp, setFloatingMiniApp] = useState<{ readonly pluginId: string; readonly sessionId?: string }>();
   const [miniAppMountTarget, setMiniAppMountTarget] = useState<HTMLDivElement | null>(null);
   const [miniAppToolbarTarget, setMiniAppToolbarTarget] = useState<HTMLDivElement | null>(null);
@@ -916,6 +1170,128 @@ export function WebuiClientFoundationApp(
     pluginId: activeMiniApp.pluginId,
     sessionId: activeMiniApp.sessionId,
   } : undefined);
+  // The settings dialog is the shell's overlay: the 远程 page's 设置 entry opens
+  // the connection tab and a Mini App's user-activated host open asks for the
+  // general page. One record keeps the Host navigation overlay honest.
+  const [settingsOverlay, setSettingsOverlay] = useState<{
+    readonly open: boolean;
+    readonly initialTab?: SettingsTabKey;
+  }>({ open: false });
+  const [userSettingsOpen, setUserSettingsOpen] = useState(false);
+  const openConnectionSettings = useCallback(
+    () => setSettingsOverlay({ open: true, initialTab: "connection" }),
+    [],
+  );
+  const settingsPortalTarget = browserDom.portalTarget();
+  const settingsOverlayOpen = settingsOverlay.open || userSettingsOpen;
+  const hostNavigation = useMemo(
+    () =>
+      webuiMiniAppHostNavigation({
+        surface: shellSurface,
+        ...(selectedSessionId !== undefined ? { selectedSessionId } : {}),
+        settingsOpen: settingsOverlayOpen,
+      }),
+    [selectedSessionId, settingsOverlayOpen, shellSurface],
+  );
+  const knownSession = useCallback(
+    (sessionId: string): boolean =>
+      catalog.entities.has(sessionId) ||
+      flatSessionsWithChildren.some((session) => session.sessionId === sessionId),
+    [catalog.entities, flatSessionsWithChildren],
+  );
+  const onHostOpen = useCallback(
+    (target: MiniAppHostOpenTarget): MiniAppHostOpenResponse => {
+      const opened = { success: true as const, result: { status: "opened" as const } };
+      const closeOverlay = (): void => {
+        setSettingsOverlay({ open: false });
+        setUserSettingsOpen(false);
+      };
+      switch (target.id) {
+        case "home":
+          closeOverlay();
+          selectSession(undefined);
+          dispatchShellSurface({ type: "show-conversation" });
+          return opened;
+        case "plugins":
+          closeOverlay();
+          dispatchShellSurface({ type: "open-plugin-management", area: "plugins" });
+          return opened;
+        case "schedule":
+          closeOverlay();
+          dispatchShellSurface({ type: "open-scheduling" });
+          return opened;
+        case "settings":
+          setSettingsOverlay({ open: true, initialTab: "general" });
+          return opened;
+        case "session":
+          if (!knownSession(target.sessionId)) {
+            return { success: false, code: "target_unavailable" };
+          }
+          closeOverlay();
+          selectSession(target.sessionId);
+          dispatchShellSurface({ type: "show-conversation" });
+          return opened;
+      }
+    },
+    [dispatchShellSurface, knownSession, selectSession],
+  );
+  const [pendingMiniAppFileOpen, setPendingMiniAppFileOpen] = useState<{
+    readonly revision: number;
+    readonly pluginId: string;
+    readonly sessionId?: string;
+    readonly open: MiniAppFileOpen;
+  }>();
+  const miniAppFileOpenRevision = useRef(0);
+  const openMiniAppWithFile = useCallback(
+    (input: {
+      readonly pluginId: string;
+      readonly sessionId: string;
+      readonly workspaceDir: string;
+      readonly path: string;
+      readonly resolvedPath?: string;
+      readonly handler: MiniAppFileHandler;
+    }): boolean => {
+      const open = webuiMiniAppResolveWorkspaceFileOpen({
+        workspaceDir: input.workspaceDir,
+        path: input.path,
+        ...(input.resolvedPath !== undefined ? { resolvedPath: input.resolvedPath } : {}),
+        handler: input.handler,
+      });
+      if (!open) return false;
+      // The handler's declared route is the page that receives the open, so the
+      // view starts there rather than at the package's default surface.
+      void miniAppWorkflows.open(input.pluginId, input.handler.path).then((opened) => {
+        if (!opened) {
+          showToast({
+            tone: "error",
+            message: "Mini App 未能打开，文件未发送。",
+            testId: "miniapp-file-open-failed",
+          });
+          return;
+        }
+        workspacePanelOwner.dispatch(input.sessionId, {
+          type: "open-tab",
+          kind: "miniapp",
+          sessionId: input.sessionId,
+          pluginId: input.pluginId,
+        });
+        miniAppFileOpenRevision.current += 1;
+        setPendingMiniAppFileOpen({
+          revision: miniAppFileOpenRevision.current,
+          pluginId: input.pluginId,
+          sessionId: input.sessionId,
+          open,
+        });
+      });
+      return true;
+    },
+    [miniAppWorkflows, showToast, workspacePanelOwner],
+  );
+  const consumeMiniAppFileOpen = useCallback((revision: number): void => {
+    setPendingMiniAppFileOpen((current) =>
+      current?.revision === revision ? undefined : current,
+    );
+  }, []);
   const onMiniAppWindowModeChange = useCallback((pluginId: string, appSessionId: string | undefined, windowed: boolean) => {
     setFloatingMiniApp((current) => {
       if (windowed) return { pluginId, ...(appSessionId !== undefined ? { sessionId: appSessionId } : {}) };
@@ -936,11 +1312,6 @@ export function WebuiClientFoundationApp(
    * is the one element that spans the whole window — so this is the one form
    * the shell measures rather than queries.
    */
-  // The 远程 page's 设置 entry opens the connection settings. The dialog is the shell's, so the entry and the
-  // settings business meet at one place.
-  const [connectionSettingsOpen, setConnectionSettingsOpen] = useState(false);
-  const openConnectionSettings = useCallback(() => setConnectionSettingsOpen(true), []);
-  const settingsPortalTarget = browserDom.portalTarget();
   const [railIsDrawer, setRailIsDrawer] = useState(false);
   const [railDrawerOpen, setRailDrawerOpen] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
@@ -1070,7 +1441,9 @@ export function WebuiClientFoundationApp(
     [startNewTask],
   );
   const closeWorkspacePanel = useCallback(() => dispatchWorkspacePanel({ type: "close-panel" }), [dispatchWorkspacePanel]);
-  const manageMiniApps = useCallback(() => openPluginManagement("plugins"), [openPluginManagement]);
+  // "Manage Mini Apps" and the picker's "Create Mini App" both land on the
+  // Apps area, where the Launchpad (create, ideas, maintain) actually lives.
+  const manageMiniApps = useCallback(() => openPluginManagement("apps"), [openPluginManagement]);
 
   return (
     <>
@@ -1090,9 +1463,14 @@ export function WebuiClientFoundationApp(
     <WebuiModelsWorkflowsProvider workflows={modelsWorkflows}>
     <WebuiSettingsWorkflowsProvider workflows={settingsWorkflows}>
     <WebuiMiniAppWorkflowsProvider workflows={miniAppWorkflows}>
+    <WebuiConnectorWorkflowsProvider workflows={connectorWorkflows}>
     <WebuiPluginWorkflowsProvider workflows={pluginWorkflows}>
     <WebuiSessionWorkflowsProvider workflows={sessionWorkflows}>
     <WebuiApplicationProvider application={application}>
+    {preparationConnector ? <>
+      <WebuiConnectorAppDetailDialog open provider={preparationConnector.provider} origin="plugin" pluginName={preparationConnector.pluginName} onClose={() => setPreparationConnector(undefined)} />
+      <WebuiConnectorWriteHost />
+    </> : null}
     <ArchonShell>
     <div ref={shellRef} data-webui-shell="two-column" data-webui-rail-collapsed={railCollapsed ? "true" : undefined} data-webui-rail-mode={railIsDrawer ? "drawer" : "column"} data-webui-rail-open={railDrawerOpen ? "true" : undefined} className="w-full h-screen relative">
       <div className="relative flex h-screen overflow-hidden bg-bg_grouped_secondary">
@@ -1141,6 +1519,10 @@ export function WebuiClientFoundationApp(
               openScheduling={openScheduling}
               remoteOpen={remoteOpen}
               openRemote={openRemote}
+              spaceOpen={spaceOpen}
+              openSpace={openSpace}
+              launchpadOpen={launchpadOpen}
+              openLaunchpad={openLaunchpad}
               openDesign={() => {
                 const href = application.design.standaloneUrl({ sessionId: selectedSessionId, documentId: application.design.getSnapshot().documentId });
                 if (href) openDesignTab(href);
@@ -1154,6 +1536,22 @@ export function WebuiClientFoundationApp(
                 loading, onLoadMore: loadMore, selectedSessionId, activity: sessionActivity,
                 now: activityNow, onCreateTaskInProject: createTaskInProject,
                 error: pageError, pinnedSessions, pinnedProjects, projectNames,
+                pinnedAgents,
+                activeAgentName: homeMode ? newTaskAgentName : undefined,
+                ...(sidebarSections ? { sidebarSections } : {}),
+                onToggleSectionCollapsed,
+                onCreateSection,
+                onRenameSection,
+                onDeleteSection,
+                onMoveSessionToSection,
+                onMoveSessionToNewSection,
+                onMoveProjectToSection,
+                onMoveProjectToNewSection,
+                onApplyRailDropPlan,
+                onSetRailBlockOrder,
+                pinnedOrder,
+                onOpenAgent: (agent) => startAgentTask(agent.name),
+                onToggleAgentPin,
                 onRenameProject: handleRenameProject, onToggleProjectPin: handleToggleProjectPin,
                 onArchiveProject: handleArchiveProject, onRenameSession: handleRenameSession,
                 onToggleSessionPin: handleToggleSessionPin,
@@ -1171,6 +1569,7 @@ export function WebuiClientFoundationApp(
                     dispatchWorkspacePanel({ type: "open-file", sessionId: selectedSessionId, workspaceDir: selectedSession.workspaceDir, path, lineStart: line, lineEnd: line });
                   }}
                   onCreateMemorySession={createMemorySession}
+                  onSettingsOpenChange={setUserSettingsOpen}
                 />
               </div> : null}
             />
@@ -1219,7 +1618,21 @@ export function WebuiClientFoundationApp(
                   }}
                 />
               </WebuiZoneBoundary>
-              : pluginManagementArea ? <WebuiZoneBoundary zone="plugins"><PluginCatalogue initialArea={pluginManagementArea} selectedSessionId={selectedSessionId} onChatWithAgent={async (name) => {
+              : spaceOpen
+              ? <WebuiZoneBoundary zone="space">
+                <SpacePage
+                  owner={application.spaceOwner}
+                  onClose={() => dispatchShellSurface({ type: "show-conversation" })}
+                />
+              </WebuiZoneBoundary>
+              : launchpadOpen ? <WebuiZoneBoundary zone="plugins"><MiniAppLaunchpadPage embedded /></WebuiZoneBoundary>
+              : pluginManagementArea ? <WebuiZoneBoundary zone="plugins"><PluginCatalogue
+                initialArea={pluginManagementArea === "apps" ? "miniapps" : pluginManagementArea}
+                selectedSessionId={selectedSessionId}
+                pinnedAgentNames={pinnedAgentNames}
+                canPinAgents={sidebarRuntimeAvailable}
+                onToggleAgentPin={onToggleAgentPin}
+                onChatWithAgent={async (name) => {
               // Plugin-chat creation is the same completion policy as the composer's
               // and the goal path's: it goes through the task use case, so the
               // admission reservation, the guarded transfer and the catalogue
@@ -1233,7 +1646,33 @@ export function WebuiClientFoundationApp(
               // that started the creation is still current.
               if (outcome.selected) selectSession(outcome.sessionId);
               handleSessionCreatedViewEffect(outcome.sessionId, outcome.selected, teamModeOff);
-              }} /></WebuiZoneBoundary> : <WebuiPage as="div" kind="content" className="contents">
+              }}
+              /*
+                A showcase case and 试用 both mean "start this conversation".
+                The shell owns the two commands that make it: creating the session
+                through the task use case (the same completion policy the composer
+                and the goal path use), then sending its first message through the
+                turn commands for that session. Neither is reachable from the
+                plugin business, which is why the detail asks for them.
+              */
+              onStartConversation={async (prompt: string) => {
+                const outcome = await application.taskSessions.submit({ name: "main" });
+                if (outcome.kind === "unsupported")
+                  throw new Error("当前 WebUI 未连接会话创建服务");
+                if (outcome.kind === "busy") throw new Error("会话正在创建中，请稍后再试。");
+                if (outcome.kind === "creation-failed") throw new Error(outcome.error);
+                if (outcome.selected) selectSession(outcome.sessionId);
+                handleSessionCreatedViewEffect(outcome.sessionId, outcome.selected, teamModeOff);
+                application.turnCommandsFor(outcome.sessionId).send({ message: prompt });
+              }}
+              /* A package's post-install action can name one Host settings page;
+                 the only page it may name today is the browser's. */
+              onOpenSettingsPage={(page: string) => {
+                if (page === "browser") {
+                  setSettingsOverlay({ open: true, initialTab: "browser" });
+                }
+              }}
+            /></WebuiZoneBoundary> : <WebuiPage as="div" kind="content" className="contents">
             <ConversationSurface
               home={homeMode}
               title={selectedSession?.title}
@@ -1280,6 +1719,10 @@ export function WebuiClientFoundationApp(
                 className="w-full max-w-[743px] justify-center rounded-lg border border-border_default bg-bg_default_secondary px-spacing_8 py-spacing_4"
               />}
               composerAndTranscript={<>
+                <McpAuthNotice
+                  sessionId={selectedSessionId}
+                  workspaceRoot={selectedSession?.workspaceDir}
+                />
                 <WebuiExternalDeletionNotice
                   drafts={retainedDeletionDrafts}
                   onCopy={(sessionId) => {
@@ -1296,11 +1739,44 @@ export function WebuiClientFoundationApp(
                     sessionWorkflows.discardRetainedDeletionDraft(sessionId);
                   }}
                 />
+                <ExtensionBand owner={application.extensionOwner} sessionId={selectedSessionId} />
+                {extensionSuggestion &&
+                extensionSuggestion.sessionId === selectedSessionId &&
+                draft === "" ? (
+                  <FeedbackLiveRegion
+                    dataAttributes={{ "data-webui-extension-suggestion": "true" }}
+                  >
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: "8px", padding: "4px 12px" }}
+                    >
+                      <span>{extensionSuggestion.text}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          composerStore.setDraft(composerKey, extensionSuggestion.text);
+                          setExtensionSuggestion(null);
+                        }}
+                      >
+                        Use suggestion
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          dismissedExtensionSuggestions.current.add(extensionSuggestion.sessionId);
+                          setExtensionSuggestion(null);
+                        }}
+                      >
+                        Dismiss suggestion
+                      </button>
+                    </div>
+                  </FeedbackLiveRegion>
+                ) : null}
                 <Composer><WebuiZoneBoundary zone="composer"><WebuiComposer
                   sessionId={selectedSessionId}
                   sessionLayout={!homeMode}
                   usageQuota={usageQuota}
                   agentName={selectedAgentName}
+                  homeAgentName={homeMode ? newTaskAgentName : undefined}
                   createSessionWorkspaceDir={newTaskWorkspaceDir}
                   onWorkspaceChange={handleWorkspaceChange}
                   workspaceMenuOpen={workspaceMenuOpen}
@@ -1314,6 +1790,48 @@ export function WebuiClientFoundationApp(
                   teamModeOff={composerTeamModeOff}
                   workspaceDir={selectedSession?.workspaceDir ?? newTaskWorkspaceDir}
                   onOpenPluginManagement={openPluginManagement}
+                  onDismissPluginRecommendation={(pluginName) =>
+                    pluginWorkflows
+                      .dismissPluginRecommendation({ pluginName })
+                      .then(() => undefined)
+                  }
+                  onCheckPluginReadiness={async (pluginName, requiredApps) => {
+                    const response = (await pluginWorkflows.getMarketplacePlugin({
+                      pluginName,
+                      source: InstalledPluginSource.OFFICIAL,
+                    })) as {
+                      plugin?: Parameters<typeof getPluginPreparationReadiness>[0];
+                    };
+                    return response.plugin
+                      ? getPluginPreparationReadiness(response.plugin, requiredApps)
+                      : "unknown";
+                  }}
+                  onInstallPlugin={(pluginName) =>
+                    pluginWorkflows
+                      .installPlugin({
+                        pluginName,
+                        source: InstalledPluginSource.OFFICIAL,
+                      })
+                      .then(() => undefined)
+                  }
+                  onEnablePlugin={(pluginName) =>
+                    pluginWorkflows
+                      .enablePlugin({
+                        pluginName,
+                        source: InstalledPluginSource.OFFICIAL,
+                      })
+                      .then(() => undefined)
+                  }
+                  onConnectPluginApp={async (pluginName, requiredApps) => {
+                    if (!connectorWorkflows.canRead) throw new Error("CONNECTOR_ENTRY_UNAVAILABLE");
+                    const response = (await pluginWorkflows.getMarketplacePlugin({ pluginName, source: InstalledPluginSource.OFFICIAL })) as { plugin?: Parameters<typeof getPluginPreparationReadiness>[0] };
+                    const detail = response.plugin;
+                    const candidates = requiredApps?.length ? requiredApps : detail?.apps.map((app) => app.provider) ?? [];
+                    const provider = candidates.find((name) => detail?.apps.some((app) => app.provider === name && pluginAppConnectionStatus(app) !== "connected"));
+                    if (!provider) throw new Error("CONNECTOR_ENTRY_UNAVAILABLE");
+                    setPreparationConnector({ pluginName, provider });
+                    return "needs-app-connection";
+                  }}
                   onSessionCreated={handleSessionCreatedViewEffect}
                 /></WebuiZoneBoundary></Composer>
                 {selectedSessionId && loadMessages ? <Transcript><WebuiZoneBoundary
@@ -1349,9 +1867,12 @@ export function WebuiClientFoundationApp(
                 workspaceDir={selectedSession?.workspaceDir} workspaceFileUrl={workspacePort.workspaceFileUrl}
                 terminal={terminalOwner} onClose={closeWorkspacePanel}
                 onManageMiniApps={manageMiniApps}
+                extensionOwner={extensionOwner}
+                onLaunchpad={openLaunchpad}
                 onOpenDesignSession={(id) => { selectSession(id); dispatchShellSurface({ type: "show-conversation" }); }}
                 onMiniAppMountTarget={setMiniAppMountTarget}
                 onMiniAppToolbarTarget={setMiniAppToolbarTarget}
+                onMiniAppFileOpen={openMiniAppWithFile}
               /></WebuiZoneBoundary> : undefined}
             />
           </WebuiPage>}
@@ -1366,12 +1887,16 @@ export function WebuiClientFoundationApp(
         toolbarTarget={activeMiniApp?.pluginId === visibleMiniApp.pluginId ? miniAppToolbarTarget : null}
         mountTarget={miniAppMountTarget}
         onWindowModeChange={onMiniAppWindowModeChange}
+        hostNavigation={hostNavigation}
+        onHostOpen={onHostOpen}
+        pendingFileOpen={pendingMiniAppFileOpen}
+        onFileOpenConsumed={consumeMiniAppFileOpen}
       /> : null}
-      {connectionSettingsOpen && settingsPortalTarget ? createPortal(
+      {settingsOverlay.open && settingsPortalTarget ? createPortal(
         <SettingsModal
           open
-          initialTab="connection"
-          onClose={() => setConnectionSettingsOpen(false)}
+          initialTab={settingsOverlay.initialTab ?? "general"}
+          onClose={() => setSettingsOverlay({ open: false })}
           dataDir={dataDir}
           version={runtimeVersion}
           sessionId={selectedSessionId}
@@ -1387,6 +1912,7 @@ export function WebuiClientFoundationApp(
     </WebuiApplicationProvider>
     </WebuiSessionWorkflowsProvider>
     </WebuiPluginWorkflowsProvider>
+    </WebuiConnectorWorkflowsProvider>
     </WebuiMiniAppWorkflowsProvider>
     </WebuiSettingsWorkflowsProvider>
     </WebuiModelsWorkflowsProvider>

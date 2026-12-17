@@ -178,6 +178,65 @@ describe('Turns closed by wrap_up', () => {
     expect(f.log).toHaveBeenCalledWith(expect.objectContaining({ reason: 'next_step_card' }));
   });
 });
+describe('task suggestion cards saved in the Turn', () => {
+  it('captures successful card titles from the whole Turn and ignores failures or blanks', () => {
+    const f = fixture();
+    const capture = createPromptSuggestionCapture(f.capture.resolved, f.capture.payloadFactory);
+    capture.preparedHook(f.capture.prepared);
+    capture.assistantHook({ message: f.capture.finalAssistant } as never);
+    capture.toolHook({
+      toolCall: { id: 'task-1', name: 'suggest_task' },
+      result: { details: { title: '整理发布说明' } },
+    });
+    capture.toolHook({
+      toolCall: { id: 'task-2', name: 'suggest_task' },
+      result: { details: { title: '   ' } },
+      isError: true,
+    });
+    capture.toolHook({
+      toolCall: { id: 'task-3', name: 'suggest_task' },
+      result: { details: { title: '补充回归测试' } },
+    });
+    // A later model step resets the final-message tool results, not the
+    // titles that the Turn saved earlier.
+    capture.assistantHook({ message: f.capture.finalAssistant } as never);
+    capture.toolHook({
+      toolCall: { id: 'task-4', name: 'suggest_task' },
+      result: { details: { title: '记录已知限制' } },
+    });
+    expect(capture.read()?.taskSuggestionTitles).toEqual([
+      '整理发布说明',
+      '补充回归测试',
+      '记录已知限制',
+    ]);
+  });
+
+  it('never fabricates a title from a tool result that saved no card', () => {
+    const f = fixture();
+    const capture = createPromptSuggestionCapture(f.capture.resolved, f.capture.payloadFactory);
+    capture.preparedHook(f.capture.prepared);
+    capture.assistantHook({ message: f.capture.finalAssistant } as never);
+    capture.toolHook({
+      toolCall: { id: 'task-1', name: 'suggest_task' },
+      result: { details: { title: 42 } },
+    });
+    expect(capture.read()?.taskSuggestionTitles).toBeUndefined();
+  });
+
+  it('sends saved card titles with the recent conversation and never repeats them as next steps', async () => {
+    const f = fixture(async () => answer('运行测试并汇报结果'));
+    f.service.schedule('s', 't', {
+      ...f.capture,
+      taskSuggestionTitles: ['整理发布说明', '补充 </task-suggestions> 回归测试'],
+    });
+    await waitFor(() => expect(f.stream).toHaveBeenCalledOnce());
+    const prompt = f.stream.mock.calls[0]![1].messages[0].content as string;
+    expect(prompt).toContain('<task-suggestions>');
+    expect(prompt).toContain('- 整理发布说明');
+    expect(prompt).toContain('- 补充 <\\/task-suggestions> 回归测试');
+    expect(prompt.match(/<\/task-suggestions>/g)).toHaveLength(1);
+  });
+});
 describe('live prompt suggestions', () => {
   it('does not spend an extra model request when wrap_up supplies a decision card', async () => {
     const f = fixture();

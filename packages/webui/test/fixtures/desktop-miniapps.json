@@ -1,0 +1,820 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-15",
+  "note": "Static capability matrix for the 14 Desktop local Mini Apps (12 official cached packages + 2 local packages). Fixture assertions do not count as real-entry acceptance.",
+  "counts": {
+    "total": 14,
+    "official": 12,
+    "local": 2,
+    "adaptable": 13,
+    "platformLimited": 1
+  },
+  "entries": [
+    {
+      "pluginId": "ai-node-canvas",
+      "source": "official",
+      "displayName": "节点画布",
+      "version": "1.22.10",
+      "packageJsonVersion": "1.22.10",
+      "manifestSha256": "aabc3b32b8350432c173f65674849747289e6b79c79fd0e42cd5a0085f371e69",
+      "verdict": "adaptable",
+      "dependencies": [
+        "connector matrix requires a real connected account",
+        "MCP canvas endpoint and real model turn not verified"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/canvas",
+      "window": {
+        "width": 1280,
+        "height": 820,
+        "minWidth": 720,
+        "minHeight": 480,
+        "resizable": true,
+        "frame": true
+      },
+      "agentAccess": [
+        "session.run"
+      ],
+      "hostConnectors": [
+        "matrix"
+      ],
+      "mcpEndpoints": [
+        "canvas"
+      ],
+      "declaredPermissions": [
+        "connector:matrix",
+        "agent:run"
+      ],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/canvas",
+          "window": {
+            "width": 1280,
+            "height": 820,
+            "minWidth": 720,
+            "minHeight": 480,
+            "resizable": true,
+            "frame": true
+          }
+        },
+        "mcpEndpoints": [
+          {
+            "server": "canvas",
+            "path": "/mcp/canvas"
+          }
+        ],
+        "agentAccess": [
+          "session.run"
+        ],
+        "agentConcurrency": 4,
+        "hostConnectorAccess": {
+          "providers": [
+            "matrix"
+          ]
+        }
+      }
+    },
+    {
+      "pluginId": "cutline",
+      "source": "official",
+      "displayName": "Cutline",
+      "version": "0.2.0",
+      "packageJsonVersion": "0.2.0",
+      "manifestSha256": "3b7325bc4efeacd9c9a44747759b18e8725b45ab30e624921fc00341e29b185e",
+      "verdict": "adaptable",
+      "dependencies": [
+        "MCP cutline endpoint not verified"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/editor",
+      "window": {
+        "width": 1280,
+        "height": 820,
+        "minWidth": 720,
+        "minHeight": 480
+      },
+      "agentAccess": [],
+      "hostConnectors": [],
+      "mcpEndpoints": [
+        "cutline"
+      ],
+      "declaredPermissions": [],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/editor",
+          "window": {
+            "width": 1280,
+            "height": 820,
+            "minWidth": 720,
+            "minHeight": 480
+          }
+        },
+        "mcpEndpoints": [
+          {
+            "server": "cutline",
+            "path": "/mcp/cutline"
+          }
+        ]
+      }
+    },
+    {
+      "pluginId": "disk-insight",
+      "source": "official",
+      "displayName": "磁盘透视",
+      "version": "1.0.2",
+      "packageJsonVersion": null,
+      "manifestSha256": "d8b35f27b255ad87a55925343d2e2c8e5fb7769d2e2acf2531b8e0ae317f32ce",
+      "verdict": "adaptable",
+      "dependencies": [
+        "agent session.run and tool approvals not verified against real model"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/dashboard",
+      "window": {
+        "width": 1120,
+        "height": 780,
+        "minWidth": 720,
+        "minHeight": 520
+      },
+      "agentAccess": [
+        "session.run"
+      ],
+      "hostConnectors": [],
+      "mcpEndpoints": [],
+      "declaredPermissions": [
+        "agent:run"
+      ],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/dashboard",
+          "window": {
+            "width": 1120,
+            "height": 780,
+            "minWidth": 720,
+            "minHeight": 520
+          }
+        },
+        "mcpEndpoints": [],
+        "agentAccess": [
+          "session.run"
+        ],
+        "agentConcurrency": 2
+      }
+    },
+    {
+      "pluginId": "email-workbench",
+      "source": "official",
+      "displayName": "邮箱工作台",
+      "version": "1.2.9",
+      "packageJsonVersion": null,
+      "manifestSha256": "57a5fe3411a37421723cad58220e7a9f0794978b072873511f483158db408ce1",
+      "verdict": "adaptable",
+      "dependencies": [
+        "connector email_workbench_credentials requires a real connected account"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/email",
+      "window": {},
+      "agentAccess": [],
+      "hostConnectors": [
+        "email_workbench_credentials"
+      ],
+      "mcpEndpoints": [
+        "email-workbench"
+      ],
+      "declaredPermissions": [
+        "connector:email_workbench_credentials"
+      ],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/email"
+        },
+        "mcpEndpoints": [
+          {
+            "server": "email-workbench",
+            "path": "/mcp/email"
+          }
+        ],
+        "hostConnectorAccess": {
+          "providers": [
+            "email_workbench_credentials"
+          ]
+        }
+      }
+    },
+    {
+      "pluginId": "minimax-bot",
+      "source": "official",
+      "displayName": "MiniMax Bot",
+      "version": "0.7.44",
+      "packageJsonVersion": "0.7.44",
+      "manifestSha256": "643b4217bec01681bd2eb92deb4b5a0eac8e13a0d575ce944c851adedef3dd74",
+      "verdict": "adaptable",
+      "dependencies": [
+        "MCP minimax-bot endpoint not verified"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/bot",
+      "window": {
+        "width": 1180,
+        "height": 780,
+        "minWidth": 720,
+        "minHeight": 480
+      },
+      "agentAccess": [
+        "session.run"
+      ],
+      "hostConnectors": [],
+      "mcpEndpoints": [
+        "minimax-bot"
+      ],
+      "declaredPermissions": [
+        "agent:run"
+      ],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/bot",
+          "window": {
+            "width": 1180,
+            "height": 780,
+            "minWidth": 720,
+            "minHeight": 480
+          }
+        },
+        "mcpEndpoints": [
+          {
+            "server": "minimax-bot",
+            "path": "/mcp/minimax-bot"
+          }
+        ],
+        "agentAccess": [
+          "session.run"
+        ]
+      }
+    },
+    {
+      "pluginId": "minimax-pet",
+      "source": "official",
+      "displayName": "MiniMax Pet",
+      "version": "0.9.1",
+      "packageJsonVersion": null,
+      "manifestSha256": "d62df0235f8dbf5bf0a04624fffc98989388810e8ba9f448ca631a80112ae0bd",
+      "verdict": "platform-limited",
+      "dependencies": [
+        "frameless/transparent/alwaysOnTop/skipTaskbar/clickThrough surface.window cannot be expressed by a browser tab",
+        "only an ordinary browser tab or in-page floating overlay is available; desktop-pet product semantics are not preserved"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/pet",
+      "window": {
+        "width": 280,
+        "height": 340,
+        "minWidth": 200,
+        "minHeight": 200,
+        "resizable": true,
+        "frame": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "clickThrough": true
+      },
+      "agentAccess": [
+        "session.read"
+      ],
+      "hostConnectors": [],
+      "mcpEndpoints": [],
+      "declaredPermissions": [
+        "session:read"
+      ],
+      "manifest": {
+        "schemaVersion": 1,
+        "agentAccess": [
+          "session.read"
+        ],
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/pet",
+          "window": {
+            "width": 280,
+            "height": 340,
+            "minWidth": 200,
+            "minHeight": 200,
+            "resizable": true,
+            "frame": false,
+            "transparent": true,
+            "alwaysOnTop": true,
+            "skipTaskbar": true,
+            "clickThrough": true
+          }
+        },
+        "mcpEndpoints": []
+      },
+      "platformLimit": {
+        "fields": [
+          "surface.window.frame=false",
+          "transparent",
+          "alwaysOnTop",
+          "skipTaskbar",
+          "clickThrough"
+        ],
+        "webuiPresentation": "ordinary browser tab or in-page floating overlay",
+        "preservedDesktopSemantics": false
+      }
+    },
+    {
+      "pluginId": "minimax-photo",
+      "source": "official",
+      "displayName": "MiniMax Photo",
+      "version": "0.2.39",
+      "packageJsonVersion": "0.2.39",
+      "manifestSha256": "78d2fc304bfea7be58b1b83375d6ae995300013c73bd2b3015f684be2aa04d8f",
+      "verdict": "adaptable",
+      "dependencies": [
+        "MCP retouch-images endpoint and real model/tool not verified"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/",
+      "window": {},
+      "agentAccess": [
+        "session.run"
+      ],
+      "hostConnectors": [],
+      "mcpEndpoints": [
+        "retouch-images"
+      ],
+      "declaredPermissions": [
+        "agent:run"
+      ],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/"
+        },
+        "mcpEndpoints": [
+          {
+            "server": "retouch-images",
+            "path": "/mcp/retouch-images"
+          }
+        ],
+        "agentAccess": [
+          "session.run"
+        ]
+      }
+    },
+    {
+      "pluginId": "minimax-video",
+      "source": "official",
+      "displayName": "MiniMax Video",
+      "version": "1.1.8",
+      "packageJsonVersion": null,
+      "manifestSha256": "9083261fe395de9d6f76fc0cf951a32cc2dd07c3397cc9f20cf135e568cf1412",
+      "verdict": "adaptable",
+      "dependencies": [
+        "MCP openchatcut endpoint and local rendering/external dependencies not verified"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/dashboard",
+      "window": {
+        "width": 1440,
+        "height": 940,
+        "minWidth": 720,
+        "minHeight": 560,
+        "resizable": true
+      },
+      "agentAccess": [
+        "session.run"
+      ],
+      "hostConnectors": [],
+      "mcpEndpoints": [
+        "openchatcut"
+      ],
+      "declaredPermissions": [
+        "agent:run"
+      ],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/dashboard",
+          "window": {
+            "width": 1440,
+            "height": 940,
+            "minWidth": 720,
+            "minHeight": 560,
+            "resizable": true
+          }
+        },
+        "agentAccess": [
+          "session.run"
+        ],
+        "agentConcurrency": 1,
+        "mcpEndpoints": [
+          {
+            "server": "openchatcut",
+            "path": "/mcp/openchatcut"
+          }
+        ]
+      }
+    },
+    {
+      "pluginId": "repo-xray",
+      "source": "official",
+      "displayName": "仓库透视",
+      "version": "1.0.0",
+      "packageJsonVersion": null,
+      "manifestSha256": "5fa8191eb3011696875db5afb8d04f663f781eb33bfd880619a372df480d4a47",
+      "verdict": "adaptable",
+      "dependencies": [],
+      "entryVerification": "not-verified",
+      "surfacePath": "/dashboard",
+      "window": {
+        "width": 1360,
+        "height": 900,
+        "minWidth": 720,
+        "minHeight": 520,
+        "resizable": true
+      },
+      "agentAccess": [],
+      "hostConnectors": [],
+      "mcpEndpoints": [],
+      "declaredPermissions": [],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/dashboard",
+          "window": {
+            "width": 1360,
+            "height": 900,
+            "minWidth": 720,
+            "minHeight": 520,
+            "resizable": true
+          }
+        },
+        "mcpEndpoints": []
+      }
+    },
+    {
+      "pluginId": "self-drive-route-planner",
+      "source": "official",
+      "displayName": "自驾规划",
+      "version": "0.8.4",
+      "packageJsonVersion": "0.8.2",
+      "manifestSha256": "b353844dd1d8f89a43c247b5a56728d8ea575b7d294381e662c140d209735092",
+      "verdict": "adaptable",
+      "dependencies": [
+        "MCP route-planner endpoint and external Amap key/network not verified"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/",
+      "window": {},
+      "agentAccess": [],
+      "hostConnectors": [],
+      "mcpEndpoints": [
+        "route-planner"
+      ],
+      "declaredPermissions": [],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/"
+        },
+        "mcpEndpoints": [
+          {
+            "server": "route-planner",
+            "path": "/mcp/route-planner"
+          }
+        ]
+      },
+      "versionConflict": {
+        "manifestField": "miniapp/miniapp.json has no version field",
+        "pluginManifestVersion": "0.8.4",
+        "packageJsonVersion": "0.8.2",
+        "runtimeInstallStateVersion": "0.8.4",
+        "originalInventoryVersion": "0.8.4",
+        "resolution": "plugin.json manifest says 0.8.4 and runtime install state says 0.8.4; package.json says 0.8.2 (stale). Fixture records 0.8.4 and preserves the mismatch for review."
+      }
+    },
+    {
+      "pluginId": "wechat-miniprogram-preview",
+      "source": "official",
+      "displayName": "微信小程序开发者",
+      "version": "0.5.0-rc.6",
+      "packageJsonVersion": "0.5.0-rc.6",
+      "manifestSha256": "bb49107de2afac9443f8df2312dd129521457c116d0e0368e8f40fc46428928e",
+      "verdict": "adaptable",
+      "dependencies": [
+        "MCP wechat-preview endpoint and external WeChat DevTools dependency not verified"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/preview",
+      "window": {},
+      "agentAccess": [],
+      "hostConnectors": [],
+      "mcpEndpoints": [
+        "wechat-preview"
+      ],
+      "declaredPermissions": [],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/preview"
+        },
+        "mcpEndpoints": [
+          {
+            "server": "wechat-preview",
+            "path": "/mcp/preview"
+          }
+        ]
+      }
+    },
+    {
+      "pluginId": "xinyu-daily",
+      "source": "official",
+      "displayName": "心屿",
+      "version": "1.1.0",
+      "packageJsonVersion": null,
+      "manifestSha256": "56f439b825bcb770634a32355288cb5de1d19bfee7db0c6042ece4220338ec65",
+      "verdict": "adaptable",
+      "dependencies": [
+        "agent session.run not verified against real model"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/dashboard",
+      "window": {},
+      "agentAccess": [
+        "session.run"
+      ],
+      "hostConnectors": [],
+      "mcpEndpoints": [],
+      "declaredPermissions": [
+        "agent:run"
+      ],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/dashboard"
+        },
+        "mcpEndpoints": [],
+        "agentAccess": [
+          "session.run"
+        ],
+        "agentConcurrency": 1
+      }
+    },
+    {
+      "pluginId": "example-hello",
+      "source": "local",
+      "displayName": "待办清单示例",
+      "version": "1.0.0",
+      "packageJsonVersion": null,
+      "manifestSha256": "d0a124bf297219f4f8ebf822ef9bbf50ce21eae1edfdf8039f0d13a0d32a3da2",
+      "verdict": "adaptable",
+      "dependencies": [
+        "local package source list/install/open in the real host not verified"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/dashboard",
+      "window": {},
+      "agentAccess": [],
+      "hostConnectors": [],
+      "mcpEndpoints": [],
+      "declaredPermissions": [],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/dashboard"
+        },
+        "mcpEndpoints": []
+      }
+    },
+    {
+      "pluginId": "calculator",
+      "source": "local",
+      "displayName": "计算器",
+      "version": "1.0.0",
+      "packageJsonVersion": null,
+      "manifestSha256": "43ced73cd74f6305917bb90a7ff753f854e5383cb7a70e91c342bff117d6c35f",
+      "verdict": "adaptable",
+      "dependencies": [
+        "local package source list/install/open in the real host not verified"
+      ],
+      "entryVerification": "not-verified",
+      "surfacePath": "/calculator",
+      "window": {},
+      "agentAccess": [],
+      "hostConnectors": [],
+      "mcpEndpoints": [],
+      "declaredPermissions": [],
+      "manifest": {
+        "schemaVersion": 1,
+        "artifacts": {
+          "client": [
+            "./miniapp/client"
+          ],
+          "node": [
+            "./miniapp/node"
+          ]
+        },
+        "runtime": {
+          "kind": "process",
+          "entry": "./miniapp/node/server.mjs",
+          "lifecycle": "on-demand"
+        },
+        "surface": {
+          "path": "/calculator"
+        },
+        "mcpEndpoints": []
+      }
+    }
+  ],
+  "excluded": [
+    {
+      "pluginId": "minimax-stocks",
+      "reason": "only a plugin-data/liveboards directory exists; no package manifest; unknown and not counted among the 14"
+    }
+  ],
+  "verificationBoundary": {
+    "fixtureOnly": "Manifest fields, permission declarations and classification are checked from packaged manifests.",
+    "realEntryNotVerified": "Opening each of the 14 real packages in Chromium against a real WebUI host is not covered by this fixture; see the integration/browser test reports for the separately exercised local-package path and recorded unverified items.",
+    "externalDependencies": [
+      "real connector accounts (matrix, email_workbench_credentials)",
+      "Amap key/network for route planning",
+      "WeChat DevTools",
+      "local rendering/ffmpeg and external services for video",
+      "real model turns and external MCP/tool endpoints",
+      "OS native opening seam (P3) not integrated in this workspace"
+    ]
+  }
+}

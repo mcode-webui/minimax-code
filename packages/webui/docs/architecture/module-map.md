@@ -74,6 +74,7 @@ host management, the projects rooted on a host and the remote terminal.
 | `server/credentials.ts`, `server/envelope.ts` | The loopback credential and runtime envelope validation (`isWebuiFrame`). The frame shape, protocol version and error codes live in `shared/envelope.ts`. |
 | `server/projections/` | Server-side projections shared by handlers: `context-snapshot.ts`, `model-provider.ts`, `usage.ts`, `index.ts`. |
 | `server/miniapp/` | An installed Mini App as a served surface: `proxy-registry.ts` and `proxy.ts` behind the resolved route, `route-shim.ts`, the presentation lease and presenter, and the agent bridge (`agent-connections.ts`, `agent-panels.ts`, `agent-runs.ts`, `bridge.ts`). |
+| `server/file-open.ts` | OS external opening for one workspace regular file: realpath containment, refusal codes, browser fallback and the JSONL audit sink. |
 
 ## Server — browser bridge
 
@@ -91,7 +92,7 @@ host management, the projects rooted on a host and the remote terminal.
 | `server/operation/<domain>.ts` | The operation descriptors (name + `validate`) grouped by domain. |
 | `server/operation/bind-handlers.ts` | `WEBUI_OPERATION_BINDINGS` — the statically declared operation→capability mapping — plus `createBindingEntries` and `DEDICATED_OPERATION_NAMES`. |
 | `server/operation/binding-mechanism.ts` | The binding machinery around `OperationSpec`. |
-| `server/operation/handlers/` | The twenty operations that keep a hand-written handler: `account`, `browser`, `commands`, `messages`, `miniapp`, `miniapp-agent`, `remote-control`, `ssh`, `stream`, `terminal`, `workspace`. |
+| `server/operation/handlers/` | The twenty-two operations that keep a hand-written handler: `account`, `browser`, `commands`, `messages`, `miniapp`, `miniapp-agent`, `open-external`, `remote-control`, `ssh`, `stream`, `terminal`, `ui-request`, `workspace`. |
 | `server/operation/operation-dispatch.ts` | `dispatchWebuiFrame` — one inbound frame → validate → look up → handle → response, stream or error frame. |
 | `server/operation/operations.ts` | `createOperationRegistry`, the single `registerOperation` call site, and the registry order. |
 

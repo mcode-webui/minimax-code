@@ -55,7 +55,7 @@ export interface PluginSystemCloudTransportOptions {
 }
 
 export interface PluginSystemCloudRequest {
-  readonly method: 'GET' | 'POST';
+  readonly method: 'GET' | 'POST' | 'DELETE';
   readonly path: string;
   readonly query?: Readonly<Record<string, string | number | boolean | undefined>>;
   readonly body?: Readonly<Record<string, unknown>>;
@@ -63,6 +63,8 @@ export interface PluginSystemCloudRequest {
   readonly appVersion?: string;
   /** Immutable host-owned credential captured by an admission gate. */
   readonly authContext?: PluginSystemCloudAuthContext;
+  /** Defaults to true; public-gateway endpoints (feedback) do not carry it. */
+  readonly includeCommonParam?: boolean;
   readonly onDispatch?: () => void;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
@@ -128,7 +130,9 @@ export class PluginSystemCloudTransport {
         request.method === 'POST'
           ? {
               ...(request.body ?? {}),
-              ...(currentAuth ? { common_param: { user_id: currentAuth.realUserID } } : {}),
+              ...(currentAuth && request.includeCommonParam !== false
+                ? { common_param: { user_id: currentAuth.realUserID } }
+                : {}),
             }
           : undefined;
       const bodyText = body ? JSON.stringify(body) : '';

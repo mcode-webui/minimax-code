@@ -15,6 +15,10 @@ export {
 } from './composition.js';
 
 export * from './agent/index.js';
+export {
+  classifyMiniAppCandidateChange,
+  type MiniAppCandidateChange,
+} from './supervisor/supervisor-generation.js';
 export { deriveMiniAppNodePort } from './process/node-runtime/node-runtime.js';
 export {
   probeMiniAppPortOwnership,

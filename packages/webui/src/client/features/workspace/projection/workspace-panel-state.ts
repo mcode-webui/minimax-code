@@ -89,6 +89,17 @@ export type WebuiWorkspaceTabContent =
       readonly sessionId: string;
     }
   | {
+      /**
+       * A plugin extension's side pane. The extension business owns the pane's
+       * live tree and open state; the workspace owns the tab slot that shows it.
+       */
+      readonly kind: "extension-pane";
+      readonly sessionId: string;
+      readonly pluginId: string;
+      readonly paneId: string;
+      readonly title: string;
+    }
+  | {
       readonly kind: "web";
       /**
        * The target the web tab is bound to.
@@ -191,6 +202,8 @@ export function webuiWorkspaceTabContentKey(content: WebuiWorkspaceTabContent): 
       return `miniapp:${content.sessionId}:${content.pluginId}`;
     case "miniapp-picker":
       return `miniapp-picker:${content.sessionId}`;
+    case "extension-pane":
+      return `extension:${content.sessionId}:${content.pluginId}:${content.paneId}`;
     case "launcher":
       return "launcher";
     default:
@@ -248,6 +261,11 @@ export const WEBUI_WORKSPACE_TAB_KINDS: Readonly<
    */
   "miniapp-picker": { label: "应用", tile: { type: "open-tab", kind: "miniapp-picker" } },
   /**
+   * An extension pane. It has no launcher tile: a plugin opens one with
+   * `ctx.ui.open({ id, title })`, and the workspace opens this tab for it.
+   */
+  "extension-pane": { label: "扩展", tile: null },
+  /**
    * The new tab page.
    *
    * It has no tile of its own: it is the page the tiles are on, opened by the
@@ -299,6 +317,7 @@ export function webuiWorkspaceTabLabel(tab: WorkspacePanelTab): string {
   // showing two plugins are still two tabs, and the plugin id is what tells them
   // apart without the panel learning any Mini App state.
   if (content.kind === "miniapp") return content.pluginId;
+  if (content.kind === "extension-pane") return content.title || WEBUI_WORKSPACE_TAB_KINDS["extension-pane"].label;
   return WEBUI_WORKSPACE_TAB_KINDS[content.kind].label;
 }
 
@@ -730,6 +749,44 @@ export function reduceWorkspacePanelState(state: WorkspacePanelState, command: W
       // ask for another one — without losing the page they just opened.
       const content: WebuiWorkspaceTabContent = { kind: "launcher" };
       return openNewTab(state, content);
+    }
+    case "open-extension-pane": {
+      if (!command.pluginId || !command.paneId) return state;
+      const content: WebuiWorkspaceTabContent = {
+        kind: "extension-pane",
+        sessionId: command.sessionId,
+        pluginId: command.pluginId,
+        paneId: command.paneId,
+        title: command.title || command.paneId,
+      };
+      const existing = tabShowing(
+        state,
+        (candidate) =>
+          candidate.kind === "extension-pane" &&
+          candidate.sessionId === command.sessionId &&
+          candidate.pluginId === command.pluginId &&
+          candidate.paneId === command.paneId,
+      );
+      if (existing) {
+        if (
+          existing.content.kind === "extension-pane" &&
+          existing.content.title === content.title
+        ) {
+          return { ...state, open: true, activeTabId: existing.id };
+        }
+        return { ...activate(state, { ...existing, content }), open: true };
+      }
+      return openNewTab(state, content);
+    }
+    case "close-extension-pane": {
+      const existing = state.tabs.find(
+        (tab) =>
+          tab.content.kind === "extension-pane" &&
+          tab.content.sessionId === command.sessionId &&
+          tab.content.pluginId === command.pluginId &&
+          tab.content.paneId === command.paneId,
+      );
+      return existing ? reduceWorkspacePanelState(state, { type: "close-tab", tabId: existing.id }) : state;
     }
     case "return-web-tab-to-launcher":
       return replaceTabContent(state, command.tabId, { kind: "launcher" });

@@ -37,6 +37,10 @@ const EXPECTED: Record<
     "getSession",
     "createSession", "archiveSession", "deleteSession", "updateSession",
     "getSessionForkOptions", "forkSession", "getSessionUsage",
+    "getSidebarState", "pinSidebarItem", "updateSidebarSection",
+    "createSidebarSection", "deleteSidebarSection", "moveSidebarItem",
+    "setSidebarBlockOrder", "setSidebarSessionOrder", "setSidebarPinnedOrder",
+    "renameProject",
   ],
   transcript: [
     "loadMessages", "getSessionDiff", "getTurnDiff", "revertTurnDiff",
@@ -50,7 +54,7 @@ const EXPECTED: Record<
     "searchWorkspaceReviewDiffs", "readCanvas", "applyCanvas", "workspaceFileUrl",
     "readWorkspaceArchive", "extractWorkspaceArchive",
     "createTerminal", "listTerminals", "writeTerminal", "resizeTerminal",
-    "disposeTerminal", "watchTerminal",
+    "disposeTerminal", "watchTerminal", "openExternal",
   ],
   browser: [
     "getBrowserAuthorization", "setBrowserAuthorization", "listBrowserTargets",
@@ -64,7 +68,19 @@ const EXPECTED: Record<
   ],
   design: ["version", "getDesignState", "applyDesignAction", "designStandaloneUrl", "designAssetUrl", "designSessionUrl"],
   miniapp: [
-    "listMiniApps", "openMiniApp", "stopMiniApp",
+    "listMiniApps", "listMiniAppLaunchpad", "getMiniAppCreation",
+    "startMiniAppCreation", "stopMiniAppCreation", "removeMiniAppCreation",
+    "suggestMiniAppCreationIdeas", "maintainMiniAppCreation",
+    "reviewMiniAppSuggestion", "dismissMiniAppSuggestion",
+    "cancelMiniAppSuggestion",
+    "openMiniApp", "stopMiniApp",
+    // The permission panel and cross-client revocation: read, write, and the
+    // stream that keeps every open document converged.
+    "listMiniAppPermissions", "setMiniAppPermission", "watchMiniAppPermissions",
+    "reportMiniAppSurfaces",
+    // Restart and update are lifecycle mutations of the framed package: the same
+    // business that opens a page owns replacing the process behind it.
+    "restartMiniApp", "updateMiniApp",
     // ADR 0020's standalone presentation: the lease this document holds, and the
     // deep link that opens one. Both belong to this business because both are
     // Mini App presentation facts, not layout ones.
@@ -82,6 +98,7 @@ const EXPECTED: Record<
   ],
   composer: [
     "runCommand", "enqueueMessage", "listQueueMessages", "deleteQueueItem", "steerQueueItem",
+    "getPromptSuggestion", "cancelPromptSuggestion",
   ],
   interactions: [
     "listPendingPermissions", "getPendingQuestionnaire", "replyPermission",
@@ -95,12 +112,16 @@ const EXPECTED: Record<
     "listProviderPresets", "upsertMiniMaxApiKey", "testUserModelCandidate",
     "revealModelProviderApiKey", "refreshModels",
   ],
-  plugins: ["pluginManagement", "listSkills"],
+  plugins: ["pluginManagement", "connectorApps", "listSkills", "readSkillPackageContent"],
+  space: ["space", "spaceContentUrl", "spaceUploadUrl"],
+  extension: ["extension"],
   settings: [
     "version", "getPermissionMode", "setPermissionMode", "getGlobalInstructions",
     "setGlobalInstructions", "getAgentMemory", "setAgentMemory", "getUserProfile",
     "setUserProfile", "getMemorySettings", "setMemorySettings",
     "getPtcSwitch", "setPtcSwitch",
+    "getPromptSuggestionEnabled", "setPromptSuggestionEnabled",
+    "getMiniAppSuggestionEnabled", "setMiniAppSuggestionEnabled",
     "getMiniMaxApiKeyStatus", "getCodexOAuthStatus", "getMiniMaxModelSource",
     "setMiniMaxModelSource", "startCodexOAuthLogin", "cancelCodexOAuthLogin",
   ],

@@ -145,6 +145,7 @@
    * label aligned as one navigation target. */
   .webui-project-row,
   .webui-pinned-session-row,
+  .webui-pinned-agent-row,
   .webui-project-session-row,
   .webui-project-child-session-row { position: relative; min-width: 0; }
   .webui-project-row { display: flex; }
@@ -154,9 +155,18 @@
     align-items: center;
     border-radius: var(--radius_8);
   }
+  .webui-pinned-agent-row {
+    display: flex;
+    min-height: 36px;
+    align-items: center;
+    border-radius: var(--radius_8);
+  }
   .webui-pinned-session-row:hover,
   .webui-pinned-session-row:has(:focus-visible),
-  .webui-pinned-session-row[data-webui-session-active="true"] {
+  .webui-pinned-session-row[data-webui-session-active="true"],
+  .webui-pinned-agent-row:hover,
+  .webui-pinned-agent-row:has(:focus-visible),
+  .webui-pinned-agent-row[data-webui-agent-active="true"] {
     background-color: var(--bg_interaction_tertiary_hover);
   }
   .webui-pinned-session-card {
@@ -174,8 +184,23 @@
   .webui-pinned-session-card > span:first-of-type {
     padding-right: 0;
   }
+  .webui-pinned-agent-card {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    height: 36px;
+    align-items: center;
+    gap: var(--spacing_8);
+    border-radius: var(--radius_8);
+    padding: 0 var(--spacing_8);
+    font-size: var(--size_14);
+    line-height: var(--line_height_20);
+    text-align: left;
+  }
   .webui-pinned-session-card:hover,
-  .webui-pinned-session-row:hover .webui-pinned-session-card {
+  .webui-pinned-session-row:hover .webui-pinned-session-card,
+  .webui-pinned-agent-card:hover,
+  .webui-pinned-agent-row:hover .webui-pinned-agent-card {
     color: var(--text_default_primary);
   }
   .webui-pinned-session-row:hover .webui-pinned-session-card > span:first-of-type,
@@ -184,6 +209,10 @@
      * text away outright, so a title narrower than the reserve (88px) was
      * erased entirely and only the floating buttons were left. */
     padding-right: 88px;
+  }
+  .webui-pinned-agent-row:hover .webui-pinned-agent-name,
+  .webui-pinned-agent-row:has(:focus-visible) .webui-pinned-agent-name {
+    padding-right: 60px;
   }
   .webui-project-section-content { min-width: 0; }
   .webui-project-section-content-inner { min-height: 0; overflow: hidden; }
@@ -225,6 +254,17 @@
   }
   .webui-project-section-toggle[data-webui-rail-section-id="projects"] {
     margin-top: var(--spacing_8);
+  }
+  .webui-project-section-header {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--spacing_4);
+  }
+  .webui-project-section-header .webui-project-section-toggle {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
   }
   .webui-project-sections {
     margin-top: var(--spacing_4);
@@ -283,6 +323,8 @@
   .webui-project-row:has(:focus-visible) .webui-project-row-actions,
   .webui-pinned-session-row:hover .webui-session-row-actions,
   .webui-pinned-session-row:has(:focus-visible) .webui-session-row-actions,
+  .webui-pinned-agent-row:hover .webui-session-row-actions,
+  .webui-pinned-agent-row:has(:focus-visible) .webui-session-row-actions,
   .webui-project-session-row:hover .webui-session-row-actions,
   .webui-project-session-row:has(:focus-visible) .webui-session-row-actions,
   .webui-project-child-session-row:hover .webui-session-row-actions,

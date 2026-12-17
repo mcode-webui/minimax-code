@@ -27,15 +27,29 @@ export async function readPluginSnapshotInputs(
     (entry) => !input.buildOptions.excludedLocalRoots?.has(entry.plugin.rootPath),
   );
   const scannedRoots = new Set(localPackages.map((entry) => entry.plugin.rootPath));
+  const linkedRoots = input.desiredSnapshot.localPlugins.some(
+    (previous) => previous.ownership === 'linked',
+  )
+    ? new Set(await input.packageStorage.listLinkedRoots())
+    : new Set<string>();
   for (const previous of input.desiredSnapshot.localPlugins) {
     if (
       scannedRoots.has(previous.rootPath) ||
       input.buildOptions.excludedLocalRoots?.has(previous.rootPath) ||
+      (previous.ownership === 'linked' && !linkedRoots.has(previous.rootPath)) ||
       !(await isExistingLocalPluginDirectory(previous.rootPath))
     ) {
       continue;
     }
-    localPackages.push({ plugin: previous.plugin, contentDigest: previous.contentDigest });
+    localPackages.push({
+      plugin: previous.plugin,
+      contentDigest: previous.contentDigest,
+      id: previous.id,
+      ownership: previous.ownership,
+      ...(previous.unavailableReason === 'SOURCE_MISSING'
+        ? { unavailableReason: previous.unavailableReason }
+        : {}),
+    });
     scannedRoots.add(previous.rootPath);
   }
   const localRoots = new Set(localPackages.map((entry) => entry.plugin.rootPath));

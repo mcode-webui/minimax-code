@@ -1,3 +1,4 @@
+import type { MiniAppAgentCapability } from '@mavis/shared/miniapp-surface';
 import type { MiniAppInspectDiagnostics } from '@mavis/agent-extension';
 
 /** Largest `agentConcurrency` a Mini App manifest may declare. */
@@ -75,8 +76,6 @@ export function isMiniAppToolNameWithinLimit(value: unknown): value is string {
 
 /** Runs of one plugin at once when its manifest omits `agentConcurrency`. */
 export const MINIAPP_AGENT_DEFAULT_CONCURRENCY = 4;
-
-type MiniAppAgentCapability = 'session.run' | 'session.read';
 
 /**
  * Derived from the parsed manifest's `agentAccess`; absent or empty means deny-all.

@@ -18,6 +18,24 @@ import {
   WebuiWireError,
 } from "../../src/shared/envelope.js";
 
+describe("plugin feedback attachment transport", () => {
+  it("routes attachment feedback through authenticated HTTP and propagates failures", async () => {
+    const original = globalThis.fetch;
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify({ submitted: true }), { status: 200 })).mockResolvedValueOnce(new Response('failed', { status: 502 }));
+    globalThis.fetch = fetcher;
+    try {
+      const transport = transportWith(ControllableSocket);
+      const body = { action: "submitPluginFeedback" as const, input: { pluginName: "synthetic", description: "problem", attachments: [{ name: "image.png", mime: "image/png", content: "A".repeat(300_000) }] } };
+      expect(await transport.pluginManagement!(body)).toEqual({ submitted: true });
+      const [url, request] = fetcher.mock.calls[0]!;
+      expect(String(url)).toBe("http://127.0.0.1:1/plugin-feedback/submit");
+      expect(new Headers(request?.headers).get("Authorization")).toBe("Bearer fixture-token");
+      expect(JSON.parse(String(request?.body))).toEqual(body);
+      await expect(transport.pluginManagement!(body)).rejects.toThrow();
+    } finally { globalThis.fetch = original; }
+  });
+});
+
 describe("native Design media HTTP transport", () => {
   it("uses keepalive for bounded compact drafts and measures UTF-8 before starting an oversized request", async () => {
     const original = globalThis.fetch, fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ draft: { revision: "d1" } }), { status: 200 }));

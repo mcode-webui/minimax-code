@@ -26,6 +26,8 @@ function coordinator() {
   // owner is the application's, so a goal event commits with nothing registered.
   const goals = createWebuiGoalSessionOwners({ store });
   const facts: unknown[] = [];
+  const launchpadUpdates: unknown[] = [];
+  const promptSuggestionEvents: unknown[] = [];
   const events = createWebuiEventCoordinator({
     store,
     leases,
@@ -40,9 +42,11 @@ function coordinator() {
       workspaceGitChanged: () => undefined,
       sessionFact: (fact) => facts.push(fact),
       transcriptRewound: () => undefined,
+      launchpadUpdated: () => launchpadUpdates.push(1),
+      promptSuggestionEvent: (event) => promptSuggestionEvents.push(event),
     },
   });
-  return { store, events, goals, facts };
+  return { store, events, goals, facts, launchpadUpdates, promptSuggestionEvents };
 }
 
 const event = (type: string, payload: Record<string, unknown>) =>
@@ -147,5 +151,73 @@ describe("V36 · session lifecycle facts from other clients reach this page", ()
 
     expect(harness.facts).toHaveLength(0);
     expect(harness.store.readSession("session-a").sending).toBe(false);
+  });
+});
+
+describe("MCP authorization facts reach the session banner route", () => {
+  it("routes auth_required and auth_updated even when no session is named", () => {
+    const store = createWebuiSessionStore();
+    const leases = createWebuiStreamLeaseController(store);
+    const activity = createWebuiSessionActivityController(store);
+    const goals = createWebuiGoalSessionOwners({ store });
+    const routed: string[] = [];
+    const events = createWebuiEventCoordinator({
+      store,
+      leases,
+      activity,
+      routes: {
+        setGoal: (sessionId, goal) => goals.owner(sessionId).applyGoal(goal),
+        refreshGoal: (sessionId) => goals.owner(sessionId).refreshGoal(),
+        invalidatePending: () => undefined,
+        refreshPending: () => undefined,
+        attachStream: () => undefined,
+        channelReady: () => undefined,
+        workspaceGitChanged: () => undefined,
+        sessionFact: () => undefined,
+        transcriptRewound: () => undefined,
+        mcpAuthEvent: (raw) => routed.push(raw.type),
+      },
+    });
+
+    events.handleEvent(
+      event("mcp.auth_required", {
+        target: { kind: "user", serverName: "remote" },
+        reason: "auth_required",
+      }),
+    );
+    events.handleEvent(
+      event("mcp.auth_updated", {
+        target: { kind: "user", serverName: "remote" },
+        authState: "authorized",
+      }),
+    );
+
+    expect(routed).toEqual(["mcp.auth_required", "mcp.auth_updated"]);
+  });
+});
+
+describe("the coordinator routes the Launchpad event without a session", () => {
+  it("calls the Launchpad refresh route once and touches no session", () => {
+    const { events, launchpadUpdates, store } = coordinator();
+
+    events.handleEvent(
+      event("miniapp.launchpad.updated", { accountId: "alice" }),
+    );
+
+    expect(launchpadUpdates).toEqual([1]);
+    expect(store.readSession("A").goal).toBeUndefined();
+  });
+});
+
+describe("the coordinator routes prompt-suggestion events to the owner", () => {
+  it("delivers generated and status events before session routing", () => {
+    const { events, promptSuggestionEvents } = coordinator();
+    const generated = event("turn.prompt_suggestion.generated", {
+      sessionId: "session-a",
+      turnId: "turn-a",
+      suggestion: "继续完善测试",
+    });
+    events.handleEvent(generated);
+    expect(promptSuggestionEvents).toEqual([generated]);
   });
 });

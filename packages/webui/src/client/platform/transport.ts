@@ -21,6 +21,7 @@ import type { WebuiTransport } from "../contracts/transport.js";
 import { httpBaseFromWebsocketUrl } from "./transport-origin.js";
 import type { WebuiVersionInfo } from "../../shared/contracts/version.js";
 import type { DesignState } from "../../shared/contracts/design.js";
+import type { WebuiSpaceUploadUrlRequest } from "../features/space/contracts/space-port.js";
 import { DESIGN_MAX_KEEPALIVE_BYTES } from "../../shared/design-input.js";
 import {
   GET_DESIGN_STATE_OPERATION_NAME,
@@ -133,20 +134,36 @@ import {
   LIST_TERMINALS_OPERATION_NAME,
   LIST_USER_MODEL_PROVIDERS_OPERATION_NAME,
   LIST_VISIBLE_PROJECTS_OPERATION_NAME,
+  GET_SIDEBAR_STATE_OPERATION_NAME,
+  PIN_SIDEBAR_ITEM_OPERATION_NAME,
+  UPDATE_SIDEBAR_SECTION_OPERATION_NAME,
+  CREATE_SIDEBAR_SECTION_OPERATION_NAME,
+  DELETE_SIDEBAR_SECTION_OPERATION_NAME,
+  MOVE_SIDEBAR_ITEM_OPERATION_NAME,
+  SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME,
+  SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME,
+  SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME,
+  RENAME_PROJECT_OPERATION_NAME,
   LIST_WORKSPACE_FILE_TREE_OPERATION_NAME,
   LIST_WORKSPACE_REVIEW_FILE_DIFFS_OPERATION_NAME,
   MUTATE_WORKSPACE_GIT_OPERATION_NAME,
   PATCH_GOAL_OPERATION_NAME,
   PLUGIN_MANAGEMENT_OPERATION_NAME,
+  CONNECTOR_APPS_OPERATION_NAME,
+  READ_SKILL_PACKAGE_CONTENT_OPERATION_NAME,
   READ_CANVAS_OPERATION_NAME,
   READ_WORKSPACE_ARCHIVE_OPERATION_NAME,
   READ_WORKSPACE_FILE_OPERATION_NAME,
+  OPEN_EXTERNAL_OPERATION_NAME,
   REAPPLY_TURN_DIFF_OPERATION_NAME,
   REFRESH_MODELS_OPERATION_NAME,
+  SPACE_OPERATION_NAME,
+  EXTENSION_OPERATION_NAME,
   REPLY_PERMISSION_OPERATION_NAME,
   REPLY_QUESTIONNAIRE_OPERATION_NAME,
   RESIZE_TERMINAL_OPERATION_NAME,
   RESUME_SESSION_OPERATION_NAME,
+  REPLY_UI_REQUEST_OPERATION_NAME,
   REVEAL_MODEL_PROVIDER_API_KEY_OPERATION_NAME,
   REVERT_TURN_DIFF_OPERATION_NAME,
   REWIND_SESSION_OPERATION_NAME,
@@ -159,6 +176,12 @@ import {
   SET_GLOBAL_INSTRUCTIONS_OPERATION_NAME,
   SET_MEMORY_SETTINGS_OPERATION_NAME,
   SET_PTC_SWITCH_OPERATION_NAME,
+  GET_PROMPT_SUGGESTION_OPERATION_NAME,
+  CANCEL_PROMPT_SUGGESTION_OPERATION_NAME,
+  GET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME,
+  SET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME,
+  GET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME,
+  SET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME,
   SET_MINIMAX_MODEL_SOURCE_OPERATION_NAME,
   SET_PERMISSION_MODE_OPERATION_NAME,
   SET_USER_PROFILE_OPERATION_NAME,
@@ -186,14 +209,28 @@ import {
   LIST_BROWSER_CAPABILITIES_OPERATION_NAME,
   GET_BROWSER_INSTALLATION_KEY_OPERATION_NAME,
   LIST_MINI_APPS_OPERATION_NAME,
+  MAINTAIN_MINI_APP_CREATION_OPERATION_NAME,
+  REVIEW_MINI_APP_SUGGESTION_OPERATION_NAME,
+  GET_MINI_APP_CREATION_OPERATION_NAME,
+  LIST_MINI_APP_LAUNCHPAD_OPERATION_NAME,
+  REMOVE_MINI_APP_CREATION_OPERATION_NAME,
+  START_MINI_APP_CREATION_OPERATION_NAME,
+  STOP_MINI_APP_CREATION_OPERATION_NAME,
+  SUGGEST_MINI_APP_CREATION_IDEAS_OPERATION_NAME,
+  DISMISS_MINI_APP_SUGGESTION_OPERATION_NAME,
+  CANCEL_MINI_APP_SUGGESTION_OPERATION_NAME,
   OPEN_MINI_APP_OPERATION_NAME,
+  REPORT_MINI_APP_SURFACES_OPERATION_NAME,
+  RESTART_MINI_APP_OPERATION_NAME,
   STOP_MINI_APP_OPERATION_NAME,
+  UPDATE_MINI_APP_OPERATION_NAME,
   LIST_MINI_APP_PERMISSIONS_OPERATION_NAME,
   SET_MINI_APP_PERMISSION_OPERATION_NAME,
   CALL_MINI_APP_TOOL_OPERATION_NAME,
   WATCH_MINI_APP_TOOL_APPROVALS_OPERATION_NAME,
   REPLY_MINI_APP_TOOL_APPROVAL_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTATION_OPERATION_NAME,
+  WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME,
   WATCH_MINI_APP_PRESENTER_OPERATION_NAME,
   WATCH_MINI_APP_AGENT_OBSERVATIONS_OPERATION_NAME,
   WATCH_MINI_APP_AGENT_TURN_OPERATION_NAME,
@@ -222,6 +259,7 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     watchBrowserFrames,
     watchBrowserWebTabs,
     watchMiniAppPresentation,
+    watchMiniAppPermissions,
     watchMiniAppPresenter,
     watchMiniAppToolApprovals,
     watchMiniAppAgentTurn,
@@ -269,10 +307,49 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
       if (!value.startsWith("/design-assets/")) return value;
       return `${httpBaseFromWebsocketUrl(options.websocketUrl)}${value}${value.includes("?") ? "&" : "?"}token=${encodeURIComponent(options.token)}`;
     },
+    spaceContentUrl: (nodeId, urlOptions) => {
+      const url = new URL("/space-content", httpBaseFromWebsocketUrl(options.websocketUrl));
+      url.searchParams.set("token", options.token);
+      url.searchParams.set("nodeId", nodeId);
+      if (urlOptions?.download !== undefined) {
+        url.searchParams.set("download", urlOptions.download);
+      }
+      return url.toString();
+    },
+    spaceUploadUrl: (input: WebuiSpaceUploadUrlRequest) => {
+      const url = new URL("/space-upload", httpBaseFromWebsocketUrl(options.websocketUrl));
+      url.searchParams.set("token", options.token);
+      url.searchParams.set("name", input.name);
+      if (input.parentPath !== undefined) url.searchParams.set("parentPath", input.parentPath);
+      if (input.parentId !== undefined) url.searchParams.set("parentId", input.parentId);
+      if (input.onConflict !== undefined) url.searchParams.set("onConflict", input.onConflict);
+      if (input.nodeId !== undefined) url.searchParams.set("nodeId", input.nodeId);
+      if (input.expectUpdatedAt !== undefined) {
+        url.searchParams.set("expectUpdatedAt", String(input.expectUpdatedAt));
+      }
+      return url.toString();
+    },
     designSessionUrl: (sessionId) => `${httpBaseFromWebsocketUrl(options.websocketUrl)}/?${new URLSearchParams({ token: options.token })}#${new URLSearchParams({ session: sessionId })}`,
     version: () => request(VERSION_OPERATION_NAME, undefined),
     loadProjects: () =>
       request(LIST_VISIBLE_PROJECTS_OPERATION_NAME, { limit: 100 }),
+    getSidebarState: () => request(GET_SIDEBAR_STATE_OPERATION_NAME, undefined),
+    pinSidebarItem: (body) => request(PIN_SIDEBAR_ITEM_OPERATION_NAME, body),
+    updateSidebarSection: (body) =>
+      request(UPDATE_SIDEBAR_SECTION_OPERATION_NAME, body),
+    createSidebarSection: (body) =>
+      request(CREATE_SIDEBAR_SECTION_OPERATION_NAME, body),
+    deleteSidebarSection: (body) =>
+      request(DELETE_SIDEBAR_SECTION_OPERATION_NAME, body),
+    moveSidebarItem: (body) =>
+      request(MOVE_SIDEBAR_ITEM_OPERATION_NAME, body),
+    setSidebarBlockOrder: (body) =>
+      request(SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME, body),
+    setSidebarSessionOrder: (body) =>
+      request(SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME, body),
+    setSidebarPinnedOrder: (body) =>
+      request(SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME, body),
+    renameProject: (body) => request(RENAME_PROJECT_OPERATION_NAME, body),
     loadSessions: (cursor) =>
       request(LIST_SESSIONS_OPERATION_NAME, {
         name: "main",
@@ -318,6 +395,8 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     listWorkspaceFileTree: (body) => request(LIST_WORKSPACE_FILE_TREE_OPERATION_NAME, body),
     browseWorkspaceDirs: (body) => request(BROWSE_WORKSPACE_DIRS_OPERATION_NAME, body),
     readWorkspaceFile: (body) => request(READ_WORKSPACE_FILE_OPERATION_NAME, body),
+    openExternal: (body) => request(OPEN_EXTERNAL_OPERATION_NAME, body),
+    replyUiRequest: (body) => request(REPLY_UI_REQUEST_OPERATION_NAME, body),
     getWorkspaceEnvironment: (body) => request(GET_WORKSPACE_ENVIRONMENT_OPERATION_NAME, body),
     mutateWorkspaceGit: (body) => request(MUTATE_WORKSPACE_GIT_OPERATION_NAME, body),
     getWorkspaceReviewSummary: (body) => request(GET_WORKSPACE_REVIEW_SUMMARY_OPERATION_NAME, body),
@@ -375,11 +454,31 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     getBrowserInstallationKey: (body) =>
       request(GET_BROWSER_INSTALLATION_KEY_OPERATION_NAME, body),
     listMiniApps: () => request(LIST_MINI_APPS_OPERATION_NAME, undefined),
+    listMiniAppLaunchpad: () => request(LIST_MINI_APP_LAUNCHPAD_OPERATION_NAME, undefined),
+    getMiniAppCreation: (body) => request(GET_MINI_APP_CREATION_OPERATION_NAME, body),
+    startMiniAppCreation: (body) => request(START_MINI_APP_CREATION_OPERATION_NAME, body),
+    stopMiniAppCreation: (body) => request(STOP_MINI_APP_CREATION_OPERATION_NAME, body),
+    removeMiniAppCreation: (body) => request(REMOVE_MINI_APP_CREATION_OPERATION_NAME, body),
+    suggestMiniAppCreationIdeas: (body) =>
+      request(SUGGEST_MINI_APP_CREATION_IDEAS_OPERATION_NAME, body),
+    maintainMiniAppCreation: (body) =>
+      request(MAINTAIN_MINI_APP_CREATION_OPERATION_NAME, body),
+    reviewMiniAppSuggestion: (body) =>
+      request(REVIEW_MINI_APP_SUGGESTION_OPERATION_NAME, body),
+    dismissMiniAppSuggestion: (body) =>
+      request(DISMISS_MINI_APP_SUGGESTION_OPERATION_NAME, body),
+    cancelMiniAppSuggestion: (body) =>
+      request(CANCEL_MINI_APP_SUGGESTION_OPERATION_NAME, body),
     openMiniApp: (body) => request(OPEN_MINI_APP_OPERATION_NAME, body),
     stopMiniApp: (body) => request(STOP_MINI_APP_OPERATION_NAME, body),
+    reportMiniAppSurfaces: (body) => request(REPORT_MINI_APP_SURFACES_OPERATION_NAME, body),
+    restartMiniApp: (body) => request(RESTART_MINI_APP_OPERATION_NAME, body),
+    updateMiniApp: (body) => request(UPDATE_MINI_APP_OPERATION_NAME, body),
     listMiniAppPermissions: (pluginId) =>
       request(LIST_MINI_APP_PERMISSIONS_OPERATION_NAME, { pluginId }),
     setMiniAppPermission: (body) => request(SET_MINI_APP_PERMISSION_OPERATION_NAME, body),
+    watchMiniAppPermissions: (body, onFrame, onFailure) =>
+      watchMiniAppPermissions(WATCH_MINI_APP_PERMISSIONS_OPERATION_NAME, body, onFrame, onFailure),
     watchMiniAppPresentation: (body, onFrame, onFailure) =>
       watchMiniAppPresentation(WATCH_MINI_APP_PRESENTATION_OPERATION_NAME, body, onFrame, onFailure),
     watchMiniAppPresenter: (onFrame, onFailure) =>
@@ -417,12 +516,26 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     replyQuestionnaire: (body) => request(REPLY_QUESTIONNAIRE_OPERATION_NAME, body),
     dismissQuestionnaire: (body) => request(DISMISS_QUESTIONNAIRE_OPERATION_NAME, body),
     abortSession: (body) => request(ABORT_SESSION_OPERATION_NAME, body),
+    getPromptSuggestion: (body) =>
+      request(GET_PROMPT_SUGGESTION_OPERATION_NAME, body),
+    cancelPromptSuggestion: (body) =>
+      request(CANCEL_PROMPT_SUGGESTION_OPERATION_NAME, body),
     listQueueMessages: (body) => request(LIST_QUEUE_MESSAGES_OPERATION_NAME, body),
     deleteQueueItem: (body) => request(DELETE_QUEUE_ITEM_OPERATION_NAME, body),
     steerQueueItem: (body) => request(STEER_QUEUE_ITEM_OPERATION_NAME, body),
     listModels: (body) => request(LIST_MODELS_OPERATION_NAME, body ?? {}),
     listSkills: (body) => request(LIST_SKILLS_OPERATION_NAME, body ?? {}),
-    pluginManagement: (body) => request(PLUGIN_MANAGEMENT_OPERATION_NAME, body),
+    pluginManagement: async (body) => {
+      if (body.action !== "submitPluginFeedback" || !Array.isArray(body.input?.attachments) || !body.input.attachments.length) return request(PLUGIN_MANAGEMENT_OPERATION_NAME, body);
+      const response = await fetch(`${httpBaseFromWebsocketUrl(options.websocketUrl)}/plugin-feedback/submit`, { method: "POST", headers: { Authorization: `Bearer ${options.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error("Feedback submission failed");
+      return response.json();
+    },
+    connectorApps: (body) => request(CONNECTOR_APPS_OPERATION_NAME, body),
+    readSkillPackageContent: (body) =>
+      request(READ_SKILL_PACKAGE_CONTENT_OPERATION_NAME, body),
+    space: (body) => request(SPACE_OPERATION_NAME, body),
+    extension: (body) => request(EXTENSION_OPERATION_NAME, body),
     listCronTasks: (body) => request(LIST_CRON_TASKS_OPERATION_NAME, body ?? {}),
     createCronTask: (body) => request(CREATE_CRON_TASK_OPERATION_NAME, body),
     updateCronTask: (body) => request(UPDATE_CRON_TASK_OPERATION_NAME, body),
@@ -482,6 +595,14 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     setMemorySettings: (body) => request(SET_MEMORY_SETTINGS_OPERATION_NAME, body),
     getPtcSwitch: () => request(GET_PTC_SWITCH_OPERATION_NAME, undefined),
     setPtcSwitch: (body) => request(SET_PTC_SWITCH_OPERATION_NAME, body),
+    getPromptSuggestionEnabled: () =>
+      request(GET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME, undefined),
+    setPromptSuggestionEnabled: (body) =>
+      request(SET_PROMPT_SUGGESTION_ENABLED_OPERATION_NAME, body),
+    getMiniAppSuggestionEnabled: () =>
+      request(GET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME, undefined),
+    setMiniAppSuggestionEnabled: (body) =>
+      request(SET_MINIAPP_SUGGESTION_ENABLED_OPERATION_NAME, body),
     selectModel: (body) => request(SELECT_MODEL_OPERATION_NAME, body),
     getSessionUsage: (body) => request(GET_SESSION_USAGE_OPERATION_NAME, body),
     getUsageQuota: (body) => request(GET_USAGE_QUOTA_OPERATION_NAME, body ?? {}),

@@ -28,6 +28,7 @@ import { ReviewSettingsPage } from "../../../features/review/ui/ReviewSettingsPa
 import { AccountUsageSettings, AccountUsageShareAction } from "./AccountUsageSettings.js";
 import { UsageModelSettings } from "./UsageModelSettings.js";
 import { PersonalizationSettings } from "./PersonalizationSettings.js";
+import { SuggestionPreferencesSection } from "./SuggestionPreferencesSection.js";
 import type { MemoryHandoff } from "../contracts/memory-handoff.js";
 import { useWebuiArchivedSessionsState, useWebuiSessionWorkflows, useWebuiSettingsWorkflows, useWebuiModelsWorkflows, useWebuiModelsWorkflowsState, useWebuiSettingsWorkflowsState } from "../../../bindings/use-query-state.js";
 import { useWebuiAccountWorkflows, useWebuiAccountWorkflowsState } from "../../../features/account/bindings/use-account-workflows.public.js";
@@ -327,6 +328,53 @@ export function SettingsModal({ open, onClose, initialTab, dataDir, version, ses
 }
 
 function GenericPage({ theme, setTheme, wrap, setWrap, newTab, setNewTab, contextWindow, setContextWindow, appMode, setAppMode, autoOpenBrowser, setAutoOpenBrowser, version }: { readonly theme: string; readonly setTheme: (value: string) => void; readonly wrap: boolean; readonly setWrap: (value: boolean) => void; readonly newTab: boolean; readonly setNewTab: (value: boolean) => void; readonly contextWindow: boolean; readonly setContextWindow: (value: boolean) => void; readonly appMode: WebuiAppMode; readonly setAppMode: (value: WebuiAppMode) => void; readonly autoOpenBrowser: boolean; readonly setAutoOpenBrowser: (value: boolean) => void; readonly version: string }): ReactElement {
+  const settingsWorkflows = useWebuiSettingsWorkflows();
+  const getPromptSuggestionEnabled = useMemo(
+    () =>
+      settingsWorkflows
+        ? async (): Promise<boolean> => {
+            const outcome = await settingsWorkflows.loadPromptSuggestionEnabled();
+            if (outcome.status === "ready") return outcome.value;
+            throw new Error(
+              outcome.status === "failed" && outcome.error instanceof Error
+                ? outcome.error.message
+                : "当前运行时不支持下一句建议开关。",
+            );
+          }
+        : undefined,
+    [settingsWorkflows],
+  );
+  const setPromptSuggestionEnabled = useMemo(
+    () =>
+      settingsWorkflows
+        ? (request: { readonly enabled: boolean }): Promise<boolean> =>
+            settingsWorkflows.savePromptSuggestionEnabled(request.enabled)
+        : undefined,
+    [settingsWorkflows],
+  );
+  const getMiniAppSuggestionEnabled = useMemo(
+    () =>
+      settingsWorkflows
+        ? async (): Promise<boolean> => {
+            const outcome = await settingsWorkflows.loadMiniAppSuggestionEnabled();
+            if (outcome.status === "ready") return outcome.value;
+            throw new Error(
+              outcome.status === "failed" && outcome.error instanceof Error
+                ? outcome.error.message
+                : "当前运行时不支持轻应用创建建议开关。",
+            );
+          }
+        : undefined,
+    [settingsWorkflows],
+  );
+  const setMiniAppSuggestionEnabled = useMemo(
+    () =>
+      settingsWorkflows
+        ? (request: { readonly enabled: boolean }): Promise<boolean> =>
+            settingsWorkflows.saveMiniAppSuggestionEnabled(request.enabled)
+        : undefined,
+    [settingsWorkflows],
+  );
   return (
     <SettingsPage testId="content-body">
       <SettingsSection title="模式" testId="app-mode-section" bare>
@@ -338,6 +386,12 @@ function GenericPage({ theme, setTheme, wrap, setWrap, newTab, setNewTab, contex
       <SettingsSection title="应用" testId="application-section">
         <Appearance theme={theme} setTheme={setTheme} />
       </SettingsSection>
+      <SuggestionPreferencesSection
+        {...(getPromptSuggestionEnabled ? { getPromptSuggestionEnabled } : {})}
+        {...(setPromptSuggestionEnabled ? { setPromptSuggestionEnabled } : {})}
+        {...(getMiniAppSuggestionEnabled ? { getMiniAppSuggestionEnabled } : {})}
+        {...(setMiniAppSuggestionEnabled ? { setMiniAppSuggestionEnabled } : {})}
+      />
       <SettingsSection title="文件" testId="file-section">
         <SettingsRow title="在新的标签页打开文件" description="关闭后，默认复用未固定的文件标签页；已固定的标签页会保留。" testId="file-open-in-new-tab-switch">
           <Switch checked={newTab} onChange={setNewTab} label="在新的标签页打开文件" />

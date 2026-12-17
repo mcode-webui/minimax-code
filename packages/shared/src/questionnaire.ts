@@ -182,6 +182,8 @@ export interface PluginPreparationRequest {
   reason: string;
   /** App providers the task needs; omitted means every app of the plugin. */
   requiredApps?: string[];
+  /** Server-projected readiness at creation; the card re-checks before continue. */
+  readiness?: PluginPreparationReadiness;
   /** Server-projected from the row status; never model-authored or stored. */
   outcome?: 'ready' | 'declined';
 }
@@ -196,6 +198,85 @@ export type PluginPreparationReadiness =
   | 'needs-app-connection'
   | 'ready';
 
+/** Provider states that wait for a step the person completes outside MiniMax. */
+export type PluginAppWaitingStatus =
+  | 'github_app_installation_required'
+  | 'github_app_installation_pending';
+
+/** Desktop 3.1.24's copy for those waiting steps (module 36826 / locale catalogue). */
+export const PLUGIN_APP_WAITING_COPY: Readonly<Record<PluginAppWaitingStatus, string>> = {
+  github_app_installation_required:
+    '请为需要访问的仓库安装 GitHub App，安装完成后返回 MiniMax 即可自动完成连接。',
+  github_app_installation_pending:
+    'GitHub App 安装当前不可用。请联系安装方或组织管理员检查安装状态，处理完成后返回 MiniMax 即可自动完成连接。',
+};
+
+/** One shared label catalogue for Connector rows and plugin detail App rows. */
+export const PLUGIN_APP_STATUS_LABELS: Readonly<Record<string, string>> = {
+  connected: '已连接',
+  connecting: '连接中',
+  needs_reconnect: '需要重新连接',
+  error: '连接异常',
+  disconnected: '待连接',
+  disabled: '已停用',
+  github_app_installation_required: '需安装 GitHub App',
+  github_app_installation_pending: '等待 GitHub App 安装',
+};
+
+function nonEmptyText(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+/** Recognize a waiting status stated as either the status or its reason. */
+function waitingStatusOf(value: string | undefined): PluginAppWaitingStatus | undefined {
+  return value === 'github_app_installation_required' || value === 'github_app_installation_pending'
+    ? value
+    : undefined;
+}
+
+export function pluginAppWaitingStatus(
+  status: string | undefined,
+  statusReason?: string,
+): PluginAppWaitingStatus | undefined {
+  const stated = nonEmptyText(status);
+  const direct = waitingStatusOf(stated);
+  if (direct) return direct;
+  const reason = waitingStatusOf(nonEmptyText(statusReason));
+  // A waiting reason explains an in-progress or generic error state; a
+  // connected or disabled provider is already a settled answer and stays so.
+  return reason && stated !== 'connected' && stated !== 'disabled' ? reason : undefined;
+}
+
+export function pluginAppWaitingCopy(status: PluginAppWaitingStatus): string {
+  return PLUGIN_APP_WAITING_COPY[status];
+}
+
+export function pluginAppStatusLabel(status: string | undefined): string | undefined {
+  const key = nonEmptyText(status);
+  return key ? PLUGIN_APP_STATUS_LABELS[key] : undefined;
+}
+
+/**
+ * The one status precedence for Connector rows and plugin detail App rows.
+ *
+ * An explicit top-level status wins over its connection's; an empty string is
+ * treated as absent. A waiting reason overrides a generic error/disconnected
+ * status so the external step stays actionable.
+ */
+export function pluginAppConnectionStatus(
+  app:
+    | {
+        status?: string;
+        statusReason?: string;
+        connection?: { status?: string; statusReason?: string };
+      }
+    | undefined,
+): string | undefined {
+  const status = nonEmptyText(app?.status) ?? nonEmptyText(app?.connection?.status);
+  const reason = nonEmptyText(app?.statusReason) ?? nonEmptyText(app?.connection?.statusReason);
+  return pluginAppWaitingStatus(status, reason) ?? status;
+}
+
 /**
  * Official plugin readiness shared by Runtime discovery/verification and the
  * preparation UI. An app needs connection unless its status is `connected`;
@@ -204,7 +285,7 @@ export type PluginPreparationReadiness =
 export function getPluginPreparationReadiness(
   detail: {
     summary: { installExists: boolean; enabled: boolean; capabilities: { appCount: number } };
-    apps: readonly { provider: string; status?: string }[];
+    apps: readonly { provider: string; status?: string; connection?: { status?: string } }[];
   },
   requiredApps?: readonly string[],
 ): PluginPreparationReadiness {
@@ -216,7 +297,9 @@ export function getPluginPreparationReadiness(
   const apps = requiredApps
     ? requiredApps.map((provider) => detail.apps.find((app) => app.provider === provider))
     : detail.apps;
-  return apps.some((app) => app?.status !== 'connected') ? 'needs-app-connection' : 'ready';
+  return apps.some((app) => pluginAppConnectionStatus(app) !== 'connected')
+    ? 'needs-app-connection'
+    : 'ready';
 }
 
 export interface AskQuestionnaireModePayload {

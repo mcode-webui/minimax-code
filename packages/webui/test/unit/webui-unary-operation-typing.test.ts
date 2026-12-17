@@ -30,7 +30,11 @@ import { createRemoteControlHandlerEntries } from "../../src/server/operation/ha
 import { createSshHandlerEntries } from "../../src/server/operation/handlers/ssh.js";
 import { watchTerminalOperation } from "../../src/server/operation/workspace.js";
 import { watchBrowserFramesOperation, watchBrowserWebTabsOperation } from "../../src/server/operation/browser.js";
-import { watchMiniAppPresentationOperation, watchMiniAppPresenterOperation } from "../../src/server/operation/miniapp.js";
+import {
+  watchMiniAppPermissionsOperation,
+  watchMiniAppPresentationOperation,
+  watchMiniAppPresenterOperation,
+} from "../../src/server/operation/miniapp.js";
 import {
   watchMiniAppAgentObservationsOperation,
   watchMiniAppAgentTurnOperation,
@@ -123,7 +127,7 @@ describe("the unary request interface over OperationSpec", () => {
         `${name} is a stream and must not be unary`,
       );
     }
-    assert.equal(streams.length, 12);
+    assert.equal(streams.length, 13);
   });
 
   it("matches the server's registered stream descriptors exactly", () => {
@@ -138,6 +142,7 @@ describe("the unary request interface over OperationSpec", () => {
       watchBrowserFramesOperation.name,
       watchBrowserWebTabsOperation.name,
       watchMiniAppPresentationOperation.name,
+      watchMiniAppPermissionsOperation.name,
       // The presenter's own requests are a stream as well, and they keep a
       // dedicated handler: the frames are the host's show/close asks, which the
       // generic stream factory does not shape.

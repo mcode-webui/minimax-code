@@ -15,14 +15,17 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   initialWebuiShellSurface,
+  isLaunchpadSurface,
   isPluginManagementSurface,
+  isRemoteSurface,
   isSchedulingSurface,
+  isSpaceSurface,
   reduceWebuiShellSurface,
   webuiPluginManagementArea,
   type WebuiShellSurface,
 } from "../../src/client/features/shell/projection/shell-surface.js";
 
-const open = (surface: WebuiShellSurface, area: "plugins" | "skills"): WebuiShellSurface =>
+const open = (surface: WebuiShellSurface, area: "plugins" | "skills" | "apps"): WebuiShellSurface =>
   reduceWebuiShellSurface(surface, { type: "open-plugin-management", area });
 
 describe("shell surface", () => {
@@ -101,7 +104,7 @@ describe("shell surface wiring", () => {
     // One root boundary meant a throw in the workspace panel unmounted the
     // composer, the transcript and the rail — losing an unsent draft because a
     // file tree failed to render. Each zone holds its own throw now.
-    for (const zone of ["composer", "transcript", "workspace", "plugins", "scheduling"]) {
+    for (const zone of ["composer", "transcript", "workspace", "plugins", "scheduling", "space"]) {
       expect(shell).toMatch(new RegExp(`<WebuiZoneBoundary\\s+zone="${zone}"`));
     }
   });
@@ -131,5 +134,50 @@ describe("shell surface wiring", () => {
     expect(shell).toContain('pluginManagementArea ? <WebuiZoneBoundary zone="plugins"><PluginCatalogue');
     expect(shell).not.toContain("setPluginManagementOpen");
     expect(shell).not.toContain("setPluginManagementArea");
+  });
+
+  it("opens the Space page as a surface of its own, and keeps it idempotent", () => {
+    const space = reduceWebuiShellSurface(initialWebuiShellSurface, { type: "open-space" });
+    expect(space).toEqual({ kind: "space" });
+    expect(isSpaceSurface(space)).toBe(true);
+    expect(isPluginManagementSurface(space)).toBe(false);
+    expect(isSchedulingSurface(space)).toBe(false);
+    expect(reduceWebuiShellSurface(space, { type: "open-space" })).toBe(space);
+    expect(reduceWebuiShellSurface(space, { type: "show-conversation" })).toEqual({
+      kind: "conversation",
+    });
+    expect(shell).toMatch(/spaceOpen\s*\?\s*<WebuiZoneBoundary zone="space">/);
+    expect(shell).toContain('openSpace');
+  });
+
+  it("opens the Apps area from the Mini App manage and create entry", () => {
+    expect(webuiPluginManagementArea(open(initialWebuiShellSurface, "apps"))).toBe("apps");
+    expect(shell).toContain('const manageMiniApps = useCallback(() => openPluginManagement("apps"), [openPluginManagement]);');
+  });
+
+  it("opens the Launchpad surface from the rail and returns to the conversation", () => {
+    const launchpad = reduceWebuiShellSurface(initialWebuiShellSurface, {
+      type: "open-launchpad",
+    });
+    expect(launchpad).toEqual({ kind: "launchpad" });
+    expect(isLaunchpadSurface(launchpad)).toBe(true);
+    expect(isPluginManagementSurface(launchpad)).toBe(false);
+    expect(isRemoteSurface(launchpad)).toBe(false);
+    expect(reduceWebuiShellSurface(launchpad, { type: "open-launchpad" })).toBe(launchpad);
+    expect(reduceWebuiShellSurface(launchpad, { type: "show-conversation" })).toEqual({
+      kind: "conversation",
+    });
+    expect(
+      reduceWebuiShellSurface(open(initialWebuiShellSurface, "apps"), {
+        type: "open-launchpad",
+      }),
+    ).toEqual({ kind: "launchpad" });
+    expect(shell).toContain("launchpadOpen ? <WebuiZoneBoundary zone=\"plugins\"><MiniAppLaunchpadPage embedded /></WebuiZoneBoundary>");
+    expect(shell).toContain("onLaunchpad={openLaunchpad}");
+    const rail = readFileSync(
+      new URL("../../src/client/features/sessions/ui/SessionRailRegion.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(rail).toContain('<RailRow label="Launchpad" icon={<WebuiIconLaunchpad />} active={props.launchpadOpen} onSelect={props.openLaunchpad} />');
   });
 });

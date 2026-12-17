@@ -45,6 +45,12 @@ export interface WebuiOperation<Body = unknown, ResultBody = Body> {
    */
   readonly acknowledgesStream?: boolean;
   /**
+   * Close this stream's socket when its source ends normally, so a client whose
+   * watch can end on its own (a permission revocation) observes that end.
+   * Default off: most streams end with a sentinel frame or stay open.
+   */
+  readonly closesStreamOnEnd?: boolean;
+  /**
    * Compile-time marker tying the descriptor to its declared wire response
    * body. `ResultBody` used to be inert on this interface: it appeared in a
    * registration type but nowhere in the descriptor, so a descriptor could

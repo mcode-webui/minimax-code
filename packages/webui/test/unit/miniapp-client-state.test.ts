@@ -33,9 +33,12 @@ import {
   webuiMiniAppCapacityText,
   webuiMiniAppRefusalText,
   webuiMiniAppRows,
+  webuiMiniAppStopReason,
+  webuiMiniAppStatusLabel,
 } from "../../src/client/features/miniapp/projection/miniapp-view.js";
 import type {
   WebuiMiniAppCatalogueRow,
+  WebuiMiniAppSurfaceReport,
   WebuiMiniAppSummary,
 } from "../../src/shared/contracts/miniapp.js";
 
@@ -61,11 +64,26 @@ function scriptedPort(input: {
   readonly miniApps: readonly WebuiMiniAppCatalogueRow[];
   readonly open: (pluginId: string) => Promise<{ pluginId: string; viewUrl: string }>;
   readonly stop?: (pluginId: string) => Promise<void>;
+  readonly restart?: (pluginId: string) => Promise<{
+    readonly success: true;
+    readonly view?: { pluginId: string; viewUrl: string };
+    readonly reopenFailed?: true;
+  }>;
 }): WebuiMiniAppPortSlice & {
-  readonly calls: { readonly open: string[]; readonly stop: string[] };
+  readonly calls: {
+    readonly open: string[];
+    readonly stop: string[];
+    readonly restart: string[];
+    readonly surfaces: WebuiMiniAppSurfaceReport[];
+  };
   readonly listed: () => number;
 } {
-  const calls = { open: [] as string[], stop: [] as string[] };
+  const calls = {
+    open: [] as string[],
+    stop: [] as string[],
+    restart: [] as string[],
+    surfaces: [] as WebuiMiniAppSurfaceReport[],
+  };
   let listed = 0;
   return {
     calls,
@@ -83,6 +101,18 @@ function scriptedPort(input: {
       await input.stop?.(pluginId);
       return { success: true as const };
     },
+    reportMiniAppSurfaces: async (request) => {
+      calls.surfaces.push(request);
+      return { success: true as const };
+    },
+    ...(input.restart
+      ? {
+          restartMiniApp: async ({ pluginId }: { pluginId: string }) => {
+            calls.restart.push(pluginId);
+            return input.restart!(pluginId);
+          },
+        }
+      : {}),
   };
 }
 
@@ -481,6 +511,85 @@ describe("the Mini App business", () => {
     expect(byId.get("idle")?.canStop).toBe(false);
   });
 
+  it("labels a slept backend as sleeping, not stopped", () => {
+    expect(webuiMiniAppStatusLabel("sleeping")).toBe("休眠中");
+    const [row] = webuiMiniAppRows([miniApp("asleep", "sleeping")]);
+    expect(row?.status).toBe("sleeping");
+    expect(row?.statusLabel).toBe("休眠中");
+    expect(webuiMiniAppStopReason(row)).toBe("已休眠。");
+  });
+
+  it("reports this document's visible surfaces with one stable client id", async () => {
+    const port = scriptedPort({
+      miniApps: [miniApp("app", "running")],
+      open: async (pluginId) => ({ pluginId, viewUrl: "http://127.0.0.1:1" }),
+    });
+    const workflows = createWebuiMiniAppWorkflows({ port });
+    const tab = { pluginId: "app", sessionId: SESSION, state: "visible" as const };
+    workflows.reportSurfaces([tab]);
+    workflows.reportSurfaces([]);
+
+    await vi.waitFor(() => expect(port.calls.surfaces).toHaveLength(2));
+    expect(port.calls.surfaces).toHaveLength(2);
+    expect(port.calls.surfaces[0]?.tabs).toEqual([tab]);
+    expect(port.calls.surfaces[1]?.tabs).toEqual([]);
+    expect(port.calls.surfaces[0]?.clientId).toBeTruthy();
+    expect(port.calls.surfaces[1]?.clientId).toBe(port.calls.surfaces[0]?.clientId);
+  });
+
+  it("offers an update only on the row the runtime flagged", () => {
+    const rows = webuiMiniAppRows([
+      miniApp("fresh", "running", { updateAvailable: true }),
+      miniApp("current", "running"),
+    ]);
+    const byId = new Map(rows.map((row) => [row.pluginId, row]));
+
+    expect(byId.get("fresh")?.updateAvailable).toBe(true);
+    // Absent is "current", never "unknown": a row that guessed would offer an
+    // action the runtime refuses.
+    expect(byId.get("current")?.updateAvailable).toBe(false);
+  });
+
+  it("adopts the replacement's view after a restart", async () => {
+    const port = scriptedPort({
+      miniApps: [miniApp("app", "running")],
+      open: async (pluginId) => ({ pluginId, viewUrl: "http://127.0.0.1:1" }),
+      restart: async (pluginId) => ({
+        success: true as const,
+        view: { pluginId, viewUrl: "http://127.0.0.1:2" },
+      }),
+    });
+    const workflows = createWebuiMiniAppWorkflows({ port });
+    try {
+      expect(await workflows.restart("app")).toBe(true);
+      expect(port.calls.restart).toEqual(["app"]);
+      expect(workflows.getSnapshot().presentations.app).toMatchObject({
+        kind: "open",
+        viewUrl: "http://127.0.0.1:2",
+      });
+    } finally {
+      workflows.dispose();
+    }
+  });
+
+  it("says the update applied when only the page failed to reopen", async () => {
+    const port = scriptedPort({
+      miniApps: [miniApp("app", "running")],
+      open: async (pluginId) => ({ pluginId, viewUrl: "http://127.0.0.1:1" }),
+      restart: async () => ({ success: true as const, reopenFailed: true as const }),
+    });
+    const workflows = createWebuiMiniAppWorkflows({ port });
+    try {
+      expect(await workflows.restart("app")).toBe(true);
+      expect(workflows.getSnapshot().presentations.app).toEqual({
+        kind: "stopped",
+        reason: "已重启，但页面未能重新打开，请重新打开。",
+      });
+    } finally {
+      workflows.dispose();
+    }
+  });
+
   it("is unavailable rather than empty when the host has no Mini App cell", () => {
     const workflows = createWebuiMiniAppWorkflows({ port: {} });
     expect(workflows.available).toBe(false);
@@ -533,7 +642,7 @@ describe("the Mini App permission switches", () => {
   // Declared on the package, answered by the runtime. The client never derives a
   // switch from what it asked for: it shows what the runtime last said.
   const DECLARED = [
-    { id: "agent:session.run", enabled: true },
+    { id: "agent:run", enabled: true },
     { id: "device:microphone", enabled: true },
   ];
 
@@ -633,5 +742,60 @@ describe("the Mini App permission switches", () => {
     expect(slice.items).toEqual(DECLARED);
     expect(slice.error).toBe("permission not declared by this package");
     expect(slice.saving).toBeUndefined();
+  });
+
+  it("applies a permission list pushed from another client and releases the watch on dispose", async () => {
+    let push:
+      | ((list: {
+          readonly pluginId: string;
+          readonly source: "local" | "official";
+          readonly items: typeof DECLARED;
+        }) => void)
+      | undefined;
+    let stopped = 0;
+    const base = permissionPort({
+      answer: async (request) => ({
+        pluginId: request.pluginId,
+        source: "official",
+        items: DECLARED,
+      }),
+    });
+    const port = {
+      ...base.port,
+      watchMiniAppPermissions: (
+        _request: { readonly pluginId: string },
+        onFrame: (list: {
+          readonly pluginId: string;
+          readonly source: "local" | "official";
+          readonly items: typeof DECLARED;
+        }) => void,
+      ) => {
+        push = onFrame;
+        return () => {
+          stopped += 1;
+        };
+      },
+    } satisfies WebuiMiniAppPortSlice;
+    const workflows = createWebuiMiniAppWorkflows({ port });
+    await workflows.loadPermissions("com.minimax.pet");
+    expect(workflows.getSnapshot().permissions["com.minimax.pet"]?.items).toEqual(DECLARED);
+
+    // Another client revoked the microphone; the server pushes the new list.
+    push?.({
+      pluginId: "com.minimax.pet",
+      source: "official",
+      items: [
+        { id: "agent:run", enabled: true },
+        { id: "device:microphone", enabled: false },
+      ],
+    });
+    expect(workflows.getSnapshot().permissions["com.minimax.pet"]?.items).toEqual([
+      { id: "agent:run", enabled: true },
+      { id: "device:microphone", enabled: false },
+    ]);
+    expect(workflows.getSnapshot().permissions["com.minimax.pet"]?.error).toBeUndefined();
+
+    workflows.dispose();
+    expect(stopped).toBe(1);
   });
 });

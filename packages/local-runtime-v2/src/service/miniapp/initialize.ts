@@ -28,6 +28,8 @@ export interface InitializeMiniAppSupervisorOptions {
   readonly closeTimeoutMs?: number;
   readonly idleTimeoutMs?: number;
   readonly logCapacity?: number;
+  /** Distinct Mini App backends allowed at once; defaults to the device capacity. */
+  readonly maxRunningPluginServices?: number;
 }
 
 /** Host-only production assembly seam. Recovery starts later through RuntimeServices.ready(). */
@@ -38,6 +40,9 @@ export function initializeMiniAppSupervisor(
   const nodeRuntime = createMiniAppNodeRuntimeAdapter({
     resolvePluginDataDir: options.resolvePluginDataDir,
     ...(options.ownerClient ? { ownerClient: options.ownerClient } : {}),
+    ...(options.maxRunningPluginServices !== undefined
+      ? { maxRunningPluginServices: options.maxRunningPluginServices }
+      : {}),
     verifyCandidate: options.verifyCandidate,
     materializePackage: options.materializePackage,
     isPortReserved: (input) => ports.isReserved(input),

@@ -89,6 +89,20 @@ export interface PluginMcpRuntimePort {
     readonly arguments: unknown;
     readonly signal?: AbortSignal;
   }): Promise<McpToolCallResult>;
+  /** Installed plugin MCP servers that a plugin extension may address. */
+  extensionServers?(input: {
+    readonly pluginId?: string;
+    readonly source?: string;
+  }): readonly PluginExtensionMcpServerTarget[];
+  /** Calls one installed plugin MCP server by its plugin identity. */
+  callExtensionTool?(input: {
+    readonly pluginName: string;
+    readonly source?: string;
+    readonly server: string;
+    readonly tool: string;
+    readonly args: Record<string, unknown>;
+    readonly signal?: AbortSignal;
+  }): Promise<McpToolCallResult>;
   /**
    * A retired runtime keeps serving turns admitted before it was replaced; a managed Mini App
    * server it already resolved must follow that Mini App's restart instead of staying pinned to
@@ -156,6 +170,14 @@ export interface PluginMcpReconcileResult {
   readonly runtimeToolBindings?: readonly DesktopTurnRuntimeToolBinding[];
   readonly diagnostics: readonly PluginSnapshotDiagnostic[];
   readonly failedServerCount: number;
+}
+
+export interface PluginExtensionMcpServerTarget {
+  readonly pluginName: string;
+  readonly source: string;
+  readonly server: string;
+  readonly runtimeServerName?: string;
+  readonly packageContentDigest: string;
 }
 
 interface CachedMcpInventory {
@@ -349,6 +371,64 @@ export class PluginMcpRuntime implements PluginMcpRuntimePort {
       poolName(entry),
       input.name,
       toRecord(input.arguments),
+      this.miniAppTokenOverrides(entry),
+      input.signal ? { signal: input.signal } : undefined,
+    );
+  }
+
+  extensionServers(input: {
+    readonly pluginId?: string;
+    readonly source?: string;
+  }): readonly PluginExtensionMcpServerTarget[] {
+    return [...this.servers.values()]
+      .filter(
+        (entry) =>
+          (input.pluginId === undefined ||
+            normalizedName(entry.pluginName) === normalizedName(input.pluginId)) &&
+          (input.source === undefined || entry.source === input.source),
+      )
+      .map((entry) => ({
+        pluginName: entry.pluginName,
+        source: entry.source,
+        server: entry.server.name,
+        ...(entry.runtimeServerName
+          ? { runtimeServerName: entry.runtimeServerName }
+          : {}),
+        packageContentDigest: entry.packageContentDigest,
+      }));
+  }
+
+  async callExtensionTool(input: {
+    readonly pluginName: string;
+    readonly source?: string;
+    readonly server: string;
+    readonly tool: string;
+    readonly args: Record<string, unknown>;
+    readonly signal?: AbortSignal;
+  }): Promise<McpToolCallResult> {
+    const candidates = [...this.servers.values()].filter(
+      (entry) =>
+        normalizedName(entry.pluginName) === normalizedName(input.pluginName) &&
+        entry.server.name === input.server &&
+        (input.source === undefined || entry.source === input.source),
+    );
+    const [entry, ...rest] = candidates;
+    if (!entry) {
+      throw Object.assign(
+        new Error(`MCP server "${input.server}" is not bound to plugin ${input.pluginName}`),
+        { code: "MCP_SERVER_NOT_FOUND" },
+      );
+    }
+    if (rest.length > 0) {
+      throw Object.assign(
+        new Error(`MCP server "${input.pluginName}/${input.server}" is ambiguous`),
+        { code: "MCP_SERVER_AMBIGUOUS" },
+      );
+    }
+    return await this.pool.callTool(
+      poolName(entry),
+      input.tool,
+      toRecord(input.args),
       this.miniAppTokenOverrides(entry),
       input.signal ? { signal: input.signal } : undefined,
     );
@@ -859,4 +939,8 @@ const NOOP_LOGGER: McpRuntimeLogger = {
 
 function poolName(entry: PluginSnapshotMcpServer): string {
   return pluginMcpNameKey(entry.source, entry.pluginName, entry.server.name);
+}
+
+function normalizedName(value: string): string {
+  return value.trim().toLowerCase();
 }

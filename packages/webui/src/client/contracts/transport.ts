@@ -34,6 +34,8 @@ import type { ChannelPort } from "../features/channel/contracts/channel-port.js"
 import type { RemoteControlPort } from "../features/remote-control/contracts/remote-control-port.js";
 import type { SshPort } from "../features/ssh/contracts/ssh-port.js";
 import type { DesignPort } from "../features/design/contracts/design-port.js";
+import type { SpacePort } from "../features/space/contracts/space-port.js";
+import type { ExtensionPort } from "../features/extension/contracts/extension-port.js";
 
 export interface WebuiTransport
   extends SessionPort,
@@ -55,4 +57,6 @@ export interface WebuiTransport
     ChannelPort,
     RemoteControlPort,
     SshPort,
-    DesignPort {}
+    DesignPort,
+    SpacePort,
+    ExtensionPort {}

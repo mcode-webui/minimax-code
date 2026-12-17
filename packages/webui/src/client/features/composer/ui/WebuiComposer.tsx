@@ -17,6 +17,8 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
+  type FormEvent,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -81,6 +83,12 @@ import { useComposerSubmission } from "../bindings/use-composer-submission.js";
 import { useComposerLayout } from "../bindings/use-composer-layout.js";
 import { useComposerInput } from "../bindings/use-composer-input.js";
 import { useComposerAttachments } from "../bindings/use-composer-attachments.js";
+import { useComposerPromptSuggestion } from "../bindings/use-composer-prompt-suggestion.js";
+import { ComposerPromptSuggestion } from "./ComposerPromptSuggestion.js";
+import {
+  isWebuiPromptSuggestionVisible,
+  resolveWebuiPromptSuggestionKeyAction,
+} from "../projection/prompt-suggestion-visibility.js";
 import {
   useWebuiApplicationOptional,
 } from "../../../bindings/application-context.js";
@@ -116,12 +124,13 @@ import {
 } from "../../../features/models/projection/thinking-control.public.js";
 import {
   WebuiIconAttach,
+  WebuiIconSkillGeneric,
 } from "../../../shell/icons.js";
 import { OutputError } from "../../../features/transcript/ui/OutputError.public.js";
 import { isTurnLive } from "../../turn/contracts/stream-state.js";
 import { WebuiDropdown } from "../../../ui/Dropdown.js";
 import { WebuiIconButton } from "../../../ui/button.js";
-import { useWebuiToastError } from "../../../ui/toast.js";
+import { useWebuiToast, useWebuiToastError } from "../../../ui/toast.js";
 
 import {
 } from "../../../features/sessions/projection/action-requests.public.js";
@@ -151,6 +160,15 @@ const WEBUI_SLASH_FALLBACK_SECTIONED: SlashCommandEntry[] = await (async () => {
   const resolved = await resolveWebuiSlashSkills();
   return sectionWebuiSlashPalette(WEBUI_BUILTIN_COMMANDS, resolved.skills);
 })();
+
+const NO_EXTENSION_SUBSCRIBE = (): (() => void) => () => undefined;
+const EMPTY_EXTENSION_SNAPSHOT = Object.freeze({
+  status: "idle" as const,
+  band: null,
+  panes: [],
+  commands: [],
+});
+const EMPTY_EXTENSION_SNAPSHOT_GET = () => EMPTY_EXTENSION_SNAPSHOT;
 
 // The viewport stays pinned through the short hand-off window where
 // the live turn is replaced by the refreshed historical transcript.
@@ -182,6 +200,7 @@ export function WebuiComposer({
   sessionLayout = false,
   usageQuota,
   agentName,
+  homeAgentName,
   createSessionWorkspaceDir,
   onWorkspaceChange,
   workspaceMenuOpen,
@@ -195,12 +214,18 @@ export function WebuiComposer({
   teamModeOff,
   workspaceDir,
   onOpenPluginManagement,
+  onDismissPluginRecommendation,
+  onCheckPluginReadiness,
+  onInstallPlugin,
+  onEnablePlugin,
+  onConnectPluginApp,
   seedAttachment,
 }: {
   readonly sessionId?: string;
   readonly sessionLayout?: boolean;
   readonly usageQuota?: WebuiUsageQuotaResult;
   readonly agentName: string;
+  readonly homeAgentName?: string;
   readonly createSessionWorkspaceDir?: string;
   readonly onWorkspaceChange: (workspaceDir?: string) => void;
   /** Open state for the workspace picker; owned by the parent so the
@@ -253,6 +278,17 @@ export function WebuiComposer({
    */
   readonly workspaceDir?: string;
   readonly onOpenPluginManagement?: (area: "plugins" | "skills") => void;
+  readonly onDismissPluginRecommendation?: (pluginName: string) => Promise<void>;
+  readonly onCheckPluginReadiness?: (
+    pluginName: string,
+    requiredApps?: readonly string[],
+  ) => Promise<import("../../../../shared/contracts/interactions.js").WebuiPluginPreparationReadiness>;
+  readonly onInstallPlugin?: (pluginName: string) => Promise<void>;
+  readonly onEnablePlugin?: (pluginName: string) => Promise<void>;
+  readonly onConnectPluginApp?: (
+    pluginName: string,
+    requiredApps?: readonly string[],
+  ) => Promise<import("../../../../shared/contracts/interactions.js").WebuiPluginPreparationReadiness>;
 }): ReactElement {
 
   const { dom } = useWebuiBrowserCapabilities();
@@ -265,6 +301,21 @@ export function WebuiComposer({
   const transcriptIncomplete = useWebuiSessionTranscriptIncomplete(sessionId);
   const liveContextUsage = useWebuiSessionContextUsage(sessionId);
   const transcriptPage = useWebuiSessionTranscriptPage(sessionId);
+  const latestAssistantTurnId = useMemo(() => {
+    const messages = transcriptPage?.messages ?? [];
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (
+        message &&
+        message.role !== "user" &&
+        typeof message.turnId === "string" &&
+        message.turnId.trim().length > 0
+      ) {
+        return message.turnId.trim();
+      }
+    }
+    return undefined;
+  }, [transcriptPage?.messages]);
   const turnCommands = useWebuiSessionCommands(sessionId);
   // The per-session effects registry the shell provides. The composer registers
   // this session's event handlers here so the application event coordinator —
@@ -326,9 +377,39 @@ export function WebuiComposer({
   // capability slice are the same: both are published by the assembly rather
   // than relayed through props.
   const application = useWebuiApplicationOptional();
+  const promptSuggestion = useComposerPromptSuggestion(sessionId);
   // Published by the plugins/composer owner; a read model the composer consumes
   // rather than a prop the shell relays.
   const pluginCatalogue = application?.composerPluginCatalogue;
+  const extensionOwner = application?.extensionOwner;
+  const extensionSnapshot = useSyncExternalStore(
+    extensionOwner ? extensionOwner.subscribe : NO_EXTENSION_SUBSCRIBE,
+    extensionOwner ? extensionOwner.getSnapshot : EMPTY_EXTENSION_SNAPSHOT_GET,
+    extensionOwner ? extensionOwner.getSnapshot : EMPTY_EXTENSION_SNAPSHOT_GET,
+  );
+  useEffect(() => {
+    if (!extensionOwner || !sessionId) return;
+    void extensionOwner.read(sessionId);
+  }, [extensionOwner, sessionId]);
+  const extensionCommands =
+    extensionSnapshot.sessionId === sessionId ? extensionSnapshot.commands : [];
+  const extensionCommandEntries = useMemo<SlashCommandEntry[]>(
+    () =>
+      extensionCommands.map((command) => ({
+        name: command.name,
+        displayName: command.name,
+        label: command.name,
+        description: command.description,
+        source_type: 1 as const,
+        paletteSection: "skills" as const,
+        supported: true,
+        extensionCommand: true,
+        icon: WebuiIconSkillGeneric,
+        searchTerms: [command.pluginId],
+      })),
+    [extensionCommands],
+  );
+  const toast = useWebuiToast();
   const composerSnapshot = controllerSnapshot.composer;
   // The input modes are the composer's own state, kept by its owner.
   const goalMode = composerSnapshot.modes.goal;
@@ -419,6 +500,22 @@ export function WebuiComposer({
   });
   const composerInput = useComposerInput(draft, sessionId);
   const { mentionIndex, setMentionIndex, commandIndex, setCommandIndex, historyBrowse, setHistoryBrowse } = composerInput;
+  useEffect(() => {
+    if (!sessionId || !latestAssistantTurnId || sending) return;
+    if (promptSuggestion.enabled === false || promptSuggestion.suggestionText) return;
+    void promptSuggestion.owner?.restore(sessionId, latestAssistantTurnId);
+  }, [
+    latestAssistantTurnId,
+    promptSuggestion.enabled,
+    promptSuggestion.owner,
+    promptSuggestion.suggestionText,
+    sending,
+    sessionId,
+  ]);
+  useEffect(() => {
+    if (!sessionId || !sending) return;
+    promptSuggestion.owner?.submitted(sessionId);
+  }, [promptSuggestion.owner, sending, sessionId]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   // The slash palette follows the caret, so its position is state rather than a
@@ -576,10 +673,14 @@ export function WebuiComposer({
   // trims to "/name" and matches again.
   const commandRange = findWebuiSlashRange(draft, composerCaret);
   const commandQuery = commandRange?.query ?? "";
-  const slashSectioned = composerCatalogue.skills.length
+  const slashSkillsPool = [
+    ...composerCatalogue.skills.map(slashSkillSummaryToEntry),
+    ...extensionCommandEntries,
+  ];
+  const slashSectioned = slashSkillsPool.length
     ? sectionWebuiSlashPalette(
         WEBUI_BUILTIN_COMMANDS,
-        composerCatalogue.skills.map(slashSkillSummaryToEntry),
+        slashSkillsPool,
       )
     : WEBUI_SLASH_FALLBACK_SECTIONED;
   const commandSuggestions = commandRange
@@ -712,13 +813,17 @@ export function WebuiComposer({
   const commandInvocation = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/u.exec(
     draft.trim(),
   );
+  const extensionCommandMatch = commandInvocation
+    ? extensionCommandEntries.find((entry) => entry.name === commandInvocation[1])
+    : undefined;
   const commandCanRun = Boolean(
     commandInvocation &&
     sessionId &&
     controllerSnapshot.canRunCommand &&
-    slashSectioned.some(
+    (slashSectioned.some(
       (entry) => entry.name === commandInvocation[1] && isWebuiRunnableCommand(entry),
-    ),
+    ) ||
+      (extensionCommandMatch && extensionOwner)),
   );
   const credentialMessage =
     sessionId && typeof selectedModel?.status?.lastErrorMessage === "string"
@@ -774,6 +879,24 @@ export function WebuiComposer({
   const commandMatch = commandInvocation
     ? slashSectioned.find((item) => item.name === commandInvocation[1])
     : undefined;
+  const submitWithExtensionCommand = (event: FormEvent<HTMLFormElement>): void => {
+    if (extensionCommandMatch && sessionId && extensionOwner) {
+      event.preventDefault();
+      const args = commandInvocation?.[2] ?? "";
+      onDraftChange("");
+      void extensionOwner
+        .runCommand(sessionId, extensionCommandMatch.name, args)
+        .then((text) => {
+          if (text) toast.info(text);
+        })
+        .catch((error: unknown) => {
+          setInteractionError(error instanceof Error ? error.message : String(error));
+        });
+      return;
+    }
+    if (sessionId) promptSuggestion.owner?.submitted(sessionId);
+    submission.submit(event);
+  };
   const submission = useComposerSubmission({
     controller: composerController,
     sessionId,
@@ -785,6 +908,7 @@ export function WebuiComposer({
     planMode,
     goalEnabled: goalInput.goalEnabled,
     agentName,
+    ...(homeAgentName ? { homeAgentName } : {}),
     ...(createSessionWorkspaceDir ? { createSessionWorkspaceDir } : {}),
     teamModeOff,
     pendingHomeModelSelection: pendingHomeModelSelectionRef,
@@ -816,6 +940,30 @@ export function WebuiComposer({
   const composerReplaced =
     questionnaire !== undefined &&
     (questionnaire.presentation?.replaceComposer ?? true);
+  const promptSuggestionVisible = isWebuiPromptSuggestionVisible({
+    enabled: promptSuggestion.enabled,
+    suggestionText: promptSuggestion.suggestionText,
+    draft,
+    attachmentCount: attachments.length,
+    urlReferenceCount: urlReferences.length,
+    sending,
+    goalMode,
+    planMode,
+    hasInteraction: questionnaire !== undefined || permissions.length > 0,
+    disabled: !canCompose && !canQueue,
+    overlayOpen:
+      composerMenu !== undefined ||
+      permission.menuOpen ||
+      mentionRange !== undefined ||
+      commandRange !== undefined,
+  });
+  const acceptPromptSuggestion = (): void => {
+    const text = promptSuggestion.suggestionText;
+    if (!text || !promptSuggestionVisible) return;
+    if (sessionId) promptSuggestion.owner?.accept(sessionId);
+    composerInput.setPendingCaret(text.length);
+    onDraftChange(text);
+  };
   return (
     <section
       aria-label="Compose message"
@@ -831,6 +979,18 @@ export function WebuiComposer({
           onQuestionnaire={handleQuestionnaire}
           onDismiss={handleDismiss}
           interactionError={interactionError}
+          {...(onOpenPluginManagement
+            ? { onOpenPluginManagement }
+            : {})}
+          {...(onDismissPluginRecommendation
+            ? { onDismissPluginRecommendation }
+            : {})}
+          {...(onCheckPluginReadiness
+            ? { onCheckPluginReadiness }
+            : {})}
+          {...(onInstallPlugin ? { onInstallPlugin } : {})}
+          {...(onEnablePlugin ? { onEnablePlugin } : {})}
+          {...(onConnectPluginApp ? { onConnectPluginApp } : {})}
         />
       ) : null}
       {!sessionLayout ? (
@@ -927,7 +1087,7 @@ export function WebuiComposer({
           ) : null}
         {!composerReplaced ? (
         <form
-          onSubmit={submission.submit}
+          onSubmit={submitWithExtensionCommand}
           onDragOver={(event) => { if (event.dataTransfer.files.length) event.preventDefault(); }}
           onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); void addFiles(event.dataTransfer.files); } }}
           data-webui-composer="true"
@@ -1000,34 +1160,65 @@ export function WebuiComposer({
                     if (["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(event.key)) return;
                     composerInput.updateCaret(event.currentTarget.value, event.currentTarget.selectionStart, mentionRange, setMentionRange);
                   }}
-                  onKeyDown={(event) => composerInput.handleKeyDown(event, {
-                    draft,
-                    history: inputHistory,
-                    mentionRange,
-                    mentionCount: mentionSuggestions.length,
-                    commandRange,
-                    commandCount: commandSuggestions.length,
-                    submitCommand: commandCanRun,
-                    composerMenu,
-                    permissionMenuOpen: permission.menuOpen,
-                    goalMode,
-                    planMode,
-                    submitBlocked,
-                    setMentionRange,
-                    setComposerMenu,
-                    setPermissionMenuOpen: permission.setMenuOpen,
-                    onDraftChange,
-                    onHistoryDraftChange: handleDraftChange,
-                    onCancelGoal: goalInput.cancelGoalMode,
-                    onCancelPlan: goalInput.cancelPlanMode,
-                    chooseMention: (index) => { const choice = mentionSuggestions[index]; if (choice) chooseMention(choice); },
-                    chooseCommand: (index) => { const command = commandSuggestions[index]; if (command) chooseCommand(command.name); },
-                  })}
+                  onKeyDown={(event) => {
+                    const action = resolveWebuiPromptSuggestionKeyAction(
+                      {
+                        key: event.key,
+                        shiftKey: event.shiftKey,
+                        ctrlKey: event.ctrlKey,
+                        metaKey: event.metaKey,
+                        altKey: event.altKey,
+                        isComposing: event.nativeEvent.isComposing,
+                      },
+                      promptSuggestionVisible,
+                    );
+                    if (action === "accept") {
+                      event.preventDefault();
+                      acceptPromptSuggestion();
+                      return;
+                    }
+                    if (action === "dismiss") {
+                      event.preventDefault();
+                      if (sessionId) promptSuggestion.owner?.dismiss(sessionId);
+                      return;
+                    }
+                    composerInput.handleKeyDown(event, {
+                      draft,
+                      history: inputHistory,
+                      mentionRange,
+                      mentionCount: mentionSuggestions.length,
+                      commandRange,
+                      commandCount: commandSuggestions.length,
+                      submitCommand: commandCanRun,
+                      composerMenu,
+                      permissionMenuOpen: permission.menuOpen,
+                      goalMode,
+                      planMode,
+                      submitBlocked,
+                      setMentionRange,
+                      setComposerMenu,
+                      setPermissionMenuOpen: permission.setMenuOpen,
+                      onDraftChange,
+                      onHistoryDraftChange: handleDraftChange,
+                      onCancelGoal: goalInput.cancelGoalMode,
+                      onCancelPlan: goalInput.cancelPlanMode,
+                      chooseMention: (index) => { const choice = mentionSuggestions[index]; if (choice) chooseMention(choice); },
+                      chooseCommand: (index) => { const command = commandSuggestions[index]; if (command) chooseCommand(command.name); },
+                    });
+                  }}
                   disabled={!canCompose && !canQueue}
-                  placeholder={goalMode ? "描述你想完成的目标" : planMode ? "描述需要规划的任务..." : "输入消息…（输入 / 唤起命令）"}
+                  placeholder={promptSuggestionVisible ? "" : goalMode ? "描述你想完成的目标" : planMode ? "描述需要规划的任务..." : "输入消息…（输入 / 唤起命令）"}
+                  aria-describedby={promptSuggestionVisible ? `${fieldId}-prompt-suggestion` : undefined}
                   className="webui-composer-input"
                   data-webui-composer-input="true"
                 />
+                {promptSuggestionVisible && promptSuggestion.suggestionText ? (
+                  <ComposerPromptSuggestion
+                    id={`${fieldId}-prompt-suggestion`}
+                    text={promptSuggestion.suggestionText}
+                    onAccept={acceptPromptSuggestion}
+                  />
+                ) : null}
                 <WebuiComposerEditorStaging
                   attachments={attachments}
                   urlReferences={urlReferences}

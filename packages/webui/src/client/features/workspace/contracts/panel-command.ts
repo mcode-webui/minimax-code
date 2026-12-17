@@ -50,6 +50,14 @@ export type WorkspacePanelCommand =
    */
   | { readonly type: "open-tab"; readonly kind: WebuiWorkspaceOpenTabKind; readonly sessionId?: string; readonly workspaceDir?: string; readonly tabId?: string; readonly pluginId?: string }
   /**
+   * A plugin extension pane, contributed by the extension business through
+   * `ctx.ui.open`. The extension owns which panes are open; the workspace owns
+   * the tab slot showing one.
+   */
+  | { readonly type: "open-extension-pane"; readonly sessionId: string; readonly pluginId: string; readonly paneId: string; readonly title: string }
+  /** Remove the tab for a pane the extension closed. */
+  | { readonly type: "close-extension-pane"; readonly sessionId: string; readonly pluginId: string; readonly paneId: string }
+  /**
    * The new tab page's URL box has asked the runtime for a page.
    *
    * Dispatched before the browser's port is called, and again with the

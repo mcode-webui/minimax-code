@@ -1,7 +1,8 @@
 import { WebuiErrorCode } from "../../shared/envelope.js";
-import type {
-  WebuiPluginManagementAction,
-  WebuiPluginManagementRequest,
+import {
+  isPluginFeedbackAttachmentList,
+  type WebuiPluginManagementAction,
+  type WebuiPluginManagementRequest,
 } from "../../shared/plugin-management.js";
 import type { WebuiOperation } from "./operation-contract.js";
 import { PLUGIN_MANAGEMENT_OPERATION_NAME } from "../../shared/operation-names.js";
@@ -11,15 +12,32 @@ const ACTIONS = new Set<WebuiPluginManagementRequest["action"]>([
   "previewGithubPlugin",
   "importGithubPlugin",
   "listMarketplacePlugins",
+  "getMarketplacePlugin",
   "listInstalledPlugins",
   "installPlugin",
   "uninstallPlugin",
   "enablePlugin",
   "disablePlugin",
+  "updatePlugin",
+  "submitPluginWish",
+  "submitPluginFeedback",
+  "dismissPluginRecommendation",
+  "getPluginRecommendationSettings",
+  "setPluginRecommendationSettings",
+  "refreshPlugins",
+  "listEnabledPlugins",
+  "listPluginMarketplaces",
+  "addPluginMarketplace",
+  "refreshPluginMarketplaces",
+  "setPluginMarketplaceAutoUpdate",
+  "removePluginMarketplace",
   "listRuntimeSkills",
   "listManageableSkills",
   "setSkillEnabled",
   "deleteSkill",
+  "getSkill",
+  "listSkillFiles",
+  "readSkillFile",
   "listSkillHub",
   "installSkill",
   "createSkill",
@@ -30,6 +48,11 @@ const ACTIONS = new Set<WebuiPluginManagementRequest["action"]>([
   "deleteMcpServer",
   "setMcpServerEnabled",
   "testMcpServer",
+  "listMcpAuthStates",
+  "startMcpAuth",
+  "completeMcpAuth",
+  "cancelMcpAuth",
+  "clearMcpAuth",
   "listAgents",
   "readAgentAvatar",
   "getAgent",
@@ -54,31 +77,63 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
     listApps: {},
     previewGithubPlugin: { required: { url: "string" } },
     importGithubPlugin: { required: { source: "object" } },
+    getMarketplacePlugin: {
+      required: { pluginName: "string" },
+      optional: { source: "number", marketplace: "string" },
+    },
     listMarketplacePlugins: {
       optional: {
         ...queryFields,
         cursor: "string",
         source: "number",
+        marketplace: "string",
         category: "number",
         skillLimit: "number",
       },
     },
-    listInstalledPlugins: { optional: queryFields },
+    listInstalledPlugins: { optional: { ...queryFields, cursor: "string" } },
     installPlugin: {
       required: { pluginName: "string" },
-      optional: { source: "number" },
+      optional: { source: "number", marketplace: "string" },
     },
     uninstallPlugin: {
       required: { pluginName: "string" },
-      optional: { source: "number" },
+      optional: { source: "number", marketplace: "string" },
     },
     enablePlugin: {
       required: { pluginName: "string" },
-      optional: { source: "number" },
+      optional: { source: "number", marketplace: "string" },
     },
     disablePlugin: {
       required: { pluginName: "string" },
-      optional: { source: "number" },
+      optional: { source: "number", marketplace: "string" },
+    },
+    updatePlugin: {
+      required: { pluginName: "string" },
+      optional: { source: "number", marketplace: "string" },
+    },
+    submitPluginWish: { required: { description: "string" } },
+    submitPluginFeedback: { required: { pluginName: "string", description: "string" }, optional: { contact: "string", attachments: "array" } },
+    dismissPluginRecommendation: { required: { pluginName: "string" } },
+    getPluginRecommendationSettings: {},
+    setPluginRecommendationSettings: {
+      optional: { enabled: "boolean", resetDismissed: "boolean" },
+    },
+    refreshPlugins: {},
+    listEnabledPlugins: {},
+    listPluginMarketplaces: {},
+    addPluginMarketplace: {
+      required: { source: "string" },
+      optional: { ref: "string", sparsePaths: "array" },
+    },
+    refreshPluginMarketplaces: {
+      optional: { marketplaceName: "string" },
+    },
+    setPluginMarketplaceAutoUpdate: {
+      required: { marketplaceName: "string", autoUpdate: "boolean" },
+    },
+    removePluginMarketplace: {
+      required: { marketplaceName: "string" },
     },
     listRuntimeSkills: {
       optional: {
@@ -103,6 +158,18 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
     deleteSkill: {
       required: { skillName: "string" },
       optional: { locationUri: "string" },
+    },
+    getSkill: {
+      required: { skillName: "string" },
+      optional: { agentName: "string", locationUri: "string", includeBody: "boolean" },
+    },
+    listSkillFiles: {
+      required: { skillName: "string" },
+      optional: { agentName: "string", locationUri: "string" },
+    },
+    readSkillFile: {
+      required: { skillName: "string", path: "string" },
+      optional: { agentName: "string", locationUri: "string" },
     },
     listSkillHub: {
       optional: {
@@ -136,6 +203,18 @@ const INPUT_SHAPES: Readonly<Record<WebuiPluginManagementAction, InputShape>> =
     deleteMcpServer: { required: { name: "string" } },
     setMcpServerEnabled: { required: { name: "string", enabled: "boolean" } },
     testMcpServer: { required: { name: "string" } },
+    listMcpAuthStates: {
+      optional: { sessionId: "string", workspaceRoot: "string" },
+    },
+    startMcpAuth: {
+      required: { target: "object" },
+      optional: { force: "boolean" },
+    },
+    completeMcpAuth: {
+      required: { attemptId: "string", callbackUrl: "string" },
+    },
+    cancelMcpAuth: { required: { attemptId: "string" } },
+    clearMcpAuth: { required: { target: "object" } },
     listAgents: {
       optional: {
         limit: "number",
@@ -296,6 +375,44 @@ function isMcpServerConfig(value: unknown): boolean {
   );
 }
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isMcpAuthTarget(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const target = value as Record<string, unknown>;
+  const extra = (allowed: readonly string[]): boolean =>
+    Object.keys(target).every((key) => allowed.includes(key));
+  if (target.kind === "user") {
+    return isNonEmptyString(target.serverName) && extra(["kind", "serverName"]);
+  }
+  if (target.kind === "project") {
+    return (
+      isNonEmptyString(target.serverName) &&
+      isNonEmptyString(target.sessionId) &&
+      isNonEmptyString(target.workspaceRoot) &&
+      extra(["kind", "serverName", "sessionId", "workspaceRoot"])
+    );
+  }
+  if (target.kind === "plugin") {
+    return (
+      isNonEmptyString(target.serverName) &&
+      isNonEmptyString(target.pluginName) &&
+      isNonEmptyString(target.pluginMarketplace) &&
+      isNonEmptyString(target.pluginSource) &&
+      extra([
+        "kind",
+        "serverName",
+        "pluginName",
+        "pluginMarketplace",
+        "pluginSource",
+      ])
+    );
+  }
+  return false;
+}
+
 function isGithubPluginSource(value: unknown): boolean {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     return false;
@@ -378,13 +495,27 @@ export const pluginManagementOperation: WebuiOperation<
       input.source !== 2;
     const invalidGithubSource =
       action === "importGithubPlugin" && !isGithubPluginSource(input.source);
+    const invalidSparsePaths =
+      action === "addPluginMarketplace" &&
+      input.sparsePaths !== undefined &&
+      !isStringArray(input.sparsePaths);
+    const invalidMcpAuthTarget =
+      (action === "startMcpAuth" || action === "clearMcpAuth") &&
+      !isMcpAuthTarget(input.target);
+    const invalidFeedbackAttachments =
+      action === "submitPluginFeedback" &&
+      input.attachments !== undefined &&
+      !isPluginFeedbackAttachmentList(input.attachments);
     if (
       invalidField ||
       missingField ||
       emptyConfig ||
       invalidAgentDefinition ||
       invalidPluginSource ||
-      invalidGithubSource
+      invalidGithubSource ||
+      invalidSparsePaths ||
+      invalidMcpAuthTarget ||
+      invalidFeedbackAttachments
     )
       return {
         ok: false,

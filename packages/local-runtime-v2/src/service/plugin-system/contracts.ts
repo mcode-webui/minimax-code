@@ -5,6 +5,13 @@ import type {
   LocalSkillService,
 } from "@mavis/local-runtime";
 import type {
+  ConnectorAppInfo,
+  ConnectorAppStatus,
+  ConnectorConnectOutcome,
+  ConnectorDisconnectOutcome,
+  ConnectorToolInfo,
+  AddPluginMarketplaceInput,
+  AddPluginMarketplaceResult,
   GetMarketplacePluginInput,
   GetMarketplacePluginResult,
   ListEnabledPluginsInput,
@@ -17,13 +24,29 @@ import type {
   ImportGithubPluginResult,
   MutatePluginInput,
   MutatePluginResult,
+  PluginAppInfo,
   PreviewGithubPluginInput,
   PreviewGithubPluginResult,
+  ListPluginMarketplacesInput,
+  ListPluginMarketplacesResult,
+  RefreshPluginMarketplacesInput,
+  RefreshPluginMarketplacesResult,
+  RemovePluginMarketplaceInput,
+  RemovePluginMarketplaceResult,
+  SetPluginMarketplaceAutoUpdateInput,
+  SetPluginMarketplaceAutoUpdateResult,
 } from "@mavis/protocol/local";
 import type { AppDb } from "../../infra/db/client.js";
 import type { HostProcessConnectorGateway } from "../host-connector-system/index.js";
 import type { ConnectorRuntimePort } from "./app/runtime.js";
-import type { PluginMcpRuntimePort } from "./mcp/runtime.js";
+import type {
+  ConnectorConnectInput,
+  ConnectorConnectWithCredentialsInput,
+} from "./app/cloud-client.js";
+import type {
+  PluginExtensionMcpServerTarget,
+  PluginMcpRuntimePort,
+} from "./mcp/runtime.js";
 import type { PluginMcpAuthRequiredEvent, PluginMcpCredentialCleanup } from "./mcp/oauth.js";
 import type { GithubPluginImporter } from "./plugin/import/github-plugin-importer.js";
 import type {
@@ -34,7 +57,10 @@ import type {
   OfficialPluginMutationState,
   PreparedOfficialPluginReconciliation,
 } from "./plugin/runtime/official-reconciler.js";
-import type { MiniAppPermissionListResult } from './plugin/runtime/miniapp/permissions.js';
+import type {
+  MiniAppPermissionChange,
+  MiniAppPermissionListResult,
+} from './plugin/runtime/miniapp/permissions.js';
 import type {
   OfficialPluginInstallationRecord,
   OfficialPluginRepositoryState,
@@ -43,6 +69,7 @@ import type {
 } from "./plugin/runtime/repository.js";
 import type { LocalPluginDirectoryWatcherPort } from "./plugin/runtime/local-directory-watcher.js";
 import type { AcceptedMiniApp } from "./plugin/runtime/miniapp/candidate.js";
+import type { PluginExtensionSnapshot } from "./plugin/runtime/snapshot-builder.js";
 
 interface PluginCapabilityReservations {
   readonly skillNames: readonly string[];
@@ -157,12 +184,33 @@ export interface PluginSnapshotBuildInputs {
   readonly localPackages: readonly {
     readonly plugin: RuntimeEligibleScannedReadPluginPackage;
     readonly contentDigest: string;
+    readonly id?: import('@mavis/shared').PluginId;
+    readonly ownership?: 'owned' | 'linked';
+    readonly unavailableReason?: 'SOURCE_MISSING';
   }[];
   readonly reservations: PluginCapabilityReservations;
 }
 
-interface PluginServiceFacade {
+export interface PluginServiceFacade {
   refresh(): Promise<void>;
+  /** Installed plugin packages that declare an extension module. */
+  extensionPackages(): readonly PluginExtensionSnapshot[];
+  /** Follows installed extension package revisions. */
+  subscribeExtensionPackages(listener: () => void): () => void;
+  /** Installed plugin MCP servers reachable by a plugin extension, with identity. */
+  extensionMcpServers(input: {
+    readonly pluginId?: string;
+    readonly source?: string;
+  }): readonly PluginExtensionMcpServerTarget[];
+  /** Calls an installed plugin MCP server under its plugin identity. */
+  callExtensionMcpTool(input: {
+    readonly pluginName: string;
+    readonly source?: string;
+    readonly server: string;
+    readonly tool: string;
+    readonly args: Record<string, unknown>;
+    readonly signal?: AbortSignal;
+  }): Promise<unknown>;
   listMarketplacePlugins(
     req: ListMarketplacePluginsInput,
   ): Promise<ListMarketplacePluginsResult>;
@@ -182,6 +230,42 @@ interface PluginServiceFacade {
   uninstallPlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   enablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
   disablePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
+  updatePlugin(req: MutatePluginInput): Promise<MutatePluginResult>;
+  dismissPluginRecommendation(
+    pluginName: string,
+  ): Promise<{ readonly dismissed: readonly string[] }>;
+  getPluginRecommendationSettings(): {
+    readonly enabled: boolean;
+    readonly dismissedPlugins: readonly string[];
+  };
+  setPluginRecommendationSettings(input: {
+    readonly enabled?: boolean;
+    readonly resetDismissed?: boolean;
+  }): Promise<{
+    readonly enabled: boolean;
+    readonly dismissedPlugins: readonly string[];
+  }>;
+  submitPluginFeedback(input: { readonly pluginName: string; readonly description: string; readonly contact: string; readonly attachments?: readonly unknown[] }): Promise<{ readonly submitted: true }>;
+  submitPluginWish(input: { readonly description: string }): Promise<{
+    readonly ticketId: string;
+    readonly status?: string;
+    readonly createdAt?: string;
+  }>;
+  listPluginMarketplaces(
+    req: ListPluginMarketplacesInput,
+  ): Promise<ListPluginMarketplacesResult>;
+  addPluginMarketplace(
+    req: AddPluginMarketplaceInput,
+  ): Promise<AddPluginMarketplaceResult>;
+  refreshPluginMarketplaces(
+    req: RefreshPluginMarketplacesInput,
+  ): Promise<RefreshPluginMarketplacesResult>;
+  setPluginMarketplaceAutoUpdate(
+    req: SetPluginMarketplaceAutoUpdateInput,
+  ): Promise<SetPluginMarketplaceAutoUpdateResult>;
+  removePluginMarketplace(
+    req: RemovePluginMarketplaceInput,
+  ): Promise<RemovePluginMarketplaceResult>;
   previewGithubPlugin(
     req: PreviewGithubPluginInput,
     signal?: AbortSignal,
@@ -189,6 +273,32 @@ interface PluginServiceFacade {
   importGithubPlugin(
     req: ImportGithubPluginInput,
   ): Promise<ImportGithubPluginResult>;
+  /**
+   * The Connector application reads, forwarded to the same facade the plugin
+   * detail uses. Kept on this view because the composition root composes the
+   * process-local application from it; the reads stay read-only here.
+   */
+  listConnectedConnectorApps(input?: {
+    readonly keyword?: string;
+  }): Promise<readonly ConnectorAppInfo[]>;
+  getConnectorApp(provider: string): Promise<ConnectorAppInfo>;
+  getConnectorAppStatus(provider: string): Promise<ConnectorAppStatus>;
+  listConnectorAppTools(
+    provider: string,
+    input?: { readonly includeDisabled?: boolean },
+  ): Promise<readonly ConnectorToolInfo[]>;
+  /**
+   * The write half: start a connection, submit credential fields, or end one.
+   *
+   * The OAuth completion URL is built server-side from the configured console
+   * base; the browser names only the origin/plugin context. Disconnect keeps
+   * Desktop's github/gitlab rule that the answer must report disconnected.
+   */
+  connectConnectorApp(input: ConnectorConnectInput): Promise<ConnectorConnectOutcome>;
+  connectConnectorAppWithCredentials(
+    input: ConnectorConnectWithCredentialsInput,
+  ): Promise<ConnectorConnectOutcome>;
+  disconnectConnectorApp(provider: string): Promise<ConnectorDisconnectOutcome>;
 }
 
 export interface EnabledPluginSkillSummary {
@@ -202,6 +312,63 @@ export interface EnabledPluginSkillSummary {
   readonly pluginDarkIconUrl?: string;
 }
 
+/**
+ * One Connector the client can offer, as the App decoration reads it.
+ *
+ * This is the projection an App row joins by `provider`, not the Connector
+ * detail surface: it carries only the branding and state a plugin's declared
+ * App can show.
+ */
+export interface ConnectorAppSummary {
+  readonly provider: string;
+  readonly displayName?: string;
+  readonly logoUrl?: string;
+  readonly status?: string;
+  readonly connection?: PluginAppInfo["connection"];
+  readonly actions?: PluginAppInfo["actions"];
+}
+
+/**
+ * The Connector catalogue read the App decoration is built from.
+ *
+ * A capability, not an action: the plugin detail asks this one read and joins
+ * its rows by provider. The Connector client owns it, and a host that wires no
+ * catalogue leaves every App row as its bare declaration.
+ */
+export interface ConnectorAppCatalog {
+  listConnectors(): Promise<readonly ConnectorAppSummary[]>;
+}
+
+/**
+ * The Connector application surface the management page owns: the four reads
+ * and the three writes (start, credential submission, end). The browser names
+ * the context; the runtime builds the OAuth completion URL server-side and
+ * keeps all cloud credentials out of the page.
+ */
+export interface ConnectorAppsClient {
+  /** The account's connected applications, filtered server-side by `keyword`. */
+  listConnected(input?: {
+    readonly keyword?: string;
+  }): Promise<readonly ConnectorAppInfo[]>;
+  /** One provider's detail: branding, connection, auth method and fields. */
+  getDetail(provider: string): Promise<ConnectorAppInfo>;
+  /** One provider's connection status; an unstated status reads as `unknown`. */
+  getStatus(provider: string): Promise<ConnectorAppStatus>;
+  /** The tools the provider exposes, for the read-only detail. */
+  listTools(
+    provider: string,
+    input?: { readonly includeDisabled?: boolean },
+  ): Promise<readonly ConnectorToolInfo[]>;
+  /** Start a connection; the OAuth completion URL is built by the runtime. */
+  connect(input: ConnectorConnectInput): Promise<ConnectorConnectOutcome>;
+  /** Submit credential fields; values are validated and normalised server-side. */
+  connectWithCredentials(
+    input: ConnectorConnectWithCredentialsInput,
+  ): Promise<ConnectorConnectOutcome>;
+  /** End a connection; github/gitlab must report `disconnected`. */
+  disconnect(provider: string): Promise<ConnectorDisconnectOutcome>;
+}
+
 /** Enabled, validated package definition; it does not imply an accepted runtime generation. */
 export interface AvailableMiniAppDefinition {
   readonly pluginId: string;
@@ -209,6 +376,8 @@ export interface AvailableMiniAppDefinition {
   readonly displayName?: string;
   readonly description?: string;
   readonly iconPath?: string;
+  /** File handlers declared by the serving package; absent when it declares none. */
+  readonly fileHandlers?: readonly import('@mavis/shared/miniapp-surface').MiniAppFileHandler[];
   /**
    * Whether the runtime may start this package.
    *
@@ -217,6 +386,16 @@ export interface AvailableMiniAppDefinition {
    * package so a management surface can offer to enable it.
    */
   readonly enabled?: boolean;
+  /**
+   * The marketplace carries a newer package than the one this client accepted.
+   *
+   * Absent means "no update this surface can offer": a package this client never
+   * accepted is installed, not outdated, and one whose candidate still matches is
+   * current. The flag is the row's reason to show an update action; the update
+   * itself still goes through `applyUpdateMiniApp`, which refuses when nothing
+   * changed between the read and the click.
+   */
+  readonly updateAvailable?: boolean;
 }
 
 export interface WorkspaceMiniAppInitializationResult {
@@ -256,11 +435,32 @@ export interface MiniAppPluginControl {
     readonly permission: string;
     readonly enabled: boolean;
   }): Promise<MiniAppPermissionListResult>;
+  /**
+   * A stored switch actually changed.
+   *
+   * The same publication the Mini App gateways subscribe to, exposed so the
+   * WebUI can keep every open document's permission list in step without
+   * polling. A no-op write publishes nothing, matching the gateways' view.
+   */
+  watchMiniAppPermissionChanges(
+    listener: (change: MiniAppPermissionChange) => void,
+  ): () => void;
   activateMiniApp(input: {
     readonly pluginId: string;
     readonly signal?: AbortSignal;
   }): Promise<void>;
   restartMiniApp(input: {
+    readonly pluginId: string;
+    readonly signal?: AbortSignal;
+  }): Promise<void>;
+  /**
+   * Switches an accepted official Mini App to its newest available package.
+   *
+   * Refused with `MINIAPP_NO_UPDATE` when the accepted candidate already matches
+   * the available one, and with `MINIAPP_NOT_AVAILABLE` when the package is no
+   * longer enabled; the restart itself is the ordinary publication transaction.
+   */
+  applyUpdateMiniApp(input: {
     readonly pluginId: string;
     readonly signal?: AbortSignal;
   }): Promise<void>;
@@ -293,6 +493,7 @@ export interface PluginServiceCompatibility {
   readonly dataDir: string;
   readonly configGetter?: () => {
     readonly plugins?: { readonly forbidden: readonly string[]; readonly onlyOfficial?: boolean };
+    readonly beta?: { readonly pluginMarketplaces?: boolean };
   };
   readonly mcpOAuth?: McpOAuthService;
   readonly publishAuthRequired?: (event: PluginMcpAuthRequiredEvent) => void;

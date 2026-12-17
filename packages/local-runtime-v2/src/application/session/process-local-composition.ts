@@ -41,7 +41,13 @@ export function composeProcessLocalApplication(input: {
   readonly miniAppTools?: ProcessLocalMiniAppArgs[2];
   /** The prompts a page's `ask` is waiting on. */
   readonly miniAppApprovals?: ProcessLocalMiniAppArgs[3];
+  /** The cloud half of page speech, when the host composes ASR. */
+  readonly miniAppSpeech?: ProcessLocalMiniAppArgs[4];
+  /** Late-bound turn memory protection, shared with turn delivery/lifecycle. */
+  readonly miniAppMemoryHooks?: ProcessLocalMiniAppArgs[5];
   readonly miniAppAgent?: ProcessLocalMiniAppAgentGateway;
+  /** The Launchpad's read surface, when the host composes one. */
+  readonly miniAppLaunchpad?: ProcessLocalApplicationOptions['miniAppLaunchpad'];
   readonly planEntryEnabled: () => boolean;
   readonly sessionReports?: ProcessLocalApplicationOptions['sessionReports'];
   readonly instructions?: ProcessLocalApplicationOptions['instructions'];
@@ -64,6 +70,8 @@ export function composeProcessLocalApplication(input: {
       getSkill: (request, options) => input.compatibility.skills.getSkill(request, options),
       listSkillHub: (request) => input.compatibility.skills.listSkillHub(request),
       installSkill: (request) => input.compatibility.skills.installSkill(request),
+      listSkillFiles: (request) => input.compatibility.skills.listSkillFiles(request),
+      readSkillFile: (request) => input.compatibility.skills.readSkillFile(request),
     },
     plugins: input.plugins,
     miniApps: createProcessLocalMiniAppApplication(
@@ -71,7 +79,10 @@ export function composeProcessLocalApplication(input: {
       input.miniApp,
       input.miniAppTools,
       input.miniAppApprovals,
+      input.miniAppSpeech,
+      input.miniAppMemoryHooks,
     ),
+    ...(input.miniAppLaunchpad ? { miniAppLaunchpad: input.miniAppLaunchpad } : {}),
     workspace: {
       ...(input.compatibility.peripherals.workspace ?? {}),
       git: {

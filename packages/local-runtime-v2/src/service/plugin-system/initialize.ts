@@ -3,6 +3,7 @@ import path from "node:path";
 import { getRuntimeBuildEnv, getRuntimeRegion } from "@mavis/config";
 import type { AgentHostTurnCapabilityLifecycle } from "../turn-system/index.js";
 
+import { MARKETPLACE_VISIBILITY_DESKTOP_VERSION } from "@mavis/shared/marketplace-visibility";
 import { MINIAPP_LOOPBACK_TOKEN_HEADER, miniAppPermissionId } from "@mavis/shared/miniapp-surface";
 
 import type {
@@ -11,15 +12,24 @@ import type {
 } from "../miniapp/index.js";
 import { initializeHostConnectorSystem } from "../host-connector-system/index.js";
 import { ConnectorCloudClient } from "./app/cloud-client.js";
+import { connectorReturnOriginsForConsoleBase } from "./app/connector-oauth-url.js";
 import { DesktopConnectorRuntime } from "./app/runtime.js";
 import { PluginSystemCloudTransport } from "./cloud-transport.js";
+import { submitPluginWish, submitPluginFeedback } from "./plugin/runtime/plugin-wish.js";
+import {
+  dismissPluginRecommendation,
+  readPluginRecommendationSettings,
+  setPluginRecommendationSettings,
+} from "./plugin/runtime/plugin-recommendation-settings.js";
 import type {
   InitializedPluginService,
   PluginServiceCompatibility,
 } from "./contracts.js";
+import { PluginSystemError } from "./errors.js";
 import { createPluginMcpAuthPort, PluginMcpCredentials } from "./mcp/oauth.js";
-import { PluginMcpRuntime } from "./mcp/runtime.js";
+import { PluginMcpRuntime, type ManagedMiniAppToolCall } from "./mcp/runtime.js";
 import { GithubPluginImporter } from "./plugin/import/github-plugin-importer.js";
+import { createPluginMarketplaceService } from "./plugin/marketplace/marketplace-service.js";
 import { PluginDesktopFacade } from "./plugin/runtime/desktop-facade.js";
 import {
   OfficialPluginAuthBarrier,
@@ -51,10 +61,34 @@ function miniAppTokenOverrides(
 }
 
 /** Assembles the Desktop Plugin service over narrow v1 compatibility ports. */
+/**
+ * Whether this process may use user-added marketplaces.
+ *
+ * The release flag is necessary but not sufficient: a configuration that only
+ * allows official Plugins, or a host whose resolved config does not state its
+ * plugin policy at all, must not add a marketplace whose entries would then be
+ * refused at install time.
+ */
+export function isPluginMarketplaceEnabled(
+  config:
+    | ReturnType<NonNullable<PluginServiceCompatibility["configGetter"]>>
+    | undefined,
+): boolean {
+  // Missing policy is not "no policy": a host that cannot state its plugin
+  // rules must not gain a marketplace that installs third-party code.
+  return (
+    config?.beta?.pluginMarketplaces === true &&
+    config.plugins !== undefined &&
+    config.plugins.onlyOfficial !== true
+  );
+}
+
+/** Assembles the Desktop Plugin service over narrow v1 compatibility ports. */
 export function initializePluginService(
   compatibility: PluginServiceCompatibility,
   turnCapabilities: Pick<AgentHostTurnCapabilityLifecycle, "attach">,
   onPluginDeactivated?: (pluginName: string) => void,
+  onManagedMiniAppToolCall?: (call: ManagedMiniAppToolCall) => void,
 ): InitializedPluginService & MiniAppPluginPublicationCapability {
   const metricTags = {
     incr: (name: string, tags?: Record<string, string>) =>
@@ -93,6 +127,7 @@ export function initializePluginService(
       names: compatibility.mcp.getRuntimeNameRegistry(),
       resolveMiniAppTokenOverrides: (server) =>
         miniAppTokenOverrides(miniAppSupervisor, server.pluginName, server.managedIdentity),
+      ...(onManagedMiniAppToolCall ? { onManagedMiniAppToolCall } : {}),
       ...(mcpCredentials ? { auth: mcpCredentials } : {}),
       logger: {
         info: (message, fields) =>
@@ -106,8 +141,9 @@ export function initializePluginService(
     });
   const pluginMcpRuntime = createPluginMcpRuntime();
   const repository = new SqlitePluginRepository(compatibility.database);
+  const cloudBaseUrl = resolveCloudBaseUrl();
   const cloudTransport = new PluginSystemCloudTransport({
-    baseUrl: resolveCloudBaseUrl(),
+    baseUrl: cloudBaseUrl,
     fetchImpl: compatibility.fetchImpl,
     authContextGetter: compatibility.authContextGetter,
     appVersion: compatibility.appVersion,
@@ -123,7 +159,13 @@ export function initializePluginService(
     dataDir: compatibility.dataDir,
     fetchImpl: compatibility.fetchImpl,
   });
-  const connectorClient = new ConnectorCloudClient(cloudTransport);
+  const connectorClient = new ConnectorCloudClient(cloudTransport, {
+    consoleBaseUrl: cloudBaseUrl,
+    allowedReturnOrigins: connectorReturnOriginsForConsoleBase(cloudBaseUrl),
+    // The Connector cloud surface rejects a non-release client version; WebUI
+    // identifies as the desktop release it mirrors, on reads and writes alike.
+    desktopVersion: MARKETPLACE_VISIBILITY_DESKTOP_VERSION,
+  });
   const hostConnectorSystem = initializeHostConnectorSystem({
     client: connectorClient.asHostProcessClient(),
     credentialGetter: compatibility.authContextGetter,
@@ -189,13 +231,67 @@ export function initializePluginService(
       system.markReservationsDirty(),
     ) ?? (() => undefined);
   system.attachPublicationPort(turnCapabilities.attach(system));
+  const marketplaces = createPluginMarketplaceService({
+    dataDir: compatibility.dataDir,
+    installer: {
+      listInstalled: async () => {
+        const snapshot = await system.refreshLocalPluginsForMarketplace({ reuseCached: true });
+        // Every local package is an owned copy below `<dataDir>/plugins` or
+        // a linked root from the link registry; the snapshot carries which.
+        return snapshot.localPlugins.map((local) => ({
+          id: local.id,
+          rootPath: local.rootPath,
+          ownership: local.ownership,
+          enabled: local.enabled,
+          ...(local.version ? { version: local.version } : {}),
+          contentDigest: local.contentDigest,
+        }));
+      },
+      install: async (input) => system.installMarketplaceEntry(input),
+      update: async (input) => system.updateMarketplaceEntry(input),
+      uninstall: async (id) => {
+        // The id selects the package: a same-named LOCAL Plugin is not a
+        // substitute for a marketplace entry. The lifecycle reports whether
+        // anything was removed; a missing entry is an error.
+        const removed = await system.localInstaller.uninstall(id);
+        if (!removed) {
+          throw new PluginSystemError('PLUGIN_NOT_FOUND', 'Plugin is not installed');
+        }
+      },
+    },
+    isEnabled: () => isPluginMarketplaceEnabled(compatibility.configGetter?.()),
+    isPolicyBlocked: () => compatibility.configGetter?.().plugins?.onlyOfficial === true,
+    logger: {
+      info: (message, fields) => compatibility.logger.info(fields ?? {}, message),
+      warn: (message, fields) => compatibility.logger.warn(fields ?? {}, message),
+    },
+    metrics: { incr: metricTags.incr, latency: metricTags.latency },
+  });
   const plugin = new PluginDesktopFacade({
     system,
     registryClient,
+    // The catalogue a declared App is decorated from. Its read is the Connector
+    // client's, and its failure is decoration loss, never a detail failure.
+    connectorCatalog: { listConnectors: () => connectorClient.listConnectors() },
+    // The management page's application reads. Same client, different budget:
+    // the page's reads fail visibly and are retried, where the decoration's
+    // drop silently.
+    connectorApps: connectorClient,
     listStandaloneSkills: (input) => compatibility.skill.listSkills(input),
     standaloneSkillIdentities: compatibility.standaloneSkillIdentities,
     waitForOfficialAuth: () => officialAuthBarrier.waitUntilReady(),
     githubImporter,
+    marketplaces,
+    dismissPluginRecommendation: (pluginName) =>
+      dismissPluginRecommendation(pluginName),
+    getPluginRecommendationSettings: () => readPluginRecommendationSettings(),
+    setPluginRecommendationSettings: (input) => setPluginRecommendationSettings(input),
+    submitFeedback: (input) => submitPluginFeedback(cloudTransport, { ...input, ...(compatibility.appVersion ? { appVersion: compatibility.appVersion } : {}) }, compatibility.fetchImpl),
+    submitWish: (description) =>
+      submitPluginWish(cloudTransport, {
+        description,
+        ...(compatibility.appVersion ? { appVersion: compatibility.appVersion } : {}),
+      }),
     metrics: metricTags,
   });
   let readyPromise: Promise<void> | undefined;
@@ -255,6 +351,8 @@ export function initializePluginService(
     listMiniAppPermissions: (pluginId) =>
       system.miniAppPublication.permissionList(pluginId),
     setMiniAppPermission: (input) => system.miniAppPublication.setPermission(input),
+    watchMiniAppPermissionChanges: (listener) =>
+      system.miniAppPublication.permissionSwitches.subscribe(listener),
     /** The switches the Mini App service reads; a stored change reaches the gateways through it. */
     miniAppPermissionSwitches: system.miniAppPublication.permissionSwitches,
     activateMiniApp: (input) => system.miniAppPublication.activate(input),
@@ -263,6 +361,7 @@ export function initializePluginService(
     publishWorkspaceMiniApp: (input) =>
       system.miniAppPublication.publishWorkspace(input),
     restartMiniApp: (input) => system.miniAppPublication.restart(input),
+    applyUpdateMiniApp: (input) => system.miniAppPublication.applyUpdate(input),
     stopMiniApp: (input) => system.miniAppPublication.stop(input),
     verifyMiniAppCandidate: (candidate) =>
       system.miniAppPublication.verifyCandidate(candidate),
@@ -281,7 +380,12 @@ export function initializePluginService(
         ),
       ),
     ready: () => {
-      readyPromise ??= system.initialize();
+      readyPromise ??= (async () => {
+        await system.initialize();
+        // Background marketplace sync refreshes catalogs through the initialized registry.
+        // Installed Plugin updates land with the install/update block, not this slice.
+        marketplaces.start();
+      })();
       return readyPromise;
     },
     close: () => {
@@ -290,6 +394,7 @@ export function initializePluginService(
         unsubscribeMcpChanges();
         unsubscribeSkillChanges();
         try {
+          await marketplaces.dispose();
           await system.dispose();
         } finally {
           await hostConnectorSystem.close();
@@ -300,7 +405,7 @@ export function initializePluginService(
   };
 }
 
-function resolveCloudBaseUrl(): string {
+export function resolveCloudBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_DOMAIN_URL?.trim();
   if (configured) return configured;
   const region = getRuntimeRegion();

@@ -20,6 +20,7 @@
 import {
   MINIAPP_LOOPBACK_TOKEN_HEADER,
   type MiniAppSurfaceSummary,
+  type MiniAppVisibleSurface,
 } from "@mavis/shared/miniapp-surface";
 
 import {
@@ -90,6 +91,8 @@ export function toWebuiMiniAppSummary(
     ...(summary.displayName !== undefined ? { displayName: summary.displayName } : {}),
     ...(summary.description !== undefined ? { description: summary.description } : {}),
     ...(summary.iconUrl !== undefined ? { iconUrl: summary.iconUrl } : {}),
+    ...(summary.updateAvailable === true ? { updateAvailable: true } : {}),
+    ...(summary.fileHandlers?.length ? { fileHandlers: summary.fileHandlers } : {}),
     runtime: {
       kind: summary.runtime.kind,
       status: summary.runtime.status,
@@ -135,8 +138,13 @@ export function createMiniAppAdapter(
   | "listMiniApps"
   | "openMiniApp"
   | "stopMiniApp"
+  | "reportMiniAppSurfaces"
+  | "transcribeMiniAppSpeech"
+  | "restartMiniApp"
+  | "updateMiniApp"
   | "listMiniAppPermissions"
   | "setMiniAppPermission"
+  | "watchMiniAppPermissions"
   | "miniAppToolCall"
   | "watchMiniAppToolApprovals"
   | "replyMiniAppToolApproval"
@@ -161,6 +169,37 @@ export function createMiniAppAdapter(
       await requireMiniApps(host).stopMiniApp(request);
     },
 
+    async reportMiniAppSurfaces(request: {
+      readonly tabs: readonly MiniAppVisibleSurface[];
+    }) {
+      const cliService = requireCliService(host);
+      const report = cliService.reportMiniAppSurfaces;
+      if (typeof report !== "function") return { success: true as const };
+      return report.call(cliService, request);
+    },
+
+    async transcribeMiniAppSpeech(request) {
+      const cliService = requireCliService(host);
+      const transcribe = cliService.transcribeMiniAppSpeech;
+      if (typeof transcribe !== "function")
+        throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+      return transcribe.call(cliService, request);
+    },
+
+    async restartMiniApp(request) {
+      const restart = requireCliService(host).restartMiniApp;
+      if (typeof restart !== "function")
+        throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+      await restart.call(requireCliService(host), request);
+    },
+
+    async updateMiniApp(request) {
+      const update = requireCliService(host).updateMiniApp;
+      if (typeof update !== "function")
+        throw new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT);
+      await update.call(requireCliService(host), request);
+    },
+
     /**
      * The permission list, field by field.
      *
@@ -180,6 +219,21 @@ export function createMiniAppAdapter(
           permission: request.permission,
           enabled: request.enabled,
         }),
+      );
+    },
+
+    watchMiniAppPermissions(input, onFrame, onFailure) {
+      const cliService = requireCliService(host);
+      const watch = cliService.watchMiniAppPermissions;
+      if (!watch) {
+        onFailure?.(new WebuiCapabilityUnavailableError(MINIAPP_CAPABILITY_ABSENT));
+        return () => undefined;
+      }
+      return watch.call(
+        cliService,
+        input.pluginId,
+        (list) => onFrame(toWebuiMiniAppPermissionList(list)),
+        (error) => onFailure?.(error),
       );
     },
 

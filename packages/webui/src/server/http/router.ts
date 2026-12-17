@@ -22,6 +22,13 @@ import { handleSessionTransfer, handleSessionImport } from "./session-transfer.j
 import { handleWebuiShutdown } from "./shutdown.js";
 import { serveWorkspaceFile } from "./workspace-file.js";
 import { applyDesignMediaAction, serveDesignAsset } from "./design-assets.js";
+import { serveSpaceContent, uploadSpaceFile } from "./space.js";
+import { readRequestBody } from "./session-transfer.js";
+import { respondJson } from "./responses.js";
+import { PLUGIN_FEEDBACK_MAX_REQUEST_BYTES } from "../../shared/plugin-management.js";
+import { PLUGIN_MANAGEMENT_OPERATION_NAME } from "../../shared/operation-names.js";
+import { invokeWebuiOperation } from "../operation/operation-dispatch.js";
+import type { WebuiOperationRegistryEntry } from "../operation/operation-contract.js";
 import type { WebuiHarnessPort } from "../../runtime/port.js";
 import type { WebuiBrowserExtensionPackage } from "../browser-bridge/extension-package.js";
 
@@ -44,6 +51,8 @@ export interface WebuiHttpRouterContext {
    */
   readonly browserExtensionPackage?: WebuiBrowserExtensionPackage;
   readonly port: WebuiHarnessPort;
+  /** The assembled operation registry; HTTP-only transports invoke it like the wire path. */
+  readonly operations: ReadonlyMap<string, WebuiOperationRegistryEntry>;
   /**
    * The host's answer to a request to stop the server.
    *
@@ -77,8 +86,9 @@ export async function serveHttpRequest(
   // publishes both (ADR 0031). The credential arrives in the query or in
   // the cookie the page response set.
   const requestHostname = hostnameFromHostHeader(request.headers.host ?? "");
+  const feedbackAttachmentAction = url?.pathname === "/plugin-feedback/submit";
   const designMediaAction = url?.pathname === "/design-assets/actions";
-  const bearer = designMediaAction && /^Bearer ([^\s]+)$/i.exec(String(request.headers.authorization ?? ""))?.[1];
+  const bearer = (designMediaAction || feedbackAttachmentAction) && /^Bearer ([^\s]+)$/i.exec(String(request.headers.authorization ?? ""))?.[1];
   if (
     (designMediaAction || credentialRequired(requestHostname, context.dev, context.fullAccess)) &&
     !credentialPresented(
@@ -94,9 +104,68 @@ export async function serveHttpRequest(
     rejectHttp(response, 404, "Not Found");
     return;
   }
+  if (feedbackAttachmentAction) {
+    if (request.method !== "POST" || url.search) { rejectHttp(response, 405, "Method Not Allowed"); return; }
+    if (Number(request.headers["content-length"] ?? 0) > PLUGIN_FEEDBACK_MAX_REQUEST_BYTES) {
+      response.setHeader("Connection", "close");
+      request.resume();
+      rejectHttp(response, 413, "Payload Too Large");
+      return;
+    }
+    try {
+      const bytes = await readRequestBody(request, PLUGIN_FEEDBACK_MAX_REQUEST_BYTES, { keepConnectionOnLimit: true });
+      let value: unknown;
+      try {
+        value = JSON.parse(bytes.toString("utf8"));
+      } catch {
+        respondJson(response, 400, { code: "invalid_body", message: "Feedback submission body must be JSON" });
+        return;
+      }
+      if (
+        value === null ||
+        typeof value !== "object" ||
+        Array.isArray(value) ||
+        (value as { readonly action?: unknown }).action !== "submitPluginFeedback"
+      ) {
+        respondJson(response, 400, { code: "invalid_body", message: "Feedback submission action is invalid" });
+        return;
+      }
+      const invoked = await invokeWebuiOperation(
+        context.operations,
+        PLUGIN_MANAGEMENT_OPERATION_NAME,
+        value,
+        { requestId: "plugin-feedback-http" },
+      );
+      if (!invoked.ok) {
+        respondJson(response, invoked.code === "capability_unavailable" ? 501 : 400, {
+          code: invoked.code,
+          message: invoked.message,
+        });
+        return;
+      }
+      if (!invoked.body || typeof invoked.body !== "object" || Array.isArray(invoked.body)) {
+        respondJson(response, 502, { code: "invalid_response", message: "Feedback submission returned an invalid receipt" });
+        return;
+      }
+      respondJson(response, 200, invoked.body as Record<string, unknown>);
+    } catch (error) {
+      const tooLarge = !!error && typeof error === "object" && "code" in error && error.code === "payload_too_large";
+      if (tooLarge) response.setHeader("Connection", "close");
+      respondJson(response, tooLarge ? 413 : 400, { code: tooLarge ? "payload_too_large" : "feedback_failed", message: tooLarge ? "Feedback submission is too large" : "Feedback submission failed" });
+    }
+    return;
+  }
   if (designMediaAction) { await applyDesignMediaAction(request, response, context.port); return; }
   if (url.pathname.startsWith("/design-assets/")) {
     await serveDesignAsset(request, response, url, context.port);
+    return;
+  }
+  if (url.pathname === "/space-content") {
+    await serveSpaceContent(request, response, url, context.port);
+    return;
+  }
+  if (url.pathname === "/space-upload") {
+    await uploadSpaceFile(request, response, url, context.port);
     return;
   }
   const authorizeNativeDirectory = url.pathname === "/native-directory-picker/authorize";
@@ -165,7 +234,9 @@ export async function serveHttpRequest(
     // route of its own (`/miniapp?plugin=&session=`) and the shell decides what
     // it renders. Mapping it here is what makes the deep link a page rather than
     // a 404.
-    url.pathname === "/miniapp" || url.pathname === "/design"
+    url.pathname === "/miniapp" ||
+    url.pathname === "/design" ||
+    url.pathname === "/launchpad"
       ? "index.html"
       : url.pathname === "/client.js"
         ? "client.js"

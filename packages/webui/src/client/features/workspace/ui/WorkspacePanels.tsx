@@ -23,6 +23,9 @@ import { webuiPanelWidthBounds, webuiSurfaceTier, type WebuiSurfaceTier } from "
 // `bindings/use-workspace-terminal.ts` binding.
 import { BrowserPanelHost, WebuiBrowserToolbar } from "../../browser/ui/BrowserPanelHost.public.js";
 import { MiniAppPicker } from "../../miniapp/ui/MiniAppPicker.public.js";
+import { ExtensionPaneView } from "../../extension/ui/ExtensionHost.public.js";
+import { useWebuiMiniAppFileHandlers } from "../../miniapp/bindings/use-miniapp-catalogue.public.js";
+import type { MiniAppFileHandler } from "@mavis/shared/miniapp-surface";
 import type {
   WebuiWorkspaceFile,
 } from "../../../../shared/contracts/workspace.js";
@@ -48,6 +51,7 @@ import { DesignSurface } from "../../design/ui/DesignSurface.public.js";
 import { WebuiWorkspaceLauncher, WebuiWorkspaceTabStrip, webuiWorkspaceLauncherOpenPage, webuiWorkspaceLauncherUrl } from "./WebuiWorkspaceTabStrip.public.js";
 import { WebuiDiffFileSection } from "./WorkspaceDiffFileSection.js";
 import { WebuiFilePreview } from "./WorkspaceFilePreview.js";
+import { WorkspaceFileFallbackAction } from "./WorkspaceFileFallbackAction.js";
 import {
   WEBUI_WORKSPACE_REVIEW_DIFF_BATCH_SIZE,
   chunkWebuiWorkspaceReviewFileIds,
@@ -61,7 +65,7 @@ import { useWebuiPortSlice } from "../../../bindings/port-slices-context.js";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import { useWorkspaceTerminal } from "../bindings/use-workspace-terminal.js";
 import { FeedbackLiveRegion } from "../../../ui/feedback.js";
-import { useWebuiToastError } from "../../../ui/toast.js";
+import { useWebuiToast, useWebuiToastError } from "../../../ui/toast.js";
 import { FeedbackEmpty } from "../../../ui/feedback.js";
 import {
   projectWebuiDiffFile,
@@ -94,7 +98,7 @@ function isMiniAppPickerTab(
   return tab?.content.kind === "miniapp-picker";
 }
 
-function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, workspaceFileUrl, terminal: terminalOwner, onClose, onManageMiniApps, onMiniAppMountTarget, onMiniAppToolbarTarget, onOpenDesignSession }: {
+function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, workspaceFileUrl, terminal: terminalOwner, onClose, onManageMiniApps, onLaunchpad, onMiniAppMountTarget, onMiniAppToolbarTarget, onOpenDesignSession, onMiniAppFileOpen, extensionOwner }: {
   readonly state: WorkspacePanelState;
   readonly dispatch: (command: WorkspacePanelCommand) => void;
   readonly sessionId?: string; readonly workspaceDir?: string;
@@ -108,11 +112,22 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
   readonly terminal?: WebuiTerminalOwner;
   readonly onClose?: () => void;
   readonly onManageMiniApps?: () => void;
+  readonly onLaunchpad?: () => void;
   readonly onOpenDesignSession?: (sessionId: string) => void;
   readonly onMiniAppMountTarget?: (target: HTMLDivElement | null) => void;
   readonly onMiniAppToolbarTarget?: (target: HTMLDivElement | null) => void;
+  readonly extensionOwner?: Parameters<typeof ExtensionPaneView>[0]["owner"];
+  readonly onMiniAppFileOpen?: (input: {
+    readonly pluginId: string;
+    readonly sessionId: string;
+    readonly workspaceDir: string;
+    readonly path: string;
+    readonly resolvedPath?: string;
+    readonly handler: MiniAppFileHandler;
+  }) => boolean;
 }): ReactElement {
   const browserPort = useWebuiPortSlice("browser");
+  const toast = useWebuiToast();
   const [panelWidth, setPanelWidth] = useState<number>();
   const [panelClosing, setPanelClosing] = useState(false);
   const [expansionMotion, setExpansionMotion] = useState<"expand" | "collapse">();
@@ -250,12 +265,16 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
   const activeWorkspaceRef = useRef(activeWorkspace);
   activeWorkspaceRef.current = activeWorkspace;
   const activeFilePath = activeTab?.content.kind === "file-preview" ? activeTab.content.path : undefined;
+  const activeFilePreview = activeTab?.content.kind === "file-preview" ? activeTab.content : undefined;
   // The file results are keyed by what the tab is showing, not by which slot
   // it is: the id is stable and the content is not, so a cache keyed by the id
   // would hand the previous file's content to the new one.
   const activeFileKey = activeTab?.content.kind === "file-preview" ? webuiWorkspaceTabContentKey(activeTab.content) : undefined;
   const activeFileResult = activeTab?.content.kind === "file-preview" ? fileResults.get(activeFileKey!)?.content : undefined;
   const selectedFilePath = activeTab?.content.kind === "file-preview" ? activeFileResult?.resolvedPath ?? activeTab.content.path : undefined;
+  const fileHandlerMatches = useWebuiMiniAppFileHandlers(
+    activeTab?.content.kind === "file-preview" ? activeTab.content.path : undefined,
+  );
   const hasFileWorkspace = tab === "files" || activeTab?.content.kind === "file-preview" || activeTab?.content.kind === "review";
   const hasMiniAppView = tab === "miniapp" && activeTab?.content.kind === "miniapp";
   const hasWorkspaceToolbar = hasFileWorkspace || hasMiniAppView;
@@ -525,11 +544,42 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
     setExpansionMotion(state.expanded ? "collapse" : "expand");
     dispatch({ type: "toggle-expanded" });
   };
+  const openWorkspaceFileExternally = async (
+    content: { readonly workspaceDir: string; readonly path: string },
+  ): Promise<void> => {
+    if (!activeSessionId) { toast.error("当前会话不可用，无法在系统中打开文件。"); return; }
+    const result = await queries?.openExternal(activeSessionId, content.path);
+    if (!result) return;
+    if (!result.ok) {
+      toast.error(result.message);
+      return;
+    }
+    if (result.status === "browser_fallback") {
+      toast.error("当前环境无法在系统中打开文件，请使用浏览器预览或下载。");
+      // No OS opener is available on this host: fall back to the in-browser
+      // preview/download route, which already serves the file safely.
+      const url = workspaceFileUrl?.({
+        workspaceDir: content.workspaceDir,
+        path: content.path,
+      });
+      if (url && typeof window !== "undefined") {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    }
+  };
   return <WebuiPage as="aside" kind="panel" present={!panelClosing} motion={{ kind: "panel", state: expansionMotion ?? "enter", direction: "right" }} ref={panelRef} className={`webui-workspace-panel ${state.expanded ? "is-expanded" : ""} ${panelClosing ? "is-closing" : ""}`} onExitComplete={handlePanelExitComplete} style={panelWidth !== undefined && !state.expanded && surfaceTier === "split" ? { width: `${panelWidth}px`, flex: `0 0 ${panelWidth}px`, "--webui-workspace-width": `${panelWidth}px` } as React.CSSProperties : undefined} data-testid="workspace-panel" data-active-tab={tab} data-webui-surface-tier={surfaceTier}>
     <div className="webui-workspace-panel-resize-handle" role="separator" aria-label="调整工作区面板宽度" aria-orientation="vertical" aria-valuenow={Math.round(panelWidth ?? 50)} tabIndex={state.expanded ? -1 : 0} onPointerDown={startPanelResize} onPointerMove={movePanelResize} onPointerUp={stopPanelResize} onPointerCancel={stopPanelResize} onKeyDown={nudgePanelResize} />
     <div className="webui-workspace-panel-header">
       <div className="webui-workspace-tabs">
-        <WebuiWorkspaceTabStrip state={state} dispatch={panelDispatch} sessionId={sessionId} />
+        <WebuiWorkspaceTabStrip state={state} dispatch={panelDispatch} sessionId={sessionId} onBeforeCloseTab={(item) => {
+          if (item.content.kind === "extension-pane" && extensionOwner) {
+            void extensionOwner.closePane(
+              item.content.sessionId,
+              item.content.pluginId,
+              item.content.paneId,
+            );
+          }
+        }} />
       </div>
       <div className="webui-workspace-panel-actions">
         <WebuiButton variant="quiet-action" size="inline" className="webui-workspace-panel-action" aria-label={state.expanded ? "收起面板" : "展开面板"} aria-pressed={state.expanded} onClick={toggleExpanded}><WebuiIconWorkspaceExpand expanded={state.expanded} className="size-[18px]" /></WebuiButton>
@@ -545,6 +595,72 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
         <WebuiButton variant="segmented" size="compact" className="webui-workspace-file-mode-button" aria-pressed={fileCodeMode} onClick={() => setFileCodeMode(true)}>代码</WebuiButton>
       </div> : null}
       {activeTab?.content.kind === "file-preview" ? <WebuiButton variant="quiet-action" size="inline" className="webui-workspace-panel-action" aria-label="编辑文件（暂未支持）" disabled><IconEdit aria-hidden="true" className="size-[18px]" size={18} stroke={1.7} /></WebuiButton> : null}
+      {activeTab?.content.kind === "file-preview" ? (
+        <WorkspaceFileFallbackAction
+          path={activeTab.content.path}
+          {...(workspaceFileUrl
+            ? {
+                fileUrl: workspaceFileUrl({
+                  workspaceDir: activeTab.content.workspaceDir,
+                  path: activeTab.content.path,
+              }),
+            }
+            : {})}
+          {...(activeFilePreview &&
+          activeFilePreview.content === undefined &&
+          queries?.canOpenExternal
+            ? {
+                openExternally: () => {
+                  void openWorkspaceFileExternally({
+                    workspaceDir: activeFilePreview.workspaceDir,
+                    path: activeFilePreview.path,
+                  });
+                },
+              }
+            : {})}
+          onUnavailable={(message) => {
+            toast.show({
+              tone: "error",
+              message,
+              testId: "workspace-file-download-error",
+            });
+          }}
+        />
+      ) : null}
+      {activeTab?.content.kind === "file-preview" && fileHandlerMatches.matches.length > 0
+        ? fileHandlerMatches.matches.map((match) => (
+            <WebuiButton
+              key={`${match.pluginId}:${match.handler.id}`}
+              variant="quiet-action"
+              size="inline"
+              className="webui-workspace-panel-action"
+              type="button"
+              data-testid={`workspace-file-open-in-miniapp-${match.pluginId}`}
+              onClick={() => {
+                if (!onMiniAppFileOpen || activeTab.content.kind !== "file-preview") return;
+                const opened = onMiniAppFileOpen({
+                  pluginId: match.pluginId,
+                  sessionId: activeTab.content.sessionId,
+                  workspaceDir: activeTab.content.workspaceDir,
+                  path: activeTab.content.path,
+                  ...(activeFileResult?.resolvedPath !== undefined
+                    ? { resolvedPath: activeFileResult.resolvedPath }
+                    : {}),
+                  handler: match.handler,
+                });
+                if (!opened) {
+                  toast.show({
+                    tone: "error",
+                    message: `无法用 ${match.name} 打开该文件`,
+                    testId: "workspace-file-open-in-miniapp-error",
+                  });
+                }
+              }}
+            >
+              在 {match.name} 中打开
+            </WebuiButton>
+          ))
+        : null}
       {hasMiniAppView ? <div className="webui-workspace-miniapp-toolbar" role="toolbar" aria-label="应用工具栏" ref={setMiniAppToolbarTarget} /> : tab === "review" ? <div className="webui-workspace-review-toolbar" role="toolbar" aria-label="差异工具栏">
         {activeTab?.content.kind === "review" && activeTab.content.source === "workspace" ? <WebuiSearchField className="webui-workspace-review-search-field" icon={<WebuiIconSearch className="size-4" />} label="搜索变更" value={reviewSearchQuery} onChange={(event) => { const query = event.currentTarget.value; setReviewSearchQuery(query); runReviewSearch(query); }} placeholder="搜索变更" /> : null}
         <WebuiButton variant="quiet-action" size="inline" className="webui-workspace-panel-action" type="button" disabled={!reviewFileCount} aria-label={reviewFilesExpanded ? "收起所有文件差异" : "展开所有文件差异"} aria-pressed={reviewFilesExpanded} title={reviewFilesExpanded ? "收起所有文件差异" : "展开所有文件差异"} data-testid="workspace-review-toolbar-expand" onClick={() => setReviewSectionsExpanded(!reviewFilesExpanded)}>
@@ -633,6 +749,7 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
         <MiniAppPicker
           sessionId={activeTab.content.sessionId}
           onManage={onManageMiniApps}
+          onCreate={onLaunchpad}
           onOpened={(pluginId) =>
             panelDispatch({
               type: "open-tab",
@@ -656,6 +773,24 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
         data-plugin-id={activeTab.content.pluginId}
       >
         <div className="webui-workspace-miniapp-view-mount" ref={setMiniAppMountTarget} />
+      </div>
+    ) : null}
+    {tab === "extension-pane" && activeTab?.content.kind === "extension-pane" ? (
+      <div
+        className="webui-workspace-extension-tab"
+        data-testid="workspace-extension-pane-tab"
+        data-tab-id={activeTab.id}
+        data-plugin-id={activeTab.content.pluginId}
+        data-pane-id={activeTab.content.paneId}
+      >
+        {extensionOwner && sessionId ? (
+          <ExtensionPaneView
+            owner={extensionOwner}
+            sessionId={activeTab.content.sessionId}
+            pluginId={activeTab.content.pluginId}
+            paneId={activeTab.content.paneId}
+          />
+        ) : null}
       </div>
     ) : null}
     {tab === "terminal" ? <div className="webui-terminal-content">

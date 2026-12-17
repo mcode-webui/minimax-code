@@ -2,13 +2,14 @@
 // entry point. Nothing below references them by name: the registry is keyed by
 // the operation's string name and the handler maps are built in
 // `bind-handlers.ts` and `handlers/`.
-export { versionOperation, listSessionsOperation, listVisibleProjectsOperation, getSessionTreeOperation, createSessionOperation, getSessionOperation, getActiveTurnOperation, archiveSessionOperation, deleteSessionOperation, updateSessionOperation, getSessionForkOptionsOperation, forkSessionOperation } from "./session.js";
+export { versionOperation, listSessionsOperation, listVisibleProjectsOperation, getSidebarStateOperation, pinSidebarItemOperation, updateSidebarSectionOperation, createSidebarSectionOperation, deleteSidebarSectionOperation, moveSidebarItemOperation, setSidebarBlockOrderOperation, setSidebarSessionOrderOperation, setSidebarPinnedOrderOperation, renameProjectOperation, getSessionTreeOperation, createSessionOperation, getSessionOperation, getActiveTurnOperation, archiveSessionOperation, deleteSessionOperation, updateSessionOperation, getSessionForkOptionsOperation, forkSessionOperation } from "./session.js";
 export { getDesignStateOperation, applyDesignActionOperation } from "./design.js";
-export { listWorkspaceFileTreeOperation, browseWorkspaceDirsOperation, readWorkspaceFileOperation, getWorkspaceEnvironmentOperation, mutateWorkspaceGitOperation, getWorkspaceReviewSummaryOperation, listWorkspaceReviewFileDiffsOperation, getWorkspaceReviewFileContentOperation, searchWorkspaceReviewDiffsOperation, readCanvasOperation, applyCanvasOperation, readWorkspaceArchiveOperation, extractWorkspaceArchiveOperation, createTerminalOperation, listTerminalsOperation, writeTerminalOperation, resizeTerminalOperation, disposeTerminalOperation, watchTerminalOperation } from "./workspace.js";
+export { listWorkspaceFileTreeOperation, browseWorkspaceDirsOperation, readWorkspaceFileOperation, openExternalOperation, getWorkspaceEnvironmentOperation, mutateWorkspaceGitOperation, getWorkspaceReviewSummaryOperation, listWorkspaceReviewFileDiffsOperation, getWorkspaceReviewFileContentOperation, searchWorkspaceReviewDiffsOperation, readCanvasOperation, applyCanvasOperation, readWorkspaceArchiveOperation, extractWorkspaceArchiveOperation, createTerminalOperation, listTerminalsOperation, writeTerminalOperation, resizeTerminalOperation, disposeTerminalOperation, watchTerminalOperation } from "./workspace.js";
 export { getMessagesOperation, getSessionDiffOperation, getTurnDiffOperation, revertTurnDiffOperation, reapplyTurnDiffOperation, getSessionRewindPreviewOperation, rewindSessionOperation, editSessionMessageOperation } from "./messages.js";
 export { isGoalEnabledOperation, getGoalOperation, createGoalOperation, patchGoalOperation, clearGoalOperation } from "./goal.js";
 export { sendMessageOperation, enqueueMessageOperation, resumeSessionOperation } from "./interaction.js";
 export { watchEventsOperation, listPendingPermissionsOperation, getPendingQuestionnaireOperation, replyPermissionOperation, replyQuestionnaireOperation, dismissQuestionnaireOperation } from "./questionnaire.js";
+export { replyUiRequestOperation } from "./ui-request.js";
 export { abortSessionOperation, listQueueMessagesOperation, deleteQueueItemOperation, steerQueueItemOperation, listModelsOperation, listSkillsOperation, selectModelOperation, getSessionUsageOperation } from "./queue.js";
 export {
   createCronTaskOperation,
@@ -19,6 +20,9 @@ export {
   updateCronTaskOperation,
 } from "./scheduling.js";
 export { pluginManagementOperation } from "./plugin-management.js";
+export { connectorAppsOperation } from "./connector-apps.js";
+export { spaceOperation } from "./space.js";
+export { extensionOperation } from "./extension.js";
 export {
   checkChannelConfigOperation,
   connectChannelOperation,
@@ -60,9 +64,26 @@ export {
   writeSshTerminalOperation,
 } from "./ssh.js";
 export {
+  cancelMiniAppSuggestionOperation,
+  dismissMiniAppSuggestionOperation,
+  getMiniAppCreationOperation,
+  listMiniAppLaunchpadOperation,
+  maintainMiniAppCreationOperation,
+  removeMiniAppCreationOperation,
+  reviewMiniAppSuggestionOperation,
+  startMiniAppCreationOperation,
+  stopMiniAppCreationOperation,
+  suggestMiniAppCreationIdeasOperation,
+} from "./miniapp-launchpad.js";
+export {
   listMiniAppsOperation,
+  listMiniAppPermissionsOperation,
   openMiniAppOperation,
+  restartMiniAppOperation,
+  setMiniAppPermissionOperation,
   stopMiniAppOperation,
+  updateMiniAppOperation,
+  watchMiniAppPermissionsOperation,
   watchMiniAppPresentationOperation,
   watchMiniAppPresenterOperation,
 } from "./miniapp.js";
@@ -78,7 +99,9 @@ import {
   type WebuiOperationPort,
 } from "./bind-handlers.js";
 import { createWorkspaceHandlerEntries } from "./handlers/workspace.js";
+import { createSkillPackageContentHandlerEntries } from "./handlers/skill-package-content.js";
 import { createMiniAppHandlerEntries } from "./handlers/miniapp.js";
+import { createMiniAppLaunchpadHandlerEntries } from "./handlers/miniapp-launchpad.js";
 import { createMiniAppAgentHandlerEntries } from "./handlers/miniapp-agent.js";
 import { createMiniAppAgentConnections } from "../miniapp/agent-connections.js";
 import { createMiniAppAgentPanels } from "../miniapp/agent-panels.js";
@@ -94,6 +117,11 @@ import { createStreamHandlerEntries } from "./handlers/stream.js";
 import { createSshHandlerEntries } from "./handlers/ssh.js";
 import { createRemoteControlHandlerEntries } from "./handlers/remote-control.js";
 import { createMessageHandlerEntries } from "./handlers/messages.js";
+import { createUiRequestHandlerEntries } from "./handlers/ui-request.js";
+import {
+  createOpenExternalHandlerEntries,
+  type OpenExternalHandlerOptions,
+} from "./handlers/open-external.js";
 import type {
   WebuiOperationHandler,
   WebuiOperationRegistryEntry,
@@ -154,6 +182,8 @@ export function createOperationRegistry(
    */
   miniAppProxies?: MiniAppProxyRegistry,
   miniAppPresenter?: MiniAppPresenterView,
+  /** The OS external-open audit/opener wiring supplied by the composition root. */
+  openExternal?: OpenExternalHandlerOptions,
 ): ReadonlyMap<string, WebuiOperationRegistryEntry> {
   const registry = new Map<string, WebuiOperationRegistryEntry>();
   /**
@@ -169,12 +199,20 @@ export function createOperationRegistry(
   const entries = new Map<string, WebuiOperationRegistryEntry>([
     ...createBindingEntries(port),
     ...createWorkspaceHandlerEntries(),
+    ...createSkillPackageContentHandlerEntries(),
     ...createCommandHandlerEntries(port),
     ...createAccountHandlerEntries(port),
     ...createStreamHandlerEntries(port),
     ...createSshHandlerEntries(port),
     ...createRemoteControlHandlerEntries(port),
     ...createMessageHandlerEntries(port),
+    ...createUiRequestHandlerEntries(port),
+    ...createOpenExternalHandlerEntries(port, openExternal ?? {
+      audit: () => {
+        throw new Error("External-open audit sink is not configured");
+      },
+    }),
+    ...createMiniAppLaunchpadHandlerEntries(port),
     ...createMiniAppHandlerEntries(port, {
       ...(miniAppProxies ? { proxies: miniAppProxies } : {}),
       ...(miniAppPresenter ? { presenter: miniAppPresenter } : {}),
@@ -199,6 +237,7 @@ export function createOperationRegistry(
   registerOperation(registry, entry("listWorkspaceFileTree"));
   registerOperation(registry, entry("browseWorkspaceDirs"));
   registerOperation(registry, entry("readWorkspaceFile"));
+  registerOperation(registry, entry("readSkillPackageContent"));
   registerOperation(registry, entry("readCanvas"));
   registerOperation(registry, entry("applyCanvas"));
   registerOperation(registry, entry("readWorkspaceArchive"));
@@ -287,6 +326,9 @@ export function createOperationRegistry(
   registerOperation(registry, entry("selectModel"));
   registerOperation(registry, entry("listSkills"));
   registerOperation(registry, entry("pluginManagement"));
+  registerOperation(registry, entry("connectorApps"));
+  registerOperation(registry, entry("space"));
+  registerOperation(registry, entry("extension"));
   registerOperation(registry, entry("getPermissionMode"));
   registerOperation(registry, entry("setPermissionMode"));
   registerOperation(registry, entry("getGlobalInstructions"));
@@ -370,8 +412,13 @@ export function createOperationRegistry(
   registerOperation(registry, entry("listMiniApps"));
   registerOperation(registry, entry("openMiniApp"));
   registerOperation(registry, entry("stopMiniApp"));
+  registerOperation(registry, entry("restartMiniApp"));
+  registerOperation(registry, entry("updateMiniApp"));
+  registerOperation(registry, entry("listMiniAppPermissions"));
+  registerOperation(registry, entry("setMiniAppPermission"));
   registerOperation(registry, entry("watchMiniAppPresentation"));
   registerOperation(registry, entry("watchMiniAppPresenter"));
+  registerOperation(registry, entry("watchMiniAppPermissions"));
   // The page bridge, appended so the registry order before it is unchanged.
   registerOperation(registry, entry("watchMiniAppAgentTurn"));
   registerOperation(registry, entry("miniAppAgentCall"));
@@ -427,6 +474,35 @@ export function createOperationRegistry(
   registerOperation(registry, entry("steerQueueItem"));
   registerOperation(registry, entry("getDesignState"));
   registerOperation(registry, entry("applyDesignAction"));
+  registerOperation(registry, entry("replyUiRequest"));
+  registerOperation(registry, entry("openExternal"));
+  registerOperation(registry, entry("getSidebarState"));
+  registerOperation(registry, entry("pinSidebarItem"));
+  registerOperation(registry, entry("updateSidebarSection"));
+  registerOperation(registry, entry("createSidebarSection"));
+  registerOperation(registry, entry("deleteSidebarSection"));
+  registerOperation(registry, entry("moveSidebarItem"));
+  registerOperation(registry, entry("setSidebarBlockOrder"));
+  registerOperation(registry, entry("setSidebarSessionOrder"));
+  registerOperation(registry, entry("setSidebarPinnedOrder"));
+  registerOperation(registry, entry("renameProject"));
+  registerOperation(registry, entry("reportMiniAppSurfaces"));
+  registerOperation(registry, entry("listMiniAppLaunchpad"));
+  registerOperation(registry, entry("getMiniAppCreation"));
+  registerOperation(registry, entry("startMiniAppCreation"));
+  registerOperation(registry, entry("stopMiniAppCreation"));
+  registerOperation(registry, entry("removeMiniAppCreation"));
+  registerOperation(registry, entry("suggestMiniAppCreationIdeas"));
+  registerOperation(registry, entry("maintainMiniAppCreation"));
+  registerOperation(registry, entry("reviewMiniAppSuggestion"));
+  registerOperation(registry, entry("dismissMiniAppSuggestion"));
+  registerOperation(registry, entry("cancelMiniAppSuggestion"));
+  registerOperation(registry, entry("getPromptSuggestion"));
+  registerOperation(registry, entry("cancelPromptSuggestion"));
+  registerOperation(registry, entry("getPromptSuggestionEnabled"));
+  registerOperation(registry, entry("setPromptSuggestionEnabled"));
+  registerOperation(registry, entry("getMiniAppSuggestionEnabled"));
+  registerOperation(registry, entry("setMiniAppSuggestionEnabled"));
   return registry;
 }
 

@@ -114,3 +114,39 @@ export interface WebuiWorkspaceGitMutationRequest {
   readonly action: WebuiWorkspaceGitMutation;
   readonly message?: string;
 }
+
+/** Why one OS external-open request was refused. */
+export type WebuiOpenExternalErrorCode =
+  | "INVALID_PATH"
+  | "OUT_OF_WORKSPACE"
+  | "NOT_FOUND"
+  | "NOT_A_FILE"
+  | "OPEN_FAILED"
+  | "AUDIT_FAILED";
+
+/**
+ * The answer to `openExternal`: the file was handed to the OS, the browser
+ * must fall back to its own preview/download because no OS opener is
+ * available, or the request was refused and recorded in the audit trail.
+ */
+export type WebuiOpenExternalResult =
+  | {
+      readonly ok: true;
+      readonly status: "dispatched";
+      readonly path: string;
+      readonly resolvedPath: string;
+    }
+  | {
+      readonly ok: true;
+      readonly status: "browser_fallback";
+      readonly fallback: "browser";
+      readonly path: string;
+      readonly resolvedPath: string;
+      readonly reason: string;
+    }
+  | {
+      readonly ok: false;
+      readonly code: WebuiOpenExternalErrorCode;
+      readonly message: string;
+      readonly dispatched?: boolean;
+    };

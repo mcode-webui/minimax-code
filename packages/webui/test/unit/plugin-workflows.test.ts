@@ -15,6 +15,31 @@ import {
   initialWebuiPluginSelection,
 } from "../../src/client/features/plugins/application/plugin-workflows.js";
 import type { WebuiPluginIntent } from "../../src/client/features/plugins/contracts/plugin-actions.js";
+import { readWebuiAgentPinEntry } from "../../src/client/features/plugins/contracts/plugin-rows.js";
+
+describe("agent pin entry projection", () => {
+  it("reads the agent identity and display fields from a catalogue row", () => {
+    expect(
+      readWebuiAgentPinEntry({
+        name: "worker",
+        displayName: "Worker",
+        agentRole: "worker",
+        rootSessionId: "root-1",
+        defaultWorkspaceDir: "/w/one",
+        avatar: "data:image/png;base64,AAAA",
+      }),
+    ).toEqual({
+      id: "worker",
+      name: "worker",
+      displayName: "Worker",
+      agentRole: "worker",
+      rootSessionId: "root-1",
+      defaultWorkspaceDir: "/w/one",
+      avatar: "data:image/png;base64,AAAA",
+    });
+    expect(readWebuiAgentPinEntry({ displayName: "Only Display" })).toBeUndefined();
+  });
+});
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -58,6 +83,42 @@ describe("B15 marketplace and manageable-skill continuation", () => {
       expect(workflows.getSnapshot().listing.error).toContain("returned an invalid cursor");
       expect(calls).toBe(nextCursor ? 2 : 1);
     }
+  });
+});
+
+describe("installed plugin pagination", () => {
+  it("collects more than twenty pages without silently dropping the tail", async () => {
+    const workflows = createWebuiPluginWorkflows({ port: { pluginManagement: async ({ action, input }) => {
+      if (action !== "listInstalledPlugins") return { plugins: [] };
+      const page = input?.cursor ? Number(input.cursor) : 0;
+      return { plugins: [{ name: `plugin-${page}` }], hasMore: page < 24,
+        ...(page < 24 ? { nextCursor: String(page + 1) } : {}) };
+    } } });
+    await workflows.loadListing({ ...initialWebuiPluginSelection, view: "personal" });
+    expect(workflows.getSnapshot().listing.rows).toHaveLength(25);
+    expect(workflows.getSnapshot().listing.rows.at(-1)?.name).toBe("plugin-24");
+  });
+  it("collects every installed page in the personal list", async () => {
+    const cursors: unknown[] = [];
+    const workflows = createWebuiPluginWorkflows({ port: { pluginManagement: async ({ action, input }) => {
+      if (action !== "listInstalledPlugins") return { plugins: [] };
+      cursors.push(input?.cursor);
+      return input?.cursor ? { plugins: [{ name: "second" }], hasMore: false } : { plugins: [{ name: "first" }], hasMore: true, nextCursor: "next" };
+    } } });
+    await workflows.loadListing({ ...initialWebuiPluginSelection, view: "personal" });
+    expect(workflows.getSnapshot().listing.rows.map((row) => row.name)).toEqual(["first", "second"]);
+    expect(cursors).toEqual([undefined, "next"]);
+  });
+  it.each(["missing", "repeat", "failure"])("surfaces %s continuation errors", async (kind) => {
+    let calls = 0;
+    const workflows = createWebuiPluginWorkflows({ port: { pluginManagement: async ({ action }) => {
+      if (action !== "listInstalledPlugins") return { plugins: [] };
+      calls++;
+      if (kind === "failure" && calls === 2) throw new Error("second page failed");
+      return { plugins: [{ name: "first" }], hasMore: true, ...(kind === "missing" ? {} : { nextCursor: "same" }) };
+    } } });
+    await workflows.loadListing({ ...initialWebuiPluginSelection, view: "personal" });
+    expect(workflows.getSnapshot().listing.error).toContain(kind === "failure" ? "second page failed" : "invalid cursor");
   });
 });
 
@@ -112,6 +173,20 @@ describe("the plugin listing has one owner", () => {
     expect(workflows.getSnapshot().listing.error).toBe(
       "Plugin management is not connected to the runtime",
     );
+  });
+
+  it("distinguishes an empty marketplace from a failed marketplace read", async () => {
+    let fail = false;
+    const workflows = createWebuiPluginWorkflows({ port: { pluginManagement: async ({ action }) => {
+      if (action === "listMarketplacePlugins" && fail) throw new Error("synthetic market unavailable");
+      return { plugins: [] };
+    } } });
+    await workflows.loadListing(initialWebuiPluginSelection);
+    expect(workflows.getSnapshot().listing.rows).toEqual([]);
+    expect(workflows.getSnapshot().listing.error).toBeUndefined();
+    fail = true;
+    await workflows.loadListing({ ...initialWebuiPluginSelection, query: "missing" });
+    expect(workflows.getSnapshot().listing.error).toContain("synthetic market unavailable");
   });
 
   it("merges marketplace rows with installed state for the market view", async () => {
@@ -385,5 +460,310 @@ describe("a plugin mutation invalidates exactly what it affects", () => {
     fail = false;
     await workflows.deleteAgent({ name: "a" });
     expect(workflows.getSnapshot().mutationError).toBeUndefined();
+  });
+});
+
+describe("B17 the plugin detail read", () => {
+  it("serves one request per entry and shares a read already in flight", async () => {
+    let detailCalls = 0;
+    let finish!: (value: unknown) => void;
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: ({ action }) => {
+          if (action !== "getMarketplacePlugin") return Promise.resolve({ plugins: [] });
+          detailCalls += 1;
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        },
+      },
+    });
+
+    const first = workflows.getMarketplacePlugin({ pluginName: "github" });
+    const second = workflows.getMarketplacePlugin({ pluginName: "github" });
+    expect(detailCalls).toBe(1);
+    finish({ plugin: { summary: { name: "github" } } });
+    await expect(first).resolves.toMatchObject({ plugin: { summary: { name: "github" } } });
+    await second;
+
+    // A different source is a different entry, even with the same name.
+    void workflows.getMarketplacePlugin({ pluginName: "github", source: 2 });
+    expect(detailCalls).toBe(2);
+  });
+
+  it("does not cache a failed read, so a retry re-asks the source", async () => {
+    let fail = true;
+    let detailCalls = 0;
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: ({ action }) => {
+          if (action !== "getMarketplacePlugin") return Promise.resolve({ plugins: [] });
+          detailCalls += 1;
+          return fail ? Promise.reject(new Error("offline")) : Promise.resolve({ plugin: {} });
+        },
+      },
+    });
+
+    await expect(workflows.getMarketplacePlugin({ pluginName: "github" })).rejects.toThrow("offline");
+    fail = false;
+    await expect(workflows.getMarketplacePlugin({ pluginName: "github" })).resolves.toEqual({
+      plugin: {},
+    });
+    expect(detailCalls).toBe(2);
+  });
+
+  it("drops the cached detail once a mutation changed what it said", async () => {
+    // The defect this pins: the detail answered "not installed" before the
+    // install, and a permanent cache kept saying so — the label never changed and
+    // the install button could install the same plugin again.
+    let installed = false;
+    let detailCalls = 0;
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: ({ action }) => {
+          if (action === "installPlugin") {
+            installed = true;
+            return Promise.resolve({ installExists: true, enabled: true });
+          }
+          if (action === "getMarketplacePlugin") {
+            detailCalls += 1;
+            return Promise.resolve({
+              plugin: { summary: { name: "github", install_exists: installed } },
+            });
+          }
+          return Promise.resolve({ plugins: [] });
+        },
+      },
+    });
+
+    await workflows.loadListing(initialWebuiPluginSelection);
+    const before = await workflows.getMarketplacePlugin({ pluginName: "github" });
+    expect((before as { plugin: { summary: { install_exists: boolean } } }).plugin.summary.install_exists).toBe(false);
+    await workflows.installPlugin({ pluginName: "github" });
+    const after = await workflows.getMarketplacePlugin({ pluginName: "github" });
+    expect((after as { plugin: { summary: { install_exists: boolean } } }).plugin.summary.install_exists).toBe(true);
+    expect(detailCalls).toBe(2);
+  });
+
+  it("reads a skill package body only when asked", async () => {
+    let reads = 0;
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: () => Promise.resolve({ plugins: [] }),
+        readSkillPackageContent: ({ sourceUrl }) => {
+          reads += 1;
+          if (sourceUrl.endsWith("bad.zip")) return Promise.reject(new Error("SKILL_MD_MISSING"));
+          return Promise.resolve({ content: "# body" });
+        },
+      },
+    });
+
+    await expect(workflows.readSkillPackageContent("https://example.invalid/good.zip")).resolves.toBe(
+      "# body",
+    );
+    await expect(workflows.readSkillPackageContent("https://example.invalid/bad.zip")).rejects.toThrow(
+      "SKILL_MD_MISSING",
+    );
+    expect(reads).toBe(2);
+  });
+});
+
+describe("marketplace sources are the plugin port's commands", () => {
+  it("sends every source command through the same typed port and reloads after a write", async () => {
+    const calls: { action: string; input?: unknown }[] = [];
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: (request) => {
+          calls.push({ action: request.action, input: request.input });
+          if (request.action === "listPluginMarketplaces") {
+            return Promise.resolve({ marketplaces: [{ name: "team-tools" }] });
+          }
+          if (request.action === "refreshPlugins") return Promise.resolve(undefined);
+          return Promise.resolve({ plugins: [] });
+        },
+      },
+    });
+
+    const listed = await workflows.listPluginMarketplaces();
+    await workflows.addPluginMarketplace({ source: "https://example.com/tools.git", ref: "main" });
+    await workflows.refreshPluginMarketplaces({ marketplaceName: "team-tools" });
+    await workflows.setPluginMarketplaceAutoUpdate({
+      marketplaceName: "team-tools",
+      autoUpdate: true,
+    });
+    await workflows.removePluginMarketplace({ marketplaceName: "team-tools" });
+    await workflows.refreshPlugins();
+
+    expect(listed).toEqual({ marketplaces: [{ name: "team-tools" }] });
+    const sent = calls
+      .filter((entry) => !["listMarketplacePlugins", "listInstalledPlugins"].includes(entry.action))
+      .map((entry) => entry.action);
+    expect(sent).toEqual([
+      "listPluginMarketplaces",
+      "addPluginMarketplace",
+      "refreshPluginMarketplaces",
+      "setPluginMarketplaceAutoUpdate",
+      "removePluginMarketplace",
+      "refreshPlugins",
+    ]);
+    expect(calls.find((entry) => entry.action === "addPluginMarketplace")?.input).toEqual({
+      source: "https://example.com/tools.git",
+      ref: "main",
+    });
+    expect(workflows.getSnapshot().revision).toBe(5);
+  });
+});
+
+describe("MCP authorization is a plugin manager command", () => {
+  it("merges the auth state into the MCP listing and sends the authorization commands", async () => {
+    const calls: string[] = [];
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: (request) => {
+          calls.push(request.action);
+          if (request.action === "listMcpServers") {
+            return Promise.resolve({ servers: [{ name: "remote", enabled: true }] });
+          }
+          if (request.action === "listMcpAuthStates") {
+            return Promise.resolve({
+              states: [
+                {
+                  target: { kind: "user", serverName: "remote" },
+                  authState: "needs_auth",
+                  reason: "auth_required",
+                },
+              ],
+            });
+          }
+          if (request.action === "startMcpAuth") {
+            return Promise.resolve({
+              status: "pending",
+              attemptId: "attempt-1",
+              authUrl: "https://auth.example.com/authorize",
+              requiresConfirmation: false,
+            });
+          }
+          if (request.action === "completeMcpAuth") {
+            return Promise.resolve({
+              state: {
+                target: { kind: "user", serverName: "remote" },
+                authState: "authorized",
+              },
+            });
+          }
+          if (request.action === "cancelMcpAuth") return Promise.resolve({ cancelled: true });
+          return Promise.resolve({ plugins: [] });
+        },
+      },
+    });
+
+    await workflows.loadListing({ ...initialWebuiPluginSelection, area: "mcp" });
+    const row = workflows.getSnapshot().listing.rows[0]!;
+    expect(row).toMatchObject({ name: "remote", authState: "needs_auth", authReason: "auth_required" });
+
+    const started = await workflows.startMcpAuth({
+      target: { kind: "user", serverName: "remote" },
+    });
+    expect(started).toMatchObject({ status: "pending", attemptId: "attempt-1" });
+
+    await workflows.completeMcpAuth({
+      attemptId: "attempt-1",
+      callbackUrl: "http://127.0.0.1:8765/callback?code=x",
+    });
+    await workflows.cancelMcpAuth({ attemptId: "attempt-1" });
+
+    expect(calls.filter((action) => action.startsWith("start") || action.startsWith("complete") || action.startsWith("cancel"))).toEqual([
+      "startMcpAuth",
+      "completeMcpAuth",
+      "cancelMcpAuth",
+    ]);
+  });
+});
+
+describe("marketplace identity in installed-row intents", () => {
+  it("passes the marketplace through enable, disable and uninstall intents", async () => {
+    const inputs: { action: string; input?: unknown }[] = [];
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: async (request) => {
+          inputs.push({ action: request.action, input: request.input });
+          if (request.action === "listMarketplacePlugins") return { plugins: [] };
+          return { plugins: [] };
+        },
+      },
+    });
+
+    await workflows.runIntent({
+      kind: "enablePlugin",
+      pluginName: "review",
+      marketplace: "team-tools",
+    });
+    await workflows.runIntent({
+      kind: "disablePlugin",
+      pluginName: "review",
+      marketplace: "team-tools",
+    });
+    await workflows.runIntent({
+      kind: "uninstallPlugin",
+      pluginName: "review",
+      marketplace: "team-tools",
+    });
+
+    const sent = inputs.filter((item) =>
+      ["enablePlugin", "disablePlugin", "uninstallPlugin"].includes(item.action),
+    );
+    expect(sent.map((item) => item.action)).toEqual([
+      "enablePlugin",
+      "disablePlugin",
+      "uninstallPlugin",
+    ]);
+    for (const item of sent) {
+      expect(item.input).toMatchObject({ pluginName: "review", marketplace: "team-tools" });
+    }
+  });
+});
+
+describe("MCP authorization disconnect", () => {
+  it("sends clearMcpAuth for a user server and reloads the listing", async () => {
+    const calls: string[] = [];
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: async (request) => {
+          calls.push(request.action);
+          if (request.action === "clearMcpAuth") {
+            return {
+              state: { target: { kind: "user", serverName: "remote" }, authState: "needs_auth" },
+              revoked: true,
+            };
+          }
+          return { plugins: [], servers: [] };
+        },
+      },
+    });
+
+    await workflows.runIntent({ kind: "clearMcpAuth", pluginName: "remote" });
+
+    expect(calls).toContain("clearMcpAuth");
+    expect(calls).toContain("listMarketplacePlugins");
+  });
+});
+
+describe("plugin wish submission", () => {
+  it("sends submitPluginWish with the description", async () => {
+    const calls: { action: string; input?: unknown }[] = [];
+    const workflows = createWebuiPluginWorkflows({
+      port: {
+        pluginManagement: async (request) => {
+          calls.push({ action: request.action, input: request.input });
+          return { ticketId: "ticket-1" };
+        },
+      },
+    });
+
+    await workflows.submitPluginWish({ description: "每天汇总飞书待办" });
+
+    expect(calls).toEqual([
+      { action: "submitPluginWish", input: { description: "每天汇总飞书待办" } },
+    ]);
   });
 });

@@ -407,6 +407,69 @@ describe("right workspace panel navigation", () => {
   });
 });
 
+describe("extension pane tabs", () => {
+  it("opens one tab per pane, updates its title, opens the panel and closes it on command", () => {
+    let state = initialWorkspacePanelState;
+    state = reduceWorkspacePanelState(state, {
+      type: "open-extension-pane",
+      sessionId: "session-a",
+      pluginId: "sprint-board",
+      paneId: "board",
+      title: "Sprint Board",
+    });
+    expect(state.open).toBe(true);
+    expect(state.tabs).toHaveLength(1);
+    expect(state.tabs[0]!.content).toEqual({
+      kind: "extension-pane",
+      sessionId: "session-a",
+      pluginId: "sprint-board",
+      paneId: "board",
+      title: "Sprint Board",
+    });
+    expect(webuiWorkspaceTabLabel(state.tabs[0]!)).toBe("Sprint Board");
+    expect(webuiWorkspaceTabContentKey(state.tabs[0]!.content)).toBe(
+      "extension:session-a:sprint-board:board",
+    );
+    state = reduceWorkspacePanelState(state, { type: "close-panel" });
+    state = reduceWorkspacePanelState(state, {
+      type: "open-extension-pane",
+      sessionId: "session-a",
+      pluginId: "sprint-board",
+      paneId: "board",
+      title: "Board",
+    });
+    expect(state.open).toBe(true);
+    expect(state.tabs).toHaveLength(1);
+    expect(state.tabs[0]!.content).toMatchObject({ title: "Board" });
+    state = reduceWorkspacePanelState(state, {
+      type: "open-extension-pane",
+      sessionId: "session-a",
+      pluginId: "sprint-board",
+      paneId: "notes",
+      title: "Notes",
+    });
+    expect(state.tabs).toHaveLength(2);
+    expect(state.activeTabId).toBe(state.tabs[1]!.id);
+    state = reduceWorkspacePanelState(state, {
+      type: "close-extension-pane",
+      sessionId: "session-a",
+      pluginId: "sprint-board",
+      paneId: "board",
+    });
+    expect(state.tabs.map((tab) => tab.content)).toEqual([
+      expect.objectContaining({ kind: "extension-pane", paneId: "notes" }),
+    ]);
+    state = reduceWorkspacePanelState(state, {
+      type: "close-extension-pane",
+      sessionId: "session-a",
+      pluginId: "sprint-board",
+      paneId: "notes",
+    });
+    expect(state.tabs).toEqual([]);
+    expect(state.open).toBe(false);
+  });
+});
+
 describe("the panel owner holds the panel state per session", () => {
   it("keeps each session's slice, and notifies on a change", () => {
     const owner = createWebuiWorkspacePanelOwner();

@@ -248,6 +248,11 @@ export interface WebuiWorkspaceGitChangedPayload {
  */
 export interface WebuiDomainEventRoutes {
   readonly designEvent?: (event: WebuiRuntimeEvent) => void;
+  /**
+   * The prompt-suggestion owner observes every runtime event so it can keep
+   * per-Session settled-Turn state and react to suggestion events.
+   */
+  readonly promptSuggestionEvent?: (event: WebuiRuntimeEvent) => void;
   /** The goal write path for one session, through that session's owner. */
   readonly setGoal: (sessionId: string, goal: WebuiGoal | undefined) => void;
   /** The steering re-read for one session, through that session's owner. */
@@ -289,6 +294,25 @@ export interface WebuiDomainEventRoutes {
   readonly sessionFact: (fact: WebuiSessionFact) => void;
   /** A committed history replacement, including edits/rewinds by another client. */
   readonly transcriptRewound: (sessionId: string) => void | Promise<unknown>;
+  /**
+   * An MCP authorization fact (`mcp.auth_required` / `mcp.auth_updated`). It is
+   * routed before the session check because a user/plugin event may name no
+   * session, while it still has to reach the session banner.
+   */
+  readonly mcpAuthEvent?: (event: WebuiRuntimeEvent) => void;
+  /**
+   * A Runtime-level UI request (`ui.request`): open a panel, select a session,
+   * read state. Carries no session stream, so it is routed before the session
+   * check to the application's UI-request listeners.
+   */
+  readonly uiRequest?: (event: WebuiRuntimeEvent) => void;
+  /** A runtime-owned sidebar write (`sidebar.changed`), so the sidebar can refresh. */
+  readonly sidebarChanged?: (scope: string) => void;
+  /**
+   * A Launchpad creation record was written. It carries no session id: the
+   * Launchpad owner refreshes its list, and other surfaces keep their own state.
+   */
+  readonly launchpadUpdated?: () => void;
 }
 
 
@@ -350,6 +374,8 @@ export function createWebuiEventCoordinator(
   const handleEvent = (event: WebuiRuntimeEvent): void => {
     if (store.isDisposed()) return;
     activity.recordEvent(event);
+    deps.routes.promptSuggestionEvent?.(event);
+    if (event.type.startsWith("turn.prompt_suggestion.")) return;
     if (event.type === "design.open" || event.type === "design.changed") {
       deps.routes.designEvent?.(event);
       return;
@@ -358,6 +384,24 @@ export function createWebuiEventCoordinator(
     // application-wide invalidation hook, not a per-session effect, so the
     // workspace panels' git and review queries are invalidated through the
     // coordinator instead of a second subscription in the panels.
+    if (event.type === "mcp.auth_required" || event.type === "mcp.auth_updated") {
+      deps.routes.mcpAuthEvent?.(event);
+      return;
+    }
+    if (event.type === "ui.request") {
+      deps.routes.uiRequest?.(event);
+      return;
+    }
+    if (event.type === "sidebar.changed") {
+      deps.routes.sidebarChanged?.(
+        typeof event.payload.scope === "string" ? event.payload.scope : "",
+      );
+      return;
+    }
+    if (event.type === "miniapp.launchpad.updated") {
+      deps.routes.launchpadUpdated?.();
+      return;
+    }
     if (event.type === "workspace.git.changed") {
       const rawWorkspace = event.payload.workspace;
       const rawAliases = event.payload.aliases;

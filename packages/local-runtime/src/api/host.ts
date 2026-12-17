@@ -228,7 +228,10 @@ import { LocalGreetingSystemReminderSender } from "./host-greeting-sender.js";
 import {
   makeId,
   readLocalPermissionMode,
+  type LocalDesktopToolAdapters,
   type LocalRuntimeApiHostOptions,
+  type LocalUiRequestInput,
+  type LocalUiRequestResult,
 } from "./host-helpers.js";
 import {
   isReadOnlyLegacySession,
@@ -457,6 +460,7 @@ export class LocalRuntimeApiHost {
   private readonly metricsReporter: LocalRuntimeApiHostOptions["metricsReporter"];
   private readonly mavisCronAdapterProvider: LocalRuntimeApiHostOptions["mavisCronAdapterProvider"];
   private readonly deleteAgentCronTasksOverride: LocalRuntimeApiHostOptions["deleteAgentCronTasks"];
+  private desktopToolAdapters: LocalDesktopToolAdapters = {};
   /**
    * The data directory this host's stores opened against, captured at
    * construction. `configGetter()` stays live — a process may boot a second
@@ -1250,6 +1254,7 @@ export class LocalRuntimeApiHost {
   ): Promise<OwnerTurnToolSources> {
     return buildLocalTurnToolSourcesForHost({
       ...input,
+      ...this.desktopToolAdapters,
       host: this,
       mavisAgentAdapter: createLocalMavisAgentAdapter(this.agentRuntimePort),
       mavisCronAdapter: this.buildOwnerMavisCronAdapter(),
@@ -1555,6 +1560,7 @@ export class LocalRuntimeApiHost {
     const cleanups: Array<() => void | Promise<void>> = [
       () => this.questionnaireAutoReplyScheduler.close(),
       () => this.globalEvents.close(),
+      () => this.skillService.close?.(),
       () => drainBackgroundTasks(this),
       () => this.errorReporter?.close(),
       // The V1 stores share one process-wide cached connection per data
@@ -1729,6 +1735,35 @@ export class LocalRuntimeApiHost {
 
   public getRuntimeOwnerKind(): string {
     return this.lockOwner.ownerKind;
+  }
+  /**
+   * Binds (or replaces) the desktop namespace adapters after the V2 owner
+   * services that back them exist. Merging lets a client bind its own UI
+   * request channel without dropping the Runtime-owned adapters.
+   */
+  public bindDesktopToolAdapters(
+    adapters: LocalDesktopToolAdapters,
+  ): void {
+    this.desktopToolAdapters = { ...this.desktopToolAdapters, ...adapters };
+  }
+  /**
+   * Ask the mounted client to perform one UI-dependent operation (e.g. a
+   * plugin extension's composer query). Without a bound UI adapter the answer
+   * is an explicit unavailability, never a fabricated success.
+   */
+  public requestUiControl(
+    input: LocalUiRequestInput,
+    signal?: AbortSignal,
+  ): Promise<LocalUiRequestResult> {
+    const adapter = this.desktopToolAdapters.uiRequestAdapter;
+    if (!adapter) {
+      return Promise.resolve({
+        ok: false,
+        code: "UI_UNAVAILABLE",
+        message: "No UI client is bound to this runtime host.",
+      });
+    }
+    return adapter.request(input, signal);
   }
   public subscribeGlobalEvents(subscriber: GlobalEventSubscriber): () => void {
     return this.globalEvents.subscribe(subscriber);

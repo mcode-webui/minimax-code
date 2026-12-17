@@ -62,12 +62,12 @@ async function candidateFor(miniapp: Record<string, unknown>) {
 }
 
 describe('Mini App agent policy from the parsed manifest', () => {
-  it('admits session.run and carries the declared concurrency', async () => {
+  it('admits agent.run and carries the declared concurrency', async () => {
     const candidate = await candidateFor({ agentAccess: ['session.run'], agentConcurrency: 2 });
 
     expect(candidate.agentPolicy).toEqual({
       kind: 'allowlist',
-      capabilities: ['session.run'],
+      capabilities: ['agent.run'],
       maxConcurrent: 2,
     });
   });
@@ -77,7 +77,7 @@ describe('Mini App agent policy from the parsed manifest', () => {
 
     expect(candidate.agentPolicy).toEqual({
       kind: 'allowlist',
-      capabilities: ['session.run'],
+      capabilities: ['agent.run'],
       maxConcurrent: 4,
     });
   });

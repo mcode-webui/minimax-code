@@ -5,7 +5,34 @@ import type {
 } from './questionnaire.js';
 
 /** Renderer-safe Mini App metadata. Runtime launch coordinates never cross this contract. */
-export type MiniAppRuntimeStatus = 'stopped' | 'starting' | 'running' | 'stopping' | 'failed';
+export type MiniAppRuntimeStatus =
+  | 'stopped'
+  | 'starting'
+  | 'running'
+  | 'stopping'
+  | 'failed'
+  /** Asleep after capacity or pressure reclaim; opening it starts it again. */
+  | 'sleeping';
+
+/**
+ * One Mini App tab a client reports as on screen or hidden.
+ *
+ * The Host uses this snapshot to protect what a person can see and to rank
+ * hidden tabs when it has to free memory. A client reports only its own tabs;
+ * never another document's.
+ */
+export interface MiniAppVisibleSurface {
+  readonly pluginId: string;
+  readonly sessionId?: string;
+  readonly state: 'visible' | 'hidden';
+  readonly hiddenAtMs?: number;
+}
+
+/** One client document's complete Mini App surface snapshot. */
+export interface MiniAppSurfaceReport {
+  readonly clientId: string;
+  readonly tabs: readonly MiniAppVisibleSurface[];
+}
 
 export interface MiniAppSurfaceSummary {
   readonly pluginId: string;
@@ -30,6 +57,22 @@ export interface MiniAppSurfaceSummary {
    * offer to enable it instead of a start the runtime would refuse.
    */
   readonly enabled?: boolean;
+  /**
+   * The marketplace carries a newer package than the one this client accepted.
+   *
+   * The runtime compares its accepted candidate with the newest available one, so
+   * a row can offer "update" without the client re-deriving a package identity it
+   * does not hold. Absent when there is nothing newer to apply.
+   *
+   * Only a running official package whose change is restart-class sets this: a
+   * reuse-class content change keeps serving the same root, and Desktop offers no
+   * update for a stopped or local package. Desktop publishes a richer update
+   * object (state, current and next version); this wire keeps the action gate a
+   * boolean until the panel lands, so version copy is not claimed here.
+   */
+  readonly updateAvailable?: boolean;
+  /** File handlers the serving package declares, so a host can route opens to it. */
+  readonly fileHandlers?: readonly MiniAppFileHandler[];
   readonly runtime: {
     readonly kind: 'process';
     readonly status: MiniAppRuntimeStatus;
@@ -119,107 +162,463 @@ export type MiniAppControlResponse =
  */
 export const MINIAPP_LOOPBACK_TOKEN_HEADER = 'x-mavis-miniapp-token';
 
-/**
- * Device permissions a Mini App page may declare, named as `navigator.permissions.query` names them.
- *
- * The manifest reader rejects an item outside this list, and a client grants only what the parsed
- * manifest declares: the list is the single authority for both halves. The desktop client and this
- * one read the same names, so a package declares one set of items for both.
- */
-export const MINIAPP_DEVICE_ACCESS_ITEMS = Object.freeze(['microphone'] as const);
+export * from './miniapp-host.js';
+export * from './miniapp-permissions.js';
 
-export type MiniAppDeviceAccessItem = (typeof MINIAPP_DEVICE_ACCESS_ITEMS)[number];
+export const MINIAPP_FILE_HANDLER_ID = /^[a-z0-9-]{1,32}$/u;
+export const MINIAPP_FILE_EXTENSION = /^\.[a-z0-9]{1,16}$/u;
+export const MINIAPP_FILE_HANDLERS_MAX = 256;
+export const MINIAPP_FILE_HANDLER_EXTENSIONS_MAX = 256;
+/** Extensions summed over every handler of one manifest. */
+export const MINIAPP_FILE_HANDLER_TOTAL_EXTENSIONS_MAX = 512;
+export const MINIAPP_FILE_OPEN_MAX_PATHS = 64;
+export const MINIAPP_FILE_HANDLER_PATH_MAX_LENGTH = 4096;
 
-export function isMiniAppDeviceAccessItem(value: unknown): value is MiniAppDeviceAccessItem {
-  return (
-    typeof value === 'string' &&
-    (MINIAPP_DEVICE_ACCESS_ITEMS as readonly string[]).includes(value)
-  );
-}
-
-/** The Agent capabilities a Mini App may declare in `agentAccess`. */
-export const MINIAPP_AGENT_ACCESS_ITEMS = Object.freeze([
-  'session.run',
-  'session.read',
-] as const);
-
-export type MiniAppAgentAccessItem = (typeof MINIAPP_AGENT_ACCESS_ITEMS)[number];
-
-export function isMiniAppAgentAccessItem(value: unknown): value is MiniAppAgentAccessItem {
-  return (
-    typeof value === 'string' && (MINIAPP_AGENT_ACCESS_ITEMS as readonly string[]).includes(value)
-  );
-}
-
-/** The one Host-tool ability a Mini App may declare in `toolAccess`. */
-export const MINIAPP_TOOL_ACCESS_ITEMS = Object.freeze(['call'] as const);
-
-export type MiniAppToolAccessItem = (typeof MINIAPP_TOOL_ACCESS_ITEMS)[number];
-
-export function isMiniAppToolAccessItem(value: unknown): value is MiniAppToolAccessItem {
-  return typeof value === 'string' && (MINIAPP_TOOL_ACCESS_ITEMS as readonly string[]).includes(value);
-}
-
-/** Domains a switchable Mini App permission can belong to. */
-export const MINIAPP_PERMISSION_DOMAINS = Object.freeze([
-  'connector',
-  'agent',
-  'tool',
-  'device',
-] as const);
-
-export type MiniAppPermissionDomain = (typeof MINIAPP_PERMISSION_DOMAINS)[number];
-
-const MINIAPP_CONNECTOR_PROVIDER = /^[a-z0-9_-]{1,64}$/u;
-
-/**
- * The id one declared item is stored and compared by: `<domain>:<item>`.
- *
- * Written in one place because three layers meet on it — the manifest reader records items, the
- * switch store persists them, and a client sends them back — and a second spelling would make a
- * stored decision silently stop matching the item it was about.
- */
-export function miniAppPermissionId(domain: MiniAppPermissionDomain, item: string): string {
-  return `${domain}:${item}`;
-}
-
-/** An item is valid when its domain admits it; `undefined` means the id names nothing. */
-function isMiniAppPermissionItem(domain: MiniAppPermissionDomain, item: string): boolean {
-  switch (domain) {
-    case 'connector':
-      return MINIAPP_CONNECTOR_PROVIDER.test(item);
-    case 'agent':
-      return isMiniAppAgentAccessItem(item);
-    case 'tool':
-      return isMiniAppToolAccessItem(item);
-    case 'device':
-      return isMiniAppDeviceAccessItem(item);
-    default:
-      return false;
-  }
-}
-
-export interface ParsedMiniAppPermissionId {
+export interface MiniAppFileHandler {
   readonly id: string;
-  readonly domain: MiniAppPermissionDomain;
-  readonly item: string;
+  readonly path: string;
+  readonly extensions: readonly string[];
+}
+
+export type MiniAppFileHandlerValidation =
+  | { readonly ok: true; readonly value: readonly MiniAppFileHandler[] }
+  | {
+      readonly ok: false;
+      readonly kind: 'handlers' | 'path';
+      readonly reason: string;
+      readonly path?: string;
+    };
+
+export function isMiniAppFileHandlerPath(value: unknown): value is string {
+  if (
+    typeof value !== 'string' ||
+    value.length > MINIAPP_FILE_HANDLER_PATH_MAX_LENGTH ||
+    !value.startsWith('/') ||
+    value.startsWith('//') ||
+    value.includes('://') ||
+    /[\\?#\u0000-\u001f\u007f]/u.test(value)
+  ) {
+    return false;
+  }
+  const segments = value.slice(1).split('/');
+  return segments.every(
+    (segment, index) =>
+      segment !== '.' && segment !== '..' && (segment !== '' || index === segments.length - 1),
+  );
+}
+
+const MINIAPP_FILE_HANDLER_FIELDS = new Set(['id', 'path', 'extensions']);
+
+/** The full `fileHandlers` rule set, shared by the manifest reader and the file-open broker. */
+export function validateMiniAppFileHandlers(value: unknown): MiniAppFileHandlerValidation {
+  const fail = (
+    reason: string,
+    path?: string,
+    kind: 'handlers' | 'path' = 'handlers',
+  ): MiniAppFileHandlerValidation => ({
+    ok: false,
+    kind,
+    reason,
+    ...(path === undefined ? {} : { path }),
+  });
+  if (!Array.isArray(value) || value.length === 0) {
+    return fail('fileHandlers must be a non-empty array');
+  }
+  if (value.length > MINIAPP_FILE_HANDLERS_MAX) {
+    return fail(`fileHandlers supports at most ${MINIAPP_FILE_HANDLERS_MAX} handlers`);
+  }
+  const ids = new Set<string>();
+  const extensions = new Set<string>();
+  const handlers: MiniAppFileHandler[] = [];
+  for (const [index, item] of value.entries()) {
+    const label = `fileHandlers[${index}]`;
+    if (
+      !isPlainRecord(item) ||
+      Object.keys(item).some((key) => !MINIAPP_FILE_HANDLER_FIELDS.has(key))
+    ) {
+      return fail(`${label} must contain only id, path and extensions`, label);
+    }
+    if (
+      typeof item.id !== 'string' ||
+      !MINIAPP_FILE_HANDLER_ID.test(item.id) ||
+      ids.has(item.id)
+    ) {
+      return fail(`${label}.id must match [a-z0-9-]{1,32} and be unique`, `${label}.id`);
+    }
+    ids.add(item.id);
+    if (!isMiniAppFileHandlerPath(item.path)) {
+      return fail(
+        `${label}.path must be a canonical host-relative route of at most ${MINIAPP_FILE_HANDLER_PATH_MAX_LENGTH} characters without an origin, query, fragment, backslash or control characters`,
+        `${label}.path`,
+        'path',
+      );
+    }
+    if (
+      !Array.isArray(item.extensions) ||
+      item.extensions.length === 0 ||
+      item.extensions.length > MINIAPP_FILE_HANDLER_EXTENSIONS_MAX
+    ) {
+      return fail(
+        `${label}.extensions must be a non-empty array of at most ${MINIAPP_FILE_HANDLER_EXTENSIONS_MAX} extensions`,
+        `${label}.extensions`,
+      );
+    }
+    for (const [extensionIndex, extension] of item.extensions.entries()) {
+      const extensionLabel = `${label}.extensions[${extensionIndex}]`;
+      if (typeof extension !== 'string' || !MINIAPP_FILE_EXTENSION.test(extension)) {
+        return fail(`${extensionLabel} must look like ".stl"`, extensionLabel);
+      }
+      if (extensions.has(extension)) {
+        return fail(`${extensionLabel} repeats ${extension}`, extensionLabel);
+      }
+      if (extensions.size === MINIAPP_FILE_HANDLER_TOTAL_EXTENSIONS_MAX) {
+        return fail(
+          `fileHandlers supports at most ${MINIAPP_FILE_HANDLER_TOTAL_EXTENSIONS_MAX} extensions in total`,
+          extensionLabel,
+        );
+      }
+      extensions.add(extension);
+    }
+    handlers.push({ id: item.id, path: item.path, extensions: [...item.extensions] });
+  }
+  return { ok: true, value: handlers };
+}
+
+/** Last dotted segment, lower-cased, of a file name or path on either platform. */
+export function miniAppFileExtension(fileName: string): string | null {
+  const base = fileName.split(/[\\/]/u).pop() ?? '';
+  const dot = base.lastIndexOf('.');
+  if (dot <= 0 || dot === base.length - 1) return null;
+  const extension = base.slice(dot).toLowerCase();
+  return MINIAPP_FILE_EXTENSION.test(extension) ? extension : null;
+}
+
+/** A path a file open may carry: POSIX, drive or UNC absolute, without dot segments. */
+export function isMiniAppFileOpenPath(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MINIAPP_FILE_HANDLER_PATH_MAX_LENGTH) {
+    return false;
+  }
+  const windowsAbsolute = /^(?:[a-zA-Z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/u;
+  if (!value.startsWith('/') && !windowsAbsolute.test(value)) return false;
+  if (/[\u0000-\u001f\u007f]/u.test(value)) return false;
+  return !value.split(/[\\/]/u).some((segment) => segment === '.' || segment === '..');
+}
+
+export interface ReadMiniAppFileOpenInput {
+  readonly handlerId: string;
+  readonly paths: readonly string[];
+}
+
+/** Reads the renderer's file-open request; null when any field is outside the contract. */
+export function readMiniAppFileOpenInput(value: unknown): ReadMiniAppFileOpenInput | null {
+  if (!isPlainRecord(value)) return null;
+  if (Object.keys(value).some((key) => key !== 'handlerId' && key !== 'paths')) return null;
+  const { handlerId, paths } = value;
+  if (typeof handlerId !== 'string' || !MINIAPP_FILE_HANDLER_ID.test(handlerId)) return null;
+  if (
+    !Array.isArray(paths) ||
+    paths.length === 0 ||
+    paths.length > MINIAPP_FILE_OPEN_MAX_PATHS ||
+    !paths.every((item) => isMiniAppFileOpenPath(item))
+  ) {
+    return null;
+  }
+  return { handlerId, paths: [...(paths as string[])] };
+}
+
+export interface MiniAppFileOpenFile {
+  readonly path: string;
+  readonly name: string;
+  readonly extension: string;
+}
+
+export interface MiniAppFileOpen {
+  readonly handlerId: string;
+  readonly files: readonly MiniAppFileOpenFile[];
+}
+
+/** Validates one delivered file open; unknown keys and malformed entries reject it. */
+export function isMiniAppFileOpen(value: unknown): value is MiniAppFileOpen {
+  if (!isPlainRecord(value)) return false;
+  if (Object.keys(value).some((key) => key !== 'handlerId' && key !== 'files')) return false;
+  if (typeof value.handlerId !== 'string' || !MINIAPP_FILE_HANDLER_ID.test(value.handlerId)) {
+    return false;
+  }
+  const files = value.files;
+  if (!Array.isArray(files) || files.length === 0) return false;
+  return files.every((file) => {
+    if (!isPlainRecord(file)) return false;
+    if (Object.keys(file).some((key) => !['path', 'name', 'extension'].includes(key))) {
+      return false;
+    }
+    return (
+      typeof file.path === 'string' &&
+      typeof file.name === 'string' &&
+      file.name.length > 0 &&
+      typeof file.extension === 'string' &&
+      MINIAPP_FILE_EXTENSION.test(file.extension)
+    );
+  });
 }
 
 /**
- * Reads an id a client sent back.
- *
- * The whole string is the id, so it round-trips unchanged; the domain and item are read out of it
- * for the store's primary key. An id that names no admissible item is refused here rather than
- * stored and never matched.
+ * Host features a page may probe with `capabilities.has`, named by their API path.
+ * Fixed per Host version; answers nothing about this Mini App's manifest or grants.
  */
-export function parseMiniAppPermissionId(value: string): ParsedMiniAppPermissionId | undefined {
-  const separator = value.indexOf(':');
-  if (separator <= 0 || separator === value.length - 1) return undefined;
-  const domain = value.slice(0, separator);
-  const item = value.slice(separator + 1);
-  if (!(MINIAPP_PERMISSION_DOMAINS as readonly string[]).includes(domain)) return undefined;
-  if (!isMiniAppPermissionItem(domain as MiniAppPermissionDomain, item)) return undefined;
-  return { id: value, domain: domain as MiniAppPermissionDomain, item };
+export const MINIAPP_PAGE_CAPABILITIES = Object.freeze([
+  'agent.agents',
+  'agent.answer',
+  'agent.cancel',
+  'agent.create',
+  'agent.list',
+  'agent.models',
+  'agent.observe',
+  'agent.open',
+  'agent.reply',
+  'agent.run',
+  'agent.session',
+  'agent.sessions',
+  'files.subscribe',
+  'host.composer.append',
+  'host.navigation.getState',
+  'host.navigation.open',
+  'host.navigation.subscribe',
+  'host.ui.getState',
+  'host.ui.subscribe',
+  'message.append',
+  'session.get',
+  'session.list',
+  'session.observe',
+  'speech.transcribe',
+  'tool',
+  'tool.request',
+  'window',
+  'window.focus',
+  'window.getState',
+  'window.onDidChangeState',
+  'window.update',
+] as const);
+
+/** What a Node module may probe, named the same way. */
+export const MINIAPP_NODE_CAPABILITIES = Object.freeze([
+  'agent.agents',
+  'agent.answer',
+  'agent.create',
+  'agent.list',
+  'agent.models',
+  'agent.observe',
+  'agent.reply',
+  'agent.run',
+  'agent.session',
+  'agent.sessions',
+  'connector',
+  'connector.call',
+  'connector.list',
+  'hostConnector',
+  'hostConnector.call',
+  'hostConnector.list',
+  'session.get',
+  'session.list',
+  'session.observe',
+  'tool',
+  'tool.call',
+  'tool.list',
+  'tool.request',
+] as const);
+
+export function hasMiniAppCapability(surface: 'page' | 'node', name: unknown): boolean {
+  if (typeof name !== 'string') return false;
+  const list = surface === 'page' ? MINIAPP_PAGE_CAPABILITIES : MINIAPP_NODE_CAPABILITIES;
+  return (list as readonly string[]).includes(name);
+}
+
+/** The legacy `window.mcode.miniapp` shell answered from one table without a surface. */
+export function hasMiniAppCapabilityOnAnySurface(name: unknown): boolean {
+  return hasMiniAppCapability('page', name) || hasMiniAppCapability('node', name);
+}
+
+/** The page error codes, and the legacy lower-case string each keeps in `message`. */
+export const MINIAPP_PAGE_ERROR_CODES = Object.freeze({
+  INVALID_ARGUMENTS: 'invalid_request',
+  NOT_PERMITTED: 'not_permitted',
+  PERMISSION_DENIED: 'permission_denied',
+  BUSY: 'busy',
+  SESSION_NOT_FOUND: 'session_not_found',
+  REQUEST_NOT_FOUND: 'request_not_found',
+  RUNTIME_UNAVAILABLE: 'runtime_unavailable',
+  RESULT_UNKNOWN: 'result_unknown',
+  CANCELLED: 'cancelled',
+  TEXT_TOO_LARGE: 'text_too_large',
+  AUDIO_TOO_LARGE: 'audio_too_large',
+  USER_CANCELLED: 'user_cancelled',
+  TARGET_UNAVAILABLE: 'target_unavailable',
+  NOT_ALLOWED: 'not_allowed',
+  HOST_UNAVAILABLE: 'host_unavailable',
+  UNSUPPORTED_SOURCE: 'unsupported_source',
+  UNSUPPORTED_TARGET: 'unsupported_target',
+  TRANSCRIPTION_FAILED: 'transcription_failed',
+  INLINE_MODE: 'inline_mode',
+} as const);
+
+const PAGE_CODE_BY_MESSAGE = new Map<string, string>(
+  Object.entries(MINIAPP_PAGE_ERROR_CODES).map(([code, message]) => [message, code]),
+);
+
+export interface MiniAppPageFailure {
+  readonly code: string;
+  readonly message: string;
+  readonly reason?: string;
+  readonly retryable?: boolean;
+}
+
+/** The one place a page-bound failure is shaped: `{code, message}` plus optional agent detail. */
+export function miniAppPageFailure(
+  message: string,
+  detail: { readonly reason?: string; readonly retryable?: boolean } = {},
+): MiniAppPageFailure {
+  const { reason, retryable } = detail;
+  return {
+    code: PAGE_CODE_BY_MESSAGE.get(message) ?? message.toUpperCase(),
+    message,
+    ...(reason !== undefined ? { reason } : {}),
+    ...(retryable !== undefined ? { retryable } : {}),
+  };
+}
+
+export function isMiniAppPageFailure(value: unknown): value is MiniAppPageFailure {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const failure = value as Record<string, unknown>;
+  return typeof failure.code === 'string' && typeof failure.message === 'string';
+}
+
+/** Retired page/Node API names, keyed by the stable id warnings carry. */
+export const MINIAPP_DEPRECATIONS = Object.freeze({
+  'MINIAPP-DEP-001': { old: 'agent.agents', replacement: 'agent.list', since: '3.1.20' },
+  'MINIAPP-DEP-002': { old: 'agent.sessions', replacement: 'session.list', since: '3.1.20' },
+  'MINIAPP-DEP-003': { old: 'agent.session', replacement: 'session.get', since: '3.1.20' },
+  'MINIAPP-DEP-004': { old: 'agent.observe', replacement: 'session.observe', since: '3.1.20' },
+  'MINIAPP-DEP-005': {
+    old: 'message.append',
+    replacement: 'host.composer.append',
+    since: '3.1.20',
+  },
+  'MINIAPP-DEP-006': {
+    old: 'window.mcode.miniapp',
+    replacement: 'window.miniapp',
+    since: '3.1.20',
+    absolute: true,
+  },
+  'MINIAPP-DEP-007': { old: 'hostConnector', replacement: 'connector', since: '3.1.20' },
+} as const);
+
+export type MiniAppDeprecationId = keyof typeof MINIAPP_DEPRECATIONS;
+
+export function isMiniAppDeprecationId(value: unknown): value is MiniAppDeprecationId {
+  return typeof value === 'string' && Object.hasOwn(MINIAPP_DEPRECATIONS, value);
+}
+
+/** The one-line warning a deprecated name prints once on a surface. */
+export function miniAppDeprecationWarning(id: MiniAppDeprecationId, prefix: string): string {
+  const entry = MINIAPP_DEPRECATIONS[id];
+  const absolute = 'absolute' in entry;
+  const name = (value: string) => (absolute ? value : `${prefix}${value}`);
+  return `[${id}] ${name(entry.old)} is deprecated and will be removed in a later MCode version; use ${name(entry.replacement)} instead.`;
+}
+
+export interface MiniAppSurfaceWindow {
+  readonly width?: number;
+  readonly height?: number;
+  readonly minWidth?: number;
+  readonly minHeight?: number;
+  readonly resizable?: boolean;
+  readonly frame?: boolean;
+  readonly transparent?: boolean;
+  readonly alwaysOnTop?: boolean;
+  readonly skipTaskbar?: boolean;
+  readonly clickThrough?: boolean;
+}
+
+export const MINIAPP_SURFACE_WINDOW_DIMENSION_FIELDS = Object.freeze([
+  'width',
+  'height',
+  'minWidth',
+  'minHeight',
+] as const);
+export const MINIAPP_SURFACE_WINDOW_BOOLEAN_FIELDS = Object.freeze([
+  'resizable',
+  'frame',
+  'transparent',
+  'alwaysOnTop',
+  'skipTaskbar',
+  'clickThrough',
+] as const);
+export const MINIAPP_SURFACE_WINDOW_FIELDS = Object.freeze([
+  ...MINIAPP_SURFACE_WINDOW_DIMENSION_FIELDS,
+  ...MINIAPP_SURFACE_WINDOW_BOOLEAN_FIELDS,
+] as const);
+export const MINIAPP_SURFACE_WINDOW_DIMENSION_MIN = 200;
+export const MINIAPP_SURFACE_WINDOW_DIMENSION_MAX = 10_000;
+
+const MINIAPP_SURFACE_WINDOW_FIELD_SET = new Set<string>(MINIAPP_SURFACE_WINDOW_FIELDS);
+
+function isSurfaceWindowDimension(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MINIAPP_SURFACE_WINDOW_DIMENSION_MIN &&
+    value <= MINIAPP_SURFACE_WINDOW_DIMENSION_MAX
+  );
+}
+
+export function validateMiniAppSurfaceWindow(
+  value: unknown,
+):
+  | { readonly ok: true; readonly value: MiniAppSurfaceWindow }
+  | { readonly ok: false; readonly reason: string } {
+  if (!isPlainRecord(value)) return { ok: false, reason: 'surface.window must be an object' };
+  if (Object.keys(value).some((key) => !MINIAPP_SURFACE_WINDOW_FIELD_SET.has(key))) {
+    return { ok: false, reason: 'surface.window contains an unknown field' };
+  }
+  const window: Record<string, number | boolean> = {};
+  for (const key of MINIAPP_SURFACE_WINDOW_DIMENSION_FIELDS) {
+    const entry = value[key];
+    if (entry === undefined) continue;
+    if (!isSurfaceWindowDimension(entry)) {
+      return {
+        ok: false,
+        reason: `surface.window.${key} must be an integer between ${MINIAPP_SURFACE_WINDOW_DIMENSION_MIN} and ${MINIAPP_SURFACE_WINDOW_DIMENSION_MAX}`,
+      };
+    }
+    window[key] = entry;
+  }
+  for (const [minKey, key] of [
+    ['minWidth', 'width'],
+    ['minHeight', 'height'],
+  ] as const) {
+    const min = window[minKey];
+    const size = window[key];
+    if (min !== undefined && size !== undefined && min > size) {
+      return {
+        ok: false,
+        reason: `surface.window.${minKey} must not exceed surface.window.${key}`,
+      };
+    }
+  }
+  for (const key of MINIAPP_SURFACE_WINDOW_BOOLEAN_FIELDS) {
+    const entry = value[key];
+    if (entry === undefined) continue;
+    if (typeof entry !== 'boolean') {
+      return { ok: false, reason: `surface.window.${key} must be a boolean` };
+    }
+    window[key] = entry;
+  }
+  if (window.transparent === true && window.frame !== false) {
+    return {
+      ok: false,
+      reason: 'surface.window.transparent requires surface.window.frame to be false',
+    };
+  }
+  return { ok: true, value: window as MiniAppSurfaceWindow };
 }
 
 /** Bounds one untrusted page request; input behavior remains owned by the chat input. */

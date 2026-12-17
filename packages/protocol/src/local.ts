@@ -149,6 +149,88 @@ export const PluginCapabilityType = {
 export type PluginCapabilityType =
   (typeof PluginCapabilityType)[keyof typeof PluginCapabilityType];
 
+export const PluginMarketplaceSourceKind = {
+  OFFICIAL: 1,
+  LOCAL: 2,
+  GIT: 3,
+  DIRECTORY: 4,
+} as const;
+
+export type PluginMarketplaceSourceKind =
+  (typeof PluginMarketplaceSourceKind)[keyof typeof PluginMarketplaceSourceKind];
+
+export interface PluginMarketplaceSource {
+  kind: PluginMarketplaceSourceKind;
+  /** Git sources only. */
+  url?: string;
+  ref?: string;
+  sparsePaths?: string[];
+  /** Directory sources only. */
+  path?: string;
+}
+
+export interface PluginMarketplaceInfo {
+  name: string;
+  displayName?: string;
+  description?: string;
+  source: PluginMarketplaceSource;
+  builtIn: boolean;
+  autoUpdate: boolean;
+  pluginCount?: number;
+  installedPlugins: string[];
+  lastSyncedAtMs?: number;
+  lastErrorCode?: string;
+}
+
+export interface ListPluginMarketplacesInput {}
+
+export interface ListPluginMarketplacesResult {
+  marketplaces: PluginMarketplaceInfo[];
+}
+
+export interface AddPluginMarketplaceInput {
+  source: string;
+  ref?: string;
+  sparsePaths?: string[];
+}
+
+export interface AddPluginMarketplaceResult {
+  marketplace: PluginMarketplaceInfo;
+  alreadyAdded: boolean;
+}
+
+export interface RefreshPluginMarketplacesInput {
+  marketplaceName?: string;
+}
+
+export interface RefreshPluginMarketplacesResult {
+  marketplaces: PluginMarketplaceInfo[];
+}
+
+export interface SetPluginMarketplaceAutoUpdateInput {
+  marketplaceName: string;
+  autoUpdate: boolean;
+}
+
+export interface SetPluginMarketplaceAutoUpdateResult {
+  marketplace: PluginMarketplaceInfo;
+}
+
+export interface RemovePluginMarketplaceInput {
+  marketplaceName: string;
+}
+
+export interface RemovedMarketplacePluginFailure {
+  pluginId: string;
+  errorCode: string;
+}
+
+export interface RemovePluginMarketplaceResult {
+  removed: boolean;
+  uninstalledPlugins: string[];
+  failedPlugins: RemovedMarketplacePluginFailure[];
+}
+
 export const SkillScope = {
   AGENT: 1,
   GLOBAL: 2,
@@ -681,6 +763,42 @@ export interface AbortSessionResult {
   success?: boolean;
 }
 
+export type PromptSuggestionReadStatus =
+  | "ready"
+  | "absent"
+  | "cancelled"
+  | "expired"
+  | "disabled"
+  | "other_account";
+
+export interface GetPromptSuggestionInput {
+  id: string;
+  turnId: string;
+}
+
+export interface PromptSuggestionUsageView {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface GetPromptSuggestionResult {
+  status: PromptSuggestionReadStatus;
+  suggestion?: string;
+  promptVersion?: string;
+  generatedAt?: number;
+  elapsedMs?: number;
+  usage?: PromptSuggestionUsageView;
+}
+
+export interface CancelPromptSuggestionInput {
+  id: string;
+  turnId: string;
+}
+
+export interface CancelPromptSuggestionResult {
+  cancelled: boolean;
+}
+
 export interface SteerSessionInput {
   id: string;
   queueItemId?: string;
@@ -1178,6 +1296,101 @@ export interface ConnectorConnectionView {
   statusReason?: string;
 }
 
+/**
+ * One Connector application as the management surface reads it.
+ *
+ * Wider than {@link PluginAppInfo} (the decoration an App row joins by
+ * `provider`): the detail adds the sign-in method and, for a credential
+ * provider, the fields its form is built from. Absent fields stay absent —
+ * "not stated by the read" is not the same as "false".
+ */
+export interface ConnectorAppInfo {
+  provider: string;
+  displayName?: string;
+  logoUrl?: string;
+  darkLogoUrl?: string;
+  description?: string;
+  /** `connected` | `needs_reconnect` | `error` | any provider-owned state. */
+  status?: string;
+  statusReason?: string;
+  connection?: ConnectorConnectionView;
+  actions?: ConnectorActionState;
+  /** `oauth_mcp` | `platform_managed` | `credential_mcp`. */
+  authType?: string;
+  credentialFields?: readonly ConnectorCredentialField[];
+  permissions?: readonly string[];
+}
+
+export interface ConnectorCredentialField {
+  name: string;
+  label?: string;
+  type?: string;
+  required?: boolean;
+  placeholder?: string;
+}
+
+/** One credential field value a person submits to connect a credential provider. */
+export interface ConnectorCredentialEntry {
+  name: string;
+  value: string;
+}
+
+/**
+ * Starting a connection. The server builds the OAuth completion `return_url`
+ * from its own console base; the browser only names the context the completion
+ * page records (`origin`, plugin identity when opened from a plugin detail).
+ */
+export interface ConnectorConnectRequest {
+  provider: string;
+  origin: 'management' | 'plugin';
+  appDisplayName: string;
+  pluginName?: string;
+  pluginDisplayName?: string;
+  clientRequestId: string;
+}
+
+/**
+ * The connect answer, keyed by what the cloud's answer says the caller must do
+ * next: fill credential fields, open `authorizationUrl` and poll, or accept a
+ * platform-managed status directly.
+ */
+export interface ConnectorConnectOutcome {
+  kind: 'credential_required' | 'oauth' | 'platform_managed' | 'credential';
+  connector?: ConnectorAppInfo;
+  authorizationUrl?: string;
+  status?: string;
+  /** A provider-owned reason beside a generic status (waiting steps stay visible). */
+  statusReason?: string;
+  /** Desktop's callback spelling of a provider-owned waiting reason. */
+  errorReason?: string;
+  connection?: ConnectorConnectionView;
+  actions?: ConnectorActionState;
+}
+
+/** The disconnect answer; `revoked` is the GitHub provider's grant revocation verdict. */
+export interface ConnectorDisconnectOutcome {
+  status: string;
+  revoked?: boolean;
+  connection?: ConnectorConnectionView;
+  actions?: ConnectorActionState;
+}
+
+/** The status read: a connection state, without the surrounding app detail. */
+export interface ConnectorAppStatus {
+  status: string;
+  connection?: ConnectorConnectionView;
+  actions?: ConnectorActionState;
+  statusReason?: string;
+}
+
+/** One tool a provider exposes, as the read-only detail lists it. */
+export interface ConnectorToolInfo {
+  name: string;
+  displayName?: string;
+  description?: string;
+  inputSchemaJson?: string;
+}
+
 export interface ReviewRequest {
   scope: string;
 }
@@ -1226,6 +1439,61 @@ export interface PluginSkillInfo {
   content: string;
 }
 
+/** Inline media a showcase case carries: a video, or the images a page of it shows. */
+export interface PluginShowcaseMedia {
+  type: string;
+  url: string;
+  posterUrl?: string;
+  alt?: string;
+  pageUrls?: string[];
+  fileUrl?: string;
+  fileName?: string;
+}
+
+/** A reference image or file the case hands the conversation with the prompt. */
+export interface PluginShowcaseReference {
+  url: string;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+}
+
+/** One showcase case: the prompt a card offers, and the media that presents it. */
+export interface PluginShowcase {
+  id: string;
+  text: string;
+  query: string;
+  media?: PluginShowcaseMedia;
+  referenceImages?: PluginShowcaseReference[];
+  referenceFiles?: PluginShowcaseReference[];
+}
+
+export interface PluginShowcaseConfig {
+  items: PluginShowcase[];
+}
+
+/** A subagent the plugin ships, shown in the detail's Subagents section. */
+export interface PluginAgentInfo {
+  name: string;
+  description?: string;
+  content: string;
+}
+
+/**
+ * The action a package asks the client to offer after installation.
+ *
+ * `type` decides what the button does — open a URL, or open a settings page —
+ * and the client offers it only when the plugin is installed and enabled, so a
+ * catalogue description cannot become a call to action on its own.
+ */
+export interface PluginPostInstallAction {
+  type: string;
+  label: string;
+  url?: string;
+  browser?: string;
+  settingsPage?: string;
+}
+
 export interface PluginMarketplaceSummary {
   name: string;
   tags?: PluginMarketplaceTag[];
@@ -1243,6 +1511,10 @@ export interface PluginMarketplaceSummary {
   marketplace?: string;
   nameOwner?: string;
   unavailableReason?: string;
+  /** The cloud's comparison of this install's version with the catalogue's. */
+  updateAvailable?: boolean;
+  /** Absent when the local package cannot be compared with an installed digest. */
+  hasLocalChanges?: boolean;
 }
 
 export interface PluginMarketplaceDetail {
@@ -1251,6 +1523,22 @@ export interface PluginMarketplaceDetail {
   mcpServers: PluginMcpServerInfo[];
   skills: PluginSkillInfo[];
   exampleQueries?: string[];
+  showcaseConfig?: PluginShowcaseConfig;
+  agents?: PluginAgentInfo[];
+  dependencies?: string[];
+  postInstall?: PluginPostInstallAction;
+  /**
+   * Present when the plugin ships a Mini App.
+   *
+   * The detail renders the Host's permission switches only for a package that
+   * has one, and the switches are keyed by this id rather than by the plugin name
+   * so a rename cannot point them at another package.
+   */
+  miniapp?: { pluginId: string };
+  /** Manifest declarations on an uninstalled package, not effective grants. */
+  previewMiniappPermissions?: string[];
+  /** Package fields or capabilities the local reader could not accept. */
+  diagnostics?: Array<{ code: string; capability?: string }>;
 }
 
 export interface GithubPluginSource {
@@ -1318,6 +1606,8 @@ export interface InstalledPluginSummary {
   marketplace?: string;
   nameOwner?: string;
   unavailableReason?: string;
+  updateAvailable?: boolean;
+  hasLocalChanges?: boolean;
 }
 
 export interface ListMarketplacePluginsInput {
@@ -1328,6 +1618,7 @@ export interface ListMarketplacePluginsInput {
   skillCursor?: string;
   skillLimit?: number;
   source?: InstalledPluginSource;
+  marketplace?: string;
   skillSourceType?: SkillSourceType;
   skillSortType?: SkillSortType;
 }
@@ -1347,6 +1638,14 @@ export interface ListMarketplacePluginsResult {
 export interface GetMarketplacePluginInput {
   pluginName: string;
   source?: InstalledPluginSource;
+  /**
+   * The marketplace the entry comes from, for a third-party source.
+   *
+   * The official catalogue reads without one; a user marketplace resolves the
+   * name against the source the client names, so omitting it for such an entry
+   * would look the plugin up in the wrong catalogue.
+   */
+  marketplace?: string;
 }
 
 export interface GetMarketplacePluginResult {
@@ -1381,7 +1680,19 @@ export interface ListEnabledPluginsResult {
 export interface MutatePluginInput {
   pluginName: string;
   source?: InstalledPluginSource;
+  marketplace?: string;
 }
+
+/**
+ * A Connector side effect left unfinished after an official Plugin uninstall.
+ *
+ * Desktop's `uninstall_app_disconnect_failed` and
+ * `uninstall_github_revocation_incomplete` warnings: the Plugin is gone, but
+ * cleanup that may depend on the registry's uninstall contract is not proven.
+ */
+export type PluginUninstallWarning =
+  | "uninstall_app_disconnect_failed"
+  | "uninstall_github_revocation_incomplete";
 
 export interface MutatePluginResult {
   source: InstalledPluginSource;
@@ -1389,6 +1700,8 @@ export interface MutatePluginResult {
   enabled: boolean;
   package?: PluginPackageVersion;
   installationPolicy?: PluginInstallationPolicy;
+  /** Present only when uninstall completed but a linked Connector side effect did not. */
+  uninstallWarning?: PluginUninstallWarning;
 }
 
 export interface CreatorInfo {
@@ -1439,6 +1752,48 @@ export interface SkillFileInfo {
   name: string;
   path: string;
   isDir?: boolean;
+}
+
+/**
+ * A skill detail read, identified the way every other skill read is.
+ *
+ * `locationUri` disambiguates two skills of the same name in different roots;
+ * `agentName` chooses whose private root to look in, and an unknown name answers
+ * from the workspace's own skills rather than failing.
+ */
+export interface GetSkillInput {
+  skillName: string;
+  agentName?: string;
+  locationUri?: string;
+  /** Read the `SKILL.md` body too; a list-shaped read omits it. */
+  includeBody?: boolean;
+}
+
+export interface GetSkillResult {
+  skill?: SkillInfo;
+  content?: string;
+}
+
+export interface ListSkillFilesInput {
+  skillName: string;
+  agentName?: string;
+  locationUri?: string;
+}
+
+export interface ListSkillFilesResult {
+  files?: SkillFileInfo[];
+}
+
+export interface ReadSkillFileInput {
+  skillName: string;
+  path: string;
+  agentName?: string;
+  locationUri?: string;
+}
+
+export interface ReadSkillFileResult {
+  /** Absent when the path is outside the skill's root, a directory, or unreadable. */
+  content?: string;
 }
 
 export interface ListRuntimeSkillsInput {
@@ -1871,6 +2226,94 @@ export interface ListLocalMcpServersInput {
 
 export interface ListLocalMcpServersResult {
   servers: LocalMcpServerSummary[];
+}
+
+export type McpAuthTarget =
+  | { kind: "user"; serverName: string }
+  | {
+      kind: "project";
+      serverName: string;
+      sessionId: string;
+      workspaceRoot: string;
+    }
+  | {
+      kind: "plugin";
+      serverName: string;
+      pluginName: string;
+      pluginMarketplace: string;
+      pluginSource: string;
+    };
+
+export interface McpAuthStateView {
+  target: McpAuthTarget;
+  authState:
+    | "unknown"
+    | "not_required"
+    | "static"
+    | "needs_auth"
+    | "authorizing"
+    | "authorized"
+    | "needs_reauth"
+    | "failed";
+  reason?: string;
+  missingScopes?: string[];
+  expiresAt?: number;
+  serverOrigin?: string;
+  issuer?: string;
+  attemptId?: string;
+  lastAttemptId?: string;
+  lastAttemptOutcome?: "authorized" | "failed" | "cancelled" | "expired";
+  lastAttemptErrorCode?: string;
+}
+
+export interface ListMcpAuthStatesInput {
+  sessionId?: string;
+  workspaceRoot?: string;
+}
+
+export interface ListMcpAuthStatesResult {
+  states: McpAuthStateView[];
+}
+
+export interface StartMcpAuthInput {
+  target: McpAuthTarget;
+  force?: boolean;
+}
+
+export type StartMcpAuthResult =
+  | {
+      status: "pending";
+      attemptId: string;
+      authUrl: string;
+      requiresConfirmation: boolean;
+      confirmation?: {
+        sourceLabel: string;
+        serverOrigin: string;
+        issuer: string;
+        clientId: string;
+        authorizationHost?: string;
+      };
+    }
+  | { status: "already_authorized" }
+  | { status: "unsupported"; errorCode: string }
+  | { status: "failed"; errorCode: string };
+
+export interface CompleteMcpAuthInput {
+  attemptId: string;
+  callbackUrl: string;
+}
+
+export interface CompleteMcpAuthResult {
+  state: McpAuthStateView;
+  errorCode?: string;
+}
+
+export interface CancelMcpAuthInput {
+  attemptId: string;
+}
+
+export interface CancelMcpAuthResult {
+  cancelled: boolean;
 }
 
 export interface SessionActivityItem {

@@ -8,10 +8,39 @@
 // Every method stays optional — `undefined` means "the operation is not wired".
 
 import type { WebuiClientProject, WebuiClientSessionPage, WebuiClientSessionTreePage } from "./session-view.js";
-import type { WebuiForkSessionRequest, WebuiForkSessionResult, WebuiGetSessionForkOptionsRequest, WebuiGetSessionForkOptionsResult, WebuiUpdateSessionRequest, WebuiUpdateSessionResult, WebuiSessionLookupResult } from "../../../../shared/contracts/session.js";
+import type { WebuiForkSessionRequest, WebuiForkSessionResult, WebuiGetSessionForkOptionsRequest, WebuiGetSessionForkOptionsResult, WebuiUpdateSessionRequest, WebuiUpdateSessionResult, WebuiSessionLookupResult, WebuiSidebarState, WebuiSidebarPinRequest, WebuiSidebarPinResult, WebuiSidebarSectionUpdateRequest, WebuiSidebarSectionUpdateResult, WebuiSidebarSectionCreateRequest, WebuiSidebarSectionCreateResult, WebuiSidebarSectionDeleteRequest, WebuiSidebarSectionDeleteResult, WebuiSidebarItemMoveRequest, WebuiSidebarItemMoveResult, WebuiSidebarBlockOrderRequest, WebuiSidebarBlockOrderResult, WebuiSidebarSessionOrderRequest, WebuiSidebarSessionOrderResult, WebuiSidebarPinnedOrderRequest, WebuiSidebarPinnedOrderResult, WebuiProjectRenameRequest, WebuiProjectRenameResult } from "../../../../shared/contracts/session.js";
 
 export interface SessionPort {
   readonly loadProjects?: () => Promise<readonly WebuiClientProject[]>;
+  /** Runtime pins plus sidebar-sections state; absent on hosts without it. */
+  readonly getSidebarState?: () => Promise<WebuiSidebarState>;
+  readonly pinSidebarItem?: (
+    request: WebuiSidebarPinRequest,
+  ) => Promise<WebuiSidebarPinResult>;
+  readonly updateSidebarSection?: (
+    request: WebuiSidebarSectionUpdateRequest,
+  ) => Promise<WebuiSidebarSectionUpdateResult>;
+  readonly createSidebarSection?: (
+    request: WebuiSidebarSectionCreateRequest,
+  ) => Promise<WebuiSidebarSectionCreateResult>;
+  readonly deleteSidebarSection?: (
+    request: WebuiSidebarSectionDeleteRequest,
+  ) => Promise<WebuiSidebarSectionDeleteResult>;
+  readonly moveSidebarItem?: (
+    request: WebuiSidebarItemMoveRequest,
+  ) => Promise<WebuiSidebarItemMoveResult>;
+  readonly setSidebarBlockOrder?: (
+    request: WebuiSidebarBlockOrderRequest,
+  ) => Promise<WebuiSidebarBlockOrderResult>;
+  readonly setSidebarSessionOrder?: (
+    request: WebuiSidebarSessionOrderRequest,
+  ) => Promise<WebuiSidebarSessionOrderResult>;
+  readonly setSidebarPinnedOrder?: (
+    request: WebuiSidebarPinnedOrderRequest,
+  ) => Promise<WebuiSidebarPinnedOrderResult>;
+  readonly renameProject?: (
+    request: WebuiProjectRenameRequest,
+  ) => Promise<WebuiProjectRenameResult>;
   readonly listArchivedSessions?: () => Promise<WebuiClientSessionPage>;
   readonly loadSessions?: WebuiClientSessionLoader;
   readonly loadSessionTree?: WebuiClientSessionTreeLoader;

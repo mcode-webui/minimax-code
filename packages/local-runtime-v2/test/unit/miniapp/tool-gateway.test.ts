@@ -164,6 +164,45 @@ describe("the Mini App tool gateway", () => {
     });
     expect(calls).toEqual([{ name: "mcp__files__read", input: { first: true } }]);
   });
+
+  it("does not cancel a call already dispatched when tool:call is switched off; the next call is refused", async () => {
+    // Desktop's tool gateway reads the switch at admission. A call that was
+    // already dispatched keeps its outcome; the switch governs what comes next,
+    // not a host tool mid-execution.
+    let on = true;
+    let started!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let finish!: (value: { content: { type: string; text: string }[] }) => void;
+    const calls: string[] = [];
+    const port = {
+      list: async () => [{ name: "mcp__files__read", description: "read" }],
+      call: async (name: string) => {
+        calls.push(name);
+        started();
+        return new Promise<{ content: { type: string; text: string }[] }>((resolve) => {
+          finish = resolve;
+        });
+      },
+    };
+    const gateway = createMiniAppToolGateway({
+      tools: port,
+      permissionSwitches: { isEnabled: () => on },
+      declaresToolAccess: () => true,
+      permissions: allowed(),
+    });
+    const session = gateway.open(CALLER);
+    const pending = session.call("mcp__files__read", {});
+    await startedPromise;
+    on = false;
+    finish({ content: [{ type: "text", text: "done" }] });
+    await expect(pending).resolves.toEqual({ content: [{ type: "text", text: "done" }] });
+    await expect(session.call("mcp__files__read", {})).rejects.toMatchObject({
+      code: "TOOL_NOT_PERMITTED",
+    });
+    expect(calls).toEqual(["mcp__files__read"]);
+  });
 });
 
 describe("the rules a Mini App's tool call meets", () => {

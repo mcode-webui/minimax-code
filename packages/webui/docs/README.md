@@ -74,7 +74,7 @@ facets as directed there. The repository glossary is `CONTEXT.md` at the reposit
 
 | Document | Owns | Read it when |
 | --- | --- | --- |
-| [`reference/plugin-action-inventory.md`](reference/plugin-action-inventory.md) | The 29 plugin-management actions and their owning business. Read by `plugin-action-inventory.test.ts` | You are touching the plugin port, its actions or its callers |
+| [`reference/plugin-action-inventory.md`](reference/plugin-action-inventory.md) | The 51 plugin-management actions and their owning business. Read by `plugin-action-inventory.test.ts` | You are touching the plugin port, its actions or its callers |
 
 ## Decisions
 

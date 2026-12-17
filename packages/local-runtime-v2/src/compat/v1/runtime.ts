@@ -701,6 +701,18 @@ export function createV1RuntimeCompatibility(
         sessionV2: createV1SessionCompatibility(host),
         plugin: {
           dataDir: host.dataDir,
+          // The release gate for user-added marketplaces is a resolved host
+          // setting; without this hand-off the plugin compatibility sees no
+          // config and every marketplace operation is disabled.
+          configGetter: () => {
+            // The host resolves the plugin policy; this is the one hand-off that
+            // keeps forbidden/onlyOfficial from being silently ignored.
+            const config = host.apiHost.configGetter();
+            return {
+              ...(config.plugins ? { plugins: config.plugins } : {}),
+              ...(config.beta ? { beta: config.beta } : {}),
+            };
+          },
           authContextGetter: options.authContextGetter ?? (() => undefined),
           fetchImpl: options.fetchImpl ?? globalThis.fetch,
           ...(options.appVersion ? { appVersion: options.appVersion } : {}),
@@ -996,6 +1008,18 @@ function createPeripheralApplication(
           set: enabled,
         });
         return host.apiHost.configGetter().promptSuggestion?.enabled === true;
+      },
+      getMiniAppSuggestionEnabled: async () =>
+        host.apiHost.configGetter().miniAppSuggestion?.enabled !== false,
+      setMiniAppSuggestionEnabled: async ({ enabled }) => {
+        // The effective config boundary routes a signed-in account's write to
+        // its account preference and keeps the config file as the signed-out
+        // fallback; both paths answer with the effective value.
+        await host.apiHost.updateConfig({
+          field: "miniAppSuggestion.enabled",
+          set: enabled,
+        });
+        return host.apiHost.configGetter().miniAppSuggestion?.enabled !== false;
       },
       getPtcEnabled: async () =>
         host.apiHost.configGetter().beta?.ptc === true,

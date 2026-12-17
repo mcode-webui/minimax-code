@@ -189,6 +189,12 @@ export class SqliteQuestionnaireRequestStore implements QuestionnaireRequestStor
     return this.queries.getAll();
   }
 
+  async findPluginPreparationsBySession(
+    sessionId: string,
+  ): Promise<QuestionnaireRequestRecord[]> {
+    return this.queries.findPluginPreparationsBySession(sessionId);
+  }
+
   async deleteBySession(sessionId: string): Promise<number> {
     return this.withDb((db) => {
       const result = db

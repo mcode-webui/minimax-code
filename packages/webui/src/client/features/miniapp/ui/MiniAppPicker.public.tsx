@@ -248,9 +248,11 @@ export interface MiniAppPickerProps {
   readonly onOpened: (pluginId: string) => void;
   readonly onClose?: () => void;
   readonly onManage?: () => void;
+  /** Opens the Launchpad creation page; the picker's create action is not management. */
+  readonly onCreate?: () => void;
 }
 
-export function MiniAppPicker({ sessionId, onOpened, onClose, onManage }: MiniAppPickerProps): ReactElement {
+export function MiniAppPicker({ sessionId, onOpened, onClose, onManage, onCreate }: MiniAppPickerProps): ReactElement {
   const workflows = useWebuiMiniAppWorkflows();
   const state = useWebuiMiniAppWorkflowsState();
   const { loading } = state.listing;
@@ -371,7 +373,7 @@ export function MiniAppPicker({ sessionId, onOpened, onClose, onManage }: MiniAp
         <FeedbackEmpty className="webui-plugin-empty" title={"当前没有会话，Mini App 会打开在第一个标签页里。"} />
       )}
       </div>
-      <WebuiButton variant="primary" size="panel" className="webui-miniapp-picker-create" type="button" onClick={onManage} disabled={!onManage}>
+      <WebuiButton variant="primary" size="panel" className="webui-miniapp-picker-create" type="button" onClick={onCreate ?? onManage} disabled={!onCreate && !onManage}>
         创建 Mini App
       </WebuiButton>
     </div>

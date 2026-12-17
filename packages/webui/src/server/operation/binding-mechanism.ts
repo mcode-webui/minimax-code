@@ -38,6 +38,16 @@ export type WebuiOperationPort = Pick<
   | "version"
   | "listSessions"
   | "listVisibleProjects"
+  | "getSidebarState"
+  | "pinSidebarItem"
+  | "updateSidebarSection"
+  | "createSidebarSection"
+  | "deleteSidebarSection"
+  | "moveSidebarItem"
+  | "setSidebarBlockOrder"
+  | "setSidebarSessionOrder"
+  | "setSidebarPinnedOrder"
+  | "renameProject"
   | "getSessionTree"
   | "archiveSession"
   | "deleteSession"
@@ -84,6 +94,8 @@ export type WebuiOperationPort = Pick<
   | "replyQuestionnaire"
   | "dismissQuestionnaire"
   | "abortSession"
+  | "getPromptSuggestion"
+  | "cancelPromptSuggestion"
   | "listQueueMessages"
   | "deleteQueueItem"
   | "steerQueueItem"
@@ -97,6 +109,9 @@ export type WebuiOperationPort = Pick<
   | "runCronTaskNow"
   | "listCronTaskRuns"
   | "pluginManagement"
+  | "connectorApps"
+  | "space"
+  | "extension"
   | "getPermissionMode"
   | "setPermissionMode"
   | "getSessionUsage"
@@ -145,13 +160,32 @@ export type WebuiOperationPort = Pick<
   | "setMemorySettings"
   | "getPtcSwitch"
   | "setPtcSwitch"
+  | "getPromptSuggestionEnabled"
+  | "setPromptSuggestionEnabled"
+  | "getMiniAppSuggestionEnabled"
+  | "setMiniAppSuggestionEnabled"
   | "listMiniApps"
+  | "transcribeMiniAppSpeech"
   | "openMiniApp"
   | "stopMiniApp"
+  | "reportMiniAppSurfaces"
+  | "restartMiniApp"
+  | "updateMiniApp"
+  | "listMiniAppLaunchpad"
+  | "getMiniAppCreation"
+  | "startMiniAppCreation"
+  | "stopMiniAppCreation"
+  | "removeMiniAppCreation"
+  | "suggestMiniAppCreationIdeas"
+  | "maintainMiniAppCreation"
+  | "reviewMiniAppSuggestion"
+  | "dismissMiniAppSuggestion"
+  | "cancelMiniAppSuggestion"
   | "listMiniAppPermissions"
   | "setMiniAppPermission"
   | "miniAppToolCall"
   | "watchMiniAppToolApprovals"
+  | "watchMiniAppPermissions"
   | "replyMiniAppToolApproval"
   | "runMiniAppAgentTurn"
   | "answerMiniAppAgentQuestion"
@@ -200,6 +234,7 @@ export type WebuiOperationPort = Pick<
   | "resizeSshTerminal"
   | "closeSshTerminal"
   | "watchSshTerminal"
+  | "replyUiRequest"
 >;
 
 export type MethodKeys<T> = {
@@ -219,6 +254,16 @@ export interface RuntimeGroups {
   readonly sessions: Pick<
     WebuiHarnessPort,
     | "listVisibleProjects"
+    | "getSidebarState"
+    | "pinSidebarItem"
+    | "updateSidebarSection"
+    | "createSidebarSection"
+    | "deleteSidebarSection"
+    | "moveSidebarItem"
+    | "setSidebarBlockOrder"
+    | "setSidebarSessionOrder"
+    | "setSidebarPinnedOrder"
+    | "renameProject"
     | "listSessions"
     | "getSessionTree"
     | "archiveSession"
@@ -256,11 +301,15 @@ export interface RuntimeGroups {
     | "extractWorkspaceArchive"
   >;
   readonly design: Pick<WebuiHarnessPort, "getDesignState" | "applyDesignAction">;
+  readonly space: Pick<WebuiHarnessPort, "space">;
+  readonly extension: Pick<WebuiHarnessPort, "extension">;
   readonly execution: Pick<
     WebuiHarnessPort,
     | "getActiveTurn"
     | "enqueueMessage"
     | "abortSession"
+    | "getPromptSuggestion"
+    | "cancelPromptSuggestion"
     | "listQueueMessages"
     | "deleteQueueItem"
     | "steerQueueItem"
@@ -287,7 +336,7 @@ export interface RuntimeGroups {
     | "runCronTaskNow"
     | "listCronTaskRuns"
   >;
-  readonly plugins: Pick<WebuiHarnessPort, "pluginManagement">;
+  readonly plugins: Pick<WebuiHarnessPort, "pluginManagement" | "connectorApps">;
   /**
    * The 接入 IM surface.
    *
@@ -360,6 +409,10 @@ export interface RuntimeGroups {
     | "setMemorySettings"
     | "getPtcSwitch"
     | "setPtcSwitch"
+    | "getPromptSuggestionEnabled"
+    | "setPromptSuggestionEnabled"
+    | "getMiniAppSuggestionEnabled"
+    | "setMiniAppSuggestionEnabled"
   >;
   readonly account: Pick<
     WebuiHarnessPort,

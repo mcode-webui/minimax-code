@@ -64,8 +64,11 @@ if (!process.env.WEBUI_SERVER_TSX) {
     WebuiService,
     createOperationRegistry,
     createMiniAppProxyRegistry,
+    parseMiniAppOriginOptions,
+    resolveMiniAppOrigin,
     createMiniAppPresenter,
     createWebuiCredential,
+    createFileOpenAuditSink,
   } = await import("../packages/webui/src/server/index.ts");
   const { BrowserBridgeServer, WebuiBrowserExtensionPackage } =
     await import("../packages/webui/src/server/browser-bridge/index.ts");
@@ -163,10 +166,23 @@ if (!process.env.WEBUI_SERVER_TSX) {
   // service, which issues it, and the Mini App proxies, which ask for it when
   // they are bound beyond loopback (ADR 0031).
   const credential = createWebuiCredential();
+  // `auto` gives each Mini App its own `.localhost` hostname origin on a
+  // loopback bind. A published bind requires either a configured wildcard
+  // origin domain (with its DNS/TLS/Host-preserving proxy prerequisites) or an
+  // explicit `shared` opt-in; it never silently keeps the shared layout.
+  const miniappOriginOptions = parseMiniAppOriginOptions(process.env);
+  const miniappOrigin = resolveMiniAppOrigin(bindHost, miniappOriginOptions);
+  for (const warning of miniappOrigin.warnings) {
+    console.warn(`[webui] ${warning}`);
+  }
   const miniappProxies = createMiniAppProxyRegistry({
     host: bindHost,
     port: miniappPort,
     credential,
+    originIsolation: miniappOrigin.mode,
+    originScheme: miniappOrigin.scheme,
+    ...(miniappOrigin.domain !== undefined ? { originDomain: miniappOrigin.domain } : {}),
+    ...(miniappOrigin.port !== undefined ? { originPort: miniappOrigin.port } : {}),
   });
   startupStage("starting-runtime-host");
   const assembled = await createWebuiRuntimeHost({
@@ -206,7 +222,9 @@ const port = createHarnessPortFromHost(assembled.host, {
   await browser.initialize();
   const service = new WebuiService({
     port,
-    operations: createOperationRegistry(port, terminal, browser.port, browserBridge, miniappProxies, miniAppPresenter),
+    operations: createOperationRegistry(port, terminal, browser.port, browserBridge, miniappProxies, miniAppPresenter, {
+      audit: createFileOpenAuditSink(dataDir),
+    }),
     terminal,
     host: bindHost,
     tcpPort,

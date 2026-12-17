@@ -12,6 +12,13 @@
 // | `WebuiMiniAppCatalogue` | The body `listMiniApps` answers with, presentation facts included. | `server/operation/handlers/miniapp.ts`. | `shared/operation-names.ts`; `client/features/miniapp/contracts/miniapp-port.ts`. |
 // | `WebuiMiniAppPresentationState` | One frame of `watchMiniAppPresentation`: the lease a standalone document took, and whether the session its deep link names is still present. | `server/operation/handlers/miniapp.ts` (the stream's first and only frame). | `client/features/miniapp/application/miniapp-workflows.ts`; `client/features/miniapp/ui/MiniAppStandalone.public.tsx`. |
 // | `WebuiMiniAppView` | Where the client frames a started Mini App: the loopback proxy's URL, with the plugin it belongs to. It never carries the Mini App's own origin, surface path or launch credential. | `openMiniApp` (`server/operation/handlers/miniapp.ts`, from `server/miniapp/proxy.ts` `viewUrl`). | `shared/operation-names.ts`; unverified — no importer yet; the panel that frames `viewUrl` is a later slice of the same work. |
+// | `WebuiMiniAppSurfaceReport` | One document's visible/hidden Mini App tabs, reported for Host memory protection. | `client/features/miniapp/application/miniapp-workflows.ts` (`reportSurfaces`). | `server/operation/miniapp.ts`; `server/operation/handlers/miniapp.ts`. |
+
+import type {
+  MiniAppFileHandler,
+  MiniAppSurfaceReport,
+  MiniAppVisibleSurface,
+} from "@mavis/shared/miniapp-surface";
 
 /**
  * A Mini App's runtime state, as the runtime names it.
@@ -25,7 +32,9 @@ export type WebuiMiniAppRuntimeStatus =
   | "starting"
   | "running"
   | "stopping"
-  | "failed";
+  | "failed"
+  /** Asleep after capacity or pressure reclaim; opening it starts it again. */
+  | "sleeping";
 
 /**
  * One catalogue row.
@@ -57,6 +66,16 @@ export interface WebuiMiniAppSummary {
    * rather than leaving the surface to guess.
    */
   readonly source?: "official" | "local";
+  /**
+   * The marketplace carries a newer package than this client accepted.
+   *
+   * Copied field by field from the runtime's summary: absent means "nothing to
+   * update", which is the same answer as "current". The row's update action is
+   * offered only when the runtime says there is somewhere to go.
+   */
+  readonly updateAvailable?: boolean;
+  /** File handlers the serving package declares; absent when it declares none. */
+  readonly fileHandlers?: readonly MiniAppFileHandler[];
   readonly runtime: {
     readonly kind: "process";
     readonly status: WebuiMiniAppRuntimeStatus;
@@ -123,6 +142,17 @@ export interface WebuiMiniAppPresentationState {
   readonly presentationRevision: number;
   readonly session: "live" | "ended" | "unresolved" | "none";
 }
+
+/**
+ * One WebUI document's complete Mini App surface snapshot.
+ *
+ * The Host uses it to protect what a person can see from being slept. The
+ * client id is only the service's key for replacing that document's previous
+ * snapshot; the runtime never sees it.
+ */
+export type WebuiMiniAppSurfaceReport = MiniAppSurfaceReport;
+/** One visible/hidden Mini App tab in a surface report. */
+export type WebuiMiniAppSurfaceTab = MiniAppVisibleSurface;
 
 /** A server-owned request for the client to show or close an agent-started app. */
 export type WebuiMiniAppPresentationIntent =
@@ -208,6 +238,22 @@ export interface WebuiMiniAppView {
    * to `0`, the value no registered generation ever has.
    */
   readonly connection?: number;
+}
+
+/**
+ * The answer to a restart or update.
+ *
+ * The mutation is the product fact: once the runtime committed the replacement,
+ * the app is updated even if this service could not re-open its proxy. A failed
+ * re-open therefore does not become a failed update — the runtime is serving the
+ * new package, and Desktop leaves the page to the person to start. `view` is
+ * present exactly when the replacement could be framed again.
+ */
+export interface WebuiMiniAppRestartResult {
+  readonly success: true;
+  readonly view?: WebuiMiniAppView;
+  /** True when the update applied but the new generation's page could not be served. */
+  readonly reopenFailed?: true;
 }
 
 // ---------------------------------------------------------------------------

@@ -13,6 +13,7 @@ import type {
   WebuiWorkspaceDirectoryListing,
   WebuiWorkspaceFile,
   WebuiWorkspaceFileContent,
+  WebuiOpenExternalResult,
 } from "../../../../shared/contracts/workspace.js";
 import { mergeWorkspaceFileChildren } from "../projection/workspace-file-tree.js";
 import { createWebuiSnapshotStore } from "../../../application/snapshot-store.js";
@@ -31,6 +32,10 @@ export interface WebuiWorkspaceFilesPort {
     readonly workspaceDir: string;
     readonly path: string;
   }) => Promise<WebuiWorkspaceFileContent>;
+  readonly openExternal?: (request: {
+    readonly sessionId: string;
+    readonly path: string;
+  }) => Promise<WebuiOpenExternalResult>;
 }
 
 export interface WebuiWorkspaceFileContentState {
@@ -139,6 +144,12 @@ export interface WebuiWorkspaceFilesOwner {
   readonly subscribe: (listener: () => void) => () => void;
   readonly canListFileTree: boolean;
   readonly canReadFile: boolean;
+  readonly canOpenExternal: boolean;
+  /** Hand one workspace file to the OS, or return the browser-fallback result. */
+  readonly openExternal: (
+    sessionId: string,
+    path: string,
+  ) => Promise<WebuiOpenExternalResult | undefined>;
   readonly selectWorkspace: (workspaceDir: string | undefined) => void;
   readonly loadFileTree: (workspaceDir: string) => void;
   readonly loadDirectory: (workspaceDir: string, path: string) => Promise<WebuiWorkspaceDirLoad>;
@@ -436,11 +447,29 @@ export function createWebuiWorkspaceFilesOwner(deps: {
     );
   };
 
+  const openExternal = async (
+    sessionId: string,
+    path: string,
+  ): Promise<WebuiOpenExternalResult | undefined> => {
+    if (!port.openExternal || isDisposed()) return undefined;
+    try {
+      return await port.openExternal({ sessionId, path });
+    } catch (reason: unknown) {
+      return {
+        ok: false,
+        code: "OPEN_FAILED",
+        message: message(reason),
+      };
+    }
+  };
+
   return {
     state: getSnapshot,
     subscribe,
     canListFileTree: port.listWorkspaceFileTree !== undefined,
     canReadFile: port.readWorkspaceFile !== undefined,
+    canOpenExternal: port.openExternal !== undefined,
+    openExternal,
     selectWorkspace,
     loadFileTree,
     loadDirectory,

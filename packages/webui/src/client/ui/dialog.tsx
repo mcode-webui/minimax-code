@@ -54,6 +54,33 @@ export interface WebuiDialogProps {
   /** Defaults to true; pass false when dismissal must be blocked. */
   readonly dismissOnBackdrop?: boolean;
   readonly width?: WebuiDialogWidth;
+  /**
+   * The exact width a ported surface has to match.
+   *
+   * A business that ports a reference window owns the number the reference
+   * measures, and the size recipes above are the shell's approximations of it.
+   * Passing it here keeps the shell in charge of the clamp and the small-screen
+   * behaviour while the surface says what it is matching; reaching into the
+   * shell's own size classes from business CSS would instead make that business
+   * the second owner of the shell's geometry.
+   */
+  readonly widthPx?: number;
+  /**
+   * The exact height a ported surface has to match.
+   *
+   * Same reasoning as `widthPx`, and clamped the same way: a reference window
+   * names `min(614px, calc(100vh - 40px))`, and the body inside it scrolls.
+   */
+  readonly heightPx?: number;
+  /**
+   * A ported surface's own header content, in place of the title/description pair.
+   *
+   * The reference stacks an icon beside a title and an author line, and that
+   * grouping cannot be expressed as "a title above a description" without the
+   * author sliding under the icon. A caller that hands one in is still announced
+   * by the same hidden heading, so the dialog keeps its accessible name.
+   */
+  readonly headerContent?: ReactNode;
   readonly portalTarget: HTMLElement | null;
   readonly testId?: string;
   readonly dataAttributes?: Readonly<Record<string, string>>;
@@ -73,6 +100,9 @@ interface DialogPresentationSnapshot {
   readonly bodyClassName: string | undefined;
   readonly footerClassName: string | undefined;
   readonly width: WebuiDialogWidth;
+  readonly widthPx: number | undefined;
+  readonly heightPx: number | undefined;
+  readonly headerContent: ReactNode | undefined;
   readonly testId: string | undefined;
   readonly dataAttributes: Readonly<Record<string, string>> | undefined;
   readonly role: "dialog" | "alertdialog";
@@ -111,6 +141,9 @@ export function WebuiDialog({
   dismissOnEscape = false,
   dismissOnBackdrop = true,
   width = "standard",
+  widthPx,
+  heightPx,
+  headerContent,
   portalTarget,
   testId,
   dataAttributes,
@@ -135,6 +168,9 @@ export function WebuiDialog({
     bodyClassName,
     footerClassName,
     width,
+    widthPx,
+    heightPx,
+    headerContent,
     testId,
     dataAttributes,
     role,
@@ -238,6 +274,20 @@ export function WebuiDialog({
         {...(presentation.dataAttributes ?? {})}
         data-webui-dialog-has-body={hasBody ? "true" : "false"}
         className={`webui-dialog-surface webui-dialog-surface--${presentation.width}`}
+        {...(presentation.widthPx === undefined && presentation.heightPx === undefined
+          ? {}
+          : {
+              // `min` keeps the shell's small-screen clamps; the numbers are the
+              // reference's own.
+              style: {
+                ...(presentation.widthPx === undefined
+                  ? {}
+                  : { width: `min(${presentation.widthPx}px, calc(100vw - 32px))` }),
+                ...(presentation.heightPx === undefined
+                  ? {}
+                  : { height: `min(${presentation.heightPx}px, calc(100vh - 40px))` }),
+              },
+            })}
         role={presentation.role}
         aria-modal="true"
         aria-hidden={!open || undefined}
@@ -247,10 +297,21 @@ export function WebuiDialog({
       >
         <ManagedOverlayBoundary layerId={layerId}>
         <header className="webui-dialog-header">
-          <div className="webui-dialog-heading">
-            <h2 id={titleId}><WebuiSkeletonProjection>{presentation.title}</WebuiSkeletonProjection></h2>
-            {descriptionId ? <p id={descriptionId}><WebuiSkeletonProjection>{presentation.description}</WebuiSkeletonProjection></p> : null}
-          </div>
+          {presentation.headerContent === undefined ? (
+            <div className="webui-dialog-heading">
+              <h2 id={titleId}><WebuiSkeletonProjection>{presentation.title}</WebuiSkeletonProjection></h2>
+              {descriptionId ? <p id={descriptionId}><WebuiSkeletonProjection>{presentation.description}</WebuiSkeletonProjection></p> : null}
+            </div>
+          ) : (
+            <>
+              {/* The accessible name still comes from the title the caller gave,
+                  rendered for assistive technology only. */}
+              <h2 id={titleId} className="webui-dialog-title-sr-only">
+                <WebuiSkeletonProjection>{presentation.title}</WebuiSkeletonProjection>
+              </h2>
+              {presentation.headerContent}
+            </>
+          )}
           <WebuiSkeletonProjection>{presentation.headerActions}</WebuiSkeletonProjection>
           {presentation.showClose ? (
             <WebuiIconButton

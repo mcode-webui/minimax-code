@@ -7,9 +7,11 @@ import type {
   MiniAppAgentRunResult,
   MiniAppAgentSessionContext,
   MiniAppAgentSessions,
+  MiniAppVisibleSurface,
 } from "@mavis/shared/miniapp-surface";
 import type { AskQuestionnaireReplyAnswer } from "@mavis/shared/questionnaire";
 import type { WebuiPluginManagementRequest } from "../shared/plugin-management.js";
+import type { WebuiConnectorAppsRequest } from "../shared/connector-apps.js";
 import type { WebuiSessionImportRecovery } from "../shared/session-transfer-format.js";
 import type {
   WebuiCronRun,
@@ -181,6 +183,17 @@ import type {
   WebuiMiniAppSummary,
 } from "../shared/contracts/miniapp.js";
 import type {
+  WebuiMiniAppCreation,
+  WebuiMiniAppCreationMaintenanceInput,
+  WebuiMiniAppCreationLookup,
+  WebuiMiniAppCreationMutation,
+  WebuiMiniAppIdeasResult,
+  WebuiMiniAppLaunchpadState,
+  WebuiMiniAppSuggestionMutation,
+  WebuiMiniAppSuggestionReviewRequest,
+  WebuiMiniAppSuggestionReviewResult,
+} from "../shared/contracts/miniapp-launchpad.js";
+import type {
   WebuiMiniAppToolApprovalAnswer,
   WebuiMiniAppToolApprovalFrame,
   WebuiMiniAppToolValue,
@@ -211,6 +224,22 @@ import type {
 import type {
   WebuiPtcSwitchView,
 } from "../shared/contracts/ptc.js";
+import type {
+  WebuiSpaceContent,
+  WebuiSpaceRequest,
+  WebuiSpaceResponse,
+  WebuiSpaceUploadRequest,
+  WebuiSpaceUploadResult,
+} from "../shared/contracts/space.js";
+import type {
+  WebuiExtensionRequest,
+  WebuiExtensionResponse,
+} from "../shared/contracts/extension.js";
+import type {
+  WebuiCancelPromptSuggestionResult,
+  WebuiPromptSuggestionRequest,
+  WebuiPromptSuggestionResult,
+} from "../shared/contracts/suggestions.js";
 
 // Harness seam for the WebUI service.
 //
@@ -225,6 +254,19 @@ import type {
 // contracts private to the harness adapter.
 
 export interface WebuiHarnessPort {
+  /**
+   * Settle one pending runtime `ui.request` with the mounted browser's answer.
+   *
+   * Optional: a host assembled without a UI-request broker answers `unknown`
+   * from the dedicated handler instead of pretending the request succeeded.
+   */
+  replyUiRequest?(request: {
+    readonly requestId: string;
+    readonly reply: import("../shared/contracts/stream.js").WebuiUiRequestReply;
+  }): Promise<{
+    readonly accepted: boolean;
+    readonly reason: "accepted" | "already-settled" | "unknown";
+  }>;
   getDesignState(request: GetDesignStateRequest): Promise<DesignState>;
   applyDesignAction(request: ApplyDesignActionRequest): Promise<DesignState>;
   readDesignAsset(request: DesignAssetRequest): Promise<DesignAsset | null>;
@@ -232,6 +274,36 @@ export interface WebuiHarnessPort {
   listVisibleProjects?(request: {
     readonly limit?: number;
   }): Promise<readonly WebuiProjectRecord[]>;
+  getSidebarState?(): Promise<
+    import("../shared/contracts/session.js").WebuiSidebarState
+  >;
+  pinSidebarItem?(
+    request: import("../shared/contracts/session.js").WebuiSidebarPinRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarPinResult>;
+  updateSidebarSection?(
+    request: import("../shared/contracts/session.js").WebuiSidebarSectionUpdateRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarSectionUpdateResult>;
+  createSidebarSection?(
+    request: import("../shared/contracts/session.js").WebuiSidebarSectionCreateRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarSectionCreateResult>;
+  deleteSidebarSection?(
+    request: import("../shared/contracts/session.js").WebuiSidebarSectionDeleteRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarSectionDeleteResult>;
+  moveSidebarItem?(
+    request: import("../shared/contracts/session.js").WebuiSidebarItemMoveRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarItemMoveResult>;
+  setSidebarBlockOrder?(
+    request: import("../shared/contracts/session.js").WebuiSidebarBlockOrderRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarBlockOrderResult>;
+  setSidebarSessionOrder?(
+    request: import("../shared/contracts/session.js").WebuiSidebarSessionOrderRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarSessionOrderResult>;
+  setSidebarPinnedOrder?(
+    request: import("../shared/contracts/session.js").WebuiSidebarPinnedOrderRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiSidebarPinnedOrderResult>;
+  renameProject?(
+    request: import("../shared/contracts/session.js").WebuiProjectRenameRequest,
+  ): Promise<import("../shared/contracts/session.js").WebuiProjectRenameResult>;
   listSessions(request: WebuiSessionListRequest): Promise<WebuiSessionPage>;
   getSessionTree(
     request: WebuiSessionTreeRequest,
@@ -426,6 +498,14 @@ export interface WebuiHarnessPort {
   abortSession(request: {
     readonly id: string;
   }): Promise<{ readonly success?: boolean }>;
+  /** Restores the cached next-message suggestion for one exact Turn. */
+  getPromptSuggestion?(
+    request: WebuiPromptSuggestionRequest,
+  ): Promise<WebuiPromptSuggestionResult>;
+  /** Cancels or tombstones the next-message suggestion for one Turn. */
+  cancelPromptSuggestion?(
+    request: WebuiPromptSuggestionRequest,
+  ): Promise<WebuiCancelPromptSuggestionResult>;
   listQueueMessages(request: { readonly id: string }): Promise<{
     readonly items?: readonly WebuiQueueItem[];
     readonly paused?: boolean;
@@ -453,6 +533,24 @@ export interface WebuiHarnessPort {
     readonly agentName?: string;
   }): Promise<{ readonly skills: readonly WebuiSkillEntry[] }>;
   pluginManagement?(request: WebuiPluginManagementRequest): Promise<unknown>;
+  /**
+   * Connector application reads and account writes.
+   * Absent means this host has no Connector client,
+   * and the page then says so instead of rendering an empty list.
+   */
+  connectorApps?(request: WebuiConnectorAppsRequest): Promise<unknown>;
+  /** Space metadata and mutations the page sends over the wire. */
+  space?(request: WebuiSpaceRequest): Promise<WebuiSpaceResponse>;
+  /** Plugin extension band and side-panel view state. */
+  extension?(request: WebuiExtensionRequest): Promise<WebuiExtensionResponse>;
+  /** File bytes for preview or download, fetched by the HTTP content route. */
+  spaceContent?(request: {
+    readonly nodeId: string;
+  }): Promise<WebuiSpaceContent>;
+  /** One uploaded file's bytes from the HTTP upload route. */
+  uploadSpaceFile?(
+    request: WebuiSpaceUploadRequest,
+  ): Promise<WebuiSpaceUploadResult>;
   getPermissionMode?(): Promise<unknown>;
   setPermissionMode?(request: {
     readonly mode: "default" | "auto" | "bypassPermissions";
@@ -657,6 +755,16 @@ export interface WebuiHarnessPort {
   setPtcSwitch?(request: {
     readonly enabled: boolean;
   }): Promise<WebuiPtcSwitchView>;
+  /** The next-message suggestion switch; absent means the host cannot answer. */
+  getPromptSuggestionEnabled?(): Promise<boolean>;
+  setPromptSuggestionEnabled?(request: {
+    readonly enabled: boolean;
+  }): Promise<boolean>;
+  /** The Mini App creation suggestion switch (account preference over config). */
+  getMiniAppSuggestionEnabled?(): Promise<boolean>;
+  setMiniAppSuggestionEnabled?(request: {
+    readonly enabled: boolean;
+  }): Promise<boolean>;
   /**
    * Interpret one slash command. The interpreter reads several capabilities
    * above (`createSession`, `getSession`, `getSessionUsage`, `listModels`,
@@ -676,6 +784,46 @@ export interface WebuiHarnessPort {
    */
   listMiniApps?(): Promise<WebuiMiniAppList>;
   /**
+   * The Launchpad's creation records.
+   *
+   * Separate from the Mini App cell: a host can serve Mini Apps while its
+   * Launchpad is absent, and only this operation refuses then. The account is the
+   * runtime's signed-in one; the client never names it.
+   */
+  listMiniAppLaunchpad?(): Promise<WebuiMiniAppLaunchpadState>;
+  /** One creation record, by id or by the Session it authorises. */
+  getMiniAppCreation?(input: WebuiMiniAppCreationLookup): Promise<WebuiMiniAppCreation>;
+  /** Starts one authoring Session and records the creation. */
+  startMiniAppCreation?(input: {
+    readonly requestId: string;
+    readonly requirements: string;
+    readonly workspaceDir?: string;
+    readonly sourceSessionId?: string;
+    readonly sourceSummary?: string;
+    readonly recommendationId?: string;
+  }): Promise<WebuiMiniAppCreation>;
+  /** Stops the authoring turn; the record becomes interrupted. */
+  stopMiniAppCreation?(creationId: string): Promise<WebuiMiniAppCreationMutation>;
+  /** Drops the record; a finished creation is refused by the runtime. */
+  removeMiniAppCreation?(creationId: string): Promise<WebuiMiniAppCreationMutation>;
+  /** Proposes up to two ideas from recent conversations; real model required. */
+  suggestMiniAppCreationIdeas?(input: {
+    readonly language: "zh" | "en";
+  }): Promise<WebuiMiniAppIdeasResult>;
+  /** Opens or recovers the maintenance conversation of one existing local app. */
+  maintainMiniAppCreation?(
+    input: WebuiMiniAppCreationMaintenanceInput,
+  ): Promise<WebuiMiniAppCreation>;
+  reviewMiniAppSuggestion?(
+    input: WebuiMiniAppSuggestionReviewRequest,
+  ): Promise<WebuiMiniAppSuggestionReviewResult>;
+  dismissMiniAppSuggestion?(
+    requestId: string,
+  ): Promise<WebuiMiniAppSuggestionMutation>;
+  cancelMiniAppSuggestion?(
+    requestId: string,
+  ): Promise<WebuiMiniAppSuggestionMutation>;
+  /**
    * Starts one Mini App and hands back its launch coordinates.
    *
    * The result is **server-only**: `launch` carries the Mini App's real origin,
@@ -689,8 +837,51 @@ export interface WebuiHarnessPort {
     readonly pluginId: string;
     readonly signal?: AbortSignal;
   }): Promise<WebuiMiniAppLaunch>;
+  /**
+   * Transcribe one PCM utterance from a framed page.
+   *
+   * The server handler hands this to the proxy's speech route; the runtime checks
+   * the microphone switch, the size ceiling and the provider. Partial text is
+   * delivered as it arrives; the promise settles with the final transcript.
+   */
+  transcribeMiniAppSpeech?(request: {
+    readonly pluginId: string;
+    readonly pcm: Uint8Array;
+    readonly signal?: AbortSignal;
+    readonly onPartial?: (text: string) => void;
+  }): Promise<string>;
   /** Stops one Mini App. The caller closes its proxy. */
   stopMiniApp?(request: {
+    readonly pluginId: string;
+    readonly signal?: AbortSignal;
+  }): Promise<void>;
+  /**
+   * The full Mini App surface snapshot the service observed across its clients.
+   *
+   * Optional because an older runtime has no memory protection to inform; the
+   * server treats a missing member as a host that never sleeps protected apps.
+   */
+  reportMiniAppSurfaces?(input: {
+    readonly tabs: readonly MiniAppVisibleSurface[];
+  }): Promise<{ readonly success: true }>;
+  /**
+   * Restarts one Mini App in place.
+   *
+   * The replacement is a new runtime generation with its own launch credential,
+   * so the server re-opens the proxy around this call; the member itself only
+   * forwards the mutation.
+   */
+  restartMiniApp?(request: {
+    readonly pluginId: string;
+    readonly signal?: AbortSignal;
+  }): Promise<void>;
+  /**
+   * Applies a pending package update.
+   *
+   * Refused by the runtime with `MINIAPP_NO_UPDATE` when the accepted package is
+   * already current; the server keeps that code so the client can say so.
+   */
+  updateMiniApp?(request: {
     readonly pluginId: string;
     readonly signal?: AbortSignal;
   }): Promise<void>;
@@ -709,6 +900,18 @@ export interface WebuiHarnessPort {
     readonly permission: string;
     readonly enabled: boolean;
   }): Promise<WebuiMiniAppPermissionList>;
+  /**
+   * One package's permission list, as another client changes it.
+   *
+   * Emits the current list immediately, then the full list after every stored
+   * change. A Host without this member lets `watchMiniAppPermissions` refuse
+   * with `capability_unavailable` instead of pretending the list cannot change.
+   */
+  watchMiniAppPermissions?(
+    input: { readonly pluginId: string },
+    onFrame: (list: WebuiMiniAppPermissionList) => void,
+    onFailure?: (error: Error) => void,
+  ): () => void;
   /**
    * One request from a framed page's tool channel.
    *

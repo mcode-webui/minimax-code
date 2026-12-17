@@ -50,13 +50,14 @@ describe('prompt suggestion policy', () => {
   });
 
   it('binds the version to the exact instruction text', () => {
-    expect(PROMPT_SUGGESTION_VERSION).toBe('task-next-action-v2');
+    expect(PROMPT_SUGGESTION_VERSION).toBe('task-next-action-v3');
     expect(promptSuggestionInstruction(PROMPT_SUGGESTION_VERSION)).toContain(
       'Suggest one concrete next action',
     );
     // An unknown version yields no text, so a result can never be published under
     // a version that did not produce it.
     expect(promptSuggestionInstruction('task-next-action-v1')).toBe('');
+    expect(promptSuggestionInstruction('task-next-action-v2')).toBe('');
     expect(promptSuggestionInstruction('anything-else')).toBe('');
   });
 });

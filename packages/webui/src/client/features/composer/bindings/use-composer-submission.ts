@@ -40,6 +40,7 @@ export interface UseComposerSubmissionOptions {
   readonly planMode: boolean;
   readonly goalEnabled: boolean;
   readonly agentName: string;
+  readonly homeAgentName?: string;
   readonly createSessionWorkspaceDir?: string;
   readonly teamModeOff: boolean;
   /** A model picked on home, applied to whichever session the submit creates. */
@@ -79,6 +80,7 @@ export function useComposerSubmission({
   planMode,
   goalEnabled,
   agentName,
+  homeAgentName,
   createSessionWorkspaceDir,
   teamModeOff,
   pendingHomeModelSelection,
@@ -114,6 +116,7 @@ export function useComposerSubmission({
       planMode,
       goalEnabled,
       agentName,
+      ...(homeAgentName ? { homeAgentName } : {}),
       ...(createSessionWorkspaceDir ? { createSessionWorkspaceDir } : {}),
       teamModeOff,
       ...(pendingHomeSelection ? { pendingHomeModelSelection: pendingHomeSelection } : {}),
@@ -134,6 +137,7 @@ export function useComposerSubmission({
         planMode,
         goalEnabled,
         agentName,
+        ...(homeAgentName ? { homeAgentName } : {}),
         ...(createSessionWorkspaceDir ? { createSessionWorkspaceDir } : {}),
         teamModeOff,
         onSessionCreated: onCreated,

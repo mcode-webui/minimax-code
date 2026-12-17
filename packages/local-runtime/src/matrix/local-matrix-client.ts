@@ -61,30 +61,63 @@ export class LocalMatrixClient extends DesktopMatrixClient {
   override async postGatewayJson(
     ...request: Parameters<DesktopMatrixClient['postGatewayJson']>
   ): Promise<Record<string, unknown>> {
+    return this.withAuthRecovery(
+      request[0],
+      request[2],
+      () => super.postGatewayJson(...request),
+    );
+  }
+
+  /**
+   * Gateway reads and mutations (Space drive, previews) also carry the live
+   * managed token. They get the same one-retry recovery as model requests, so
+   * a lazily expired token does not surface as a permanent signed-out Space.
+   */
+  override async requestGatewayJson(
+    request: Parameters<DesktopMatrixClient['requestGatewayJson']>[0],
+  ): Promise<Record<string, unknown>> {
+    return this.withAuthRecovery(request.pathname, request.signal, () =>
+      super.requestGatewayJson(request),
+    );
+  }
+
+  private async withAuthRecovery(
+    pathname: string,
+    signal: AbortSignal | undefined,
+    run: () => Promise<Record<string, unknown>>,
+  ): Promise<Record<string, unknown>> {
     const { authContextGetter, authContextInvalidator } = this.liveAuth;
     if (!this.useManagedAuth || !authContextGetter || !authContextInvalidator) {
-      return super.postGatewayJson(...request);
+      return run();
     }
 
-    // super reads the same getter synchronously before its first await, so this is the
-    // auth the request carries.
+    // super reads the same getter synchronously before its first await, so this
+    // is the auth the request carries.
     const sentAuth = authContextGetter();
     try {
-      return await super.postGatewayJson(...request);
+      return await run();
     } catch (err) {
       const sentToken = sentAuth?.accessToken?.trim();
       if (!isUnauthorized(err) || !sentToken) throw err;
-      return this.retryAfterTokenRecovery(err, sentToken, sentAuth?.loginEpoch, request);
+      return this.retryAfterTokenRecovery(
+        pathname,
+        err,
+        sentToken,
+        sentAuth?.loginEpoch,
+        signal,
+        run,
+      );
     }
   }
 
   private async retryAfterTokenRecovery(
+    pathname: string,
     unauthorized: unknown,
     sentToken: string,
     loginEpoch: string | undefined,
-    request: Parameters<DesktopMatrixClient['postGatewayJson']>,
+    signal: AbortSignal | undefined,
+    retry: () => Promise<Record<string, unknown>>,
   ): Promise<Record<string, unknown>> {
-    const [pathname, , signal] = request;
     try {
       await this.liveAuth.authContextInvalidator?.(sentToken, loginEpoch);
     } catch {
@@ -99,7 +132,7 @@ export class LocalMatrixClient extends DesktopMatrixClient {
       throw unauthorized;
     }
     try {
-      const response = await super.postGatewayJson(...request);
+      const response = await retry();
       logRecovery(pathname, 'ok');
       return response;
     } catch (retryErr) {

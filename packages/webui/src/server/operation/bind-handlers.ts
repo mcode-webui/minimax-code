@@ -25,6 +25,16 @@ import {
   versionOperation,
   listSessionsOperation,
   listVisibleProjectsOperation,
+  getSidebarStateOperation,
+  pinSidebarItemOperation,
+  updateSidebarSectionOperation,
+  createSidebarSectionOperation,
+  deleteSidebarSectionOperation,
+  moveSidebarItemOperation,
+  setSidebarBlockOrderOperation,
+  setSidebarSessionOrderOperation,
+  setSidebarPinnedOrderOperation,
+  renameProjectOperation,
   getSessionTreeOperation,
   createSessionOperation,
   getSessionOperation,
@@ -125,6 +135,9 @@ import {
   updateChannelMessageFilterOperation,
 } from "./channel.js";
 import { pluginManagementOperation } from "./plugin-management.js";
+import { connectorAppsOperation } from "./connector-apps.js";
+import { spaceOperation } from "./space.js";
+import { extensionOperation } from "./extension.js";
 import {
   getPermissionModeOperation,
   setPermissionModeOperation,
@@ -146,6 +159,14 @@ import {
   getPtcSwitchOperation,
   setPtcSwitchOperation,
 } from "./ptc-settings.js";
+import {
+  getPromptSuggestionOperation,
+  cancelPromptSuggestionOperation,
+  getPromptSuggestionEnabledOperation,
+  setPromptSuggestionEnabledOperation,
+  getMiniAppSuggestionEnabledOperation,
+  setMiniAppSuggestionEnabledOperation,
+} from "./prompt-suggestion.js";
 import { archiveSessionOperation, deleteSessionOperation, updateSessionOperation, getSessionForkOptionsOperation, forkSessionOperation } from "./session.js";
 import { toWebuiModelProviderViews } from "../projections/model-provider.js";
 import { listUserModelProvidersOperation, createUserModelProviderOperation, updateUserModelProviderOperation, deleteUserModelProviderOperation, testUserModelProviderOperation, testUserModelOperation, discoverUserModelsCandidateOperation, saveUserModelProviderCandidateOperation, listProviderPresetsOperation, getMiniMaxApiKeyStatusOperation, upsertMiniMaxApiKeyOperation, getCodexOAuthStatusOperation, getMiniMaxModelSourceOperation, setMiniMaxModelSourceOperation, testUserModelCandidateOperation, revealModelProviderApiKeyOperation, startCodexOAuthLoginOperation, cancelCodexOAuthLoginOperation, refreshModelsOperation } from "./provider.js";
@@ -219,6 +240,96 @@ export const WEBUI_OPERATION_BINDINGS = {
     missing: optionalPolicy(
       "listVisibleProjects",
       "runtime host does not expose project listing",
+    ),
+  }),
+  getSidebarState: bind("sessions")("getSidebarState")("getSidebarState")({
+    operation: getSidebarStateOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "getSidebarState",
+      "runtime host does not expose sidebar state",
+    ),
+  }),
+  pinSidebarItem: bind("sessions")("pinSidebarItem")("pinSidebarItem")({
+    operation: pinSidebarItemOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "pinSidebarItem",
+      "runtime host does not expose sidebar pinning",
+    ),
+  }),
+  updateSidebarSection: bind("sessions")("updateSidebarSection")("updateSidebarSection")({
+    operation: updateSidebarSectionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "updateSidebarSection",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  createSidebarSection: bind("sessions")("createSidebarSection")("createSidebarSection")({
+    operation: createSidebarSectionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "createSidebarSection",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  deleteSidebarSection: bind("sessions")("deleteSidebarSection")("deleteSidebarSection")({
+    operation: deleteSidebarSectionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "deleteSidebarSection",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  moveSidebarItem: bind("sessions")("moveSidebarItem")("moveSidebarItem")({
+    operation: moveSidebarItemOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "moveSidebarItem",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  setSidebarBlockOrder: bind("sessions")("setSidebarBlockOrder")("setSidebarBlockOrder")({
+    operation: setSidebarBlockOrderOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setSidebarBlockOrder",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  setSidebarSessionOrder: bind("sessions")("setSidebarSessionOrder")("setSidebarSessionOrder")({
+    operation: setSidebarSessionOrderOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setSidebarSessionOrder",
+      "runtime host does not expose sidebar sections",
+    ),
+  }),
+  setSidebarPinnedOrder: bind("sessions")("setSidebarPinnedOrder")("setSidebarPinnedOrder")({
+    operation: setSidebarPinnedOrderOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setSidebarPinnedOrder",
+      "runtime host does not expose pinned item ordering",
+    ),
+  }),
+  renameProject: bind("sessions")("renameProject")("renameProject")({
+    operation: renameProjectOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "renameProject",
+      "runtime host does not expose project renaming",
     ),
   }),
   getSessionTree: bind("sessions")("getSessionTree")("getSessionTree")({
@@ -711,6 +822,31 @@ export const WEBUI_OPERATION_BINDINGS = {
       "runtime host does not expose plugin management",
     ),
   }),
+  connectorApps: bind("plugins")("connectorApps")("connectorApps")({
+    operation: connectorAppsOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "connectorApps",
+      "runtime host does not expose connector applications",
+    ),
+  }),
+
+  // space (资料空间)
+  space: bind("space")("space")("space")({
+    operation: spaceOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy("space", "runtime host does not expose Space"),
+  }),
+
+  // plugin extensions
+  extension: bind("extension")("extension")("extension")({
+    operation: extensionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy("extension", "runtime host does not expose plugin extensions"),
+  }),
 
   // settings
   getPermissionMode: bind("settings")("getPermissionMode")("getPermissionMode")({
@@ -823,6 +959,60 @@ export const WEBUI_OPERATION_BINDINGS = {
     missing: optionalPolicy(
       "setPtcSwitch",
       "runtime host does not expose PTC switch updates",
+    ),
+  }),
+  getPromptSuggestion: bind("execution")("getPromptSuggestion")("getPromptSuggestion")({
+    operation: getPromptSuggestionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "getPromptSuggestion",
+      "runtime host does not expose prompt suggestion reads",
+    ),
+  }),
+  cancelPromptSuggestion: bind("execution")("cancelPromptSuggestion")("cancelPromptSuggestion")({
+    operation: cancelPromptSuggestionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "cancelPromptSuggestion",
+      "runtime host does not expose prompt suggestion cancellation",
+    ),
+  }),
+  getPromptSuggestionEnabled: bind("settings")("getPromptSuggestionEnabled")("getPromptSuggestionEnabled")({
+    operation: getPromptSuggestionEnabledOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "getPromptSuggestionEnabled",
+      "runtime host does not expose the prompt suggestion switch",
+    ),
+  }),
+  setPromptSuggestionEnabled: bind("settings")("setPromptSuggestionEnabled")("setPromptSuggestionEnabled")({
+    operation: setPromptSuggestionEnabledOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setPromptSuggestionEnabled",
+      "runtime host does not expose the prompt suggestion switch",
+    ),
+  }),
+  getMiniAppSuggestionEnabled: bind("settings")("getMiniAppSuggestionEnabled")("getMiniAppSuggestionEnabled")({
+    operation: getMiniAppSuggestionEnabledOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "getMiniAppSuggestionEnabled",
+      "runtime host does not expose the Mini App suggestion switch",
+    ),
+  }),
+  setMiniAppSuggestionEnabled: bind("settings")("setMiniAppSuggestionEnabled")("setMiniAppSuggestionEnabled")({
+    operation: setMiniAppSuggestionEnabledOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "setMiniAppSuggestionEnabled",
+      "runtime host does not expose the Mini App suggestion switch",
     ),
   }),
 
@@ -1051,12 +1241,15 @@ export const DEDICATED_OPERATION_NAMES = [
   "listMiniApps",
   "openMiniApp",
   "stopMiniApp",
+  "reportMiniAppSurfaces",
   "watchMiniAppAgentTurn",
   "miniAppAgentCall",
   // The two host-side streams: the phone link's live state and the remote
   // terminal's output. Both return a `{ stream }` envelope rather than a body.
   "watchRemoteControlStatus",
   "watchSshTerminal",
+  "replyUiRequest",
+  "openExternal",
 ] as const;
 
 type AnyBinding = WebuiOperationBinding<

@@ -252,13 +252,20 @@ test("the shared dialog's own size recipes are unchanged", async ({ page }) => {
   expect(widthPx).toBeLessThan(687);
 });
 
-test("an uninstalled entry states the menu gap instead of faking one", async ({ page }) => {
-  // Desktop's menu on an uninstalled official entry holds 报告问题 alone — a
-  // feedback submission this client has no operation for. A disabled author row
-  // would look like a menu without doing anything, so it is absent and the gap is
-  // recorded in docs/verification/evidence/plugin-detail-vs-reference.md.
+test("an uninstalled official entry's menu holds only the feedback item", async ({ page }) => {
+  // The official source supplies a real feedback handler, so the menu has the one
+  // actionable item it can offer before install; reinstall and uninstall belong to
+  // the installed state only.
   const dialog = await openDetail(page, DETAIL);
-  await expect(dialog.getByTestId("plugin-detail-menu")).toHaveCount(0);
+  // Wait for the loaded detail so the assertions cannot run while the answer is
+  // still in flight.
+  await expect(dialog.getByText("开发者 MiniMax")).toBeVisible();
+  await expect(dialog.getByTestId("plugin-detail-apps")).toBeVisible();
+  await expect(dialog.getByTestId("plugin-detail-menu")).toBeVisible();
+  await dialog.getByTestId("plugin-detail-menu").click();
+  await expect(page.getByRole("menuitem", { name: "报告问题" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "重新安装" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "卸载" })).toHaveCount(0);
 });
 
 test("the reference-shaped detail is measured against 687×680", async ({ page }) => {
@@ -502,6 +509,31 @@ for (const state of [true, false, undefined]) {
     await expect(dialog.getByText("本地已修改")).toHaveCount(state === true ? 1 : 0);
   });
 }
+
+test("closing a skill detail opened from plugin detail leaves the page operable", async ({ page }) => {
+  const dialog = await openDetail(page, REFERENCE_SHAPE);
+  await dialog.getByRole("button", { name: "github-workflow" }).click();
+  const skill = page.getByTestId("plugin-skill-detail-dialog");
+  await expect(skill).toBeVisible();
+  await skill.getByRole("button", { name: "关闭" }).click();
+  await expect(skill).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "关闭" }).click();
+  await expect(dialog).toBeHidden();
+  const search = page.getByLabel("搜索插件");
+  await search.fill("git");
+  await expect(search).toHaveValue("git");
+  await page.getByTestId("plugin-open-detail").first().click();
+  const reopened = page.getByTestId("plugin-detail-dialog");
+  await expect(reopened).toBeVisible();
+  await reopened.getByRole("button", { name: "github-workflow" }).click();
+  const skillAgain = page.getByTestId("plugin-skill-detail-dialog");
+  await expect(skillAgain).toBeVisible();
+  await expect(skillAgain.getByText("作者")).toBeVisible();
+  await expect(skillAgain.getByText("MiniMax")).toBeVisible();
+  await expect(skillAgain.getByText("位置")).toBeVisible();
+  await expect(skillAgain.getByText("创建")).toBeVisible();
+});
 
 test("Escape closes the detail", async ({ page }) => {
   const dialog = await openDetail(page, DETAIL);

@@ -7,6 +7,8 @@ import { PluginSystemError } from '../../errors.js';
 import { settleInBackground } from '../../plugin-system-helpers.js';
 import { AutoUpdater } from './auto-updater.js';
 import { readCatalog } from './catalog.js';
+import { readImportedPluginPackage } from '../package/package-readers.js';
+import type { ReadPluginPackage } from '../package/types.js';
 import type {
   MarketplaceCatalog,
   MarketplaceEntryPage,
@@ -122,6 +124,7 @@ export interface PluginMarketplaceService {
     query: { readonly cursor?: string; readonly limit?: number; readonly keyword?: string },
   ): Promise<MarketplaceEntryPage>;
   getEntry(id: PluginId): Promise<MarketplaceEntryView>;
+  readEntryPackage(id: PluginId): Promise<ReadPluginPackage>;
   install(id: PluginId): Promise<MarketplaceInstallResult>;
   update(id: PluginId): Promise<MarketplaceInstallResult>;
   describeInstalled(
@@ -277,6 +280,38 @@ class MarketplaceService implements PluginMarketplaceService {
     const { record, entry } = await this.requireEntry(id);
     const installed = (await this.installedOrEmpty()).find((item) => samePluginId(item.id, id));
     return this.entryView(record, entry, installed);
+  }
+
+  async readEntryPackage(id: PluginId): Promise<ReadPluginPackage> {
+    this.assertUsable();
+    return this.exclusive(async () => {
+      const { record, entry } = await this.requireEntry(id);
+      // Install policy may forbid installation without forbidding inspection.
+      // Source resolution below still rejects missing or unsupported sources.
+      let materialized: GitMaterializedEntry | undefined;
+      try {
+        let sourceRoot: string | undefined;
+        if (entry.source.kind === 'git') {
+          materialized = await this.materializeGitEntry(entry, entry.source);
+          sourceRoot = materialized.sourceRoot;
+        } else if (entry.source.kind === 'relative') {
+          const root = this.registry.rootOf(record);
+          sourceRoot = root ? await resolveEntryRoot(root, entry) : undefined;
+        } else {
+          throw marketplaceError(MarketplaceErrorCode.ENTRY_UNAVAILABLE, 'Marketplace entry has no materializable source', 'UNSUPPORTED_SOURCE');
+        }
+        if (!sourceRoot) throw marketplaceError(MarketplaceErrorCode.ENTRY_UNAVAILABLE, 'Marketplace entry directory is missing', 'SOURCE_MISSING');
+        const plugin = await readImportedPluginPackage(sourceRoot, { dataDir: this.options.dataDir, createPluginData: false });
+        if (plugin.name.trim().normalize('NFKC').toLocaleLowerCase('en-US') !== id.name.trim().normalize('NFKC').toLocaleLowerCase('en-US')) {
+          throw new PluginSystemError('PLUGIN_ID_MISMATCH', 'marketplace entry name and package manifest name disagree');
+        }
+        return plugin;
+      } catch (error) {
+        throw normalizeMarketplaceError(error);
+      } finally {
+        await materialized?.discard();
+      }
+    });
   }
 
   async install(id: PluginId): Promise<MarketplaceInstallResult> {
@@ -486,6 +521,7 @@ class MarketplaceService implements PluginMarketplaceService {
       ...(entry.displayName ? { displayName: entry.displayName } : {}),
       ...(entry.description ? { description: entry.description } : {}),
       category: entry.category,
+      dependencies: entry.dependencies,
       capabilities: capabilityCounts(entry),
       installExists: installed !== undefined,
       enabled: installed?.enabled === true,

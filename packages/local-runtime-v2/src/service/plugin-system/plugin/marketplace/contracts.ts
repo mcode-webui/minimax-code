@@ -149,6 +149,7 @@ export interface MarketplaceEntryView {
   readonly displayName?: string;
   readonly description?: string;
   readonly category: MarketplaceCategoryName;
+  readonly dependencies: readonly string[];
   readonly capabilities: {
     readonly appCount: number;
     readonly mcpServerCount: number;

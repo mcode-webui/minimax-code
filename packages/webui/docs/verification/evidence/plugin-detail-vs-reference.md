@@ -32,9 +32,10 @@ Residual deltas, stated rather than rounded away:
 - The pixel baseline committed next to the spec
   (`plugin-detail.spec.mjs-snapshots/plugin-detail-reference-shape-linux.png`) is
   a regression baseline of this client, not evidence against the user's capture.
-- 报告问题 is absent in both states: Desktop builds that item only for a plugin
-  with a share code, and this client has no feedback-submission operation
-  (`plugin_feedback`) to call. The gap is stated, not dressed as a disabled row.
+- 报告问题 is offered in the official source's header menu in both installed and
+  uninstalled states, backed by `submitPluginFeedback`. A detail without an
+  actionable item (an uninstalled non-official entry with no feedback handler)
+  omits the menu rather than opening it empty.
 
 ## The real-network run, and why it proves the guard instead of the handshake
 

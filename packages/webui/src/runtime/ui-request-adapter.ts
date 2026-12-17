@@ -223,7 +223,6 @@ export function createWebuiUiRequestAdapter(options: {
             ok: true,
             data: {
               supported: false,
-              available: false,
               current_version: options.appVersion(),
               reason:
                 "WebUI is served by the local runtime and has no desktop application update channel.",

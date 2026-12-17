@@ -296,10 +296,11 @@ so a spec gets it by importing `test` from there instead of from `@playwright/te
 left out by a new spec, and a test that runs against any other build fails instead of passing
 quietly.
 
-Playwright starts its own harness server on port 4179 and reuses an already-running one only when
-`WEBUI_BROWSER_REUSE=1` is set. Without it, a busy port is an error rather than a silent adoption of
-whatever process happens to answer there. Set `WEBUI_BROWSER_SERVER_ID` as well to give a
-deliberately reused server a known id that matches the run. CI never reuses either way.
+Playwright allocates one isolated loopback port per run (override with `WEBUI_BROWSER_PORT`) for its
+own harness server and reuses an already-running one only when `WEBUI_BROWSER_REUSE=1` is set.
+Without it, a busy port is an error rather than a silent adoption of whatever process happens to
+answer there. Set `WEBUI_BROWSER_SERVER_ID` as well to give a deliberately reused server a known id
+that matches the run. CI never reuses either way.
 
 ## Layout
 

@@ -1,7 +1,9 @@
 # IM
 
-Use this doc for IM bridge configuration: Feishu and Telegram route rules, route testing, bridge
-status, and defaults.
+Use this doc for IM bridge configuration only on a host that provides the `mavis im` CLI.
+The WebUI distribution does not supply that route-management CLI; its IM connection and
+message-filter UI is not a route-rules editor. If `mavis im` is unavailable, report that
+limitation and do not substitute another command or manipulate route state directly.
 
 ## Status
 

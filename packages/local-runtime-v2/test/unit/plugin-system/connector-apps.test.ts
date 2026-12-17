@@ -9,7 +9,9 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { MARKETPLACE_VISIBILITY_DESKTOP_VERSION } from '@mavis/shared/marketplace-visibility';
 import { ConnectorCloudClient } from '../../../src/service/plugin-system/app/cloud-client.js';
+import { PluginSystemCloudTransport } from '../../../src/service/plugin-system/cloud-transport.js';
 import { createCliManagementApplication } from '../../../src/application/cli-management-application.js';
 
 interface Call {
@@ -31,6 +33,37 @@ function clientWith(
     },
   } as never);
 }
+
+describe('the declared desktop version on connector cloud requests', () => {
+  it('sends the configured desktop release version on reads and writes instead of a dev host label', async () => {
+    const queries: string[] = [];
+    const transport = new PluginSystemCloudTransport({
+      baseUrl: 'https://agent.example',
+      appVersion: 'webui-dev',
+      authContextGetter: () => ({ accessToken: 'test-token', realUserID: 'test-user' }),
+      fetchImpl: async (input) => {
+        const version = new URL(String(input)).searchParams.get('desktop_version');
+        queries.push(version ?? 'missing');
+        if (version !== MARKETPLACE_VISIBILITY_DESKTOP_VERSION) {
+          return Response.json({ base_resp: { status_code: 1406010011 } });
+        }
+        return Response.json({ apps: [], tools: [] });
+      },
+    });
+    const client = new ConnectorCloudClient(transport, {
+      desktopVersion: MARKETPLACE_VISIBILITY_DESKTOP_VERSION,
+      allowAccountWrites: true,
+    });
+    await expect(client.listConnected()).resolves.toEqual([]);
+    await expect(client.listTools('github')).resolves.toEqual([]);
+    await expect(client.disconnect('github')).rejects.toMatchObject({ code: 'CONNECTOR_REMAINS_CONNECTED' });
+    expect(queries).toEqual([
+      MARKETPLACE_VISIBILITY_DESKTOP_VERSION,
+      MARKETPLACE_VISIBILITY_DESKTOP_VERSION,
+      MARKETPLACE_VISIBILITY_DESKTOP_VERSION,
+    ]);
+  });
+});
 
 describe('the connected application list', () => {
   it('reads branding, status, connection and the sign-in method', async () => {

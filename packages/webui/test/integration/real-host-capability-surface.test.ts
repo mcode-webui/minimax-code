@@ -275,6 +275,13 @@ describe("the real host, the capability surface a turn offers", () => {
       const assembled = await createWebuiRuntimeHost({
         dataDir,
         appVersion: "real-host-capability-surface",
+        factory: async (runtimeOptions) => {
+          const { createLocalRuntimeHostV2 } = await import("@mavis/local-runtime-v2");
+          return createLocalRuntimeHostV2({ ...runtimeOptions, fetchImpl: async (input, init) => {
+            const url = String(input);
+            return url.startsWith(reviewBaseUrl) ? fetch(input, init) : Response.json({});
+          } });
+        },
       });
       booted.push({
         close: async () => {
@@ -400,14 +407,46 @@ describe("the real host, the capability surface a turn offers", () => {
         expect(result.isError, `${name}: ${result.text}`).not.toBe(true);
         return result as { readonly text: string; readonly details?: unknown; readonly isError?: boolean };
       };
+      const sessionSkill = await runTool("skill", { name: "session-manage" });
+      expect(sessionSkill.text).toContain("session_open");
+      expect(sessionSkill.text).toContain("session_fork");
+      const imSkill = await runTool("skill", { name: "im-routing" });
+      expect(imSkill.text).toContain("if it is absent");
       const createdSection = await runTool("section_create", { name: "验收分区" });
       expect(createdSection.text).toContain('"created":true');
       const listedSections = await runTool("section_list", {});
       expect(listedSections.text).toContain("验收分区");
       await runTool("section_delete", { section: "验收分区" });
       await runTool("project_list", {});
-      const plugins = await runTool("plugin_list", {});
+      // Publish 101 synthetic local packages after the turn, so the native
+      // plugin_list tool must continue beyond the adapter page size.
+      await Promise.all(Array.from({ length: 101 }, async (_, index) => {
+        const name = `paging-${String(index).padStart(3, "0")}`;
+        const root = join(dataDir, "plugins", name);
+        await mkdir(join(root, ".minimax-plugin"), { recursive: true });
+        await mkdir(join(root, "skills", "notes"), { recursive: true });
+        await writeFile(join(root, ".minimax-plugin", "plugin.json"), JSON.stringify({
+          schemaVersion: 1, name, version: "1.0.0", description: "Synthetic", author: "Test",
+          icon: "icon.png", category: "Other", exampleQueries: [], apps: [], mcpServers: [], skills: ["skills/notes/SKILL.md"],
+        }));
+        await writeFile(join(root, "icon.png"), "icon");
+        await writeFile(join(root, "skills", "notes", "SKILL.md"), "---\nname: notes\ndescription: Synthetic notes\n---\n\nContent\n");
+      }));
+      let plugins = await runTool("plugin_list", {});
+      for (let attempt = 0; attempt < 40 && !plugins.text.includes("paging-100"); attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        plugins = await runTool("plugin_list", {});
+      }
       expect(plugins.details).toMatchObject({ ok: true });
+      expect(plugins.text).toContain("paging-000");
+      expect(plugins.text).toContain("paging-100");
+      const disabled = await runTool("plugin_set_enabled", { name: "paging-100", enabled: false });
+      expect(disabled.text).toContain('"enabled":false');
+      const removed = await runTool("plugin_uninstall", { name: "paging-100" });
+      expect(removed.text).toContain('"uninstalled":true');
+      const afterRemoval = await runTool("plugin_list", {});
+      expect(afterRemoval.text).not.toContain("paging-100");
+      expect(afterRemoval.text).toContain("paging-000");
       // The panel operation waits for the mounted WebUI window to perform it
       // and reply; this test has no browser, so answer the published request
       // the way the shell does and assert the tool settles on that reply.

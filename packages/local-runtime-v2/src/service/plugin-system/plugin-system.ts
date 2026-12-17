@@ -338,9 +338,23 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     readonly args: Record<string, unknown>;
     readonly signal?: AbortSignal;
   }): Promise<unknown> {
-    const call = this.mcpRuntime.callExtensionTool;
+    const runtime = this.mcpRuntime;
+    const call = runtime.callExtensionTool;
     if (!call) throw new Error('Plugin MCP runtime does not serve plugin extensions');
-    return call.call(this.mcpRuntime, input);
+    // Snapshot publication swaps in a fresh runtime and closes the prior one
+    // immediately when no turn lease holds it. An extension call is also a
+    // consumer of that generation's connection pool, so retain it until the
+    // call settles instead of aborting the in-flight connect.
+    const revision = this.snapshot.revision;
+    this.capabilityGenerations.retain(revision);
+    try {
+      return Promise.resolve(call.call(runtime, input)).finally(() => {
+        this.capabilityGenerations.release(revision);
+      });
+    } catch (error) {
+      this.capabilityGenerations.release(revision);
+      throw error;
+    }
   }
 
   attachPublicationPort(port: AgentHostTurnPublicationPort): void {

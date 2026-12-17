@@ -49,8 +49,10 @@ into one error or an `AggregateError` labelled "WebUI runtime startup failed".
 ## Connector account writes
 
 The process environment variable `MAVIS_CONNECTOR_ACCOUNT_WRITES` controls Connector account
-connect, credential submission and disconnect. It defaults to disabled; only the exact value `true`
-enables it when the host starts. To opt in, the deployment operator sets
+connect, credential submission and disconnect, and the official Plugin uninstall path that may
+carry an indirect account-side effect. It defaults to disabled; only the exact value `true` enables
+it when the host starts. Official uninstall otherwise fails closed with
+`OFFICIAL_PLUGIN_UNINSTALL_DISABLED` before any cloud request. To opt in, the deployment operator sets
 `MAVIS_CONNECTOR_ACCOUNT_WRITES=true` in the service process environment before starting WebUI.
 This switch also affects other clients using the same local-runtime-v2 host.
 

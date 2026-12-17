@@ -95,6 +95,8 @@ export interface LocalRegistrySkillReadResult {
 }
 
 export interface LocalSkillRegistryProvider {
+  /** Releases every cached registry watcher owned by this provider. */
+  close(): void;
   listSkills(
     input: LocalSkillListInput,
     installedHubMetadataByLocationUri?: ReadonlyMap<string, InstalledSkillHubMetadata>,
@@ -481,6 +483,10 @@ export function createLocalSkillRegistryProvider(
     async refresh(input = {}) {
       const handle = await getHandleForAgent(input.agentName, input.workspaceDir);
       await refreshHandle(handle);
+    },
+    close() {
+      for (const handle of handles.values()) handle.close();
+      handles.clear();
     },
   };
 }

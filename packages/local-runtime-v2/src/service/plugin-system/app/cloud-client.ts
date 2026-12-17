@@ -134,6 +134,14 @@ export interface ConnectorCloudClientOptions {
   readonly allowedReturnOrigins?: readonly string[];
   /** Operator opt-in after deployment-specific cloud evidence has been reviewed. */
   readonly allowAccountWrites?: boolean;
+  /**
+   * The desktop version the Connector cloud surface is queried as.
+   *
+   * The host's own client version may be a non-release label (WebUI dev runs)
+   * that the Cloud answers with CLIENT_VERSION_REJECTED; the WebUI declares the
+   * desktop release it mirrors instead, as Desktop itself does.
+   */
+  readonly desktopVersion?: string;
 }
 
 export interface ConnectorConnectInput {
@@ -157,6 +165,11 @@ export class ConnectorCloudClient {
     private readonly transport: PluginSystemCloudTransport,
     private readonly options: ConnectorCloudClientOptions = {},
   ) {}
+
+  private request(request: Parameters<PluginSystemCloudTransport['request']>[0]) {
+    const appVersion = this.options.desktopVersion;
+    return this.transport.request(appVersion ? { ...request, appVersion } : request);
+  }
 
   private assertAccountWriteAllowed(action: 'connect' | 'credentials' | 'disconnect'): void {
     if (this.options.allowAccountWrites === true) return;
@@ -183,7 +196,7 @@ export class ConnectorCloudClient {
    * treats a failure as "no decoration" rather than as an error the person sees.
    */
   async listConnectors(): Promise<readonly ConnectorCatalogEntry[]> {
-    const payload = await this.transport.request({
+    const payload = await this.request({
       method: 'GET',
       path: CONNECTOR_BASE,
       query: { include_status: true },
@@ -204,7 +217,7 @@ export class ConnectorCloudClient {
   async listConnected(
     input: { readonly keyword?: string } = {},
   ): Promise<readonly ConnectorAppInfo[]> {
-    const payload = await this.transport.request({
+    const payload = await this.request({
       method: 'GET',
       path: `${CONNECTOR_BASE}/connected/list`,
       ...(input.keyword ? { query: { keyword: input.keyword } } : {}),
@@ -219,7 +232,7 @@ export class ConnectorCloudClient {
    * credential fields a provider's form is built from.
    */
   async getDetail(provider: string): Promise<ConnectorAppInfo> {
-    const payload = await this.transport.request({
+    const payload = await this.request({
       method: 'GET',
       path: `${CONNECTOR_BASE}/${encodeURIComponent(provider)}`,
       auth: 'required',
@@ -235,7 +248,7 @@ export class ConnectorCloudClient {
    * this client never reports a connection the cloud did not name.
    */
   async getStatus(provider: string): Promise<ConnectorAppStatus> {
-    const payload = await this.transport.request({
+    const payload = await this.request({
       method: 'GET',
       path: `${CONNECTOR_BASE}/${encodeURIComponent(provider)}/status`,
       auth: 'required',
@@ -249,7 +262,7 @@ export class ConnectorCloudClient {
     provider: string,
     input: { readonly includeDisabled?: boolean } = {},
   ): Promise<readonly ConnectorToolInfo[]> {
-    const payload = await this.transport.request({
+    const payload = await this.request({
       method: 'GET',
       path: `${CONNECTOR_BASE}/${encodeURIComponent(provider)}/tools`,
       ...(input.includeDisabled === undefined
@@ -275,7 +288,7 @@ export class ConnectorCloudClient {
     readonly actions?: ConnectorActionState;
   }> {
     this.assertAccountWriteAllowed('connect');
-    const payload = await this.transport.request({
+    const payload = await this.request({
       method: 'POST',
       path: `${CONNECTOR_BASE}/${encodeURIComponent(provider)}/connect`,
       body,
@@ -348,7 +361,7 @@ export class ConnectorCloudClient {
    */
   async disconnect(provider: string): Promise<ConnectorDisconnectOutcome> {
     this.assertAccountWriteAllowed('disconnect');
-    const payload = await this.transport.request({
+    const payload = await this.request({
       method: 'DELETE',
       path: `${CONNECTOR_BASE}/${encodeURIComponent(provider)}`,
       auth: 'required',
@@ -404,7 +417,7 @@ export class ConnectorCloudClient {
     signal?: AbortSignal,
     credential?: ConnectorCredentialSnapshot,
   ): Promise<ConnectedConnectorToolsResult> {
-    const payload = await this.transport.request({
+    const payload = await this.request({
       method: 'POST',
       path: `${CONNECTOR_BASE}/connected-tools/list`,
       auth: 'required',
@@ -428,7 +441,7 @@ export class ConnectorCloudClient {
     onDispatch?: () => void,
   ): Promise<CallConnectorToolResult> {
     const argumentsJson = JSON.stringify(input.arguments);
-    const payload = await this.transport.request({
+    const payload = await this.request({
       method: 'POST',
       path: `${CONNECTOR_BASE}/tools/call`,
       auth: 'required',

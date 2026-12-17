@@ -83,6 +83,7 @@ import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
 import { WebuiPage } from "../../../ui/page.js";
 import { WebuiSegmentedControl } from "../../../ui/segmented-control.js";
 import { scrollWebuiContainerTo } from "../../../bindings/browser-effects.js";
+import { collectWebuiPages } from "../../../conversation/pagination.js";
 
 type Area = "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
 type PluginCatalogueSelection = {
@@ -199,6 +200,7 @@ export function PluginCatalogue({
   const [managementOpen, setManagementOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const sourceBrowseRequestRef = useRef(0);
   const [sources, setSources] = useState<readonly WebuiPluginMarketplaceSource[]>([]);
   const [sourcesBusy, setSourcesBusy] = useState(false);
   const [sourcesError, setSourcesError] = useState("");
@@ -747,28 +749,36 @@ export function PluginCatalogue({
     }
   };
   const browseSource = async (name: string): Promise<void> => {
+    const request = ++sourceBrowseRequestRef.current;
     setBrowsing({ name, rows: [], loading: true });
     setSourcesError("");
     try {
-      const rows: WebuiMarketplaceEntry[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < 20; page += 1) {
-        const result = await workflows?.listMarketplacePlugins({
+      if (!workflows) throw new Error("Plugin management is not connected to the runtime");
+      const rows = await collectWebuiPages(async (cursor) => {
+        const result = await workflows.listMarketplacePlugins({
           marketplace: name,
           limit: 100,
           ...(cursor ? { cursor } : {}),
         });
-        rows.push(...readWebuiMarketplaceEntries(result));
         const answer = (result ?? {}) as {
           readonly hasMore?: unknown;
           readonly nextCursor?: unknown;
+          readonly cursorResetRequired?: unknown;
         };
-        const next = typeof answer.nextCursor === "string" ? answer.nextCursor : undefined;
-        if (answer.hasMore !== true || !next || next === cursor) break;
-        cursor = next;
-      }
+        if (typeof answer.hasMore !== "boolean" || !result || typeof result !== "object" || !Array.isArray((result as { plugins?: unknown }).plugins)) {
+          throw new Error("Invalid marketplace source page.");
+        }
+        return {
+          items: readWebuiMarketplaceEntries(result),
+          hasMore: answer.hasMore,
+          nextCursor: answer.nextCursor,
+          cursorResetRequired: answer.cursorResetRequired === true,
+        };
+      }, { label: "Marketplace source", isCurrent: () => sourceBrowseRequestRef.current === request });
+      if (sourceBrowseRequestRef.current !== request) return;
       setBrowsing({ name, rows, loading: false });
     } catch (cause) {
+      if (sourceBrowseRequestRef.current !== request) return;
       setBrowsing({
         name,
         rows: [],
@@ -1408,6 +1418,7 @@ export function PluginCatalogue({
         loading={detailLoading}
         {...(detailError ? { error: detailError } : {})}
         {...(detail ? { detail } : {})}
+        {...(detail?.previewMiniappPermissions ? { declaredPermissions: detail.previewMiniappPermissions.map(permissionLabel) } : {})}
         busy={busy || snapshot.mutating}
         {...(detail && detailTarget?.source === InstalledPluginSource.OFFICIAL && workflows ? { onFeedback: () => setFeedbackTarget({ name: detail.name, displayName: detail.displayName }) } : {})}
         {...(permissionSlice
@@ -1531,11 +1542,18 @@ export function PluginCatalogue({
             added: view === "personal",
             ...(skill.content ? { content: skill.content } : {}),
             ...(skill.description ? { description: skill.description } : {}),
+            ...(detail?.author ? { author: detail.author } : {}),
+            ...(detail
+              ? {
+                  locationUri: `插件 ${detail.name}${detail.version ? `@${detail.version}` : ""}`,
+                }
+              : {}),
           })
         }
       />
       <SkillDetailDialog
         open={skillTarget !== null}
+        {...(detailTarget !== null ? { parentLayerId: "plugin-detail-dialog" } : {})}
         loading={skillLoading}
         {...(skillError ? { error: skillError } : {})}
         {...(skillHeader ? { header: skillHeader } : {})}
@@ -1654,10 +1672,16 @@ export function PluginCatalogue({
           void browseSource(name);
         }}
         browsing={browsing}
-        onCloseBrowse={() => setBrowsing(undefined)}
+        onCloseBrowse={() => { sourceBrowseRequestRef.current += 1; setBrowsing(undefined); }}
         onInstallEntry={installEntry}
         onUpdateEntry={updateEntry}
+        onOpenDetail={(pluginName, marketplace) => {
+          sourceBrowseRequestRef.current += 1;
+          setSourcesOpen(false);
+          openPluginDetail({ pluginName, marketplace });
+        }}
         onClose={() => {
+          sourceBrowseRequestRef.current += 1;
           setBrowsing(undefined);
           setSourcesOpen(false);
         }}

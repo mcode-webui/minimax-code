@@ -3,7 +3,7 @@
 // Two rules are load-bearing here and both are pinned below:
 //
 //  1. The primary action is "安装" whether or not an App is connected, and the
-//     only thing that takes it away is the surface being busy. The reference
+//     action is unavailable while busy or when marketplace policy forbids it. The reference
 //     detail shows a pending App beside an enabled install button; a projection
 //     that gated installing on App connection would make an installable plugin
 //     look blocked.
@@ -76,6 +76,12 @@ describe("the official detail projection", () => {
     expect(view?.dependencies).toEqual(["minimax-bot"]);
     expect(view?.postInstall).toEqual({ label: "打开设置", settingsPage: "browser" });
     expect(view?.updateAvailable).toBe(true);
+  });
+
+  it("disables installation for a marketplace policy refusal without hiding details", () => {
+    const view = projectWebuiPluginDetail({ plugin: { ...official.plugin, summary: { ...official.plugin.summary, unavailableReason: "NOT_AVAILABLE" } } });
+    expect(view?.skills).toHaveLength(1);
+    expect(view?.canInstall).toBe(false);
   });
 
   it("keeps the install action available while an App is merely pending", () => {

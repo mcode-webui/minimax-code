@@ -39,7 +39,9 @@ installation still goes through the plugin action below. The cloud filters its c
 version a client declares, so WebUI declares one: the shared constant
 `MARKETPLACE_VISIBILITY_DESKTOP_VERSION` (`packages/shared/src/marketplace-visibility.ts`). The marketplace requests —
 listing, detail, installation, package download authorization and official state recovery —
-declare it, and the other cloud calls retain the host's own version.
+declare it, and the Connector cloud surface declares the same desktop release on its reads and
+writes because the cloud rejects non-release host labels such as `webui-dev`; the remaining cloud
+calls retain the host's own version.
 The runtime carries that declaration; it never decides the value.
 This allows discovery of version-gated entries but does not establish that every listed
 plugin works in WebUI.

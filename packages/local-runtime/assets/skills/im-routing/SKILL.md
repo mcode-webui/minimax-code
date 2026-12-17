@@ -11,8 +11,12 @@ descriptions:
 
 # IM routing
 
-- Routing is configured through the `mavis im` command line, run with bash.
-  There is no built-in tool for it yet.
+- On a host that actually provides `mavis im`, use that CLI for route rules.
+  Check that the command is present before relying on it; if it is absent,
+  report that route management is unavailable in this host. The WebUI
+  distribution provides connection and message-filter controls, not a route
+  rules editor; those controls are not a substitute for route management.
+  Do not assume `mcode` has an `im` subcommand or change routing another way.
 - Inspect before changing: read the bridge status, the current rules and the
   defaults, so you can say what will change.
 - A rule needs an id, a platform and a target Agent. Selectors narrow it to a

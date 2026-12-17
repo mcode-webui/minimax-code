@@ -16,6 +16,7 @@ import {
   type PluginMarketplaceSummary,
   type PluginMarketplaceTag,
   type PluginInstallationPolicy as PluginInstallationPolicyType,
+  type PluginShowcase,
   type PluginShowcaseConfig,
   type PluginShowcaseMedia,
   type PluginShowcaseReference,
@@ -311,53 +312,113 @@ function readMarketplaceDetail(value: unknown): PluginMarketplaceDetail {
  * looks present and does nothing.
  */
 function readShowcaseConfig(value: unknown): PluginShowcaseConfig {
-  const record = requireRecord(value, 'Plugin showcase config');
+  // Showcase is display metadata: a malformed case is skipped like Desktop's
+  // projection rather than failing the whole plugin detail.
+  if (!isRecord(value) || !Array.isArray(value.items)) return { items: [] };
+  return { items: value.items.flatMap(readShowcase) };
+}
+
+function readShowcase(value: unknown): PluginShowcase[] {
+  if (!isRecord(value)) return [];
+  const id = trimmedString(value.id);
+  const query = trimmedString(value.query);
+  if (!id || !query) return [];
+  const text = trimmedString(value.text) ?? query;
+  const media = readShowcaseMedia(field(value, 'media', 'media'));
+  const referenceImages = readShowcaseReferences(
+    field(value, 'reference_images', 'referenceImages'),
+  );
+  const referenceFiles = readShowcaseReferences(
+    field(value, 'reference_files', 'referenceFiles'),
+  );
+  return [{
+    id,
+    text,
+    query,
+    ...(media ? { media } : {}),
+    ...(referenceImages ? { referenceImages } : {}),
+    ...(referenceFiles ? { referenceFiles } : {}),
+  }];
+}
+
+/** Thrift schema maps media `type` to an enum number; package JSON uses the name. */
+const SHOWCASE_MEDIA_TYPES_BY_NUMBER: Readonly<Record<number, string>> = {
+  1: 'image',
+  2: 'video',
+  3: 'ppt',
+  4: 'word',
+  5: 'excel',
+  6: 'pdf',
+};
+const SHOWCASE_MEDIA_TYPE_NAMES = new Set(Object.values(SHOWCASE_MEDIA_TYPES_BY_NUMBER));
+
+function readShowcaseMediaType(value: unknown): string | undefined {
+  if (typeof value === 'number') return SHOWCASE_MEDIA_TYPES_BY_NUMBER[value];
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  return SHOWCASE_MEDIA_TYPE_NAMES.has(normalized) ? normalized : undefined;
+}
+
+function readShowcaseMedia(value: unknown): PluginShowcaseMedia | undefined {
+  if (!isRecord(value)) return undefined;
+  const type = readShowcaseMediaType(field(value, 'type', 'type'));
+  const url = trimmedString(field(value, 'url', 'url'));
+  if (!type || !url) return undefined;
   return {
-    items: readArray(record, 'items', 'items').map((item) => {
-      const showcase = requireRecord(item, 'Plugin showcase');
-      const media = field(showcase, 'media', 'media');
-      const referenceImages = field(showcase, 'reference_images', 'referenceImages');
-      const referenceFiles = field(showcase, 'reference_files', 'referenceFiles');
-      return {
-        id: requireString(showcase, 'id', 'id'),
-        text: requireString(showcase, 'text', 'text'),
-        query: requireString(showcase, 'query', 'query'),
-        ...(media === undefined ? {} : { media: readShowcaseMedia(media) }),
-        ...(referenceImages === undefined
-          ? {}
-          : { referenceImages: readShowcaseReferences(referenceImages) }),
-        ...(referenceFiles === undefined
-          ? {}
-          : { referenceFiles: readShowcaseReferences(referenceFiles) }),
-      };
-    }),
+    type,
+    url,
+    ...optionalDisplayString(value, 'poster_url', 'posterUrl', 'posterUrl'),
+    ...optionalDisplayString(value, 'alt', 'alt', 'alt'),
+    ...optionalDisplayStrings(value, ['page_urls', 'pageUrls'], 'pageUrls'),
+    ...optionalDisplayString(value, 'file_url', 'fileUrl', 'fileUrl'),
+    ...optionalDisplayString(value, 'file_name', 'fileName', 'fileName'),
   };
 }
 
-function readShowcaseMedia(value: unknown): PluginShowcaseMedia {
-  const media = requireRecord(value, 'Plugin showcase media');
-  return {
-    type: requireString(media, 'type', 'type'),
-    url: requireString(media, 'url', 'url'),
-    ...optionalStringProjection(media, 'poster_url', 'posterUrl', 'posterUrl'),
-    ...optionalStringProjection(media, 'alt', 'alt', 'alt'),
-    ...optionalArrayProjection(media, ['page_urls', 'pageUrls'], 'pageUrls', requireStringValue),
-    ...optionalStringProjection(media, 'file_url', 'fileUrl', 'fileUrl'),
-    ...optionalStringProjection(media, 'file_name', 'fileName', 'fileName'),
-  };
+function readShowcaseReferences(value: unknown): PluginShowcaseReference[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return [];
+  const references: PluginShowcaseReference[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const url = trimmedString(field(item, 'url', 'url'));
+    if (!url) continue;
+    const fileName = trimmedString(field(item, 'file_name', 'fileName'));
+    const mimeType = trimmedString(field(item, 'mime_type', 'mimeType'));
+    const sizeBytes = field(item, 'size_bytes', 'sizeBytes');
+    references.push({
+      url,
+      ...(fileName ? { fileName } : {}),
+      ...(mimeType ? { mimeType } : {}),
+      ...(typeof sizeBytes === 'number' && Number.isFinite(sizeBytes) ? { sizeBytes } : {}),
+    });
+  }
+  return references;
 }
 
-function readShowcaseReferences(value: unknown): PluginShowcaseReference[] {
-  if (!Array.isArray(value)) throw invalidResponse('showcase references are not an array');
-  return value.map((item) => {
-    const reference = requireRecord(item, 'Plugin showcase reference');
-    return {
-      url: requireString(reference, 'url', 'url'),
-      ...optionalStringProjection(reference, 'file_name', 'fileName', 'fileName'),
-      ...optionalStringProjection(reference, 'mime_type', 'mimeType', 'mimeType'),
-      ...optionalNumberProjection(reference, 'size_bytes', 'sizeBytes', 'sizeBytes'),
-    };
-  });
+function trimmedString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+function optionalDisplayString(
+  record: Record<string, unknown>,
+  snake: string,
+  camel: string,
+  key: string,
+): Record<string, string> {
+  const value = trimmedString(field(record, snake, camel));
+  return value === undefined ? {} : { [key]: value };
+}
+
+function optionalDisplayStrings(
+  record: Record<string, unknown>,
+  keys: readonly [string, string],
+  key: string,
+): Record<string, string[]> {
+  const value = field(record, keys[0], keys[1]);
+  if (!Array.isArray(value)) return {};
+  const strings = value.filter((item): item is string => typeof item === 'string' && item.trim() !== '');
+  return strings.length === 0 ? {} : { [key]: strings };
 }
 
 /** Official Marketplace Plugin subagent as the registry API returns it. */

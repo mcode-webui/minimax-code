@@ -23,9 +23,9 @@ Groups: `agent`, `session`, `mcp`. `agent_name: "me"` resolves to the current ag
 `mavis({ command: "<group> help" })` for the full arg reference. The `mcp` group manages current-
 profile MCP server settings; read `references/mcp.md` before configuring or changing a server.
 Memory goes through the native `memory` tool; skills load through the native `skill` tool. Do not shell out to a `mavis` CLI for any of these surfaces
-— agents must not invoke it. Sole temporary exception: IM routing (`references/im.md`) still
-operates through the `mavis im` CLI until a native IM surface ships; follow that reference as
-written.
+— agents must not invoke it. IM routing (`references/im.md`) uses `mavis im` only on a host
+that provides it. If that command is absent, report route management unavailable; the WebUI
+connection and message-filter controls are not a route rules editor.
 
 Custom Hooks are configured through a local Plugin. Load `plugin-creator` for that task;
 standalone user or Agent hook files are no longer supported.

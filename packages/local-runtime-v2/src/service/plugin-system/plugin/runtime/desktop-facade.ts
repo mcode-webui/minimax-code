@@ -73,6 +73,7 @@ import { pluginMatchesKeyword } from '../marketplace/keyword-match.js';
 import type { OfficialPluginAuthBarrierOutcome } from './official-operations.js';
 import { PluginRegistryClient, type PluginMutationAction } from './registry-client.js';
 import { effectiveInstallationPolicy } from './repository.js';
+import { declaredMiniAppPermissions } from './miniapp/permissions.js';
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -122,6 +123,15 @@ export interface PluginDesktopFacadeOptions {
    */
   readonly connectorApps?: ConnectorAppsClient;
   readonly marketplaces?: PluginMarketplaceService;
+  /**
+   * Operator opt-in for official Plugin mutation paths that can carry an
+   * indirect Connector account effect (uninstall).
+   *
+   * The exact registry contract's connector association is not established in
+   * this repository, so the default is fail-closed before any cloud request.
+   * Mirrors `ConnectorCloudClientOptions.allowAccountWrites`.
+   */
+  readonly allowOfficialUninstall?: boolean;
   /** Submits the Desktop `plugin_wish` feedback ticket through the cloud gateway. */
   readonly submitWish?: (description: string) => Promise<PluginWishResult>;
   readonly submitFeedback?: (input: { readonly pluginName: string; readonly description: string; readonly contact: string; readonly attachments?: readonly unknown[] }) => Promise<{ readonly submitted: true }>;
@@ -295,9 +305,18 @@ export class PluginDesktopFacade {
       const entry = await this.requireMarketplaces().getEntry(id);
       const snapshot = await this.options.system.refreshLocalPluginsForMarketplace({ reuseCached: true });
       const installed = snapshot.localPlugins.find((item) => pluginIdKey(item.id) === pluginIdKey(id));
-      const detail = installed ? pluginPackageDetail(installed.plugin, true, installed.enabled) : { apps: [], mcpServers: [], skills: [] };
+      const plugin = installed?.plugin ?? await this.requireMarketplaces().readEntryPackage(id);
+      const detail = pluginPackageDetail(plugin, Boolean(installed), installed?.enabled === true);
       const [summary] = await marketplaceSummariesWithLocalChanges(this.requireMarketplaces(), [entry], snapshot);
-      return { plugin: await this.withConnectorApps({ ...detail, summary: installed ? { ...summary!, capabilities: pluginPackageSummary(installed.plugin, true, installed.enabled).capabilities } : summary! }) };
+      // A preview is not an installed Mini App and Git staging is discarded on return.
+      const { miniapp, ...previewDetail } = detail;
+      return { plugin: await this.withConnectorApps({
+        ...(installed ? detail : previewDetail),
+        dependencies: [...entry.dependencies],
+        ...(!installed && plugin.miniapp ? { previewMiniappPermissions: declaredMiniAppPermissions(plugin.miniapp) } : {}),
+        summary: { ...summary!, installExists: Boolean(installed), enabled: installed?.enabled === true,
+          capabilities: pluginPackageSummary(plugin, Boolean(installed), installed?.enabled === true).capabilities },
+      }) };
     }
     const source = readSource(req.source);
     if (source === InstalledPluginSource.OFFICIAL) {
@@ -433,15 +452,22 @@ export class PluginDesktopFacade {
         if (remote?.version && item.version && remote.version === item.version) {
           return remote.updateAvailable === true ? { ...item, updateAvailable: true } : item;
         }
-        // The account's installed version can describe another device. In that
-        // case consult the same catalogue signal used by official detail.
+        // The account's installed version can describe another device, and its
+        // `updateAvailable` is computed against that record. Compare this
+        // machine's installed version with the catalogue's available version
+        // so another device's state never projects onto this list.
         try {
           const detail = await this.options.registryClient.getMarketplace({
             pluginName: item.name, source: InstalledPluginSource.OFFICIAL,
           });
           const summary = detail.plugin?.summary;
-          return summary && normalizedName(summary.name) === normalizedName(item.name) &&
-            summary.updateAvailable === true ? { ...item, updateAvailable: true } : item;
+          if (!summary || normalizedName(summary.name) !== normalizedName(item.name)) {
+            return item;
+          }
+          const availableVersion = summary.version;
+          return item.version && availableVersion && item.version !== availableVersion
+            ? { ...item, updateAvailable: true }
+            : item;
         } catch {
           return item;
         }
@@ -775,6 +801,13 @@ export class PluginDesktopFacade {
     req: MutatePluginInput,
     action: PluginMutationAction,
   ): Promise<MutatePluginResult> {
+    // Official uninstall is an account mutation whose registry contract may
+    // also disconnect a Connector or revoke a provider grant. That contract is
+    // not proven here, so the path fails closed before any network write unless
+    // the operator explicitly opted in for documented cloud evidence.
+    if (action === 'uninstall' && this.options.allowOfficialUninstall !== true) {
+      throw new PluginDesktopFacadeError('OFFICIAL_PLUGIN_UNINSTALL_DISABLED');
+    }
     const authOutcome = await this.options.waitForOfficialAuth();
     if (authOutcome === 'logged_out') {
       throw new PluginDesktopFacadeError('PLUGIN_AUTH_REQUIRED');
@@ -1187,6 +1220,7 @@ function pluginPackageDetail(
       content: skill.content,
     })),
     exampleQueries: [...plugin.exampleQueries],
+    ...(plugin.diagnostics?.length ? { diagnostics: plugin.diagnostics.map(({ code, capability }) => ({ code, ...(capability ? { capability } : {}) })) } : {}),
     ...(plugin.showcaseConfig ? { showcaseConfig: plugin.showcaseConfig } : {}),
     ...(plugin.miniapp ? { miniapp: { pluginId: plugin.name } } : {}),
     ...(plugin.postInstall ? { postInstall: plugin.postInstall } : {}),

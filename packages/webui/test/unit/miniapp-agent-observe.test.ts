@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { runInNewContext } from "node:vm";
 
 import { miniAppPageBridge } from "../../src/server/miniapp/bridge.js";
+import { WEBUI_MINIAPP_BRIDGE_FILES_REQUEST } from "../../src/shared/contracts/miniapp-files.js";
 import {
   WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE,
   WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
@@ -133,6 +134,9 @@ describe("a watch a page opens", () => {
 
   it("refuses a watch with no handler or no target", async () => {
     const harness = page();
+    // Document-start is an independent files lifecycle event, not an observe request.
+    expect(harness.posted).toContainEqual(expect.objectContaining({ type: WEBUI_MINIAPP_BRIDGE_FILES_REQUEST, method: "document-start" }));
+    const initialCount = harness.posted.length;
 
     await expect(
       harness.agent.observe({ all: true }, {} as never),
@@ -140,6 +144,7 @@ describe("a watch a page opens", () => {
     await expect(harness.agent.observe({}, { onEvent: () => undefined })).rejects.toThrow(
       "invalid_request",
     );
-    expect(harness.posted).toHaveLength(0);
+    expect(harness.posted).toHaveLength(initialCount);
+    expect(harness.posted.filter((message) => message.type === WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE)).toHaveLength(0);
   });
 });

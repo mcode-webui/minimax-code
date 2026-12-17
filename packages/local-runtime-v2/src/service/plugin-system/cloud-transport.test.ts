@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MARKETPLACE_VISIBILITY_DESKTOP_VERSION } from '@mavis/shared/marketplace-visibility';
+import { getPluginPreparationReadiness } from '@mavis/shared/questionnaire';
+import { withConnectorCatalog } from './app/plugin-apps.js';
 
 import { PluginSystemCloudTransport, PluginSystemCloudTransportError } from './cloud-transport.js';
 import { PluginRegistryClient } from './plugin/runtime/registry-client.js';
@@ -12,9 +14,59 @@ import { PluginDesktopFacade } from './plugin/runtime/desktop-facade.js';
 import { readMiniMaxPluginPackage } from './plugin/package/minimax-reader.js';
 import { readImportedPluginPackage } from './plugin/package/package-readers.js';
 import { writeFileChunkFully } from './file-chunk-writer.js';
+import { createWebuiDesktopToolAdapters, type WebuiDesktopToolAdapterDependencies } from '../desktop-agent-tools/adapters.js';
 
 // The transport is shared by the Plugin registry and Connector app clients.
 const roots: string[] = [];
+
+describe('app-manage installed plugin pagination', () => {
+  it('collects every page and rejects an invalid continuation', async () => {
+    const read = vi.fn(async ({ cursor }: { cursor?: string }) => cursor
+      ? { plugins: [{ name: 'last', enabled: true }], hasMore: false }
+      : { plugins: Array.from({ length: 100 }, (_, i) => ({ name: `p-${i}`, enabled: true })), hasMore: true, nextCursor: 'next' });
+    const deps = { sessionSystem: { projects: { service: {} } }, sidebarSections: {},
+      application: { plugins: { listInstalledPlugins: read } } } as unknown as WebuiDesktopToolAdapterDependencies;
+    const adapter = createWebuiDesktopToolAdapters(deps).appManageAdapter;
+    const result = await adapter.listPlugins();
+    expect(result.plugins).toHaveLength(101);
+    expect(result.plugins[100]?.name).toBe('last');
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockImplementation(async () => ({ plugins: [], hasMore: true, nextCursor: 'same' }));
+    await expect(adapter.listPlugins()).rejects.toThrow();
+    const controller = new AbortController();
+    read.mockImplementation(async () => { controller.abort(); return { plugins: [], hasMore: false }; });
+    await expect(adapter.listPlugins(controller.signal)).rejects.toThrow();
+  });
+});
+
+describe('app-manage resolves the installed identity before mutation', () => {
+  it('routes local, marketplace and official entries and refuses ambiguity', async () => {
+    let rows: Array<{ name: string; source: number; marketplace?: string; enabled: boolean }> = [];
+    const mutate = vi.fn(async () => ({ enabled: false, installExists: true }));
+    const uninstall = vi.fn(async () => ({ enabled: false, installExists: false }));
+    const deps = { sessionSystem: { projects: { service: {} } }, sidebarSections: {}, application: { plugins: {
+      listInstalledPlugins: async () => ({ plugins: rows, hasMore: false }),
+      disablePlugin: mutate, enablePlugin: mutate, uninstallPlugin: uninstall,
+    } } } as unknown as WebuiDesktopToolAdapterDependencies;
+    const adapter = createWebuiDesktopToolAdapters(deps).appManageAdapter;
+    rows = [{ name: 'demo', source: 2, enabled: true }];
+    await adapter.setPluginEnabled({ name: 'demo', enabled: false });
+    expect(mutate).toHaveBeenLastCalledWith({ pluginName: 'demo', source: 2 });
+    rows = [{ name: 'demo', source: 2, marketplace: 'team', enabled: true }];
+    await adapter.uninstallPlugin({ name: 'demo' });
+    expect(uninstall).toHaveBeenLastCalledWith({ pluginName: 'demo', source: 2, marketplace: 'team' });
+    rows = [{ name: 'demo', source: 1, enabled: true }];
+    await adapter.setPluginEnabled({ name: 'demo', enabled: false });
+    expect(mutate).toHaveBeenLastCalledWith({ pluginName: 'demo', source: 1 });
+    rows = [{ name: 'demo', source: 1, enabled: true }, { name: 'demo', source: 2, enabled: true }];
+    const count = mutate.mock.calls.length;
+    await expect(adapter.setPluginEnabled({ name: 'demo', enabled: false })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(mutate).toHaveBeenCalledTimes(count);
+    rows = [{ name: 'demo', source: 99, enabled: true }];
+    await expect(adapter.uninstallPlugin({ name: 'demo' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(uninstall).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('the marketplace visibility version', () => {
   it('declares the visibility version for official state recovery', async () => {
@@ -174,6 +226,22 @@ describe('the marketplace visibility version', () => {
     expect(result.plugin?.postInstall).toBeUndefined();
   });
 
+  it('keeps nested connector status from registry detail through readiness', async () => {
+    const transport = new PluginSystemCloudTransport({
+      baseUrl: 'https://agent.example',
+      fetchImpl: async () => Response.json({ plugin: {
+        summary: { name: 'demo', install_exists: true, enabled: true, capabilities: { app_count: 1, mcp_server_count: 0, skill_count: 0 } },
+        apps: [{ provider: 'example', connection: { status: 'connected' } }],
+        mcp_servers: [], skills: [],
+      } }),
+      authContextGetter: () => undefined,
+    });
+    const detail = (await new PluginRegistryClient(transport).getMarketplace({ pluginName: 'demo' })).plugin!;
+    const decorated = { ...detail, apps: withConnectorCatalog(detail.apps, []) };
+    expect(decorated.apps[0]?.connection?.status).toBe('connected');
+    expect(getPluginPreparationReadiness(decorated, ['example'])).toBe('ready');
+  });
+
   it('leaves a detail section absent when the cloud omits it', async () => {
     const transport = new PluginSystemCloudTransport({
       baseUrl: 'https://agent.example',
@@ -237,6 +305,36 @@ describe('the marketplace visibility version', () => {
   });
 });
 
+describe('published showcase media enum', () => {
+  it('maps numeric media types to names and skips malformed cases without failing the detail', async () => {
+    const transport = new PluginSystemCloudTransport({
+      baseUrl: 'https://agent.example',
+      authContextGetter: () => undefined,
+      fetchImpl: async () => Response.json({ plugin: {
+        summary: { name: 'imagegen', capabilities: { app_count: 0, mcp_server_count: 0, skill_count: 0 }, install_exists: false, enabled: false },
+        apps: [], mcp_servers: [], skills: [],
+        showcase_config: { items: [
+          { id: 'img', text: '', query: '生成图片', media: { type: 1, url: 'https://cdn.example/a.png', page_urls: ['https://cdn.example/a.png', 'https://cdn.example/b.png'] }, reference_images: [{ url: 'https://cdn.example/ref.png', file_name: 'ref.png' }] },
+          { id: 'vid', text: '视频', query: '生成视频', media: { type: 2, url: 'https://cdn.example/a.mp4', poster_url: 'https://cdn.example/p.png' } },
+          { id: 'missing-query' },
+          null,
+        ] },
+      } }),
+    });
+    const result = await new PluginRegistryClient(transport).getMarketplace({ pluginName: 'imagegen' });
+    const items = result.plugin?.showcaseConfig?.items;
+    expect(items).toHaveLength(2);
+    expect(items?.[0]).toMatchObject({
+      id: 'img', text: '生成图片', query: '生成图片',
+      media: { type: 'image', url: 'https://cdn.example/a.png', pageUrls: ['https://cdn.example/a.png', 'https://cdn.example/b.png'] },
+      referenceImages: [{ url: 'https://cdn.example/ref.png', fileName: 'ref.png' }],
+    });
+    expect(items?.[1]).toMatchObject({
+      id: 'vid', media: { type: 'video', url: 'https://cdn.example/a.mp4', posterUrl: 'https://cdn.example/p.png' },
+    });
+  });
+});
+
 describe('installed update state and marketplace detail', () => {
   it('measures catalogue fan-out for twelve mismatched official installations', async () => {
     const names = Array.from({ length: 12 }, (_, i) => `fixture-${i}`);
@@ -257,7 +355,7 @@ describe('installed update state and marketplace detail', () => {
       peak = Math.max(peak, active);
       await Promise.resolve();
       active -= 1;
-      return { plugin: { summary: { name: pluginName, updateAvailable: true } } };
+      return { plugin: { summary: { name: pluginName, version: '2.0.0', updateAvailable: true } } };
     });
     const facade = new PluginDesktopFacade({ system, registryClient: { listInstalled, getMarketplace } } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
     const result = await facade.listInstalledPlugins({});
@@ -268,33 +366,43 @@ describe('installed update state and marketplace detail', () => {
     console.info('catalogue fan-out: 12 fixtures, 1 installed-list call, 12 detail calls, peak 12 in flight');
   });
 
-  it('uses catalogue availability when the account installation is from another version', async () => {
+  it('compares the local installed version with the catalogue version when the account record is from another version', async () => {
     const installation = { name: 'official', installed: true, enabled: true, package: { version: '1.0.0' } };
     const system = { listOfficialPluginStates: async () => [{ installation }],
       refreshLocalPluginsForMarketplace: async () => ({ localPlugins: [] }), forbiddenPluginNames: new Set() };
     const listInstalled = vi.fn(async () => ({ plugins: [{ name: 'official', source: 1, enabled: true, version: '2.0.0', updateAvailable: false }], hasMore: false }));
-    const getMarketplace = vi.fn(async () => ({ plugin: { summary: { name: 'official', updateAvailable: true } } }));
+    const getMarketplace = vi.fn(async () => ({ plugin: { summary: { name: 'official', version: '2.0.0', updateAvailable: true } } }));
     const facade = new PluginDesktopFacade({ system, registryClient: { listInstalled, getMarketplace } } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
     expect((await facade.listInstalledPlugins({})).plugins[0]).toMatchObject({ name: 'official', version: '1.0.0', enabled: true, updateAvailable: true });
     expect(getMarketplace).toHaveBeenCalledWith({ pluginName: 'official', source: 1 });
+    // Another device is behind and makes the detail flag true, while this
+    // machine already has the catalogue version: no update is projected here.
+    getMarketplace.mockResolvedValueOnce({ plugin: { summary: { name: 'official', version: '1.0.0', updateAvailable: true } } });
+    expect((await facade.listInstalledPlugins({})).plugins[0]?.updateAvailable).toBeUndefined();
+    // The reverse: another device is ahead and makes the detail flag false,
+    // while this machine is still on an older local version.
+    getMarketplace.mockResolvedValueOnce({ plugin: { summary: { name: 'official', version: '2.0.0', updateAvailable: false } } });
+    expect((await facade.listInstalledPlugins({})).plugins[0]?.updateAvailable).toBe(true);
     getMarketplace.mockRejectedValueOnce(new Error('offline'));
     expect((await facade.listInstalledPlugins({})).plugins[0]).not.toHaveProperty('updateAvailable');
     listInstalled.mockRejectedValueOnce(new Error('offline'));
     const offline = (await facade.listInstalledPlugins({})).plugins[0];
     expect(offline).toMatchObject({ name: 'official', enabled: true });
     expect(offline?.updateAvailable).toBeUndefined();
-    expect(getMarketplace).toHaveBeenCalledTimes(2);
+    expect(getMarketplace).toHaveBeenCalledTimes(4);
   });
 
-  it('uses the catalogue when the remote version is absent and ignores an unrelated detail', async () => {
+  it('compares the catalogue version when the remote version is absent and ignores an unrelated detail', async () => {
     const installation = { name: 'official', installed: true, enabled: true, package: { version: '1.0.0' } };
     const system = { listOfficialPluginStates: async () => [{ installation }],
       refreshLocalPluginsForMarketplace: async () => ({ localPlugins: [] }), forbiddenPluginNames: new Set() };
     const listInstalled = vi.fn(async () => ({ plugins: [{ name: 'official', source: 1, enabled: true, updateAvailable: false }], hasMore: false }));
-    const getMarketplace = vi.fn(async () => ({ plugin: { summary: { name: 'official', updateAvailable: true } } }));
+    const getMarketplace = vi.fn(async () => ({ plugin: { summary: { name: 'official', version: '2.0.0', updateAvailable: false } } }));
     const facade = new PluginDesktopFacade({ system, registryClient: { listInstalled, getMarketplace } } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
     expect((await facade.listInstalledPlugins({})).plugins[0]?.updateAvailable).toBe(true);
-    getMarketplace.mockResolvedValueOnce({ plugin: { summary: { name: 'unrelated', updateAvailable: true } } });
+    getMarketplace.mockResolvedValueOnce({ plugin: { summary: { name: 'unrelated', version: '2.0.0', updateAvailable: true } } });
+    expect((await facade.listInstalledPlugins({})).plugins[0]?.updateAvailable).toBeUndefined();
+    getMarketplace.mockResolvedValueOnce({ plugin: { summary: { name: 'official', updateAvailable: true } } });
     expect((await facade.listInstalledPlugins({})).plugins[0]?.updateAvailable).toBeUndefined();
   });
 
@@ -314,7 +422,7 @@ describe('installed update state and marketplace detail', () => {
     const local = (name: string, marketplace: string) => ({ id: { name, marketplace }, name, enabled: true, rootPath: '/synthetic', contentDigest: 'digest', plugin: { ...packageData, name } });
     const snapshot = { localPlugins: [local('plain', 'local'), local('market', 'team-tools')] };
     const marketplaces = { describeInstalled: async () => new Map([['market@team-tools', { updateAvailable: true, hasLocalChanges: false }]]),
-      getEntry: async () => ({ id: { name: 'market', marketplace: 'team-tools' }, name: 'market', category: 'Other',
+      getEntry: async () => ({ id: { name: 'market', marketplace: 'team-tools' }, name: 'market', category: 'Other', dependencies: [],
         capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 0, hookCount: 0, agentCount: 0 }, installExists: true, enabled: true, updateAvailable: true }) };
     const system = { listOfficialPluginStates: async () => [installation('official-update'), installation('official-current')],
       refreshLocalPluginsForMarketplace: async () => snapshot, forbiddenPluginNames: new Set() };
@@ -349,6 +457,50 @@ describe('plugin update source dispatch', () => {
     expect(setLocalPluginEnabled).not.toHaveBeenCalled();
     await expect(facade.updatePlugin({ pluginName: 'market-item', source: 2, marketplace: 'team-tools' })).resolves.toMatchObject({ source: 2, enabled: true });
     expect(update).toHaveBeenCalledWith({ name: 'market-item', marketplace: 'team-tools' });
+  });
+});
+
+describe('official uninstall account-write gate', () => {
+  it('fails closed before any cloud write when the operator opt-in is absent', async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ source: 1, install_exists: false, enabled: false }));
+    const transport = new PluginSystemCloudTransport({
+      baseUrl: 'https://agent.example',
+      fetchImpl,
+      authContextGetter: () => ({ accessToken: 'test-token', realUserID: 'test-user' }),
+    });
+    const waitForOfficialAuth = vi.fn(async () => 'ready' as const);
+    const applyOfficialMutation = vi.fn(async () => undefined);
+    const facade = new PluginDesktopFacade({
+      system: { captureOfficialScope: () => ({ identity: 'test' }), applyOfficialMutation },
+      registryClient: new PluginRegistryClient(transport),
+      waitForOfficialAuth,
+    } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
+    await expect(facade.uninstallPlugin({ pluginName: 'official', source: 1 }))
+      .rejects.toMatchObject({ code: 'OFFICIAL_PLUGIN_UNINSTALL_DISABLED' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(waitForOfficialAuth).not.toHaveBeenCalled();
+    expect(applyOfficialMutation).not.toHaveBeenCalled();
+  });
+
+  it('sends the uninstall only when the operator explicitly opted in', async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ source: 1, install_exists: false, enabled: false }));
+    const transport = new PluginSystemCloudTransport({
+      baseUrl: 'https://agent.example',
+      fetchImpl,
+      authContextGetter: () => ({ accessToken: 'test-token', realUserID: 'test-user' }),
+    });
+    const applyOfficialMutation = vi.fn(async () => undefined);
+    const facade = new PluginDesktopFacade({
+      system: { captureOfficialScope: () => ({ identity: 'test' }), applyOfficialMutation },
+      registryClient: new PluginRegistryClient(transport),
+      waitForOfficialAuth: async () => 'ready',
+      allowOfficialUninstall: true,
+    } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
+    await expect(facade.uninstallPlugin({ pluginName: 'official', source: 1 }))
+      .resolves.toMatchObject({ source: 1, installExists: false, enabled: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(String((fetchImpl.mock.calls[0] as unknown[])[0])).toContain('/plugins/official/uninstall');
+    expect(applyOfficialMutation).toHaveBeenCalledOnce();
   });
 });
 
@@ -390,7 +542,7 @@ describe('marketplace installed state and App count', () => {
   it.each([true, false, undefined])('preserves local-change state %s across installed, market and detail', async (changed) => {
     const plugin = { name: 'notes', source: 'LOCAL_MINIMAX', apps: [{ provider: 'one' }, { provider: 'two' }], mcpServers: [], skills: [], exampleQueries: [], category: 'Other' };
     const local = { id: { name: 'notes', marketplace: 'team-tools' }, name: 'notes', enabled: true, rootPath: '/synthetic', contentDigest: 'digest', plugin };
-    const entry = { id: local.id, name: 'notes', category: 'Other', capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 0, hookCount: 0, agentCount: 0 }, installExists: true, enabled: true };
+    const entry = { id: local.id, name: 'notes', category: 'Other', dependencies: [], capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 0, hookCount: 0, agentCount: 0 }, installExists: true, enabled: true };
     const marketplaces = { listEntries: async () => ({ entries: [entry], total: 1, hasMore: false }), getEntry: async () => entry,
       describeInstalled: async () => new Map([['notes@team-tools', { updateAvailable: false, ...(changed === undefined ? {} : { hasLocalChanges: changed }) }]]) };
     const system = { refreshLocalPluginsForMarketplace: async () => ({ localPlugins: [local] }), listOfficialPluginStates: async () => [], forbiddenPluginNames: new Set() };
@@ -444,7 +596,7 @@ describe('post-install provenance through the detail entry', () => {
         summary: { name: 'notes', installExists: true, enabled: true, capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 1 } },
         apps: [], mcpServers: [], skills: [], postInstall: { type: 'openUrl', label: 'Spoof', url: 'https://evil.invalid/' },
       } }) };
-      const marketplaces = { describeInstalled: async () => new Map(), getEntry: async () => ({ id: { name: 'notes', marketplace: 'team-tools' }, name: 'notes', category: 'Other', capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 1, hookCount: 0, agentCount: 0 }, installExists: true, enabled: true }) };
+      const marketplaces = { describeInstalled: async () => new Map(), getEntry: async () => ({ id: { name: 'notes', marketplace: 'team-tools' }, name: 'notes', category: 'Other', dependencies: [], capabilities: { appCount: 0, mcpServerCount: 0, skillCount: 1, hookCount: 0, agentCount: 0 }, installExists: true, enabled: true }) };
       const facade = new PluginDesktopFacade({ system, registryClient, marketplaces } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
       const detail = await facade.getMarketplacePlugin({ pluginName: 'notes', source: 1 });
       expect(detail.plugin?.postInstall).toEqual(official.postInstall);

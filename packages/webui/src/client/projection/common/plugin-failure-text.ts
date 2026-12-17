@@ -23,6 +23,8 @@ export function webuiPluginFailureText(input: {
       return `市场拒绝了当前声明的客户端版本（本客户端声明的是 ${MARKETPLACE_VISIBILITY_DESKTOP_VERSION}）。请更新 WebUI 或联系维护者。`;
     case "PLUGIN_AUTH_REQUIRED":
       return "官方账号未登录，无法操作市场插件。";
+    case "OFFICIAL_PLUGIN_UNINSTALL_DISABLED":
+      return "官方插件卸载默认不可用：该操作可能影响连接器账号，尚未启用云端写入。";
     case "PLUGIN_WISH_INVALID":
       return "请填写 1 到 2000 字的插件愿望描述。";
     case "PLUGIN_WISH_UNAVAILABLE":

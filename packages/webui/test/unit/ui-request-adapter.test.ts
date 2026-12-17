@@ -32,20 +32,16 @@ describe("createWebuiUiRequestAdapter", () => {
         credit_balance: "12.5",
       },
     });
-    await expect(
-      adapter.request({
-        sessionId: "caller",
-        operation: "app.update_check",
-        target: {},
-      }),
-    ).resolves.toMatchObject({
-      ok: true,
-      data: {
-        supported: false,
-        available: false,
-        current_version: "1.2.3",
-      },
+    const update = await adapter.request({
+      sessionId: "caller",
+      operation: "app.update_check",
+      target: {},
     });
+    expect(update).toMatchObject({
+      ok: true,
+      data: { supported: false, current_version: "1.2.3" },
+    });
+    if (update.ok) expect(update.data).not.toHaveProperty("available");
   });
 
   it("waits for the mounted shell to settle panel and navigation requests", async () => {

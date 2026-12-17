@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
+import { createServer as createTcpProbe } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import { prepareFontEnvironment } from "./scripts/lib/webui-font-environment.mjs";
@@ -8,6 +9,33 @@ import { prepareFontEnvironment } from "./scripts/lib/webui-font-environment.mjs
 const root = fileURLToPath(new URL(".", import.meta.url));
 const serverId = process.env.WEBUI_BROWSER_SERVER_ID ?? randomUUID();
 process.env.WEBUI_BROWSER_SERVER_ID = serverId;
+
+// One isolated loopback port per run: the config is evaluated in the runner and
+// in workers, so the first evaluation pins the port in the inherited environment
+// and the harness server reads the same value. A caller may pin one explicitly.
+async function allocateBrowserPort() {
+  if (process.env.WEBUI_BROWSER_PORT) return Number(process.env.WEBUI_BROWSER_PORT);
+  return await new Promise((resolve, reject) => {
+    const probe = createTcpProbe();
+    probe.unref();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      const port = typeof address === "object" && address ? address.port : undefined;
+      probe.close((error) => {
+        if (error) reject(error);
+        else if (port) resolve(port);
+        else reject(new Error("Could not allocate a loopback port for the WebUI browser suite"));
+      });
+    });
+  });
+}
+const browserPort = await allocateBrowserPort();
+if (!Number.isInteger(browserPort) || browserPort <= 0 || browserPort > 65535) {
+  throw new Error(`Invalid WebUI browser port: ${String(browserPort)}`);
+}
+process.env.WEBUI_BROWSER_PORT = String(browserPort);
+const browserOrigin = `http://127.0.0.1:${browserPort}`;
 
 // The visual baselines compare pixels, so the glyphs they draw have to be the
 // same on every machine. The host's installed fonts are not: the CI image
@@ -59,9 +87,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: "list",
-  metadata: { webuiBrowserServerId: serverId },
+  metadata: { webuiBrowserServerId: serverId, webuiBrowserOrigin: browserOrigin },
   use: {
-    baseURL: "http://127.0.0.1:4179",
+    baseURL: browserOrigin,
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 1,
     locale: "zh-CN",
@@ -79,9 +107,9 @@ export default defineConfig({
   },
   webServer: {
     command: "node packages/webui/test/browser/server.mjs",
-    url: "http://127.0.0.1:4179/health",
+    url: `${browserOrigin}/health`,
     reuseExistingServer,
-    env: { ...process.env, WEBUI_BROWSER_SERVER_ID: serverId },
+    env: { ...process.env, WEBUI_BROWSER_SERVER_ID: serverId, WEBUI_BROWSER_PORT: String(browserPort) },
     timeout: 15_000,
   },
 });

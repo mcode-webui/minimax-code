@@ -223,6 +223,54 @@ function connect(url: string): Promise<Client> {
 }
 
 describe("real host over the loopback service", () => {
+  it("keeps the production-default connector and official-uninstall gates closed before any network write", async () => {
+    // Candidate baseline 75e1ebe57ef4abf53d5ef9484ff68e36fa4c7acc + working
+    // tree: this case boots the unmodified production assembly (no connector
+    // client override) and replaces only the external network boundary, so the
+    // default wiring of initializePluginService and PluginDesktopFacade is what
+    // answers.
+    const previousGate = process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES;
+    delete process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES;
+    const outbound: { readonly url: string; readonly method: string }[] = [];
+    try {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        outbound.push({ url: String(input), method: init?.method ?? "GET" });
+        throw new Error("synthetic external network boundary");
+      }));
+      const host = await bootRealHost({ dev: true, serveBuiltClient: true });
+      const client = await connect(host.url);
+      try {
+        const connectFrame = await client.call("connectorApps", {
+          action: "connect",
+          input: { provider: "github", origin: "management", appDisplayName: "GitHub", clientRequestId: "req-a4-connect" },
+        });
+        expect(connectFrame).toMatchObject({ kind: "error", code: "CONNECTOR_CONNECT_DISABLED" });
+        const disconnectFrame = await client.call("connectorApps", {
+          action: "disconnect",
+          input: { provider: "github" },
+        });
+        expect(disconnectFrame).toMatchObject({ kind: "error", code: "CONNECTOR_DISCONNECT_DISABLED" });
+        const credentialsFrame = await client.call("connectorApps", {
+          action: "connectWithCredentials",
+          input: { provider: "gitlab", clientRequestId: "req-a4-credentials", credentials: [{ name: "TOKEN", value: "synthetic-secret" }] },
+        });
+        expect(credentialsFrame).toMatchObject({ kind: "error", code: "CONNECTOR_CREDENTIALS_DISABLED" });
+        const uninstallFrame = await client.call("pluginManagement", {
+          action: "uninstallPlugin",
+          input: { pluginName: "github", source: 1 },
+        });
+        expect(uninstallFrame).toMatchObject({ kind: "error", code: "OFFICIAL_PLUGIN_UNINSTALL_DISABLED" });
+        expect(outbound.filter((entry) => entry.method !== "GET" && entry.method !== "HEAD")).toEqual([]);
+        expect(outbound.filter((entry) => /\/minimax-cloud\/|\/connectors\b|\/plugins\b/u.test(entry.url))).toEqual([]);
+      } finally {
+        client.close();
+      }
+    } finally {
+      if (previousGate === undefined) delete process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES;
+      else process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES = previousGate;
+    }
+  }, 120_000);
+
   it("refuses connector writes through the mounted UI and runtime binding without leaking credentials", async () => {
     const requests: { method: string; path: string }[] = [];
     const gate = { allowAccountWrites: false };

@@ -99,6 +99,7 @@ export function PluginMarketplaceSourcesDialog({
   onCloseBrowse,
   onInstallEntry,
   onUpdateEntry,
+  onOpenDetail,
   onClose,
 }: {
   readonly open: boolean;
@@ -121,6 +122,7 @@ export function PluginMarketplaceSourcesDialog({
   readonly onCloseBrowse: () => void;
   readonly onInstallEntry: (name: string) => Promise<void>;
   readonly onUpdateEntry: (name: string) => Promise<void>;
+  readonly onOpenDetail: (name: string, marketplace: string) => void;
   readonly onClose: () => void;
 }): ReactElement {
   const { dom } = useWebuiBrowserCapabilities();
@@ -196,7 +198,7 @@ export function PluginMarketplaceSourcesDialog({
             <p className="webui-plugin-import-error">{browsing.error}</p>
           ) : null}
           {browsing.loading ? <FeedbackBusy label="正在读取插件条目" /> : null}
-          {!browsing.loading && browsing.rows.length === 0 ? (
+          {!browsing.loading && !browsing.error && browsing.rows.length === 0 ? (
             <FeedbackEmpty title="这个市场源没有插件" description="刷新市场源后再看。" />
           ) : null}
           {browsing.rows.length > 0 ? (
@@ -211,16 +213,19 @@ export function PluginMarketplaceSourcesDialog({
                     <div className="webui-plugin-source-copy">
                       <strong>{entry.displayName || entry.name}</strong>
                       <span>{entry.description || entry.version || ""}</span>
-                      <span>
-                        技能 {counts?.skillCount ?? 0} · MCP {counts?.mcpServerCount ?? 0} ·
-                        应用 {counts?.appCount ?? 0} · Agent {counts?.agentCount ?? 0}
-                      </span>
+                      {entry.installExists ? (
+                        <span>
+                          技能 {counts?.skillCount ?? 0} · MCP {counts?.mcpServerCount ?? 0} ·
+                          应用 {counts?.appCount ?? 0} · Agent {counts?.agentCount ?? 0}
+                        </span>
+                      ) : <span>包内能力请查看详情</span>}
                       {entry.installExists ? <span>已安装</span> : null}
                       {unavailable ? (
                         <span className="webui-plugin-source-error">{unavailable}</span>
                       ) : null}
                     </div>
                     <div className="webui-plugin-source-actions">
+                      <WebuiButton variant="secondary" size="compact" onClick={() => onOpenDetail(entry.name, browsing.name)}>详情</WebuiButton>
                       {entry.installExists && entry.updateAvailable ? (
                         <WebuiButton
                           variant="primary"

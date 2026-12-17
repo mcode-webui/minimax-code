@@ -87,6 +87,17 @@ describe("B15 marketplace and manageable-skill continuation", () => {
 });
 
 describe("installed plugin pagination", () => {
+  it("collects more than twenty pages without silently dropping the tail", async () => {
+    const workflows = createWebuiPluginWorkflows({ port: { pluginManagement: async ({ action, input }) => {
+      if (action !== "listInstalledPlugins") return { plugins: [] };
+      const page = input?.cursor ? Number(input.cursor) : 0;
+      return { plugins: [{ name: `plugin-${page}` }], hasMore: page < 24,
+        ...(page < 24 ? { nextCursor: String(page + 1) } : {}) };
+    } } });
+    await workflows.loadListing({ ...initialWebuiPluginSelection, view: "personal" });
+    expect(workflows.getSnapshot().listing.rows).toHaveLength(25);
+    expect(workflows.getSnapshot().listing.rows.at(-1)?.name).toBe("plugin-24");
+  });
   it("collects every installed page in the personal list", async () => {
     const cursors: unknown[] = [];
     const workflows = createWebuiPluginWorkflows({ port: { pluginManagement: async ({ action, input }) => {

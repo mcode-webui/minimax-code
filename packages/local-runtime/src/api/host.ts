@@ -1560,6 +1560,7 @@ export class LocalRuntimeApiHost {
     const cleanups: Array<() => void | Promise<void>> = [
       () => this.questionnaireAutoReplyScheduler.close(),
       () => this.globalEvents.close(),
+      () => this.skillService.close?.(),
       () => drainBackgroundTasks(this),
       () => this.errorReporter?.close(),
       // The V1 stores share one process-wide cached connection per data

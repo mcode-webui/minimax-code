@@ -76,6 +76,7 @@ export interface PluginDetailDialogProps {
   readonly permissionsLoading?: boolean;
   readonly permissionsError?: string;
   readonly permissionsApplyHint?: string;
+  readonly declaredPermissions?: readonly string[];
   readonly onReloadPermissions?: (() => void) | undefined;
   readonly onInstall: () => void;
   /** Reinstall, from the header's overflow menu, when the plugin is installed. */
@@ -113,6 +114,7 @@ export function PluginDetailDialog({
   permissionsLoading = false,
   permissionsError,
   permissionsApplyHint,
+  declaredPermissions,
   onReloadPermissions,
   onInstall,
   onReinstall,
@@ -166,8 +168,10 @@ export function PluginDetailDialog({
         </div>
       }
       headerActions={
-        /* The owner supplies feedback only for an eligible source. */
-        detail ? (
+        /* The owner supplies feedback only for an eligible source, and the
+           reinstall/uninstall entries exist only once installed: with neither
+           the menu has no items, so it is not rendered at all. */
+        detail && (installed || onFeedback) ? (
           <WebuiDropdown
             managed
             managedLayerId="plugin-detail"
@@ -260,6 +264,7 @@ export function PluginDetailDialog({
         )
       ) : (
         <div className="webui-plugin-detail" data-testid="plugin-detail-body">
+          {detail.diagnostics?.length ? <div className="webui-plugin-detail-error" role="status">部分包声明未被解析或已忽略：{detail.diagnostics.join("、")}</div> : null}
           {/* The reference groups the description and the case band in one block
               with 12 between them; the 40 belongs between blocks. */}
           <div className="webui-plugin-detail-intro">
@@ -274,7 +279,7 @@ export function PluginDetailDialog({
               data-testid="plugin-detail-showcase"
             >
               {detail.showcase.some((item) => item.mediaUrl || item.pageUrls.length) && detail.showcase.length > 1 ? <div className="webui-plugin-showcase-navigation"><WebuiButton variant="secondary" size="compact" disabled={showcaseIndex <= 0} onClick={() => selectShowcase(showcaseIndex - 1)}>上一例</WebuiButton><span>{Math.min(showcaseIndex + 1, detail.showcase.length)} / {detail.showcase.length}</span><WebuiButton variant="secondary" size="compact" disabled={showcaseIndex >= detail.showcase.length - 1} onClick={() => selectShowcase(showcaseIndex + 1)}>下一例</WebuiButton></div> : null}
-              <div ref={showcaseRef} className={detail.showcase.some((item) => item.mediaUrl || item.pageUrls.length) ? "webui-plugin-showcase-carousel" : undefined}>
+              <div ref={showcaseRef} className={detail.showcase.some((item) => item.mediaUrl || item.pageUrls.length) ? "webui-plugin-showcase-carousel" : "webui-plugin-showcase-list"}>
               {detail.showcase.map((item, index) => (
                 <div key={item.id} className={detail.showcase.some((entry) => entry.mediaUrl || entry.pageUrls.length) ? "webui-plugin-showcase-card" : undefined} aria-current={index === showcaseIndex ? "true" : undefined} onClickCapture={(event) => { if (detail.showcase.some((entry) => entry.mediaUrl || entry.pageUrls.length) && index !== showcaseIndex) { event.preventDefault(); event.stopPropagation(); selectShowcase(index); } }}>
                 <ShowcaseMedia item={item} />
@@ -437,6 +442,13 @@ export function PluginDetailDialog({
             and offering them for a plugin without one would be switches over
             nothing.
           */}
+          {declaredPermissions ? (
+            <section className="webui-plugin-detail-section" aria-label="安装前权限声明" data-testid="plugin-detail-declared-permissions">
+              <h3 className="webui-plugin-detail-section-title">安装前权限声明</h3>
+              <p className="webui-plugin-detail-row-copy">来自插件包的声明；安装后可查看和修改实际权限。</p>
+              {declaredPermissions.length ? <ul className="webui-plugin-detail-rows">{declaredPermissions.map((permission) => <li className="webui-plugin-detail-row" key={permission}>{permission}</li>)}</ul> : <p className="webui-plugin-detail-row-copy">这个 Mini App 没有声明额外权限</p>}
+            </section>
+          ) : null}
           {detail.miniapp && onSetPermission ? (
             <section
               className="webui-plugin-detail-section"

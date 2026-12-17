@@ -116,6 +116,17 @@ describe('feature-owned builtin skills', () => {
     expect(names).not.toContain('cron-manage');
   });
 
+  it('distributes truthful session and IM routing guidance', async () => {
+    clearLocalBuiltinSkillCacheForTest();
+    const session = await readLocalBuiltinSkill('session-manage');
+    expect(session?.content).toContain('session_open');
+    expect(session?.content).toContain('session_fork');
+    expect(session?.content).not.toContain('not exposed as a conversation tool');
+    const im = await readLocalBuiltinSkill('im-routing');
+    expect(im?.content).toContain('if it is absent');
+    expect(im?.content).toContain('not a route');
+  });
+
   it('ships a readable SKILL.md for every newly offered owned skill', async () => {
     clearLocalBuiltinSkillCacheForTest();
     const listed = new Set((await listLocalBuiltinSkills()).map((skill) => skill.name));

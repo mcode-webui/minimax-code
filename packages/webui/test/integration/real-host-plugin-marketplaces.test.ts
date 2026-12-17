@@ -211,11 +211,18 @@ describe("MCP authorization entry against the real host", () => {
   }, 60_000);
 
   it("installs, lists and uninstalls a directory marketplace entry by PluginId", async () => {
-    const host = await bootRealHost();
+    const host = await bootRealHost({ syntheticCloudFetch: async () => Response.json({}) });
     const client = await connect(host.url);
     const marketplace = join(host.dataDir, "team-market");
     const entryName = "flow.miniapp";
-    await writeMiniAppPackage(join(marketplace, "plugins", entryName), { name: entryName });
+    const packageRoot = join(marketplace, "plugins", entryName);
+    await writeMiniAppPackage(packageRoot, { name: entryName });
+    const manifestPath = join(packageRoot, ".minimax-plugin", "plugin.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, unknown>;
+    manifest.skills = ["skills/notes/SKILL.md"];
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    await mkdir(join(packageRoot, "skills", "notes"), { recursive: true });
+    await writeFile(join(packageRoot, "skills", "notes", "SKILL.md"), "---\nname: notes\ndescription: Synthetic notes\n---\n\nSynthetic content\n");
     await mkdir(join(marketplace, ".agents", "plugins"), { recursive: true });
     await writeFile(
       join(marketplace, ".agents", "plugins", "marketplace.json"),
@@ -252,7 +259,10 @@ describe("MCP authorization entry against the real host", () => {
     const beforeDetail = expectAnswered(await client.call("pluginManagement", {
       action: "getMarketplacePlugin", input: { pluginName: entryName, marketplace: "team-tools" },
     }));
-    expect(bodyOf(beforeDetail).plugin).toMatchObject({ summary: { name: entryName, marketplace: "team-tools", installExists: false, enabled: false } });
+    expect(bodyOf(beforeDetail).plugin).toMatchObject({
+      summary: { name: entryName, marketplace: "team-tools", installExists: false, enabled: false, capabilities: { skillCount: 1 } },
+      skills: [expect.objectContaining({ name: "notes", content: expect.stringContaining("Synthetic content") })],
+    });
     const missingDetail = await client.call("pluginManagement", {
       action: "getMarketplacePlugin", input: { pluginName: "missing", marketplace: "team-tools" },
     });
@@ -410,7 +420,7 @@ describe("MCP authorization entry against the real host", () => {
   }, 90_000);
 
   it("refuses a same-named Plugin from another marketplace instead of shadowing it", async () => {
-    const host = await bootRealHost();
+    const host = await bootRealHost({ syntheticCloudFetch: async () => Response.json({}) });
     const client = await connect(host.url);
     const entryName = "dup.miniapp";
     const writeMarket = async (name: string): Promise<string> => {
@@ -446,6 +456,14 @@ describe("MCP authorization entry against the real host", () => {
       }),
     );
 
+    const otherDetail = expectAnswered(await client.call("pluginManagement", {
+      action: "getMarketplacePlugin", input: { pluginName: entryName, marketplace: "team-b" },
+    }));
+    expect(bodyOf(otherDetail).plugin).toMatchObject({ summary: { marketplace: "team-b", installExists: false } });
+    const installedDetail = expectAnswered(await client.call("pluginManagement", {
+      action: "getMarketplacePlugin", input: { pluginName: entryName, marketplace: "team-a" },
+    }));
+    expect(bodyOf(installedDetail).plugin).toMatchObject({ summary: { marketplace: "team-a", installExists: true } });
     const duplicate = await client.call("pluginManagement", {
       action: "installPlugin",
       input: { pluginName: entryName, marketplace: "team-b" },
@@ -580,6 +598,74 @@ describe("MCP authorization entry against the real host", () => {
     );
     expect(row.marketplace).toBe("rollback-tools");
   }, 90_000);
+
+  it("shows source entries after page twenty in the built UI", async () => {
+    const host = await bootRealHost({ dev: true, serveBuiltClient: true, syntheticCloudFetch: async () => Response.json({}) });
+    const client = await connect(host.url);
+    const market = join(host.dataDir, "large-market");
+    await mkdir(join(market, ".agents", "plugins"), { recursive: true });
+    await writeFile(join(market, ".agents", "plugins", "marketplace.json"), JSON.stringify({
+      name: "large-tools", plugins: Array.from({ length: 2001 }, (_, i) => ({ name: `item-${i}`, source: `./item-${i}` })),
+    }));
+    expectAnswered(await client.call("pluginManagement", { action: "addPluginMarketplace", input: { source: market } }));
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ locale: "zh-CN" });
+      await page.goto(`http://127.0.0.1:${host.tcpPort}/?token=miniapp-real-flow-token`);
+      await page.getByRole("button", { name: "插件" }).first().click();
+      await page.getByTestId("plugin-manage-trigger").click();
+      await page.getByTestId("plugin-create-trigger").click();
+      await page.getByRole("menuitem", { name: "管理插件市场源" }).click();
+      const sources = page.getByRole("dialog", { name: "插件市场源" });
+      await sources.getByRole("button", { name: "查看插件" }).click();
+      await browserExpect(sources.getByText("item-2000", { exact: true })).toBeVisible({ timeout: 30000 });
+    } finally { await browser.close(); }
+  }, 120_000);
+
+  it("opens an uninstalled source entry, reads its package and installs it from the detail", async () => {
+    const host = await bootRealHost({ dev: true, serveBuiltClient: true, syntheticCloudFetch: async () => Response.json({}) });
+    const client = await connect(host.url);
+    const market = join(host.dataDir, "detail-market");
+    const root = join(market, "plugins", "detail.miniapp");
+    await writeMiniAppPackage(root, { name: "detail.miniapp", permissions: { device: ["camera"] } });
+    const manifestPath = join(root, ".minimax-plugin", "plugin.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, unknown>;
+    manifest.skills = ["skills/notes/SKILL.md"];
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    await mkdir(join(root, "skills", "notes"), { recursive: true });
+    await writeFile(join(root, "skills", "notes", "SKILL.md"), "---\nname: notes\ndescription: Synthetic notes\n---\n\nSynthetic body\n");
+    await mkdir(join(market, ".agents", "plugins"), { recursive: true });
+    await writeFile(join(market, ".agents", "plugins", "marketplace.json"), JSON.stringify({
+      name: "detail-tools", metadata: { pluginRoot: "plugins" }, plugins: [{ name: "detail.miniapp", source: "./detail.miniapp" }],
+    }));
+    expectAnswered(await client.call("pluginManagement", { action: "addPluginMarketplace", input: { source: market } }));
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ locale: "zh-CN" });
+      await page.goto(`http://127.0.0.1:${host.tcpPort}/?token=miniapp-real-flow-token`);
+      await page.getByRole("button", { name: "插件" }).first().click();
+      await page.getByTestId("plugin-manage-trigger").click();
+      await page.getByTestId("plugin-create-trigger").click();
+      await page.getByRole("menuitem", { name: "管理插件市场源" }).click();
+      const sources = page.getByRole("dialog", { name: "插件市场源" });
+      await sources.getByRole("button", { name: "查看插件" }).click();
+      await browserExpect(sources.getByText("包内能力请查看详情")).toBeVisible();
+      await writeFile(manifestPath, "{}");
+      await sources.getByRole("button", { name: "详情" }).click();
+      const detail = page.getByTestId("plugin-detail-dialog");
+      await browserExpect(detail.getByText(/插件详情加载失败/)).toBeVisible();
+      await writeFile(manifestPath, JSON.stringify(manifest));
+      await detail.getByRole("button", { name: "重试" }).click();
+      await browserExpect(detail.getByTestId("plugin-detail-skills")).toContainText("notes");
+      await browserExpect(detail.getByTestId("plugin-detail-declared-permissions")).toContainText("使用摄像头");
+      await browserExpect(detail.getByTestId("plugin-detail-miniapp-permissions")).toHaveCount(0);
+      await detail.getByRole("button", { name: "安装", exact: true }).click();
+      await browserExpect(detail.getByRole("button", { name: "试用" })).toBeVisible();
+      await browserExpect(detail.getByTestId("plugin-detail-miniapp-permissions")).toContainText("使用摄像头");
+      await browserExpect(detail.getByTestId("plugin-detail-declared-permissions")).toHaveCount(0);
+      await access(join(host.dataDir, "plugins", "detail.miniapp@detail-tools"));
+    } finally { await browser.close(); }
+  }, 120_000);
 
   it("submits feedback from the built UI through the real host to synthetic cloud", async () => {
     const writes: unknown[] = [];

@@ -103,6 +103,8 @@ export interface WebuiPluginDetailView {
   readonly displayName: string;
   /** The header's second line: `开发者 <author>`, or empty when nobody is named. */
   readonly authorLine: string;
+  /** The author name alone, for surfaces that show skill metadata from the plugin. */
+  readonly author?: string;
   readonly description: string;
   readonly iconUrl?: string;
   readonly version?: string;
@@ -115,6 +117,8 @@ export interface WebuiPluginDetailView {
   readonly agents: readonly WebuiPluginAgentRow[];
   /** Present only when the plugin ships a Mini App; its id keys the Host's switches. */
   readonly miniapp?: { readonly pluginId: string };
+  readonly previewMiniappPermissions?: readonly string[];
+  readonly diagnostics?: readonly string[];
   readonly exampleQueries: readonly string[];
   /** The declared hook count, when the catalogue reports one. */
   readonly hookCount: number;
@@ -133,7 +137,7 @@ export interface WebuiPluginDetailView {
    * clothes.
    */
   readonly installLabel: string;
-  /** False only while the surface is busy or the detail is missing. */
+  /** False while busy or when the marketplace marks the entry unavailable. */
   readonly canInstall: boolean;
 }
 
@@ -180,6 +184,7 @@ export function projectWebuiPluginDetail(
     name,
     displayName: read(summary, "displayName", "display_name") || name,
     authorLine: author ? `开发者 ${author}` : "",
+    ...(author ? { author } : {}),
     description: read(summary, "description"),
     ...optionalIcon(summary),
     ...optionalText(read(summary, "version"), "version"),
@@ -191,6 +196,8 @@ export function projectWebuiPluginDetail(
     mcpServers: readMcpServers(detail.mcpServers ?? detail.mcp_servers),
     agents: readAgents(detail.agents),
     ...readMiniapp(detail.miniapp),
+    diagnostics: rows(detail.diagnostics).map((item) => read(item, "code")).filter(Boolean),
+    ...(Array.isArray(detail.previewMiniappPermissions) ? { previewMiniappPermissions: stringArray(detail.previewMiniappPermissions) } : {}),
     exampleQueries: stringArray(detail.exampleQueries ?? detail.example_queries),
     hookCount: readHookCount(summary),
     ...optionalPostInstall(detail.postInstall ?? detail.post_install),
@@ -200,7 +207,7 @@ export function projectWebuiPluginDetail(
       summary.updateAvailable === true || summary.update_available === true,
     ...(typeof (summary.hasLocalChanges ?? summary.has_local_changes) === "boolean" ? { hasLocalChanges: (summary.hasLocalChanges ?? summary.has_local_changes) as boolean } : {}),
     installLabel: "安装",
-    canInstall: options.busy !== true,
+    canInstall: options.busy !== true && !read(summary, "unavailableReason", "unavailable_reason"),
   };
 }
 

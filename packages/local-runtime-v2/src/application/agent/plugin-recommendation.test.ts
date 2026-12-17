@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PluginMarketplaceDetail } from '@mavis/protocol/local';
+import { getPluginPreparationReadiness, pluginAppConnectionStatus } from '@mavis/shared/questionnaire';
 
 import { createPluginRecommendationExtension } from './plugin-recommendation.js';
 
@@ -183,6 +184,31 @@ describe("plugin recommendation per-turn cap", () => {
 
 
 describe("plugin recommendation app readiness", () => {
+  it("uses nested connection status in both required-app and all-app readiness, preserving top-level precedence", () => {
+    const plugin = detail("feishu", { installExists: true, enabled: true, capabilities: { appCount: 2, skillCount: 0, mcpServerCount: 0 } });
+    plugin.apps = [{ provider: "first", connection: { status: "connected" } }, { provider: "second", status: "connected" }];
+    expect(getPluginPreparationReadiness(plugin)).toBe("ready");
+    expect(getPluginPreparationReadiness(plugin, ["first"])).toBe("ready");
+    expect(getPluginPreparationReadiness(plugin, ["missing"])).toBe("needs-app-connection");
+    expect(getPluginPreparationReadiness({ ...plugin, apps: [plugin.apps[0]!] })).toBe("needs-app-connection");
+    expect(pluginAppConnectionStatus({ status: "disconnected", connection: { status: "connected" } })).toBe("disconnected");
+    expect(pluginAppConnectionStatus({ connection: { status: "connected" } })).toBe("connected");
+    expect(pluginAppConnectionStatus({})).toBeUndefined();
+    expect(getPluginPreparationReadiness({ ...plugin, apps: [{ provider: "first", status: "disconnected", connection: { status: "connected" } }] }, ["first"])).toBe("needs-app-connection");
+    expect(getPluginPreparationReadiness({ ...plugin, summary: { ...plugin.summary, enabled: false } })).toBe("needs-enable");
+    expect(getPluginPreparationReadiness({ ...plugin, summary: { ...plugin.summary, installExists: false } })).toBe("needs-install");
+  });
+
+  it("does not create a recommendation for an app connected through nested connection status", async () => {
+    const plugin = detail("feishu", { installExists: true, enabled: true, capabilities: { appCount: 1, skillCount: 0, mcpServerCount: 0 } });
+    plugin.apps = [{ provider: "feishu", connection: { status: "connected" } }];
+    const { tools, beginPluginPreparation } = harness({ plugin });
+    const request = tools.find((tool) => tool.def.name === "request_plugin")!;
+    const result = await request.impl.execute(context, { plugin_name: "feishu", reason: "r", required_apps: ["feishu"] });
+    expect(JSON.parse(String(result.text))).toMatchObject({ card: "not_needed", readiness: "ready" });
+    expect(beginPluginPreparation).not.toHaveBeenCalled();
+  });
+
   it("creates a card when a required app is not connected", async () => {
     const plugin = detail("feishu", { installExists: true, enabled: true });
     plugin.apps = [{ provider: "feishu", status: "needs_auth" } as never];

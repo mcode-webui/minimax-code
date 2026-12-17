@@ -7,7 +7,13 @@ import { installFixtureTransport } from "./fixture.mjs";
 import { WEBUI_FONT_DIRECTORY, WEBUI_MONO_FONT, WEBUI_SANS_FONT } from "../../../../scripts/lib/webui-font-environment.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../dist-webui/client");
-const port = 4179;
+// 0 lets the OS pick an isolated port when the launcher did not pass one.
+const requestedPort = process.env.WEBUI_BROWSER_PORT;
+const parsedPort = requestedPort === undefined ? 0 : Number(requestedPort);
+if (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65535) {
+  throw new Error(`WEBUI_BROWSER_PORT must be an integer 0-65535, received ${String(requestedPort)}`);
+}
+let port = parsedPort;
 const serverId = process.env.WEBUI_BROWSER_SERVER_ID ?? randomUUID();
 const fontRoot = fileURLToPath(new URL(`../../../../${WEBUI_FONT_DIRECTORY}/`, import.meta.url));
 const fontCss = `
@@ -62,6 +68,9 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(port, "127.0.0.1");
+server.listen(port, "127.0.0.1", () => {
+  const address = server.address();
+  if (address && typeof address === "object") port = address.port;
+});
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 process.on("SIGINT", () => server.close(() => process.exit(0)));

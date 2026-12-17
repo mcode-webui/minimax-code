@@ -1530,6 +1530,10 @@ export interface PluginMarketplaceDetail {
    * so a rename cannot point them at another package.
    */
   miniapp?: { pluginId: string };
+  /** Manifest declarations on an uninstalled package, not effective grants. */
+  previewMiniappPermissions?: string[];
+  /** Package fields or capabilities the local reader could not accept. */
+  diagnostics?: Array<{ code: string; capability?: string }>;
 }
 
 export interface GithubPluginSource {

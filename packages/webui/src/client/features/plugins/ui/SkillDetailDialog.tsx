@@ -40,6 +40,8 @@ export type WebuiSkillDetailTab = "preview" | "code";
 
 export interface SkillDetailDialogProps {
   readonly open: boolean;
+  /** The detail modal this skill was opened from, so layers nest correctly. */
+  readonly parentLayerId?: string;
   readonly loading: boolean;
   readonly error?: string;
   readonly header?: WebuiSkillDetailHeader;
@@ -71,6 +73,7 @@ const TABS: readonly { readonly value: WebuiSkillDetailTab; readonly label: stri
 
 export function SkillDetailDialog({
   open,
+  parentLayerId,
   loading,
   error,
   header,
@@ -94,6 +97,7 @@ export function SkillDetailDialog({
   return (
     <WebuiDialog
       id="plugin-skill-detail-dialog"
+      {...(parentLayerId ? { parentLayerId } : {})}
       testId="plugin-skill-detail-dialog"
       open={open}
       loading={loading}
@@ -160,12 +164,8 @@ export function SkillDetailDialog({
       ) : (
         <div className="webui-plugin-skill-detail" data-testid="plugin-skill-detail-body">
           <dl className="webui-plugin-skill-meta">
-            {header.author ? (
-              <>
-                <dt>作者</dt>
-                <dd>{header.author}</dd>
-              </>
-            ) : null}
+            <dt>作者</dt>
+            <dd>{header.author || "未提供"}</dd>
             {header.sourceLabel ? (
               <>
                 <dt>来源</dt>
@@ -178,18 +178,14 @@ export function SkillDetailDialog({
                 <dd>{header.useCount} 次</dd>
               </>
             ) : null}
-            {header.locationUri ? (
-              <>
-                <dt>位置</dt>
-                <dd className="webui-plugin-skill-meta-path">{header.locationUri}</dd>
-              </>
-            ) : null}
-            {typeof header.createdAtMs === "number" ? (
-              <>
-                <dt>创建</dt>
-                <dd>{new Date(header.createdAtMs).toLocaleDateString()}</dd>
-              </>
-            ) : null}
+            <dt>位置</dt>
+            <dd className="webui-plugin-skill-meta-path">{header.locationUri || "未提供"}</dd>
+            <dt>创建</dt>
+            <dd>
+              {typeof header.createdAtMs === "number"
+                ? new Date(header.createdAtMs).toLocaleDateString()
+                : "未提供"}
+            </dd>
           </dl>
           <WebuiSegmentedControl
             ariaLabel="技能详情视图"

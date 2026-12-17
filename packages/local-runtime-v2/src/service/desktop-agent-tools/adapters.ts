@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { InstalledPluginSource, type InstalledPluginSummary } from '@mavis/protocol/local';
 
 import type {
   LocalAppManageAdapter,
@@ -324,27 +325,57 @@ export function createWebuiDesktopToolAdapters(
     },
   };
 
+  const readInstalledPlugins = async (signal?: AbortSignal, keyword?: string): Promise<InstalledPluginSummary[]> => {
+    const plugins: InstalledPluginSummary[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      if (signal?.aborted) throw new Error('Plugin listing was cancelled.');
+      const page = await deps.application.plugins.listInstalledPlugins({
+        limit: PLUGIN_PAGE_LIMIT,
+        ...(cursor ? { cursor } : {}),
+        ...(keyword ? { keyword } : {}),
+      });
+      if (signal?.aborted) throw new Error('Plugin listing was cancelled.');
+      plugins.push(...page.plugins);
+      if (!page.hasMore) break;
+      if (!page.nextCursor || seen.has(page.nextCursor)) {
+        throw new Error('Invalid plugin listing cursor.');
+      }
+      seen.add(page.nextCursor);
+      cursor = page.nextCursor;
+    } while (true);
+    return plugins;
+  };
+  const resolvePlugin = async (name: string, signal?: AbortSignal) => {
+    const key = name.trim().normalize('NFKC').toLocaleLowerCase('en-US');
+    const matches = (await readInstalledPlugins(signal, name)).filter((plugin) =>
+      plugin.name.trim().normalize('NFKC').toLocaleLowerCase('en-US') === key,
+    );
+    if (matches.length === 0) throw new DesktopAgentToolError('NOT_FOUND', 'Plugin is not in the installed list.');
+    if (matches.length !== 1) throw new DesktopAgentToolError('CONFLICT', 'Plugin name matches multiple installed entries.');
+    const plugin = matches[0]!;
+    if (plugin.source !== InstalledPluginSource.OFFICIAL && plugin.source !== InstalledPluginSource.LOCAL) {
+      throw new DesktopAgentToolError('INVALID_ARGUMENT', 'Plugin source is unknown; no action was taken.');
+    }
+    return { pluginName: plugin.name, source: plugin.source, ...(plugin.marketplace ? { marketplace: plugin.marketplace } : {}) };
+  };
   const appManageAdapter: LocalAppManageAdapter = {
     async listPlugins(signal) {
       try {
-        const page = await deps.application.plugins.listInstalledPlugins({
-          limit: PLUGIN_PAGE_LIMIT,
-        });
-        return {
-          plugins: page.plugins.map(toPluginSummary),
-        };
+        return { plugins: (await readInstalledPlugins(signal)).map(toPluginSummary) };
       } catch (error) {
         throw mapToolError(error, 'Failed to list the plugins.');
       }
     },
-    async setPluginEnabled(req) {
+    async setPluginEnabled(req, signal) {
       try {
         const mutate = req.enabled
           ? deps.application.plugins.enablePlugin
           : deps.application.plugins.disablePlugin;
-        const result = await mutate.call(deps.application.plugins, {
-          pluginName: req.name,
-        });
+        const target = await resolvePlugin(req.name, signal);
+        if (signal?.aborted) throw new Error('Plugin operation was cancelled.');
+        const result = await mutate.call(deps.application.plugins, target);
         return {
           name: req.name,
           enabled: result.enabled === true,
@@ -356,11 +387,11 @@ export function createWebuiDesktopToolAdapters(
         );
       }
     },
-    async uninstallPlugin(req) {
+    async uninstallPlugin(req, signal) {
       try {
-        const result = await deps.application.plugins.uninstallPlugin({
-          pluginName: req.name,
-        });
+        const target = await resolvePlugin(req.name, signal);
+        if (signal?.aborted) throw new Error('Plugin operation was cancelled.');
+        const result = await deps.application.plugins.uninstallPlugin(target);
         if (result.installExists === true) {
           throw new DesktopAgentToolError(
             'INTERNAL',
@@ -886,6 +917,7 @@ function toPluginSummary(plugin: {
   readonly description?: string;
   readonly enabled: boolean;
   readonly marketplace?: string;
+  readonly source?: number;
 }): LocalPluginSummary {
   return {
     name: plugin.name,
@@ -893,7 +925,13 @@ function toPluginSummary(plugin: {
     ...(plugin.version ? { version: plugin.version } : {}),
     ...(plugin.description ? { description: plugin.description } : {}),
     enabled: plugin.enabled === true,
-    ...(plugin.marketplace ? { source: plugin.marketplace } : {}),
+    ...(plugin.marketplace
+      ? { source: plugin.marketplace }
+      : plugin.source === InstalledPluginSource.OFFICIAL
+        ? { source: 'official' }
+        : plugin.source === InstalledPluginSource.LOCAL
+          ? { source: 'local' }
+          : {}),
   };
 }
 

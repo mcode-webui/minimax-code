@@ -86,6 +86,8 @@ test("the body the row already carries is what the preview shows", async ({ page
   // The header facts the list drops.
   await expect(dialog.getByText("作者")).toBeVisible();
   await expect(dialog.getByText("MiniMax")).toBeVisible();
+  await expect(dialog.getByText("位置")).toBeVisible();
+  await expect(dialog.getByText("创建")).toBeVisible();
   // The reported reference width, measured on the mounted surface.
   expect(await dialog.evaluate((root) => Math.round(root.getBoundingClientRect().width))).toBe(602);
   // Desktop's own window: `h-[min(614px,calc(100vh-40px))]`.

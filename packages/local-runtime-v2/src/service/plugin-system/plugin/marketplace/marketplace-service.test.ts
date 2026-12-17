@@ -175,7 +175,7 @@ describe('plugin marketplace service', () => {
       JSON.stringify({
         name: 'team-tools',
         metadata: { pluginRoot: 'plugins' },
-        plugins: [{ name: 'one', version: '1.0.0', source: './one' }],
+        plugins: [{ name: 'one', version: '1.0.0', source: './one', dependencies: ['core', { name: 'lint' }] }],
       }),
       'utf8',
     );
@@ -189,7 +189,7 @@ describe('plugin marketplace service', () => {
       JSON.stringify({
         name: 'team-tools',
         metadata: { pluginRoot: 'plugins' },
-        plugins: [{ name: 'one', version: '2.0.0', source: './one' }],
+        plugins: [{ name: 'one', version: '2.0.0', source: './one', dependencies: ['core', { name: 'lint' }] }],
       }),
       'utf8',
     );
@@ -235,6 +235,9 @@ describe('plugin marketplace service', () => {
       const markup = renderToStaticMarkup(createElement(PluginManagementList, { area: 'plugins', rows, onMutate: () => {}, onConfirmMutation: () => {}, onPrepareMcp: () => {} }));
       expect(rows[0]?.hasLocalChanges).toBe(expected);
       expect(markup.includes('本地已修改')).toBe(expected === true);
+      expect(wireDetail.plugin.dependencies).toEqual(['core', 'lint']);
+      expect(wireDetail.plugin.summary.marketplace).toBe('team-tools');
+      expect(projectWebuiPluginDetail(wireDetail)?.dependencies).toEqual(['core', 'lint']);
       expect(projectWebuiPluginDetail(wireDetail)?.hasLocalChanges).toBe(expected);
     }
   });
@@ -340,6 +343,36 @@ describe('plugin marketplace service', () => {
     expect(installed).toMatchObject({ enabled: true });
   });
 
+  it('reads a Git entry without installing and always discards the checkout', async () => {
+    const root = await tempRoot();
+    const dataDir = join(root, 'data');
+    await writeGitMarketplaceRegistry(dataDir, { name: 'git-tools', plugins: [{ name: 'remote', dependencies: ['shared-tool'], source: { source: 'github', repo: 'example/remote', ref: 'main' } }] });
+    const checkout = join(root, 'checkout');
+    await mkdir(join(checkout, '.minimax-plugin'), { recursive: true });
+    await mkdir(join(checkout, 'skills', 'notes'), { recursive: true });
+    const manifest = { schemaVersion: 1, name: 'remote', version: '1.0.0', description: 'Synthetic', author: 'Test', icon: 'icon.png', category: 'Other', exampleQueries: [], apps: [], mcpServers: [], skills: ['skills/notes/SKILL.md'] };
+    const manifestPath = join(checkout, '.minimax-plugin', 'plugin.json');
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    await writeFile(join(checkout, 'icon.png'), 'icon');
+    await writeFile(join(checkout, 'skills', 'notes', 'SKILL.md'), '---\nname: notes\ndescription: Synthetic notes\n---\n\nSynthetic content\n');
+    let discarded = 0;
+    const { marketplaces, calls } = service(dataDir, { checkoutEntry: async () => ({ sourceRoot: checkout, commitSha: 'a'.repeat(40), discard: async () => { discarded++; } }) });
+    const plugin = await marketplaces.readEntryPackage({ name: 'remote', marketplace: 'git-tools' });
+    expect(plugin.skills).toHaveLength(1);
+    expect(plugin.skills[0]?.content).toContain('Synthetic content');
+    expect(calls).toEqual([]);
+    expect(discarded).toBe(1);
+    const system = { refreshLocalPluginsForMarketplace: async () => ({ localPlugins: [] }), listOfficialPluginStates: async () => [], forbiddenPluginNames: new Set() };
+    const facade = new PluginDesktopFacade({ system, registryClient: {}, marketplaces } as never);
+    const wireDetail = JSON.parse(JSON.stringify(await facade.getMarketplacePlugin({ pluginName: 'remote', marketplace: 'git-tools' })));
+    expect(wireDetail.plugin.summary).toMatchObject({ name: 'remote', marketplace: 'git-tools', installExists: false });
+    expect(projectWebuiPluginDetail(wireDetail)?.dependencies).toEqual(['shared-tool']);
+    expect(discarded).toBe(2);
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, name: 'other' }));
+    await expect(marketplaces.readEntryPackage({ name: 'remote', marketplace: 'git-tools' })).rejects.toMatchObject({ code: 'PLUGIN_ID_MISMATCH' });
+    expect(discarded).toBe(3);
+  });
+
   it('materializes a Git entry for install and update, discarding the checkout', async () => {
     const root = await tempRoot();
     const dataDir = join(root, 'data');
@@ -393,7 +426,12 @@ describe('plugin marketplace service', () => {
   it('refuses an entry the catalog marks unavailable', async () => {
     const root = await tempRoot();
     const folder = await catalogFolder(root);
-    await mkdir(join(folder, 'plugins', 'blocked'), { recursive: true });
+    const blockedRoot = join(folder, 'plugins', 'blocked');
+    await mkdir(join(blockedRoot, '.minimax-plugin'), { recursive: true });
+    await mkdir(join(blockedRoot, 'skills', 'notes'), { recursive: true });
+    await writeFile(join(blockedRoot, '.minimax-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, name: 'blocked', version: '1.0.0', description: 'Synthetic', author: 'Test', icon: 'icon.png', category: 'Other', exampleQueries: [], apps: [], mcpServers: [], skills: ['skills/notes/SKILL.md'] }));
+    await writeFile(join(blockedRoot, 'icon.png'), 'icon');
+    await writeFile(join(blockedRoot, 'skills', 'notes', 'SKILL.md'), '---\nname: notes\ndescription: Synthetic notes\n---\n\nContent\n');
     await writeFile(
       join(folder, '.agents', 'plugins', 'marketplace.json'),
       JSON.stringify({
@@ -412,6 +450,7 @@ describe('plugin marketplace service', () => {
     const { marketplaces, calls } = service(join(root, 'data'));
     await marketplaces.add({ source: folder });
 
+    expect((await marketplaces.readEntryPackage({ name: 'blocked', marketplace: 'team-tools' })).skills).toHaveLength(1);
     await expect(
       marketplaces.install({ name: 'blocked', marketplace: 'team-tools' }),
     ).rejects.toMatchObject({ code: 'PLUGIN_MARKETPLACE_ENTRY_UNAVAILABLE' });

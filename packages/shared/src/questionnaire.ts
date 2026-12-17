@@ -198,6 +198,11 @@ export type PluginPreparationReadiness =
   | 'needs-app-connection'
   | 'ready';
 
+/** The same status precedence used by Connector and plugin detail projections. */
+export function pluginAppConnectionStatus(app: { status?: string; connection?: { status?: string } } | undefined): string | undefined {
+  return app?.status || app?.connection?.status;
+}
+
 /**
  * Official plugin readiness shared by Runtime discovery/verification and the
  * preparation UI. An app needs connection unless its status is `connected`;
@@ -206,7 +211,7 @@ export type PluginPreparationReadiness =
 export function getPluginPreparationReadiness(
   detail: {
     summary: { installExists: boolean; enabled: boolean; capabilities: { appCount: number } };
-    apps: readonly { provider: string; status?: string }[];
+    apps: readonly { provider: string; status?: string; connection?: { status?: string } }[];
   },
   requiredApps?: readonly string[],
 ): PluginPreparationReadiness {
@@ -218,7 +223,9 @@ export function getPluginPreparationReadiness(
   const apps = requiredApps
     ? requiredApps.map((provider) => detail.apps.find((app) => app.provider === provider))
     : detail.apps;
-  return apps.some((app) => app?.status !== 'connected') ? 'needs-app-connection' : 'ready';
+  return apps.some((app) => pluginAppConnectionStatus(app) !== 'connected')
+    ? 'needs-app-connection'
+    : 'ready';
 }
 
 export interface AskQuestionnaireModePayload {

@@ -55,6 +55,14 @@ const catalogue = squashWhitespace(
 );
 
 describe("offline plugin controls", () => {
+  it("renders marketplace dependencies from the detail projection", () => {
+    const detail = projectWebuiPluginDetail({ plugin: { summary: { name: "one", marketplace: "team-tools" }, dependencies: ["core", "lint"], apps: [], skills: [], mcpServers: [] } });
+    const markup = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(markup).toContain("依赖");
+    expect(markup).toContain("core、lint");
+    expect(markup).toContain("市场");
+    expect(markup).toContain("team-tools");
+  });
   it.each([true, false])("offers feedback only when the owner supplies a handler, installed=%s", (installed) => {
     const detail = projectWebuiPluginDetail({ plugin: { summary: { name: "official", installExists: installed }, apps: [], skills: [], mcpServers: [] } });
     const feedback = vi.fn();
@@ -65,6 +73,11 @@ describe("offline plugin controls", () => {
     expect(feedback).toHaveBeenCalledOnce();
     renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
     expect(findElement(captured.header as ReactNode, (props) => props.children === "报告问题")).toBeUndefined();
+  });
+  it("omits the header menu when no item would be actionable", () => {
+    const detail = projectWebuiPluginDetail({ plugin: { summary: { name: "local", installExists: false }, apps: [], skills: [], mcpServers: [] } });
+    renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(captured.header).toBeUndefined();
   });
   it("renders the validated settings action without triggering it until the button is activated", () => {
     const open = vi.fn();
@@ -130,12 +143,11 @@ describe("the plugin detail dialog", () => {
     expect(dialog).toContain("disabled={busy || !detail.canInstall}");
   });
 
-  it("offers the header menu in both states, with the installed items once installed", () => {
-    // The reference's menu exists on an uninstalled entry too; its installed
-    // items are the two actions, and its uninstalled item is the author the data
-    // carries (报告问题 needs a share code this client is not given).
+  it("offers the header menu only when it has an actionable item, with installed items once installed", () => {
+    // The official source supplies 报告问题; an uninstalled local entry supplies
+    // nothing, so the menu is not drawn at all rather than opened empty.
     expect(dialog).toContain("headerActions={");
-    expect(dialog).toContain("detail ? (");
+    expect(dialog).toContain("detail && (installed || onFeedback) ? (");
     expect(dialog).toContain("installed ? (");
     expect(dialog).toContain("<WebuiMenuItem");
     expect(dialog).toContain("重新安装");

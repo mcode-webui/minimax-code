@@ -100,7 +100,7 @@ import { WebuiPortSlicesProvider } from "../bindings/port-slices-context.js";
 import { WebuiSshOwnerProvider } from "../bindings/ssh-owner-context.js";
 import { WebuiRemoteControlOwnerProvider } from "../bindings/remote-control-owner-context.js";
 import { createPortal } from "react-dom";
-import { getPluginPreparationReadiness } from "@mavis/shared/questionnaire";
+import { getPluginPreparationReadiness, pluginAppConnectionStatus } from "@mavis/shared/questionnaire";
 import { InstalledPluginSource } from "@mavis/protocol/local";
 import { SettingsModal } from "../features/settings/ui/SettingsModal.public.js";
 import type { SettingsTabKey } from "../features/settings/projection/settings-view.js";
@@ -1827,7 +1827,7 @@ export function WebuiClientFoundationApp(
                     const response = (await pluginWorkflows.getMarketplacePlugin({ pluginName, source: InstalledPluginSource.OFFICIAL })) as { plugin?: Parameters<typeof getPluginPreparationReadiness>[0] };
                     const detail = response.plugin;
                     const candidates = requiredApps?.length ? requiredApps : detail?.apps.map((app) => app.provider) ?? [];
-                    const provider = candidates.find((name) => detail?.apps.some((app) => app.provider === name && app.status !== "connected"));
+                    const provider = candidates.find((name) => detail?.apps.some((app) => app.provider === name && pluginAppConnectionStatus(app) !== "connected"));
                     if (!provider) throw new Error("CONNECTOR_ENTRY_UNAVAILABLE");
                     setPreparationConnector({ pluginName, provider });
                     return "needs-app-connection";

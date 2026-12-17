@@ -3,6 +3,7 @@ import path from "node:path";
 import { getRuntimeBuildEnv, getRuntimeRegion } from "@mavis/config";
 import type { AgentHostTurnCapabilityLifecycle } from "../turn-system/index.js";
 
+import { MARKETPLACE_VISIBILITY_DESKTOP_VERSION } from "@mavis/shared/marketplace-visibility";
 import { MINIAPP_LOOPBACK_TOKEN_HEADER, miniAppPermissionId } from "@mavis/shared/miniapp-surface";
 
 import type {
@@ -156,9 +157,13 @@ export function initializePluginService(
     dataDir: compatibility.dataDir,
     fetchImpl: compatibility.fetchImpl,
   });
+  const allowConnectorAccountWrites = process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES === "true";
   const connectorClient = new ConnectorCloudClient(cloudTransport, {
     consoleBaseUrl: resolveCloudBaseUrl(),
-    allowAccountWrites: process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES === "true",
+    allowAccountWrites: allowConnectorAccountWrites,
+    // The Connector cloud surface rejects a non-release client version; WebUI
+    // identifies as the desktop release it mirrors, on reads and writes alike.
+    desktopVersion: MARKETPLACE_VISIBILITY_DESKTOP_VERSION,
   });
   const hostConnectorSystem = initializeHostConnectorSystem({
     client: connectorClient.asHostProcessClient(),
@@ -263,6 +268,7 @@ export function initializePluginService(
   const plugin = new PluginDesktopFacade({
     system,
     registryClient,
+    allowOfficialUninstall: allowConnectorAccountWrites,
     // The catalogue a declared App is decorated from. Its read is the Connector
     // client's, and its failure is decoration loss, never a detail failure.
     connectorCatalog: { listConnectors: () => connectorClient.listConnectors() },

@@ -21,3 +21,6 @@ dist-store-*/
 # Agent host launcher config (machine-bound; do not commit)
 .codex/config.toml
 .codex/config.toml.backup.*
+
+# Local Desktop inspection skill
+/.agents/skills/minimax-desktop/

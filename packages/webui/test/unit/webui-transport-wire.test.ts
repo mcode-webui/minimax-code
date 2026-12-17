@@ -19,13 +19,14 @@ import {
 } from "../../src/shared/envelope.js";
 
 describe("plugin feedback attachment transport", () => {
+  const body = { action: "submitPluginFeedback" as const, input: { pluginName: "synthetic", description: "problem", attachments: [{ name: "image.png", mime: "image/png", content: "A".repeat(300_000) }] } };
+
   it("routes attachment feedback through authenticated HTTP and propagates failures", async () => {
     const original = globalThis.fetch;
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify({ submitted: true }), { status: 200 })).mockResolvedValueOnce(new Response('failed', { status: 502 }));
     globalThis.fetch = fetcher;
     try {
       const transport = transportWith(ControllableSocket);
-      const body = { action: "submitPluginFeedback" as const, input: { pluginName: "synthetic", description: "problem", attachments: [{ name: "image.png", mime: "image/png", content: "A".repeat(300_000) }] } };
       expect(await transport.pluginManagement!(body)).toEqual({ submitted: true });
       const [url, request] = fetcher.mock.calls[0]!;
       expect(String(url)).toBe("http://127.0.0.1:1/plugin-feedback/submit");
@@ -33,6 +34,51 @@ describe("plugin feedback attachment transport", () => {
       expect(JSON.parse(String(request?.body))).toEqual(body);
       await expect(transport.pluginManagement!(body)).rejects.toThrow();
     } finally { globalThis.fetch = original; }
+  });
+
+  it("keeps structured server refusals and reports a non-JSON 200 as invalid_response", async () => {
+    const original = globalThis.fetch;
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "payload_too_large", message: "Feedback submission is too large" }), {
+          status: 413,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "unauthorized", message: "Unauthorized" }), {
+          status: 401,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("<html>not json</html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+      );
+    globalThis.fetch = fetcher;
+    try {
+      const transport = transportWith(ControllableSocket);
+      const tooLarge = await transport.pluginManagement!(body).catch((cause: unknown) => cause);
+      expect(tooLarge).toBeInstanceOf(WebuiWireError);
+      expect(tooLarge).toMatchObject({
+        code: "payload_too_large",
+        status: 413,
+        message: "payload_too_large: Feedback submission is too large",
+      });
+      const unauthorized = await transport.pluginManagement!(body).catch((cause: unknown) => cause);
+      expect(unauthorized).toBeInstanceOf(WebuiWireError);
+      expect(unauthorized).toMatchObject({
+        code: "unauthorized",
+        status: 401,
+        message: "unauthorized: Unauthorized",
+      });
+      const invalid = await transport.pluginManagement!(body).catch((cause: unknown) => cause);
+      expect(invalid).toBeInstanceOf(WebuiWireError);
+      expect(invalid).toMatchObject({ code: "invalid_response", status: 200 });
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });
 

@@ -141,6 +141,9 @@ function readConnectorAppInfo(value: unknown): ConnectorAppInfo {
   const record = requireRecord(value, 'Connector app');
   const connection = field(record, 'connection', 'connection');
   const actions = field(record, 'actions', 'actions');
+  const statusReason =
+    optionalString(record, 'status_reason', 'statusReason').statusReason ??
+    optionalString(record, 'error_reason', 'errorReason').errorReason;
   return {
     provider: requireString(record, 'provider', 'provider'),
     ...optionalString(record, 'display_name', 'displayName'),
@@ -148,7 +151,7 @@ function readConnectorAppInfo(value: unknown): ConnectorAppInfo {
     ...optionalString(record, 'dark_logo_url', 'darkLogoUrl'),
     ...optionalString(record, 'description', 'description'),
     ...optionalString(record, 'status', 'status'),
-    ...optionalString(record, 'status_reason', 'statusReason'),
+    ...(statusReason ? { statusReason } : {}),
     ...(connection === undefined || connection === null
       ? {}
       : { connection: readConnectionView(requireRecord(connection, 'connection')) }),

@@ -25,6 +25,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PluginDetailDialog } from "../../src/client/features/plugins/ui/PluginDetailDialog.js";
 import { PluginManagementList } from "../../src/client/features/plugins/ui/PluginManagementList.js";
 import { projectWebuiPluginDetail } from "../../src/client/features/plugins/projection/plugin-detail-view.js";
+import {
+  readWebuiUninstallWarning,
+  webuiUninstallWarningText,
+} from "../../src/client/projection/common/plugin-failure-text.js";
 import { projectWebuiPluginCatalogue } from "../../src/client/features/plugins/projection/catalogue-view.js";
 
 const captured = vi.hoisted(() => ({ body: undefined as unknown, menu: undefined as unknown, header: undefined as unknown }));
@@ -191,11 +195,46 @@ describe("the plugin detail dialog", () => {
     // surface at a ~1.145 device scale.
     expect(dialog).toContain("widthPx={600}");
     expect(dialog).toContain("webui-plugin-detail-header");
-    // The App row's control is the reference's 32px rounded button, disabled
-    // because connecting belongs to the Apps surface.
+    // The App row's control is the reference's 32px rounded button. It starts
+    // a connection through the shared Connector owner instead of being disabled.
     expect(dialog).toContain("data-app-status");
-    expect(dialog).toContain("disabled");
-    expect(dialog).toContain("连接与断开在「应用」页处理");
+    expect(dialog).toContain('data-testid="plugin-detail-app-status"');
+    expect(dialog).toContain("onClick={onConnectApp ? () => onConnectApp(app) : undefined}");
+    expect(dialog).not.toContain("连接与断开在「应用」页处理");
+  });
+
+  it("starts a connection from the App status control and shows progress, success and failure", () => {
+    const detail = projectWebuiPluginDetail({
+      plugin: {
+        summary: { name: "official" },
+        apps: [{ provider: "github", display_name: "GitHub", status: "disconnected", actions: { canConnect: true } }],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    const connect = vi.fn();
+    renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} onConnectApp={connect} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    const button = findElement(captured.body as ReactNode, (props) => props["data-testid"] === "plugin-detail-app-status");
+    expect(button).toBeDefined();
+    expect(button?.disabled).toBeUndefined();
+    expect(button?.title).toContain("连接 GitHub");
+    (button?.onClick as () => void)();
+    expect(connect).toHaveBeenCalledWith(expect.objectContaining({ provider: "github", displayName: "GitHub" }));
+
+    const busy = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "connecting" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(busy).toContain("连接中…");
+    expect(busy).toContain('data-testid="plugin-detail-app-connect-progress"');
+
+    const credential = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "credential", clientRequestId: "req-1", credential: { provider: "github", appDisplayName: "GitHub", fields: [] } }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(credential).toContain("请在凭据对话框中填写 GitHub 的连接信息。");
+
+    const success = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "succeeded" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(success).toContain("GitHub 连接成功");
+    expect(success).toContain('data-testid="plugin-detail-app-connect-result"');
+
+    const failure = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "failed", error: "连接账号不可用：此部署尚未启用连接器云端账号写入。" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(failure).toContain("连接账号不可用：此部署尚未启用连接器云端账号写入。");
+    expect(failure).toContain('data-testid="plugin-detail-app-connect-error"');
   });
 
   it("dispatches the post-install action by its kind", () => {
@@ -265,6 +304,24 @@ describe("the catalogue hosts the plugin detail", () => {
 
   it("opens the settings page a package names", () => {
     expect(catalogue).toContain("{...(onOpenSettingsPage ? { onOpenSettingsPage } : {})}");
+  });
+
+  it("reports uninstall side-effect warnings from the mutation result", () => {
+    expect(readWebuiUninstallWarning({ uninstallWarning: "uninstall_app_disconnect_failed" })).toBe(
+      "uninstall_app_disconnect_failed",
+    );
+    expect(readWebuiUninstallWarning({ uninstallWarning: "uninstall_github_revocation_incomplete" })).toBe(
+      "uninstall_github_revocation_incomplete",
+    );
+    expect(readWebuiUninstallWarning({ installExists: false })).toBeUndefined();
+    expect(webuiUninstallWarningText("uninstall_app_disconnect_failed", "GitHub")).toContain(
+      "应用连接未能断开",
+    );
+    expect(webuiUninstallWarningText("uninstall_github_revocation_incomplete", "GitHub")).toContain(
+      "GitHub 侧撤销未完成",
+    );
+    expect(catalogue).toContain("readWebuiUninstallWarning(result)");
+    expect(catalogue).toContain("toast.warning(webuiUninstallWarningText(warning, intent.pluginName))");
   });
 
   it("opens the detail from both catalogues through one affordance", () => {

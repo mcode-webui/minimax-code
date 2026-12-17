@@ -35,6 +35,7 @@ import {
   type MutatePluginResult,
   type PluginMarketplaceDetail,
   type PluginMarketplaceSummary,
+  type PluginUninstallWarning,
   type PreviewGithubPluginInput,
   type PreviewGithubPluginResult,
   type SkillInfo,
@@ -818,6 +819,8 @@ export class PluginDesktopFacade {
     const scope = this.options.system.captureOfficialScope();
     if (!scope) throw new PluginDesktopFacadeError('PLUGIN_AUTH_REQUIRED');
     const requestedName = req.pluginName.trim();
+    const declaredProviders =
+      action === 'uninstall' ? await this.officialDeclaredAppProviders(requestedName) : [];
     try {
       const response = await this.options.registryClient.mutate(requestedName, action);
       assertOfficialMutationResponse(response, requestedName);
@@ -831,7 +834,9 @@ export class PluginDesktopFacade {
         },
         scope,
       );
-      return response;
+      if (action !== 'uninstall') return response;
+      const uninstallWarning = await this.uninstallConnectorSideEffects(declaredProviders);
+      return uninstallWarning ? { ...response, uninstallWarning } : response;
     } catch (error) {
       // Once the request is in flight, the registry may already have committed
       // even when validation, transport, download, or local publication fails.
@@ -839,6 +844,83 @@ export class PluginDesktopFacade {
       this.options.system.requestOfficialRecovery(scope);
       throw error;
     }
+  }
+
+  /**
+   * The Apps the installed official package declares, before uninstall removes
+   * its local state. Missing reads are distinguished from a package that
+   * declares none so the side-effect pass can fail closed.
+   */
+  private async officialDeclaredAppProviders(
+    pluginName: string,
+  ): Promise<readonly string[] | undefined> {
+    const readStates = (
+      this.options.system as {
+        readonly listOfficialPluginStates?: () => Promise<
+          readonly { readonly installation: { readonly name: string }; readonly plugin?: { readonly apps: readonly { readonly provider: string }[] } }[]
+        >;
+      }
+    ).listOfficialPluginStates;
+    if (typeof readStates !== 'function') return [];
+    try {
+      const states = await readStates.call(this.options.system);
+      const key = normalizedName(pluginName);
+      const installed = states.find((item) => normalizedName(item.installation.name) === key);
+      const providers = (installed?.plugin?.apps ?? [])
+        .map((app) => app.provider.trim())
+        .filter((provider) => provider.length > 0);
+      return [...new Set(providers)];
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Desktop's uninstall cleanup: disconnect declared Apps the account still
+   * holds connected, then report the first unfinished warning.
+   *
+   * Fail-closed by design: a missing Connector client, an unreadable connected
+   * list, or a missing package record leaves cleanup unproven and returns
+   * `uninstall_app_disconnect_failed` rather than claiming full success. A
+   * GitHub disconnect that does not explicitly report `revoked: true` returns
+   * `uninstall_github_revocation_incomplete`. Registry-side effects remain
+   * unverified under addendum 7 §11; the operator gate still guards the write.
+   */
+  private async uninstallConnectorSideEffects(
+    declaredProviders: readonly string[] | undefined,
+  ): Promise<PluginUninstallWarning | undefined> {
+    if (declaredProviders === undefined) return 'uninstall_app_disconnect_failed';
+    if (declaredProviders.length === 0) return undefined;
+    const client = this.options.connectorApps;
+    if (!client) return 'uninstall_app_disconnect_failed';
+    let connected: ReadonlySet<string>;
+    try {
+      const apps = await client.listConnected();
+      connected = new Set(apps.map((app) => app.provider));
+    } catch {
+      return 'uninstall_app_disconnect_failed';
+    }
+    const targets = declaredProviders.filter((provider) => connected.has(provider));
+    if (targets.length === 0) return undefined;
+    let appDisconnectFailed = false;
+    let githubRevocationIncomplete = false;
+    for (const provider of targets) {
+      try {
+        const outcome = await client.disconnect(provider);
+        if (outcome.status !== 'disconnected') {
+          appDisconnectFailed = true;
+          continue;
+        }
+        if (provider === 'github' && outcome.revoked !== true) {
+          githubRevocationIncomplete = true;
+        }
+      } catch {
+        appDisconnectFailed = true;
+      }
+    }
+    if (appDisconnectFailed) return 'uninstall_app_disconnect_failed';
+    if (githubRevocationIncomplete) return 'uninstall_github_revocation_incomplete';
+    return undefined;
   }
 
   private async mutateLocal(

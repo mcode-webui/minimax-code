@@ -67,6 +67,18 @@ describe("the plugin detail's App row", () => {
     expect(pluginDialog).toContain("onClick={() => onOpenApp(app)}");
   });
 
+  it("starts a connect from the App status control through the shared Connector workflow", () => {
+    expect(pluginDialog).toContain('data-testid="plugin-detail-app-status"');
+    expect(pluginDialog).toContain("onClick={onConnectApp ? () => onConnectApp(app) : undefined}");
+    expect(pluginDialog).toContain("plugin-detail-app-connect-progress");
+    expect(pluginDialog).toContain("plugin-detail-app-connect-result");
+    expect(pluginDialog).toContain("plugin-detail-app-connect-error");
+    expect(catalogue).toContain("connectorWorkflows?.beginConnect");
+    expect(catalogue).toContain('origin: "plugin"');
+    expect(catalogue).toContain("pluginName: detail.name");
+    expect(catalogue).toContain("appWrite={connectorWrite}");
+  });
+
   it("mounts the Connector detail dialog from the catalogue with the live provider", () => {
     expect(catalogue).toContain("WebuiConnectorAppDetailDialog");
     expect(catalogue).toMatch(/onOpenApp=\{\(app\)\s*=>/);

@@ -39,6 +39,7 @@ import type {
   WebuiPluginSkillRow,
   WebuiPluginShowcaseCase,
 } from "../projection/plugin-detail-view.js";
+import type { ConnectorWriteState } from "../../connectors/contracts/connector-port.js";
 
 function ShowcaseMedia({ item }: { readonly item: WebuiPluginShowcaseCase }): ReactElement | null {
   const [page, setPage] = useState(0);
@@ -97,6 +98,16 @@ export interface PluginDetailDialogProps {
    * a plain label, which is what a host without the Connector client renders.
    */
   readonly onOpenApp?: ((app: WebuiPluginAppRow) => void) | undefined;
+  /**
+   * Start a connection for one declared App from its status control.
+   *
+   * The command travels through the same Connector owner the 应用 page uses,
+   * which dispatches on the provider's `auth_type` (OAuth, credential form or
+   * direct) and polls to completion; this dialog only renders its progress.
+   */
+  readonly onConnectApp?: ((app: WebuiPluginAppRow) => void) | undefined;
+  /** The Connector owner's write state, shown in the App section while it applies. */
+  readonly appWrite?: ConnectorWriteState | undefined;
   readonly onSetPermission?: ((permission: string, enabled: boolean) => void) | undefined;
   readonly onRetry?: (() => void) | undefined;
   /** A failed prepare, stated where the person was (Desktop's `detail.try_failed`). */
@@ -125,6 +136,8 @@ export function PluginDetailDialog({
   onOpenSettingsPage,
   onOpenSkill,
   onOpenApp,
+  onConnectApp,
+  appWrite,
   onSetPermission,
   onRetry,
   trialError,
@@ -317,52 +330,119 @@ export function PluginDetailDialog({
             >
               <h3 className="webui-plugin-detail-section-title">应用 {detail.apps.length}</h3>
               <ul className="webui-plugin-detail-rows">
-                {detail.apps.map((app) => (
-                  <li className="webui-plugin-detail-row webui-plugin-detail-app-target" key={app.provider}>
-                    <span className="webui-plugin-detail-row-icon" aria-hidden="true">
-                      {app.logoUrl ? (
-                        <img src={app.logoUrl} alt="" loading="lazy" />
-                      ) : (
-                        <IconPlugConnected size={18} stroke={1.6} />
-                      )}
-                    </span>
-                    <span className="webui-plugin-detail-row-name">{app.displayName}</span>
-                    {onOpenApp ? (
-                      /*
-                        An invisible hit target over the row: the reference row
-                        paints only its name and status control, so the open
-                        control adds no pixels and the status button keeps its
-                        own layer.
-                      */
+                {detail.apps.map((app) => {
+                  const writeHere = appWrite?.provider === app.provider ? appWrite : undefined;
+                  const busyHere =
+                    writeHere !== undefined &&
+                    (writeHere.state === "connecting" ||
+                      writeHere.state === "polling" ||
+                      writeHere.state === "disconnecting");
+                  const label = busyHere
+                    ? writeHere.state === "polling"
+                      ? "等待授权…"
+                      : writeHere.state === "disconnecting"
+                        ? "断开中…"
+                        : "连接中…"
+                    : app.statusLabel;
+                  const actionTitle =
+                    app.actions?.disabledReason ??
+                    (app.status === "connected"
+                      ? `查看 ${app.displayName} 的连接操作`
+                      : `连接 ${app.displayName}`);
+                  return (
+                    <li className="webui-plugin-detail-row webui-plugin-detail-app-target" key={app.provider}>
+                      <span className="webui-plugin-detail-row-icon" aria-hidden="true">
+                        {app.logoUrl ? (
+                          <img src={app.logoUrl} alt="" loading="lazy" />
+                        ) : (
+                          <IconPlugConnected size={18} stroke={1.6} />
+                        )}
+                      </span>
+                      <span className="webui-plugin-detail-row-name">{app.displayName}</span>
+                      {onOpenApp ? (
+                        /*
+                          An invisible hit target over the row: the reference row
+                          paints only its name and status control, so the open
+                          control adds no pixels and the status button keeps its
+                          own layer.
+                        */
+                        <button
+                          type="button"
+                          className="webui-plugin-detail-app-open"
+                          data-testid="plugin-detail-app-open"
+                          data-app-provider={app.provider}
+                          aria-label={`${app.displayName} 应用详情`}
+                          onClick={() => onOpenApp(app)}
+                        />
+                      ) : null}
+                      {/*
+                        The status control is the row's connect command, the same
+                        action the 应用 page offers: the provider's auth_type picks
+                        OAuth, the credential form or a direct connect in the
+                        shared Connector owner. Connected rows keep their action
+                        in the shared detail dialog the row opens.
+                      */}
                       <button
                         type="button"
-                        className="webui-plugin-detail-app-open"
-                        data-testid="plugin-detail-app-open"
-                        data-app-provider={app.provider}
-                        aria-label={`${app.displayName} 应用详情`}
-                        onClick={() => onOpenApp(app)}
-                      />
-                    ) : null}
-                    {/*
-                      The reference's App row ends in a 32px rounded control. This
-                      one is the same control in the same place and is disabled:
-                      connecting a provider is the Apps surface's command, and a
-                      button here would offer an action this dialog cannot perform.
-                      Clicking the row's name opens its read-only Connector detail.
-                    */}
-                    <button
-                      type="button"
-                      className="webui-plugin-detail-status"
-                      data-app-status={app.status ?? "unknown"}
-                      disabled
-                      aria-disabled="true"
-                      title="连接与断开在「应用」页处理"
-                    >
-                      {app.statusLabel}
-                    </button>
-                  </li>
-                ))}
+                        className="webui-plugin-detail-status"
+                        data-testid="plugin-detail-app-status"
+                        data-app-status={app.status ?? "unknown"}
+                        data-write-state={writeHere?.state}
+                        aria-busy={busyHere ? "true" : undefined}
+                        aria-label={actionTitle}
+                        title={actionTitle}
+                        onClick={onConnectApp ? () => onConnectApp(app) : undefined}
+                      >
+                        {label}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
+              {detail.apps.map((app) => {
+                const write = appWrite?.provider === app.provider ? appWrite : undefined;
+                if (!write || write.state === "idle") return null;
+                if (write.state === "failed") {
+                  return (
+                    <div className="webui-plugin-detail-app-write" key={`write-${app.provider}`}>
+                      <FeedbackError
+                        testId="plugin-detail-app-connect-error"
+                        message={write.error ?? `${app.displayName} 连接失败`}
+                      />
+                    </div>
+                  );
+                }
+                if (write.state === "succeeded") {
+                  return (
+                    <p
+                      className="webui-plugin-detail-app-write"
+                      role="status"
+                      key={`write-${app.provider}`}
+                      data-testid="plugin-detail-app-connect-result"
+                    >
+                      {write.notice ?? `${app.displayName} 连接成功`}
+                    </p>
+                  );
+                }
+                const progress =
+                  write.state === "credential"
+                    ? `请在凭据对话框中填写 ${app.displayName} 的连接信息。`
+                    : write.state === "polling"
+                      ? "等待授权完成…"
+                      : write.state === "disconnecting"
+                        ? "断开中…"
+                        : "连接中…";
+                return (
+                  <p
+                    className="webui-plugin-detail-app-write"
+                    role="status"
+                    key={`write-${app.provider}`}
+                    data-testid="plugin-detail-app-connect-progress"
+                  >
+                    {progress}
+                  </p>
+                );
+              })}
             </section>
           ) : null}
 

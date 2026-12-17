@@ -10,6 +10,7 @@
 // nobody prepared for is still shown rather than swallowed.
 
 import { MARKETPLACE_VISIBILITY_DESKTOP_VERSION } from "@mavis/shared/marketplace-visibility";
+import type { PluginUninstallWarning } from "@mavis/protocol/local";
 
 export function webuiPluginFailureText(input: {
   readonly code: string;
@@ -25,6 +26,12 @@ export function webuiPluginFailureText(input: {
       return "官方账号未登录，无法操作市场插件。";
     case "OFFICIAL_PLUGIN_UNINSTALL_DISABLED":
       return "官方插件卸载默认不可用：该操作可能影响连接器账号，尚未启用云端写入。";
+    case "CONNECTOR_CONNECT_DISABLED":
+      return "连接账号不可用：此部署尚未启用连接器云端账号写入。";
+    case "CONNECTOR_CREDENTIALS_DISABLED":
+      return "提交连接器凭据不可用：此部署尚未启用连接器云端账号写入。";
+    case "CONNECTOR_DISCONNECT_DISABLED":
+      return "断开连接器账号不可用：此部署尚未启用连接器云端账号写入。";
     case "PLUGIN_WISH_INVALID":
       return "请填写 1 到 2000 字的插件愿望描述。";
     case "PLUGIN_WISH_UNAVAILABLE":
@@ -76,6 +83,29 @@ export function webuiPluginFailureText(input: {
  * The runtime's code is read when it carries one; the message is the runtime's
  * own text, which is what an unrecognised refusal shows.
  */
+/** The Connector side-effect warning a successful uninstall result carries. */
+export function readWebuiUninstallWarning(result: unknown): PluginUninstallWarning | undefined {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return undefined;
+  const warning = (result as { uninstallWarning?: unknown }).uninstallWarning;
+  return warning === "uninstall_app_disconnect_failed" ||
+    warning === "uninstall_github_revocation_incomplete"
+    ? warning
+    : undefined;
+}
+
+/** Desktop's two uninstall warnings, naming the plugin that is already gone. */
+export function webuiUninstallWarningText(
+  warning: PluginUninstallWarning,
+  pluginName: string,
+): string {
+  switch (warning) {
+    case "uninstall_app_disconnect_failed":
+      return `${pluginName} 已卸载，但应用连接未能断开。请在应用中手动断开连接。`;
+    case "uninstall_github_revocation_incomplete":
+      return `${pluginName} 已卸载，并已在 MiniMax 断开连接，但 GitHub 侧撤销未完成。如需撤销访问，请前往 GitHub 设置操作。`;
+  }
+}
+
 export function webuiPluginFailureTextFrom(error: unknown): string {
   const code =
     error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string"

@@ -398,6 +398,64 @@ test("an installed entry offers 试用 and keeps 重新安装 in the header menu
   await capture(page, "plugin-detail-installed", dialog);
 });
 
+test("uninstalling with an unfinished Connector side effect shows a warning, not plain success", async ({
+  page,
+}) => {
+  const installed = {
+    plugin: {
+      ...DETAIL.plugin,
+      summary: { ...DETAIL.plugin.summary, install_exists: true, enabled: true },
+    },
+  };
+  const dialog = await openDetail(page, installed);
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => {
+    window.__fixture.setPluginManagementResult("uninstallPlugin", {
+      source: 2,
+      installExists: false,
+      enabled: false,
+      uninstallWarning: "uninstall_app_disconnect_failed",
+    });
+  });
+  await dialog.getByTestId("plugin-detail-menu").click();
+  await page.getByRole("menuitem", { name: "卸载" }).click();
+  await expect(page.getByText(/应用连接未能断开/)).toBeVisible();
+  await expect(page.getByText(/已卸载，但应用连接未能断开/)).toBeVisible();
+});
+
+test("uninstalling with a completed Connector side effect stays successful without a warning", async ({
+  page,
+}) => {
+  const installed = {
+    plugin: {
+      ...DETAIL.plugin,
+      summary: { ...DETAIL.plugin.summary, install_exists: true, enabled: true },
+    },
+  };
+  const dialog = await openDetail(page, installed);
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => {
+    window.__fixture.setPluginManagementResult("uninstallPlugin", {
+      source: 2,
+      installExists: false,
+      enabled: false,
+    });
+  });
+  await dialog.getByTestId("plugin-detail-menu").click();
+  await page.getByRole("menuitem", { name: "卸载" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.__fixture.requests.some(
+          (request) =>
+            request.operation === "pluginManagement" && request.body?.action === "uninstallPlugin",
+        ),
+      ),
+    )
+    .toBe(true);
+  await expect(page.getByText(/应用连接未能断开/)).toHaveCount(0);
+});
+
 test("an answer that carries no detail says so", async ({ page }) => {
   const dialog = await openDetail(page, {});
   await expect(dialog).toBeVisible();

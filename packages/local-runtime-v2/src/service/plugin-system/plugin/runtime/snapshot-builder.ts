@@ -1,4 +1,4 @@
-import { OFFICIAL_PLUGIN_MARKETPLACE, type PluginId } from '@mavis/shared';
+import { OFFICIAL_PLUGIN_MARKETPLACE, pluginIdKey, type PluginId } from '@mavis/shared';
 import path from 'node:path';
 
 import type {
@@ -28,6 +28,9 @@ interface OfficialSnapshotPackageInput {
 interface LocalSnapshotPackageInput {
   readonly plugin: RuntimeEligibleScannedReadPluginPackage;
   readonly contentDigest: string;
+  readonly id?: PluginId;
+  readonly ownership?: 'owned' | 'linked';
+  readonly unavailableReason?: 'SOURCE_MISSING';
 }
 
 export interface PluginCapabilityReservations {
@@ -57,6 +60,7 @@ export interface PluginSnapshotBuilderOptions {
 
 interface PluginSnapshotLocalProjection {
   readonly id: PluginId;
+  readonly ownership: 'owned' | 'linked';
   readonly name: string;
   readonly unavailableReason?: 'SOURCE_MISSING' | 'FORBIDDEN_BY_CONFIG';
   readonly displayName?: string;
@@ -373,6 +377,8 @@ function appendLocalPackages(
   options: PluginSnapshotBuilderOptions,
 ): void {
   const sorted = [...input.localPackages].sort((left, right) =>
+    pluginIdKey(left.id ?? pluginIdFromInstallDirectory(path.basename(left.plugin.rootPath), left.plugin.name))
+      .localeCompare(pluginIdKey(right.id ?? pluginIdFromInstallDirectory(path.basename(right.plugin.rootPath), right.plugin.name))) ||
     normalizedPath(left.plugin.rootPath).localeCompare(normalizedPath(right.plugin.rootPath)),
   );
   for (const entry of sorted) appendLocalPlugin(entry, input.isLocalEnabled, state, hostVersion, options);
@@ -386,14 +392,15 @@ function appendLocalPlugin(
   options: PluginSnapshotBuilderOptions,
 ): void {
   const { plugin: scanned } = entry;
+  if (entry.unavailableReason) {
+    state.localPlugins.push(localProjection(scanned, entry, false, entry.unavailableReason));
+    return;
+  }
   const plugin = gateMiniAppEngines(scanned, hostVersion, state.diagnostics);
   const enabled = isLocalEnabled(plugin.rootPath);
   if (options.forbiddenPluginNames?.has(normalizedSkillKey(plugin.name))) {
     state.localPlugins.push(
-      freeze({
-        ...localProjection(plugin, entry.contentDigest, enabled),
-        unavailableReason: 'FORBIDDEN_BY_CONFIG',
-      }),
+      localProjection(plugin, entry, enabled, 'FORBIDDEN_BY_CONFIG'),
     );
     state.diagnostics.push(freeze({ code: 'FORBIDDEN_BY_CONFIG', pluginName: plugin.name }));
     return;
@@ -416,7 +423,7 @@ function appendLocalPlugin(
     );
     return;
   }
-  state.localPlugins.push(localProjection(plugin, entry.contentDigest, enabled));
+  state.localPlugins.push(localProjection(plugin, entry, enabled));
   if (!enabled) return;
   state.enabledPlugins.push(enabledProjection(plugin));
   if (plugin.extensionModules?.length) {
@@ -451,13 +458,16 @@ function hasSupportedLocalCapability(plugin: RuntimeEligibleScannedReadPluginPac
 
 function localProjection(
   plugin: RuntimeEligibleScannedReadPluginPackage,
-  contentDigest: string,
+  entry: LocalSnapshotPackageInput,
   enabled: boolean,
+  unavailableReason?: 'SOURCE_MISSING' | 'FORBIDDEN_BY_CONFIG',
 ): PluginSnapshotLocalProjection {
+  const reason = unavailableReason ?? entry.unavailableReason;
   return freeze({
     id: freeze(
-      pluginIdFromInstallDirectory(path.basename(plugin.rootPath), plugin.name),
+      entry.id ?? pluginIdFromInstallDirectory(path.basename(plugin.rootPath), plugin.name),
     ),
+    ownership: entry.ownership ?? 'owned',
     name: plugin.name,
     ...(plugin.displayName ? { displayName: plugin.displayName } : {}),
     ...(plugin.version ? { version: plugin.version } : {}),
@@ -466,9 +476,10 @@ function localProjection(
     ...(plugin.iconPath ? { iconPath: plugin.iconPath } : {}),
     ...(plugin.darkIconPath ? { darkIconPath: plugin.darkIconPath } : {}),
     rootPath: plugin.rootPath,
-    contentDigest,
+    contentDigest: entry.contentDigest,
     source: plugin.source,
     enabled,
+    ...(reason ? { unavailableReason: reason } : {}),
     plugin,
   });
 }

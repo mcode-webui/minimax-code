@@ -64,8 +64,16 @@ import { MiniAppAppsList } from "../../miniapp/ui/MiniAppAppsList.public.js";
 import { WebuiConnectorAppsPage } from "../../connectors/ui/ConnectorAppsPage.public.js";
 import { WebuiConnectorAppDetailDialog } from "../../connectors/ui/ConnectorAppDetailDialog.public.js";
 import { WebuiConnectorWriteHost } from "../../connectors/ui/ConnectorWriteHost.public.js";
+import {
+  useWebuiConnectorWorkflows,
+  useWebuiConnectorWorkflowsState,
+} from "../../connectors/bindings/use-connectors.js";
 import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
-import { webuiPluginFailureTextFrom } from "../../../projection/common/plugin-failure-text.js";
+import {
+  readWebuiUninstallWarning,
+  webuiPluginFailureTextFrom,
+  webuiUninstallWarningText,
+} from "../../../projection/common/plugin-failure-text.js";
 import { webuiPluginPublishUrl } from "../projection/marketplace-links.js";
 import {
   describeMarketplaceRemoveFailure,
@@ -291,6 +299,8 @@ export function PluginCatalogue({
   // the snapshot; only detail/preview attachment identities stay local so a
   // late answer cannot populate a replacement dialog.
   const workflows = useWebuiPluginWorkflows();
+  const connectorWorkflows = useWebuiConnectorWorkflows();
+  const connectorWrite = useWebuiConnectorWorkflowsState().write;
   const toast = useWebuiToast();
   const mcpAuth = useWebuiMcpAuthController({
     onAuthorized: (target) => {
@@ -444,7 +454,11 @@ export function PluginCatalogue({
     try {
       if (!workflows)
         throw new Error("Plugin management is not connected to the runtime");
-      await workflows.runIntent(intent);
+      const result = await workflows.runIntent(intent);
+      if (intent.kind === "uninstallPlugin") {
+        const warning = readWebuiUninstallWarning(result);
+        if (warning) toast.warning(webuiUninstallWarningText(warning, intent.pluginName));
+      }
       return true;
     } catch {
       // The owner records the failure and reloads; this only reports it.
@@ -1436,6 +1450,26 @@ export function PluginCatalogue({
         onReloadPermissions={() => {
           const pluginId = detail?.miniapp?.pluginId;
           if (pluginId) void miniAppWorkflows?.loadPermissions(pluginId);
+        }}
+        appWrite={connectorWrite}
+        onConnectApp={(app) => {
+          if (!detail) return;
+          if (app.status === "connected") {
+            setConnectorAppTarget({
+              provider: app.provider,
+              origin: "plugin",
+              pluginName: detail.name,
+              pluginDisplayName: detail.displayName,
+            });
+            return;
+          }
+          void connectorWorkflows?.beginConnect({
+            provider: app.provider,
+            origin: "plugin",
+            appDisplayName: app.displayName,
+            pluginName: detail.name,
+            pluginDisplayName: detail.displayName,
+          });
         }}
         onOpenApp={(app) =>
           setConnectorAppTarget({

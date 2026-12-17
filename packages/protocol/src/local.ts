@@ -1678,12 +1678,25 @@ export interface MutatePluginInput {
   marketplace?: string;
 }
 
+/**
+ * A Connector side effect left unfinished after an official Plugin uninstall.
+ *
+ * Desktop's `uninstall_app_disconnect_failed` and
+ * `uninstall_github_revocation_incomplete` warnings: the Plugin is gone, but
+ * cleanup that may depend on the registry's uninstall contract is not proven.
+ */
+export type PluginUninstallWarning =
+  | "uninstall_app_disconnect_failed"
+  | "uninstall_github_revocation_incomplete";
+
 export interface MutatePluginResult {
   source: InstalledPluginSource;
   installExists: boolean;
   enabled: boolean;
   package?: PluginPackageVersion;
   installationPolicy?: PluginInstallationPolicy;
+  /** Present only when uninstall completed but a linked Connector side effect did not. */
+  uninstallWarning?: PluginUninstallWarning;
 }
 
 export interface CreatorInfo {

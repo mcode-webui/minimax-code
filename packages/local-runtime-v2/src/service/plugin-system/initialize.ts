@@ -235,12 +235,12 @@ export function initializePluginService(
     installer: {
       listInstalled: async () => {
         const snapshot = await system.refreshLocalPluginsForMarketplace({ reuseCached: true });
-        // Every local package in this runtime is an owned copy below
-        // `<dataDir>/plugins`; linked packages are not a target capability yet.
+        // Every local package is an owned copy below `<dataDir>/plugins` or
+        // a linked root from the link registry; the snapshot carries which.
         return snapshot.localPlugins.map((local) => ({
           id: local.id,
           rootPath: local.rootPath,
-          ownership: 'owned' as const,
+          ownership: local.ownership,
           enabled: local.enabled,
           ...(local.version ? { version: local.version } : {}),
           contentDigest: local.contentDigest,
@@ -250,9 +250,10 @@ export function initializePluginService(
       update: async (input) => system.updateMarketplaceEntry(input),
       uninstall: async (id) => {
         // The id selects the package: a same-named LOCAL Plugin is not a
-        // substitute for a marketplace entry.
-        const result = await system.uninstallLocalPluginById(id);
-        if (!result.installExists) {
+        // substitute for a marketplace entry. The lifecycle reports whether
+        // anything was removed; a missing entry is an error.
+        const removed = await system.localInstaller.uninstall(id);
+        if (!removed) {
           throw new PluginSystemError('PLUGIN_NOT_FOUND', 'Plugin is not installed');
         }
       },

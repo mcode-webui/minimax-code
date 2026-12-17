@@ -56,6 +56,14 @@ export interface WebuiPluginAppRow {
   readonly status?: string;
   readonly statusLabel: string;
   readonly hasConnection: boolean;
+  readonly actions?: WebuiPluginAppActions;
+}
+
+export interface WebuiPluginAppActions {
+  readonly canConnect?: boolean;
+  readonly canDisconnect?: boolean;
+  readonly connectButtonText?: string;
+  readonly disabledReason?: string;
 }
 
 export interface WebuiPluginSkillRow {
@@ -330,8 +338,25 @@ function readApps(value: unknown): readonly WebuiPluginAppRow[] {
       // An unlisted status keeps its own word rather than being mapped to a guess.
       statusLabel: status ? (APP_STATUS_LABELS[status] ?? status) : APP_UNKNOWN_LABEL,
       hasConnection: Object.keys(connection).length > 0,
+      ...readAppActions(app.actions),
     };
   });
+}
+
+function readAppActions(value: unknown): { readonly actions?: WebuiPluginAppActions } {
+  const row = asRow(value);
+  const pick = (camel: string, snake: string): unknown => row[camel] ?? row[snake];
+  const canConnect = pick('canConnect', 'can_connect');
+  const canDisconnect = pick('canDisconnect', 'can_disconnect');
+  const connectButtonText = pick('connectButtonText', 'connect_button_text');
+  const disabledReason = pick('disabledReason', 'disabled_reason');
+  const actions: WebuiPluginAppActions = {
+    ...(typeof canConnect === 'boolean' ? { canConnect } : {}),
+    ...(typeof canDisconnect === 'boolean' ? { canDisconnect } : {}),
+    ...(typeof connectButtonText === 'string' && connectButtonText ? { connectButtonText } : {}),
+    ...(typeof disabledReason === 'string' && disabledReason ? { disabledReason } : {}),
+  };
+  return Object.keys(actions).length > 0 ? { actions } : {};
 }
 
 function optionalLogo(app: WebuiPluginRow): { readonly logoUrl?: string } {

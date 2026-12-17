@@ -411,6 +411,7 @@
       "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/keyword-match.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/auto-updater.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin/local/install-directory.test.ts",
+      "packages/local-runtime-v2/test/unit/plugin-system/local-plugin-lifecycle.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin-system-helpers.test.ts",
       "packages/local-runtime-v2/src/application/cli-management-application.test.ts",
       "packages/local-runtime-v2/src/service/plugin-system/plugin/marketplace/marketplace-service.test.ts",

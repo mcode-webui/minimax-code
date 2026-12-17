@@ -29,15 +29,18 @@ const CODEX_MANIFEST_PATH = '.codex-plugin/plugin.json';
 
 export async function readCompatiblePluginPackage(
   packageRoot: string,
-  options: { readonly kind?: 'CLAUDE_CODE' | 'CODEX' } = {},
+  options: {
+    readonly kind?: 'CLAUDE_CODE' | 'CODEX';
+    /** A manifest the trusted link registry stored when no local manifest file exists. */
+    readonly declaredManifest?: Readonly<Record<string, unknown>>;
+  } = {},
 ): Promise<ReadPluginPackage> {
   const root = await canonicalizePluginRoot(packageRoot, { rejectSymlink: true });
   const kind = options.kind ?? 'CLAUDE_CODE';
   const manifestRelativePath = kind === 'CODEX' ? CODEX_MANIFEST_PATH : CLAUDE_MANIFEST_PATH;
-  const { path: manifestPath, value: manifest } = await readPluginJsonObject(
-    root,
-    manifestRelativePath,
-  );
+  const { path: manifestPath, value: manifest } = options.declaredManifest
+    ? { path: root.path, value: options.declaredManifest }
+    : await readPluginJsonObject(root, manifestRelativePath);
   const name = stringValue(manifest.name);
   if (!name) readerFail('MANIFEST_SCHEMA_INVALID', 'Compatible Plugin name is required');
   const skills = await readCompatibleSkills(root, manifest.skills);

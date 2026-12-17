@@ -177,10 +177,21 @@ export function normalizedPluginName(value: string): string {
   return value.trim().normalize('NFKC').toLocaleLowerCase('en-US');
 }
 
+export type LocalPluginSelector =
+  | string
+  | { readonly name: string; readonly marketplace?: string };
+
 export function findLocalPlugin(
-  snapshot: PluginSnapshot,
-  pluginName: string,
+  snapshot:PluginSnapshot,
+  selector: LocalPluginSelector,
 ): PluginSnapshot['localPlugins'][number] | undefined {
+  if (typeof selector !== 'string' && selector.marketplace !== undefined) {
+    return findInstalledLocalPlugin(snapshot, {
+      name: selector.name,
+      marketplace: selector.marketplace,
+    });
+  }
+  const pluginName = typeof selector === 'string' ? selector : selector.name;
   const key = normalizedPluginName(pluginName);
   const matches = snapshot.localPlugins.filter(
     (plugin) => normalizedPluginName(plugin.id.name) === key,
@@ -205,6 +216,14 @@ export function findLocalPlugin(
  * Plugin with this name". No match is a missing Plugin, not a rename.
  */
 export function findLocalPluginById(
+  snapshot: Pick<PluginSnapshot, 'localPlugins'>,
+  id: PluginId,
+): PluginSnapshot['localPlugins'][number] | undefined {
+  return findInstalledLocalPlugin(snapshot, id);
+}
+
+/** The local Plugin a PluginId addresses by both name and marketplace. */
+export function findInstalledLocalPlugin(
   snapshot: Pick<PluginSnapshot, 'localPlugins'>,
   id: PluginId,
 ): PluginSnapshot['localPlugins'][number] | undefined {

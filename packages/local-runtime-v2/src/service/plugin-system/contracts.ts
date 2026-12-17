@@ -184,6 +184,9 @@ export interface PluginSnapshotBuildInputs {
   readonly localPackages: readonly {
     readonly plugin: RuntimeEligibleScannedReadPluginPackage;
     readonly contentDigest: string;
+    readonly id?: import('@mavis/shared').PluginId;
+    readonly ownership?: 'owned' | 'linked';
+    readonly unavailableReason?: 'SOURCE_MISSING';
   }[];
   readonly reservations: PluginCapabilityReservations;
 }

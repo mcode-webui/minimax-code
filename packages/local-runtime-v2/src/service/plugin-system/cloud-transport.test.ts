@@ -504,6 +504,95 @@ describe('official uninstall account-write gate', () => {
   });
 });
 
+describe('official uninstall Connector side effects', () => {
+  const officialUninstall = (overrides: {
+    readonly apps?: readonly { readonly provider: string }[];
+    readonly connectorApps?: unknown;
+    readonly listConnected?: () => Promise<unknown>;
+    readonly disconnect?: (provider: string) => Promise<unknown>;
+    readonly allowOfficialUninstall?: boolean;
+  } = {}) => {
+    const mutate = vi.fn(async () => ({ source: 1, installExists: false, enabled: false }));
+    const applyOfficialMutation = vi.fn(async () => undefined);
+    const listConnected = vi.fn(overrides.listConnected ?? (async () => [{ provider: 'github' }]));
+    const disconnect = vi.fn(overrides.disconnect ?? (async () => ({ status: 'disconnected', revoked: true })));
+    const connectorApps = overrides.connectorApps === null
+      ? undefined
+      : overrides.connectorApps === undefined
+        ? { listConnected, disconnect }
+        : overrides.connectorApps;
+    const facade = new PluginDesktopFacade({
+      system: {
+        captureOfficialScope: () => ({ identity: 'test' }),
+        applyOfficialMutation,
+        listOfficialPluginStates: async () => [{ installation: { name: 'official' }, plugin: { apps: overrides.apps ?? [{ provider: 'github' }] } }],
+      },
+      registryClient: { mutate },
+      waitForOfficialAuth: async () => 'ready',
+      allowOfficialUninstall: overrides.allowOfficialUninstall ?? true,
+      ...(connectorApps === undefined ? {} : { connectorApps }),
+    } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
+    return { facade, mutate, applyOfficialMutation, listConnected, disconnect };
+  };
+
+  it('keeps the account-write gate before any uninstall, list or connector write', async () => {
+    const { facade, mutate, applyOfficialMutation, listConnected, disconnect } = officialUninstall({ allowOfficialUninstall: false });
+    await expect(facade.uninstallPlugin({ pluginName: 'official', source: 1 }))
+      .rejects.toMatchObject({ code: 'OFFICIAL_PLUGIN_UNINSTALL_DISABLED' });
+    expect(mutate).not.toHaveBeenCalled();
+    expect(applyOfficialMutation).not.toHaveBeenCalled();
+    expect(listConnected).not.toHaveBeenCalled();
+    expect(disconnect).not.toHaveBeenCalled();
+  });
+
+  it('reports uninstall_app_disconnect_failed when the associated App cannot be disconnected', async () => {
+    const { facade, disconnect } = officialUninstall({
+      disconnect: async () => { throw new Error('disconnect failed'); },
+    });
+    const result = await facade.uninstallPlugin({ pluginName: 'official', source: 1 });
+    expect(disconnect).toHaveBeenCalledWith('github');
+    expect(result).toMatchObject({ installExists: false, uninstallWarning: 'uninstall_app_disconnect_failed' });
+  });
+
+  it('reports uninstall_app_disconnect_failed fail-closed when the Connector client is absent or the connected list is unreadable', async () => {
+    const missing = officialUninstall({ connectorApps: null }).facade;
+    await expect(missing.uninstallPlugin({ pluginName: 'official', source: 1 }))
+      .resolves.toMatchObject({ uninstallWarning: 'uninstall_app_disconnect_failed' });
+    const unreadable = officialUninstall({ listConnected: async () => { throw new Error('offline'); } }).facade;
+    await expect(unreadable.uninstallPlugin({ pluginName: 'official', source: 1 }))
+      .resolves.toMatchObject({ uninstallWarning: 'uninstall_app_disconnect_failed' });
+  });
+
+  it.each([false, undefined])('reports uninstall_github_revocation_incomplete when GitHub revocation is %s', async (revoked) => {
+    const { facade, disconnect } = officialUninstall({
+      disconnect: async () => ({ status: 'disconnected', ...(revoked === undefined ? {} : { revoked }) }),
+    });
+    const result = await facade.uninstallPlugin({ pluginName: 'official', source: 1 });
+    expect(disconnect).toHaveBeenCalledWith('github');
+    expect(result).toMatchObject({ installExists: false, uninstallWarning: 'uninstall_github_revocation_incomplete' });
+  });
+
+  it('leaves the success path unchanged when disconnect completes and GitHub reports revocation', async () => {
+    const { facade, disconnect } = officialUninstall();
+    const result = await facade.uninstallPlugin({ pluginName: 'official', source: 1 });
+    expect(disconnect).toHaveBeenCalledWith('github');
+    expect(result).toEqual({ source: 1, installExists: false, enabled: false });
+    expect(result).not.toHaveProperty('uninstallWarning');
+  });
+
+  it('skips connector writes for a plugin that declares no App or whose App is not connected', async () => {
+    const noApps = officialUninstall({ apps: [] });
+    const noAppsResult = await noApps.facade.uninstallPlugin({ pluginName: 'official', source: 1 });
+    expect(noApps.listConnected).not.toHaveBeenCalled();
+    expect(noApps.disconnect).not.toHaveBeenCalled();
+    expect(noAppsResult).not.toHaveProperty('uninstallWarning');
+    const notConnected = officialUninstall({ listConnected: async () => [] });
+    const notConnectedResult = await notConnected.facade.uninstallPlugin({ pluginName: 'official', source: 1 });
+    expect(notConnected.disconnect).not.toHaveBeenCalled();
+    expect(notConnectedResult).not.toHaveProperty('uninstallWarning');
+  });
+});
+
 describe('synthetic identities of the separately named local plugins', () => {
   // Identity fixtures only: neither original manifest nor package is represented here.
   it.each(['filmcraft', 'github-explore'])('projects synthetic %s through marketplace, detail and installed list', async (name) => {

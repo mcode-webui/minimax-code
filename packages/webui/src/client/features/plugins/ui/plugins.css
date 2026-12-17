@@ -1233,11 +1233,18 @@
     line-height: var(--line_height_16);
   }
 
-  .webui-plugin-detail-status:disabled {
-    /* It is disabled because the command belongs elsewhere, not because it is
-     * unavailable: the label keeps the reference's contrast. */
-    cursor: default;
-    opacity: 1;
+  .webui-plugin-detail-status:hover,
+  .webui-plugin-detail-status:focus-visible {
+    cursor: pointer;
+    background: var(--bg_interaction_tertiary_hover);
+    color: var(--text_default_primary);
+  }
+
+  .webui-plugin-detail-app-write {
+    margin: var(--spacing_8) 0 0;
+    color: var(--text_default_secondary);
+    font-size: var(--size_12);
+    line-height: var(--line_height_16);
   }
 
   .webui-plugin-detail-meta {

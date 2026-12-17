@@ -1,5 +1,5 @@
 import type { McpAuthRequiredError } from '@mavis/mcp';
-import type { PluginId } from '@mavis/shared';
+import { LOCAL_PLUGIN_MARKETPLACE, type PluginId } from '@mavis/shared';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -54,9 +54,10 @@ import type {
   PluginRepositoryScope,
 } from './plugin/runtime/repository.js';
 import {
-  LocalPluginDirectoryWatcher,
+  createLocalPluginDirectoryWatcher,
   type LocalPluginDirectoryWatcherPort,
 } from './plugin/runtime/local-directory-watcher.js';
+import { LocalPluginLifecycle } from './plugin/local/local-plugin-lifecycle.js';
 import {
   MarketplacePreviewCache,
   PluginMarketplacePreview,
@@ -173,6 +174,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
   private readonly connectorRuntime: ConnectorRuntimePort;
   private readonly packageStorage: PluginPackageStorage;
   private readonly localDirectoryWatcher: LocalPluginDirectoryWatcherPort;
+  private readonly localLifecycle: LocalPluginLifecycle;
   readonly forbiddenPluginNames: ReadonlySet<string>;
 
   constructor(private readonly options: PluginSystemOptions) {
@@ -235,12 +237,40 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
       miniAppPermissions: this.options.repository,
     });
     const onLocalDirectoryChange = () => this.publishExternalLocalPluginChanges();
-    this.localDirectoryWatcher = options.localDirectoryWatcherFactory
-      ? options.localDirectoryWatcherFactory(onLocalDirectoryChange)
-      : new LocalPluginDirectoryWatcher(
-          path.join(options.dataDir, 'plugins'),
-          onLocalDirectoryChange,
-        );
+    this.localDirectoryWatcher = createLocalPluginDirectoryWatcher(
+      options,
+      onLocalDirectoryChange,
+      () => this.packageStorage.listLinkedRoots(),
+    );
+    this.localLifecycle = new LocalPluginLifecycle({
+      dataDir: options.dataDir,
+      repository: options.repository,
+      packageStorage: this.packageStorage,
+      admit: async () => {
+        await this.initialization.promise;
+        this.assertUsable();
+      },
+      runExclusive: (operation) => this.runExclusive(operation),
+      readInputs: () => this.readSnapshotBuildInputs(this.readScope(), false, {}),
+      project: (inputs) => this.marketplacePreview.buildFromInputs(inputs),
+      buildPublication: (inputs, buildOptions) =>
+        this.miniAppPublication.buildPublicationSnapshot(inputs, buildOptions),
+      publish: (next, publicationOptions) =>
+        this.miniAppPublication.prepareSnapshotPublication(next, publicationOptions),
+      readProjection: () => this.refreshLocalPluginsForMarketplace({ reuseCached: true }),
+      recordMutation: () => {
+        this.localStateRevision += 1;
+        this.marketplacePreview.invalidate();
+      },
+      linksChanged: () => {
+        settleInBackground(this.localDirectoryWatcher.refreshRoots?.() ?? Promise.resolve());
+      },
+      pluginRemoved: (id) => {
+        this.miniAppPublication.forgetPermissions(id.name, 'local');
+        this.options.mcpCredentials?.deleteLocalPlugin(id);
+      },
+      pluginDeactivated: (pluginName) => this.options.onPluginDeactivated?.(pluginName),
+    });
     this.mcpRuntime = options.mcpRuntime ?? new PluginMcpRuntime();
     this.capabilityGenerations = new PluginCapabilityGenerationRegistry(
       this.snapshot.revision,
@@ -815,10 +845,7 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     pluginName: string,
     enabled: boolean,
   ): Promise<LocalPluginMutationResult> {
-    return this.setLocalPluginEnabledMatching(
-      (discovered) => findLocalPlugin(discovered, pluginName),
-      enabled,
-    );
+    return this.localLifecycle.setEnabled(pluginName, enabled);
   }
 
   /** Enables/disables the local Plugin a PluginId addresses, never a same-named copy. */
@@ -826,47 +853,14 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     id: PluginId,
     enabled: boolean,
   ): Promise<LocalPluginMutationResult> {
-    return this.setLocalPluginEnabledMatching(
-      (discovered) => findLocalPluginById(discovered, id),
+    return this.localLifecycle.setEnabled(
+      { name: id.name, marketplace: id.marketplace },
       enabled,
     );
   }
 
-  private async setLocalPluginEnabledMatching(
-    match: (discovered: PluginSnapshot) => ReturnType<typeof findLocalPlugin>,
-    enabled: boolean,
-  ): Promise<LocalPluginMutationResult> {
-    await this.initialization.promise;
-    this.assertUsable();
-    return this.runExclusive(async () => {
-      const inputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
-      const discovered = this.marketplacePreview.buildFromInputs(inputs);
-      const target = match(discovered);
-      if (!target) {
-        throw new PluginSystemError('PLUGIN_NOT_FOUND', 'local Plugin is not installed');
-      }
-      const priorEnabled = this.options.repository.isLocalPluginEnabled(target.rootPath);
-      const completion = deferred<void>();
-      const next = this.miniAppPublication.buildPublicationSnapshot(inputs, {
-        localEnabledOverrides: new Map([[target.rootPath, enabled]]),
-      });
-      await this.miniAppPublication.prepareSnapshotPublication(next, {
-        completion,
-        commit: async () => this.options.repository.setLocalPluginEnabled(target.rootPath, enabled),
-        rollback: async () =>
-          this.options.repository.setLocalPluginEnabled(target.rootPath, priorEnabled),
-      });
-      this.localStateRevision += 1;
-      if (!enabled) this.options.onPluginDeactivated?.(target.name);
-      this.marketplacePreview.invalidate();
-      return { installExists: true, enabled };
-    });
-  }
-
   async uninstallLocalPlugin(pluginName: string): Promise<LocalPluginMutationResult> {
-    return this.uninstallLocalPluginMatching((discovered) =>
-      findLocalPlugin(discovered, pluginName),
-    );
+    return this.localLifecycle.uninstallLocal(pluginName);
   }
 
   /**
@@ -877,9 +871,10 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
    * it never falls back to another marketplace's copy.
    */
   async uninstallLocalPluginById(id: PluginId): Promise<LocalPluginMutationResult> {
-    return this.uninstallLocalPluginMatching((discovered) =>
-      findLocalPluginById(discovered, id),
-    );
+    return this.localLifecycle.uninstallLocal({
+      name: id.name,
+      marketplace: id.marketplace,
+    });
   }
 
   /** Whether the local Plugin a PluginId addresses is installed. */
@@ -889,52 +884,9 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
     return findLocalPluginById(this.marketplacePreview.buildFromInputs(inputs), id) !== undefined;
   }
 
-  private async uninstallLocalPluginMatching(
-    match: (discovered: PluginSnapshot) => ReturnType<typeof findLocalPlugin>,
-  ): Promise<LocalPluginMutationResult> {
-    await this.initialization.promise;
-    this.assertUsable();
-    return this.runExclusive(async () => {
-      const inputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
-      const discovered = this.marketplacePreview.buildFromInputs(inputs);
-      const target = match(discovered);
-      if (!target) return { installExists: false, enabled: false };
-      const rootPath = target.rootPath;
-      const priorEnabled = this.options.repository.isLocalPluginEnabled(rootPath);
-      const completion = deferred<void>();
-      const next = this.miniAppPublication.buildPublicationSnapshot(inputs, {
-        excludedLocalRoots: new Set([rootPath]),
-      });
-      let staged: StagedLocalPluginRoot | undefined;
-      await this.miniAppPublication.prepareSnapshotPublication(next, {
-        completion,
-        commit: async () => {
-          staged = await this.packageStorage.stageAcceptedLocalRoot(rootPath);
-          this.options.repository.setLocalPluginEnabled(rootPath, true);
-        },
-        rollback: async () => {
-          try {
-            this.options.repository.setLocalPluginEnabled(rootPath, priorEnabled);
-          } finally {
-            await staged?.restore();
-          }
-        },
-        finalize: async () => {
-          await staged?.discard();
-          await this.options.mcpCredentials?.deleteLocalPlugin({
-            name: target.id.name,
-            marketplace: target.id.marketplace,
-          });
-        },
-      });
-      this.localStateRevision += 1;
-      this.options.onPluginDeactivated?.(target.name);
-      // The package is gone from the publication: its stored switches go with it, so installing the
-      // same id again is a fresh decision rather than an inherited one.
-      this.miniAppPublication.forgetPermissions(target.name, 'local');
-      this.marketplacePreview.invalidate();
-      return { installExists: false, enabled: false };
-    });
+  /** The Desktop-compatible local installer shared with marketplaces and Git imports. */
+  get localInstaller(): LocalPluginLifecycle {
+    return this.localLifecycle;
   }
 
   async importGithubPlugin(source: GithubPluginSource): Promise<ReadPluginPackage> {
@@ -947,60 +899,22 @@ export class PluginSystem implements AgentHostTurnCapabilityProvider {
       );
     }
     const prepared = await this.options.githubImporter.prepare(source);
-    try {
-      if (!prepared.canImport) {
-        throw new PluginSystemError(
-          'PLUGIN_NO_SUPPORTED_CAPABILITY',
-          'Plugin contains no valid Skill, MCP, or Hook capability',
-        );
-      }
-      return await this.runExclusive(async () => {
-        const officialInstallations = await this.listOfficialPluginInstallations();
-        const currentInputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
-        const current = this.marketplacePreview.buildFromInputs(currentInputs);
-        const key = normalizedPluginName(prepared.plugin.name);
-        if (
-          officialInstallations.some(
-            (item) => item.installed && normalizedPluginName(item.name) === key,
-          ) ||
-          current.localPlugins.some((item) => normalizedPluginName(item.name) === key)
-        ) {
-          throw new PluginSystemError('PLUGIN_ALREADY_EXISTS', 'Plugin name is already installed');
-        }
-        const accepted = await this.packageStorage.acceptImportedLocalRoot(
-          prepared.stagingRoot,
-          prepared.plugin.name,
-        );
-        try {
-          const nextInputs = await this.readSnapshotBuildInputs(this.readScope(), false, {});
-          const imported = nextInputs.localPackages.find(
-            (item) => normalizedPluginName(item.plugin.name) === key,
-          )?.plugin;
-          if (!imported) {
-            throw new PluginSystemError(
-              'PLUGIN_IMPORT_INVALID',
-              'Imported Plugin was not readable',
-            );
-          }
-          const completion = deferred<void>();
-          const next = this.miniAppPublication.buildPublicationSnapshot(nextInputs, {});
-          await this.miniAppPublication.prepareSnapshotPublication(next, {
-            completion,
-            commit: async () =>
-              this.options.repository.setLocalPluginEnabled(accepted.rootPath, true),
-            rollback: accepted.restore,
-          });
-          this.localStateRevision += 1;
-          this.marketplacePreview.invalidate();
-          return imported;
-        } catch (error) {
-          await ignoreFailure(accepted.restore());
-          throw error;
-        }
-      });
-    } finally {
-      await prepared.discard();
+    if (!prepared.canImport) {
+      await ignoreFailure(prepared.discard());
+      throw new PluginSystemError(
+        'PLUGIN_NO_SUPPORTED_CAPABILITY',
+        'Plugin contains no valid Skill, MCP, or Hook capability',
+      );
     }
+    const accepted = await this.localLifecycle.acceptPreparedPackage(
+      {
+        stagingRoot: prepared.stagingRoot,
+        plugin: prepared.plugin,
+        discard: () => prepared.discard(),
+      },
+      { id: { name: prepared.plugin.name, marketplace: LOCAL_PLUGIN_MARKETPLACE } },
+    );
+    return accepted.plugin;
   }
 
   async dispose(): Promise<void> {

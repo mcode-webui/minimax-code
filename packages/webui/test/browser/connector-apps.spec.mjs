@@ -206,6 +206,151 @@ test("the plugin detail's App row opens the live Connector detail", async ({ pag
   await expect(dialog.getByTestId("connector-app-detail-tools")).toContainText("search_issues");
 });
 
+test("the plugin detail's App status control starts an OAuth connect through the shared workflow", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.__openedUrls = [];
+    window.open = (url) => {
+      window.__openedUrls.push(String(url));
+      return null;
+    };
+    window.__WEBUI_FIXTURE_SETUP__ ??= [];
+    window.__WEBUI_FIXTURE_SETUP__.push(() => {
+      window.__fixture.setPluginManagementResult("listMarketplacePlugins", {
+        plugins: [{ name: "github", display_name: "GitHub", description: "读取 GitHub Issue。", tags: [] }],
+        plugin_total: 1,
+        tag_definitions: [],
+      });
+      window.__fixture.setPluginManagementResult("getMarketplacePlugin", {
+        plugin: {
+          summary: {
+            name: "github",
+            display_name: "GitHub",
+            description: "读取 GitHub Issue。",
+            install_exists: false,
+            enabled: false,
+            capabilities: { app_count: 1, mcp_server_count: 0, skill_count: 0 },
+          },
+          apps: [{ provider: "github", display_name: "GitHub", status: "disconnected" }],
+          mcp_servers: [],
+          skills: [],
+        },
+      });
+      window.__fixture.setConnectorAppsResult("connect", {
+        kind: "oauth",
+        authorizationUrl: "https://cloud.example.invalid/oauth-start",
+        status: "connecting",
+      });
+      window.__fixture.setConnectorAppsResult("getStatus", [{ status: "connecting" }, { status: "connected" }]);
+      window.__fixture.setConnectorAppsResult("listConnected", {
+        apps: [{ provider: "github", displayName: "GitHub", status: "connected" }],
+      });
+    });
+  });
+  await openApp(page, "#session=A");
+  await page.getByRole("button", { name: "插件" }).first().click();
+  const panel = page.getByTestId("plugin-management");
+  await expect(panel).toBeVisible();
+  await panel.getByTestId("plugin-open-detail").first().click();
+  const pluginDetail = page.getByTestId("plugin-detail-dialog");
+  await expect(pluginDetail).toBeVisible();
+  const status = pluginDetail.getByTestId("plugin-detail-app-status");
+  await expect(status).toBeEnabled();
+  await expect(status).toContainText("待连接");
+  await status.click();
+  await expect.poll(() => page.evaluate(() => window.__openedUrls)).toEqual([
+    "https://cloud.example.invalid/oauth-start",
+  ]);
+  await expect(pluginDetail.getByTestId("plugin-detail-app-connect-result")).toContainText("GitHub 连接成功", {
+    timeout: 10_000,
+  });
+  const starts = await page.evaluate(() =>
+    window.__fixture.requests.filter(
+      (request) => request.operation === "connectorApps" && request.body?.action === "connect",
+    ),
+  );
+  expect(starts).toHaveLength(1);
+  expect(starts[0].body.input).toMatchObject({
+    provider: "github",
+    origin: "plugin",
+    appDisplayName: "GitHub",
+    pluginName: "github",
+  });
+});
+
+test("the plugin detail's App status control uses the credential form for a credential provider", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.__WEBUI_FIXTURE_SETUP__ ??= [];
+    window.__WEBUI_FIXTURE_SETUP__.push(() => {
+      window.__fixture.setPluginManagementResult("listMarketplacePlugins", {
+        plugins: [{ name: "gitlab", display_name: "GitLab", description: "管理 GitLab。", tags: [] }],
+        plugin_total: 1,
+        tag_definitions: [],
+      });
+      window.__fixture.setPluginManagementResult("getMarketplacePlugin", {
+        plugin: {
+          summary: {
+            name: "gitlab",
+            display_name: "GitLab",
+            description: "管理 GitLab。",
+            install_exists: false,
+            enabled: false,
+            capabilities: { app_count: 1, mcp_server_count: 0, skill_count: 0 },
+          },
+          apps: [{ provider: "gitlab", display_name: "GitLab", status: "disconnected" }],
+          mcp_servers: [],
+          skills: [],
+        },
+      });
+      window.__fixture.setConnectorAppsResult("connect", {
+        kind: "credential_required",
+        connector: {
+          provider: "gitlab",
+          displayName: "GitLab",
+          authType: "credential_mcp",
+          credentialFields: [
+            { name: "GITLAB_API_URL", label: "GitLab API URL", required: true },
+            { name: "TOKEN", label: "访问令牌", required: true },
+          ],
+        },
+      });
+      window.__fixture.setConnectorAppsResult("connectWithCredentials", { kind: "credential", status: "connected" });
+      window.__fixture.setConnectorAppsResult("listConnected", {
+        apps: [{ provider: "gitlab", displayName: "GitLab", status: "connected" }],
+      });
+    });
+  });
+  await openApp(page, "#session=A");
+  await page.getByRole("button", { name: "插件" }).first().click();
+  const panel = page.getByTestId("plugin-management");
+  await expect(panel).toBeVisible();
+  await panel.getByTestId("plugin-open-detail").first().click();
+  const pluginDetail = page.getByTestId("plugin-detail-dialog");
+  await expect(pluginDetail).toBeVisible();
+  await pluginDetail.getByTestId("plugin-detail-app-status").click();
+  const credential = page.getByTestId("connector-credential-dialog");
+  await expect(credential).toBeVisible();
+  await credential.getByTestId("connector-credential-field-GITLAB_API_URL").fill("https://gitlab.example.com/team");
+  await credential.getByTestId("connector-credential-field-TOKEN").fill("synthetic-token-value");
+  await credential.getByRole("button", { name: "提交连接" }).click();
+  await expect(credential).toBeHidden();
+  await expect(pluginDetail.getByTestId("plugin-detail-app-connect-result")).toContainText("GitLab 连接成功");
+  const submitted = await page.evaluate(() =>
+    window.__fixture.requests.filter(
+      (request) => request.operation === "connectorApps" && request.body?.action === "connectWithCredentials",
+    ),
+  );
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0].body.input.credentials).toEqual([
+    { name: "GITLAB_API_URL", value: "https://gitlab.example.com/team" },
+    { name: "TOKEN", value: "synthetic-token-value" },
+  ]);
+  expect(await page.content()).not.toContain("synthetic-token-value");
+});
+
 test("an account with no connections says so", async ({ page }) => {
   await stageConnectors(page, { listConnected: { apps: [] } });
   const apps = await openConnectorApps(page);

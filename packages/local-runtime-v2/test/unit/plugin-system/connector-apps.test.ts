@@ -116,6 +116,51 @@ describe('the connected application list', () => {
     expect(calls[0]?.query).toEqual({ keyword: 'git' });
   });
 
+  it('keeps an App row error_reason as statusReason when status_reason is absent', async () => {
+    const client = clientWith((input) =>
+      input.path?.endsWith('/connected/list')
+        ? {
+            apps: [
+              {
+                provider: 'github',
+                status: 'error',
+                error_reason: 'github_app_installation_required',
+              },
+              {
+                provider: 'gitlab',
+                status: 'error',
+                status_reason: 'primary_reason',
+                error_reason: 'secondary_reason',
+              },
+            ],
+          }
+        : {
+            connector: {
+              provider: 'github',
+              status: 'error',
+              errorReason: 'github_app_installation_required',
+            },
+          },
+    );
+    await expect(client.listConnected()).resolves.toEqual([
+      {
+        provider: 'github',
+        status: 'error',
+        statusReason: 'github_app_installation_required',
+      },
+      {
+        provider: 'gitlab',
+        status: 'error',
+        statusReason: 'primary_reason',
+      },
+    ]);
+    await expect(client.getDetail('github')).resolves.toMatchObject({
+      provider: 'github',
+      status: 'error',
+      statusReason: 'github_app_installation_required',
+    });
+  });
+
   it('answers an empty list rather than a malformed one', async () => {
     const client = clientWith({});
     await expect(client.listConnected()).resolves.toEqual([]);

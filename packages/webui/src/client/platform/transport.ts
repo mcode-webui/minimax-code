@@ -23,6 +23,7 @@ import type { WebuiVersionInfo } from "../../shared/contracts/version.js";
 import type { DesignState } from "../../shared/contracts/design.js";
 import type { WebuiSpaceUploadUrlRequest } from "../features/space/contracts/space-port.js";
 import { DESIGN_MAX_KEEPALIVE_BYTES } from "../../shared/design-input.js";
+import { WebuiWireError } from "../../shared/envelope.js";
 import {
   GET_DESIGN_STATE_OPERATION_NAME,
   APPLY_DESIGN_ACTION_OPERATION_NAME,
@@ -278,24 +279,26 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     getDesignState: (body) => request(GET_DESIGN_STATE_OPERATION_NAME, body),
     applyDesignAction: async (body) => {
       if (!["upload", "publish", "set_media_poster", "save_draft_edits"].includes(body.action.type)) return request(APPLY_DESIGN_ACTION_OPERATION_NAME, body);
-      const json = JSON.stringify(body), keepalive = body.action.type === "save_draft_edits";
-      if (keepalive && new TextEncoder().encode(json).byteLength > DESIGN_MAX_KEEPALIVE_BYTES) throw Object.assign(new Error("draft_too_large: 未保存的编辑超过页面关闭时的 64 KiB 提交上限，请保持页面打开并等待正常保存。"), { code: "draft_too_large" });
-      const response = await fetch(`${httpBaseFromWebsocketUrl(options.websocketUrl)}/design-assets/actions`, {
-        method: "POST", headers: { Authorization: `Bearer ${options.token}`, "Content-Type": "application/json" }, body: json, ...(keepalive ? { keepalive: true } : {}),
-      });
-      const responseBody = await response.text().catch(() => "");
-      if (!response.ok) {
-        const failure = designHttpFailure(response, responseBody);
-        throw Object.assign(new Error(`${failure.code}: ${failure.message}`), { code: failure.code, status: response.status });
-      }
-      try {
-        return JSON.parse(responseBody) as DesignState;
-      } catch {
+      const json = JSON.stringify(body);
+      const keepalive = body.action.type === "save_draft_edits";
+      if (keepalive && new TextEncoder().encode(json).byteLength > DESIGN_MAX_KEEPALIVE_BYTES) {
         throw Object.assign(
-          new Error("invalid_response: 宿主返回了无法解析的 Design 响应；页面与宿主可能不是同一版本，请重启/升级 WebUI 宿主后重试。"),
-          { code: "invalid_response", status: response.status },
+          new Error("draft_too_large: 未保存的编辑超过页面关闭时的 64 KiB 提交上限，请保持页面打开并等待正常保存。"),
+          { code: "draft_too_large" },
         );
       }
+      return postAuthenticatedJson<DesignState>({
+        token: options.token,
+        url: `${httpBaseFromWebsocketUrl(options.websocketUrl)}/design-assets/actions`,
+        body: json,
+        ...(keepalive ? { keepalive: true } : {}),
+        hostVersionMismatchMessage:
+          "当前 WebUI 宿主不认识原生 Design 媒体上传路由（HTTP 405）。这通常表示页面已更新而宿主仍是旧版本：请重启或升级 WebUI 宿主后重试；已安装的 Mini App 数据不受影响。",
+        unauthorizedMessage:
+          "宿主拒绝了这次 Design 请求的凭据；请从宿主重新打开页面后再试。",
+        invalidResponseMessage:
+          "宿主返回了无法解析的 Design 响应；页面与宿主可能不是同一版本，请重启/升级 WebUI 宿主后重试。",
+      });
     },
     designStandaloneUrl: (body) => {
       const query = new URLSearchParams({ token: options.token });
@@ -527,9 +530,17 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     listSkills: (body) => request(LIST_SKILLS_OPERATION_NAME, body ?? {}),
     pluginManagement: async (body) => {
       if (body.action !== "submitPluginFeedback" || !Array.isArray(body.input?.attachments) || !body.input.attachments.length) return request(PLUGIN_MANAGEMENT_OPERATION_NAME, body);
-      const response = await fetch(`${httpBaseFromWebsocketUrl(options.websocketUrl)}/plugin-feedback/submit`, { method: "POST", headers: { Authorization: `Bearer ${options.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      if (!response.ok) throw new Error("Feedback submission failed");
-      return response.json();
+      return postAuthenticatedJson<unknown>({
+        token: options.token,
+        url: `${httpBaseFromWebsocketUrl(options.websocketUrl)}/plugin-feedback/submit`,
+        body: JSON.stringify(body),
+        hostVersionMismatchMessage:
+          "当前 WebUI 宿主不认识反馈附件上传路由（HTTP 405）。这通常表示页面已更新而宿主仍是旧版本：请重启或升级 WebUI 宿主后重试。",
+        unauthorizedMessage:
+          "宿主拒绝了这次反馈提交的凭据；请从宿主重新打开页面后再试。",
+        invalidResponseMessage:
+          "宿主返回了无法解析的反馈提交响应；请重启/升级 WebUI 宿主后重试。",
+      });
     },
     connectorApps: (body) => request(CONNECTOR_APPS_OPERATION_NAME, body),
     readSkillPackageContent: (body) =>
@@ -647,8 +658,66 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
   } satisfies Required<WebuiTransport>;
 }
 
+interface AuthenticatedJsonRequestOptions {
+  readonly token: string;
+  readonly url: string;
+  readonly body: string;
+  readonly keepalive?: boolean;
+  readonly hostVersionMismatchMessage: string;
+  readonly unauthorizedMessage: string;
+  readonly invalidResponseMessage: string;
+}
+
 /**
- * Reads an HTTP failure from the native Design media endpoint.
+ * Posts one JSON body to an authenticated host HTTP route and returns its JSON
+ * object answer. Structured `{code, message}` refusals become
+ * `WebuiWireError`s; a non-JSON success is reported as `invalid_response`
+ * instead of escaping as a raw `SyntaxError`.
+ */
+async function postAuthenticatedJson<T>(
+  options: AuthenticatedJsonRequestOptions,
+): Promise<T> {
+  const response = await fetch(options.url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${options.token}`,
+      "Content-Type": "application/json",
+    },
+    body: options.body,
+    ...(options.keepalive ? { keepalive: true } : {}),
+  });
+  const responseBody = await response.text().catch(() => "");
+  if (!response.ok) {
+    const failure = httpFailure(response, responseBody, options);
+    throw Object.assign(
+      new WebuiWireError(failure.code, `${failure.code}: ${failure.message}`),
+      { status: response.status },
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(responseBody);
+  } catch {
+    throw invalidResponseError(response.status, options.invalidResponseMessage);
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw invalidResponseError(response.status, options.invalidResponseMessage);
+  }
+  return parsed as T;
+}
+
+function invalidResponseError(
+  status: number,
+  message: string,
+): WebuiWireError & { readonly status: number } {
+  return Object.assign(
+    new WebuiWireError("invalid_response", `invalid_response: ${message}`),
+    { status },
+  );
+}
+
+/**
+ * Reads an HTTP failure from an authenticated host route.
  *
  * The endpoint is served by the same host that serves the page, so a plain-text
  * 405 is the signature of a page newer than its host: the old host does not
@@ -656,9 +725,13 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
  * and told the person nothing. A structured JSON error keeps its code; anything
  * else becomes a diagnosable transport error that names the version mismatch.
  */
-function designHttpFailure(
+function httpFailure(
   response: Response,
   body: string,
+  messages: Pick<
+    AuthenticatedJsonRequestOptions,
+    "hostVersionMismatchMessage" | "unauthorizedMessage"
+  >,
 ): { readonly code: string; readonly message: string } {
   let parsed: unknown;
   try {
@@ -676,17 +749,10 @@ function designHttpFailure(
   }
   const contentType = response.headers.get("content-type") ?? "";
   if (response.status === 405 || /method not allowed/i.test(body)) {
-    return {
-      code: "host_version_mismatch",
-      message:
-        "当前 WebUI 宿主不认识原生 Design 媒体上传路由（HTTP 405）。这通常表示页面已更新而宿主仍是旧版本：请重启或升级 WebUI 宿主后重试；已安装的 Mini App 数据不受影响。",
-    };
+    return { code: "host_version_mismatch", message: messages.hostVersionMismatchMessage };
   }
   if (response.status === 401) {
-    return {
-      code: "unauthorized",
-      message: "宿主拒绝了这次 Design 请求的凭据；请从宿主重新打开页面后再试。",
-    };
+    return { code: "unauthorized", message: messages.unauthorizedMessage };
   }
   if (!contentType.toLowerCase().includes("application/json")) {
     return {

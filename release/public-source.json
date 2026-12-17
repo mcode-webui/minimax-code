@@ -6676,6 +6676,7 @@
     "scripts/lib/release-metadata.mjs",
     "scripts/lib/retired-sources.mjs",
     "scripts/lib/source-archive.mjs",
+    "scripts/lib/source-files.mjs",
     "scripts/lib/tui-npm-bundle-profile.mjs",
     "scripts/lib/tui-package-privacy.mjs",
     "scripts/lib/vitest-suites.mjs",

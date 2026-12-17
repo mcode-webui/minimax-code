@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { prepareSourceSync } from '../scripts/prepare-source-sync.mjs';
 import { extractionPath, inventoryPath } from '../scripts/lib/release-metadata.mjs';
+import { sourceFiles } from '../scripts/lib/source-files.mjs';
 import { extractSourceArchive } from '../scripts/lib/source-archive.mjs';
 import { classifyChanges } from '../scripts/ci-changes.mjs';
 import { suiteInventoryViolations } from '../scripts/lib/vitest-suites.mjs';
@@ -1324,6 +1325,43 @@ test('the public text policy is scanned by check:source like every other file', 
   assert.equal(embeddedCredential.test(read('scripts/lib/public-text-policy.mjs')), false);
   assert.doesNotMatch(read('scripts/source-inventory.mjs'), /public-text-policy\.mjs["'`]\)?\s*continue/u);
   assert.doesNotMatch(read('scripts/source-inventory.mjs'), /if \(file === ["'`][^"'`]+["'`]\) continue/u);
+});
+
+test('source inventory follows repository ignore rules while keeping tracked and new source', t => {
+  const { source, write } = fixture(t);
+  writeFileSync(path.join(source, '.gitignore'), '/local/\n*.tmp\npackages/example/a.txt\n');
+  mkdirSync(path.join(source, 'local'));
+  writeFileSync(path.join(source, 'local', 'private.txt'), 'local');
+  write(source, '.gitignore', '!keep.tmp\n*.local\n');
+  write(source, 'keep.tmp', 'exception');
+  write(source, 'skip.tmp', 'ignored');
+  write(source, 'space name.local', 'ignored');
+  write(source, 'new.txt', 'new');
+  writeFileSync(path.join(source, '.git/info/exclude'), 'new.txt\n');
+  rmSync(path.join(source, 'packages/example/delete.txt'));
+  assert.deepEqual(sourceFiles(source), [
+    '.gitignore', 'packages/example/.gitignore', 'packages/example/a.txt',
+    'packages/example/keep.tmp', 'packages/example/new.txt',
+  ]);
+
+  writeFileSync(path.join(source, '.gitignore'), 'packages/\n/local/\n');
+  assert.deepEqual(sourceFiles(source), ['.gitignore', 'packages/example/a.txt']);
+});
+
+test('source inventory skips ignored symlinks and rejects links exposed by a rule change', t => {
+  const { source, root, write } = fixture(t);
+  write(source, '.gitignore', 'link\n');
+  symlinkSync(root, path.join(source, 'packages/example/link'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.ok(!sourceFiles(source).includes('packages/example/link'));
+  write(source, '.gitignore', '');
+  assert.throws(() => sourceFiles(source), /Source symlink requires explicit review: packages\/example\/link/u);
+});
+
+test('source inventory checks exported files without a Git index even if ignore rules match', t => {
+  const { root, write } = fixture(t);
+  write(root, '.gitignore', '*.local\n');
+  write(root, 'unexpected.local', 'exported');
+  assert.ok(sourceFiles(root).includes('packages/example/unexpected.local'));
 });
 
 test('source inventory rejects unregistered, missing and duplicate first-party test gates', () => {

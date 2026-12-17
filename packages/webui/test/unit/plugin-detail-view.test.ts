@@ -101,6 +101,19 @@ describe("the official detail projection", () => {
     expect(view?.apps.find((app) => app.provider === "github")?.statusLabel).toBe("待连接");
   });
 
+  it("reads Desktop's 未连接 for a reconnecting or failed App", () => {
+    const view = projectWebuiPluginDetail({
+      plugin: {
+        ...official.plugin,
+        apps: [
+          { provider: "reconnect", status: "needs_reconnect" },
+          { provider: "failed", status: "error" },
+        ],
+      },
+    });
+    expect(view?.apps.map((app) => app.statusLabel)).toEqual(["未连接", "未连接"]);
+  });
+
   it("prefers top-level App status and falls back to the nested connection without inventing one", () => {
     const view = projectWebuiPluginDetail({ plugin: { ...official.plugin, apps: [
       { provider: "top", status: "connected" },

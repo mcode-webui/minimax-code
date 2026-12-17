@@ -226,7 +226,7 @@ describe("the plugin detail dialog", () => {
     expect(connect).toHaveBeenCalledWith(expect.objectContaining({ provider: "github", displayName: "GitHub" }));
 
     const busy = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "connecting" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
-    expect(busy).toContain("连接中…");
+    expect(busy).toContain("连接中");
     expect(busy).toContain('data-testid="plugin-detail-app-connect-progress"');
 
     const credential = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "credential", clientRequestId: "req-1", credential: { provider: "github", appDisplayName: "GitHub", fields: [] } }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);

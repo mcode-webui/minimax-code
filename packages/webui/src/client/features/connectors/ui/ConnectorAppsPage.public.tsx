@@ -11,6 +11,7 @@
 // to be verified against the cloud.
 
 import { useEffect, useState, type ReactElement } from "react";
+import { PLUGIN_APP_CONTROL_LABELS } from "@mavis/shared/questionnaire";
 import { WebuiButton } from "../../../ui/button.js";
 import { FeedbackEmpty, FeedbackError, FeedbackSkeleton } from "../../../ui/feedback.js";
 import {
@@ -181,7 +182,9 @@ function ConnectorAppListRow({
   const canConnect = app.actions?.canConnect ?? status.key !== "connected";
   const connectLabel =
     app.actions?.connectButtonText ??
-    (status.key === "needs_reconnect" || status.key === "error" ? "重新连接" : "连接");
+    (status.key === "needs_reconnect" || status.key === "error"
+      ? PLUGIN_APP_CONTROL_LABELS.reconnect
+      : PLUGIN_APP_CONTROL_LABELS.connect);
   return (
     <PluginRow hoverable>
       <PluginRowIcon>
@@ -221,12 +224,12 @@ function ConnectorAppListRow({
         {busy ? (
           <span className="webui-connector-write-note" data-testid="connector-app-write-busy">
             {writeState.state === "connecting"
-              ? "连接中…"
+              ? PLUGIN_APP_CONTROL_LABELS.connecting
               : writeState.state === "polling"
                 ? writeState.waiting
                   ? connectorWaitingCopy(writeState.waiting)
                   : "等待授权…"
-                : "断开中…"}
+                : PLUGIN_APP_CONTROL_LABELS.disconnecting}
           </span>
         ) : (
           <>
@@ -249,7 +252,7 @@ function ConnectorAppListRow({
                 title={app.actions?.disabledReason}
                 onClick={onDisconnect}
               >
-                断开
+                {PLUGIN_APP_CONTROL_LABELS.disconnect}
               </WebuiButton>
             ) : null}
           </>

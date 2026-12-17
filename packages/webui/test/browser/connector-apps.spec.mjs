@@ -114,8 +114,8 @@ test("a row opens the read-only detail with its tools", async ({ page }) => {
   await expect(tools).toContainText("工具 2");
   await expect(tools).toContainText("search_issues");
   // The status is connected, so the dialog offers the matching write action.
-  await expect(dialog.getByRole("button", { name: "断开" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "连接" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "断开连接", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "待连接", exact: true })).toHaveCount(0);
   await capture(page, "connector-app-detail");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -402,7 +402,7 @@ test("connecting an OAuth app opens the server-issued URL and polls to connected
     getStatus: [{ status: "connecting" }, { status: "connected" }],
   });
   const apps = await openConnectorApps(page);
-  await apps.getByRole("button", { name: "连接" }).click();
+  await apps.getByRole("button", { name: "待连接", exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => window.__openedUrls))
     .toEqual(["https://cloud.example.invalid/oauth-start"]);
@@ -475,7 +475,7 @@ test("a credential provider asks for its fields and connects without keeping the
   const apps = await openConnectorApps(page);
   await apps
     .locator(".webui-plugin-row", { hasText: "GitLab" })
-    .getByRole("button", { name: "连接" })
+    .getByRole("button", { name: "待连接", exact: true })
     .click();
   const dialog = page.getByTestId("connector-credential-dialog");
   await expect(dialog).toBeVisible();
@@ -531,7 +531,7 @@ test("disconnecting a GitHub app reports an incomplete revocation and reloads th
     disconnect: { status: "disconnected", revoked: false },
   });
   const apps = await openConnectorApps(page);
-  await apps.getByRole("button", { name: "断开" }).click();
+  await apps.getByRole("button", { name: "断开连接", exact: true }).click();
   await expect(apps.getByTestId("connector-app-write-notice")).toContainText("GitHub");
   await expect(
     apps.locator(".webui-plugin-row", { hasText: "GitHub" }).getByTestId("connector-app-status"),

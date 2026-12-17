@@ -44,6 +44,7 @@ import { DatabaseClient } from "../../../local-runtime-v2/src/infra/db/client.js
 import { ConnectorCloudClient } from "../../../local-runtime-v2/src/service/plugin-system/app/cloud-client.js";
 import { PluginDesktopFacade } from "../../../local-runtime-v2/src/service/plugin-system/plugin/runtime/desktop-facade.js";
 import { createCliManagementApplication } from "../../../local-runtime-v2/src/application/cli-management-application.js";
+import { createLocalRuntimeHostV2 } from "../../../local-runtime-v2/src/runtime.js";
 
 const CREDENTIAL_TOKEN = "real-host-loopback-token";
 
@@ -102,7 +103,7 @@ afterEach(async () => {
  * host, not part of the request path under test, and leaving it real would try
  * to install and launch a broker.
  */
-async function bootRealHost(options: { readonly dev?: boolean; readonly serveBuiltClient?: boolean; readonly connectorClient?: ConnectorCloudClient } = {}): Promise<Booted> {
+async function bootRealHost(options: { readonly dev?: boolean; readonly serveBuiltClient?: boolean; readonly connectorClient?: ConnectorCloudClient; readonly syntheticAuth?: boolean } = {}): Promise<Booted> {
   const dataDir = await mkdtemp(join(tmpdir(), "webui-real-host-"));
   const workspaceDir = join(dataDir, "workspace");
   await mkdir(workspaceDir, { recursive: true });
@@ -134,6 +135,18 @@ async function bootRealHost(options: { readonly dev?: boolean; readonly serveBui
         dispose: async () => undefined,
       }),
     },
+    ...(options.syntheticAuth
+      ? {
+          factory: async (forwarded) =>
+            await createLocalRuntimeHostV2({
+              ...forwarded,
+              authContextGetter: () => ({
+                accessToken: "synthetic-access-token",
+                realUserID: "synthetic-user",
+              }),
+            }),
+        }
+      : {}),
   });
   let host = assembled.host;
   if (options.connectorClient) {
@@ -223,66 +236,90 @@ function connect(url: string): Promise<Client> {
 }
 
 describe("real host over the loopback service", () => {
-  it("keeps the production-default connector and official-uninstall gates closed before any network write", async () => {
-    // Candidate baseline 75e1ebe57ef4abf53d5ef9484ff68e36fa4c7acc + working
-    // tree: this case boots the unmodified production assembly (no connector
-    // client override) and replaces only the external network boundary, so the
-    // default wiring of initializePluginService and PluginDesktopFacade is what
-    // answers.
-    const previousGate = process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES;
-    delete process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES;
+  it("sends production-default connector writes and official uninstall to the cloud", async () => {
+    // This case boots the production assembly (no connector client override, no
+    // account-write environment switch) and replaces only the external network
+    // boundary, so the default wiring of initializePluginService and
+    // PluginDesktopFacade is what answers. A synthetic auth context lets the
+    // cloud requests reach the stubbed network instead of stopping at login.
     const outbound: { readonly url: string; readonly method: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      outbound.push({ url, method });
+      const pathname = new URL(url).pathname;
+      if (method === "GET" && /\/connectors\/github$/u.test(pathname)) {
+        return Response.json({ connector: { provider: "github", display_name: "GitHub", auth_type: "oauth_mcp" } });
+      }
+      if (method === "POST" && /\/connectors\/github\/connect$/u.test(pathname)) {
+        return Response.json({ authorization_url: "https://cloud.example.invalid/auth", status: "connecting" });
+      }
+      if (method === "DELETE" && /\/connectors\/github$/u.test(pathname)) {
+        return Response.json({ status: "disconnected", revoked: true });
+      }
+      if (method === "POST" && /\/connectors\/gitlab\/connect$/u.test(pathname)) {
+        return Response.json({ status: "connected" });
+      }
+      if (method === "POST" && /\/plugins\/official\/uninstall$/u.test(pathname)) {
+        return Response.json({ source: 1, install_exists: false, enabled: false });
+      }
+      return Response.json({});
+    }));
+    const host = await bootRealHost({ dev: true, serveBuiltClient: true, syntheticAuth: true });
+    const client = await connect(host.url);
     try {
-      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        outbound.push({ url: String(input), method: init?.method ?? "GET" });
-        throw new Error("synthetic external network boundary");
-      }));
-      const host = await bootRealHost({ dev: true, serveBuiltClient: true });
-      const client = await connect(host.url);
-      try {
-        const connectFrame = await client.call("connectorApps", {
-          action: "connect",
-          input: { provider: "github", origin: "management", appDisplayName: "GitHub", clientRequestId: "req-a4-connect" },
-        });
-        expect(connectFrame).toMatchObject({ kind: "error", code: "CONNECTOR_CONNECT_DISABLED" });
-        const disconnectFrame = await client.call("connectorApps", {
-          action: "disconnect",
-          input: { provider: "github" },
-        });
-        expect(disconnectFrame).toMatchObject({ kind: "error", code: "CONNECTOR_DISCONNECT_DISABLED" });
-        const credentialsFrame = await client.call("connectorApps", {
-          action: "connectWithCredentials",
-          input: { provider: "gitlab", clientRequestId: "req-a4-credentials", credentials: [{ name: "TOKEN", value: "synthetic-secret" }] },
-        });
-        expect(credentialsFrame).toMatchObject({ kind: "error", code: "CONNECTOR_CREDENTIALS_DISABLED" });
-        const uninstallFrame = await client.call("pluginManagement", {
-          action: "uninstallPlugin",
-          input: { pluginName: "github", source: 1 },
-        });
-        expect(uninstallFrame).toMatchObject({ kind: "error", code: "OFFICIAL_PLUGIN_UNINSTALL_DISABLED" });
-        expect(outbound.filter((entry) => entry.method !== "GET" && entry.method !== "HEAD")).toEqual([]);
-        expect(outbound.filter((entry) => /\/minimax-cloud\/|\/connectors\b|\/plugins\b/u.test(entry.url))).toEqual([]);
-      } finally {
-        client.close();
+      const connectFrame = await client.call("connectorApps", {
+        action: "connect",
+        input: { provider: "github", origin: "management", appDisplayName: "GitHub", clientRequestId: "req-a4-connect" },
+      });
+      expect(connectFrame).toMatchObject({ kind: "response" });
+      const disconnectFrame = await client.call("connectorApps", {
+        action: "disconnect",
+        input: { provider: "github" },
+      });
+      expect(disconnectFrame).toMatchObject({ kind: "response" });
+      const credentialsFrame = await client.call("connectorApps", {
+        action: "connectWithCredentials",
+        input: { provider: "gitlab", clientRequestId: "req-a4-credentials", credentials: [{ name: "TOKEN", value: "synthetic-secret" }] },
+      });
+      expect(credentialsFrame).toMatchObject({ kind: "response" });
+      const uninstallFrame = await client.call("pluginManagement", {
+        action: "uninstallPlugin",
+        input: { pluginName: "github", source: 1 },
+      });
+      expect(uninstallFrame).not.toMatchObject({ kind: "error", code: "OFFICIAL_PLUGIN_UNINSTALL_DISABLED" });
+      const writes = outbound.filter((entry) => entry.method !== "GET" && entry.method !== "HEAD");
+      expect(writes.some((entry) => entry.method === "POST" && /\/connectors\/github\/connect/u.test(entry.url))).toBe(true);
+      expect(writes.some((entry) => entry.method === "DELETE" && /\/connectors\/github(?:\?|$)/u.test(entry.url))).toBe(true);
+      expect(writes.some((entry) => entry.method === "POST" && /\/connectors\/gitlab\/connect/u.test(entry.url))).toBe(true);
+      expect(writes.some((entry) => entry.method === "POST" && /\/plugins\/github\/uninstall/u.test(entry.url))).toBe(true);
+      for (const frame of [connectFrame, disconnectFrame, credentialsFrame, uninstallFrame]) {
+        expect(String((frame as { code?: unknown }).code ?? "")).not.toMatch(/DISABLED/u);
       }
     } finally {
-      if (previousGate === undefined) delete process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES;
-      else process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES = previousGate;
+      client.close();
     }
   }, 120_000);
 
-  it("refuses connector writes through the mounted UI and runtime binding without leaking credentials", async () => {
+  it("sends connector writes through the mounted UI and runtime binding without leaking credentials", async () => {
     const requests: { method: string; path: string }[] = [];
-    const gate = { allowAccountWrites: false };
+    let githubConnected = true;
     const connector = { provider: "gitlab", display_name: "GitLab", status: "disconnected", auth_type: "credential_mcp", actions: { can_connect: true, can_disconnect: false }, credential_fields: [{ name: "TOKEN", label: "Token", type: "password", required: true }] };
-    const transport = { request: async (request: { method: string; path: string }) => {
-      requests.push({ method: request.method, path: request.path });
-      if (request.method !== "GET") throw new Error("unexpected synthetic cloud write");
-      if (request.path.endsWith("/connected/list")) return { apps: [connector, { provider: "github", display_name: "GitHub", status: "connected", actions: { can_disconnect: true } }] };
-      if (request.path.endsWith("/gitlab")) return { connector };
-      throw new Error(`unexpected synthetic read: ${request.path}`);
+    const transport = { request: async (request: { method?: string; path: string }) => {
+      const method = request.method ?? "GET";
+      requests.push({ method, path: request.path });
+      if (method === "GET" && request.path.endsWith("/connected/list")) {
+        return { apps: [connector, { provider: "github", display_name: "GitHub", status: githubConnected ? "connected" : "disconnected", actions: { can_disconnect: githubConnected } }] };
+      }
+      if (method === "GET" && request.path.endsWith("/gitlab")) return { connector };
+      if (method === "POST" && request.path.endsWith("/gitlab/connect")) return { status: "connected" };
+      if (method === "DELETE" && request.path.endsWith("/github")) {
+        githubConnected = false;
+        return { status: "disconnected", revoked: false };
+      }
+      throw new Error(`unexpected synthetic request: ${method} ${request.path}`);
     } };
-    const cloud = new ConnectorCloudClient(transport as never, gate);
+    const cloud = new ConnectorCloudClient(transport as never);
     const host = await bootRealHost({ dev: true, serveBuiltClient: true, connectorClient: cloud });
     const created = await host.port.createSession({ name: "main", workspaceDir: host.workspaceDir });
     const browser = await chromium.launch({ headless: true });
@@ -295,26 +332,14 @@ describe("real host over the loopback service", () => {
       await page.getByTestId("plugin-manage-trigger").click();
       await page.locator('.webui-plugin-category-filter[aria-label="插件管理分类"] button', { hasText: "应用" }).click();
       const apps = page.getByTestId("connector-apps-page");
-      const connectButton = apps.locator(".webui-plugin-row", { hasText: "GitLab" }).getByRole("button", { name: "连接" });
-      await connectButton.click();
-      await browserExpect(apps.getByTestId("connector-app-write-error")).toContainText("不可用");
-      expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
-      await apps.locator(".webui-plugin-row", { hasText: "GitHub" }).getByRole("button", { name: "断开" }).click();
-      await browserExpect(apps.getByTestId("connector-app-write-error")).toContainText("断开连接器账号不可用");
-      expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
-
-      // The deployment was enabled when the form opened, then disabled before
-      // submit: credentials must be refused even though the form remains open.
-      gate.allowAccountWrites = true;
-      await connectButton.click();
+      await apps.locator(".webui-plugin-row", { hasText: "GitLab" }).getByRole("button", { name: "连接" }).click();
       const dialog = page.getByTestId("connector-credential-dialog");
       await browserExpect(dialog).toBeVisible();
-      gate.allowAccountWrites = false;
       const secret = "synthetic-connector-secret";
       await dialog.getByTestId("connector-credential-field-TOKEN").fill(secret);
       await dialog.getByRole("button", { name: "提交连接" }).click();
-      await browserExpect(dialog.getByTestId("connector-credential-error")).toContainText("不可用");
-      expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
+      await browserExpect(dialog).toBeHidden();
+      expect(requests.some((request) => request.method === "POST" && request.path.endsWith("/gitlab/connect"))).toBe(true);
       expect(responses.join("\n")).not.toContain(secret);
       const snapshot = await apps.evaluate((element) => {
         const key = Object.keys(element).find((name) => name.startsWith("__reactFiber$"));
@@ -326,9 +351,11 @@ describe("real host over the loopback service", () => {
         }
         throw new Error("connector owner not found in mounted tree");
       });
-      expect(snapshot.write.state).toBe("credential");
+      expect(snapshot.write.state).toBe("succeeded");
       expect(JSON.stringify(snapshot)).not.toContain(secret);
-      expect(await dialog.getByTestId("connector-credential-error").innerText()).not.toContain(secret);
+      await apps.locator(".webui-plugin-row", { hasText: "GitHub" }).getByRole("button", { name: "断开" }).click();
+      await browserExpect(apps.getByTestId("connector-app-write-notice")).toContainText("已断开连接");
+      expect(requests.some((request) => request.method === "DELETE" && request.path.endsWith("/github"))).toBe(true);
       await page.close();
     } finally {
       await browser.close();

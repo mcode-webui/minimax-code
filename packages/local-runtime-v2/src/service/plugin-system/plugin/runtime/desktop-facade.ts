@@ -124,15 +124,6 @@ export interface PluginDesktopFacadeOptions {
    */
   readonly connectorApps?: ConnectorAppsClient;
   readonly marketplaces?: PluginMarketplaceService;
-  /**
-   * Operator opt-in for official Plugin mutation paths that can carry an
-   * indirect Connector account effect (uninstall).
-   *
-   * The exact registry contract's connector association is not established in
-   * this repository, so the default is fail-closed before any cloud request.
-   * Mirrors `ConnectorCloudClientOptions.allowAccountWrites`.
-   */
-  readonly allowOfficialUninstall?: boolean;
   /** Submits the Desktop `plugin_wish` feedback ticket through the cloud gateway. */
   readonly submitWish?: (description: string) => Promise<PluginWishResult>;
   readonly submitFeedback?: (input: { readonly pluginName: string; readonly description: string; readonly contact: string; readonly attachments?: readonly unknown[] }) => Promise<{ readonly submitted: true }>;
@@ -802,13 +793,9 @@ export class PluginDesktopFacade {
     req: MutatePluginInput,
     action: PluginMutationAction,
   ): Promise<MutatePluginResult> {
-    // Official uninstall is an account mutation whose registry contract may
-    // also disconnect a Connector or revoke a provider grant. That contract is
-    // not proven here, so the path fails closed before any network write unless
-    // the operator explicitly opted in for documented cloud evidence.
-    if (action === 'uninstall' && this.options.allowOfficialUninstall !== true) {
-      throw new PluginDesktopFacadeError('OFFICIAL_PLUGIN_UNINSTALL_DISABLED');
-    }
+    // Official uninstall is sent to the registry like Desktop's client; the
+    // cloud decides acceptance, and any connector side effects follow the
+    // registry answer through uninstallConnectorSideEffects below.
     const authOutcome = await this.options.waitForOfficialAuth();
     if (authOutcome === 'logged_out') {
       throw new PluginDesktopFacadeError('PLUGIN_AUTH_REQUIRED');

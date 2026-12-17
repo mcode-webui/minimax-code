@@ -6,6 +6,8 @@
 // Every assertion is on the request the cloud would receive, so a regression in
 // path, method, body or return URL fails here.
 
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { ConnectorCloudClient } from '../../../src/service/plugin-system/app/cloud-client.js';
@@ -33,7 +35,7 @@ function clientWith(
         return answer(input);
       },
     } as never,
-    { ...(consoleBaseUrl === null ? {} : { consoleBaseUrl }), allowAccountWrites: true },
+    { ...(consoleBaseUrl === null ? {} : { consoleBaseUrl }) },
   );
 }
 
@@ -121,17 +123,46 @@ describe('the OAuth completion URL', () => {
 });
 
 
-describe('account write gate', () => {
-  it('refuses each direct write before any request and leaves reads available', async () => {
+describe('account writes without a local gate', () => {
+  it('sends connect, credential submission and disconnect to the cloud by default', async () => {
     const calls: Call[] = [];
-    const client = new ConnectorCloudClient({ request: async (input: Call) => { calls.push(input); return detail('oauth_mcp'); } } as never);
-    await expect(client.connect({ provider: 'github', origin: 'management', appDisplayName: 'GitHub', clientRequestId: 'r' })).rejects.toMatchObject({ code: 'CONNECTOR_CONNECT_DISABLED', message: expect.stringContaining('尚未启用') });
-    await expect(client.connectWithCredentials({ provider: 'github', clientRequestId: 'r', credentials: [{ name: 'TOKEN', value: 'synthetic' }] })).rejects.toMatchObject({ code: 'CONNECTOR_CREDENTIALS_DISABLED', message: expect.stringContaining('尚未启用') });
-    await expect(client.disconnect('github')).rejects.toMatchObject({ code: 'CONNECTOR_DISCONNECT_DISABLED', message: expect.stringContaining('尚未启用') });
-    expect(calls).toEqual([]);
-    await client.getDetail('github');
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.method).toBe('GET');
+    const client = new ConnectorCloudClient(
+      {
+        request: async (input: Call) => {
+          calls.push(input);
+          if (input.method === 'DELETE') return { status: 'disconnected', revoked: true };
+          if (input.path?.endsWith('/connect')) return { status: 'connected' };
+          if (input.path?.endsWith('/github')) return detail('oauth_mcp');
+          return detail('credential_mcp');
+        },
+      } as never,
+      { consoleBaseUrl: 'https://agent.minimax.cn' },
+    );
+    await expect(
+      client.connect({ provider: 'github', origin: 'management', appDisplayName: 'GitHub', clientRequestId: 'r' }),
+    ).resolves.toMatchObject({ kind: 'oauth', status: 'connected' });
+    await expect(
+      client.connectWithCredentials({ provider: 'gitlab', clientRequestId: 'r', credentials: [{ name: 'TOKEN', value: 'synthetic' }] }),
+    ).resolves.toMatchObject({ kind: 'credential', status: 'connected' });
+    await expect(client.disconnect('github')).resolves.toMatchObject({ status: 'disconnected' });
+    expect(calls.some((call) => call.method === 'POST' && call.path?.endsWith('/github/connect'))).toBe(true);
+    expect(calls.some((call) => call.method === 'POST' && call.path?.endsWith('/gitlab/connect'))).toBe(true);
+    expect(calls.some((call) => call.method === 'DELETE' && call.path?.endsWith('/github'))).toBe(true);
+  });
+
+  it('leaves no environment gate in the runtime wiring', () => {
+    const sources = [
+      new URL('../../../src/service/plugin-system/initialize.ts', import.meta.url),
+      new URL('../../../src/service/plugin-system/app/cloud-client.ts', import.meta.url),
+      new URL('../../../src/service/plugin-system/plugin/runtime/desktop-facade.ts', import.meta.url),
+    ]
+      .map((url) => readFileSync(url, 'utf8'))
+      .join('\n');
+    expect(sources).not.toContain('MAVIS_CONNECTOR_ACCOUNT_WRITES');
+    expect(sources).not.toContain('allowAccountWrites');
+    expect(sources).not.toContain('allowOfficialUninstall');
+    expect(sources).not.toContain('assertAccountWriteAllowed');
+    expect(sources).not.toContain('OFFICIAL_PLUGIN_UNINSTALL_DISABLED');
   });
 });
 

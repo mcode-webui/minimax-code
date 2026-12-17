@@ -534,7 +534,7 @@ export interface WebuiHarnessPort {
   }): Promise<{ readonly skills: readonly WebuiSkillEntry[] }>;
   pluginManagement?(request: WebuiPluginManagementRequest): Promise<unknown>;
   /**
-   * Connector application reads and account writes. Writes are gated by the runtime.
+   * Connector application reads and account writes.
    * Absent means this host has no Connector client,
    * and the page then says so instead of rendering an empty list.
    */

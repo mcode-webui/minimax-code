@@ -48,19 +48,11 @@ into one error or an `AggregateError` labelled "WebUI runtime startup failed".
 
 ## Connector account writes
 
-The process environment variable `MAVIS_CONNECTOR_ACCOUNT_WRITES` controls Connector account
-connect, credential submission and disconnect, and the official Plugin uninstall path that may
-carry an indirect account-side effect. It defaults to disabled; only the exact value `true` enables
-it when the host starts. Official uninstall otherwise fails closed with
-`OFFICIAL_PLUGIN_UNINSTALL_DISABLED` before any cloud request. To opt in, the deployment operator sets
-`MAVIS_CONNECTOR_ACCOUNT_WRITES=true` in the service process environment before starting WebUI.
-This switch also affects other clients using the same local-runtime-v2 host.
-
-Before enabling it, the operator must document D5/D7 evidence for the exact deployed surface,
-origin, server-generated return URL and callback, response schema, authentication, and relevant
-endpoint/version (see [addendum 7, decision 5](miniapp-host-permission-environment-2026-12-15-addendum-7.md#5-connector-write-preconditions--plan-changed)).
-The switch does not verify this evidence; enabling it is not cloud acceptance. Reads and Connector
-tool calls remain separate from this account-write gate.
+Connector account connect, credential submission and disconnect, and official Plugin uninstall,
+are sent to the cloud without a local opt-in switch, matching Desktop 3.1.24's Connector client.
+The former local account-write environment switch has been removed and is no longer read; the
+cloud decides whether a write is accepted or refused. Reads and Connector tool calls remain
+separate from account writes.
 
 ## Close order
 

@@ -114,19 +114,25 @@ Review lines 29–32 retain the distinction between implementation and actual cl
 `surface: web`; `connector-apps.ts:14-22` registers write actions. Neither proves that
 real cloud accepts them or that the current code is safely gated.
 
+**2026-12-17 revision (user decision; supersedes the fail-closed default above):** the isolated
+branch had added a local fail-closed account-write gate and an environment switch. The user
+decided to remove that conservative design and align with Desktop 3.1.24: Desktop's unpacked
+tree contains no such environment gate (4372 files, 0 matches for the switch), and its Connector
+client calls the same endpoints directly. Connector connect, credential submission and disconnect,
+plus official Plugin uninstall, are therefore allowed by default without any operator switch; the
+cloud decides acceptance. The switch and its fail-closed refusal branch were deleted from the
+runtime, and offline tests assert default-allowed requests and that no gate residue remains.
+D5/D7 evidence remains a condition for claiming real-cloud acceptance, not a local gate.
+
 **Requirement and acceptance:** Implement and test connect, credential submit and disconnect with
 synthetic transports while reads remain available. All real-cloud write entry points, including
-indirect uninstall-triggered disconnect and direct service/API calls, must fail closed by default
-before any network write and return a clear unavailable reason. An explicit operator opt-in may
-open the gate only after documented D5/D7 evidence for the exact deployed surface, origin,
-server-generated return URL/callback, response schema, authentication and relevant endpoint/version;
-an opt-in alone is not proof. Validate allowed return origins, never accept a caller-supplied return
-URL, prevent secrets in logs/errors, and require the user's explicit action for each write. Offline
-tests must exercise disabled direct and UI routes, zero outbound writes, opt-in with a synthetic
-verified configuration, valid and invalid callback/origin, success, cancellation, failure and credential
-redaction. Real-provider connect, callback, disconnect and account state require separate user
-authorization and evidence; until then report cloud acceptance unverified. The current integration
-is not asserted to meet this gate.
+indirect uninstall-triggered disconnect and direct service/API calls, send their requests to the
+cloud without a local fail-closed gate; there is no operator opt-in switch. Validate allowed return
+origins, never accept a caller-supplied return URL, prevent secrets in logs/errors, and require the
+user's explicit action for each write. Offline tests must exercise default-allowed direct and UI
+routes reaching cloud requests, valid and invalid callback/origin, success, cancellation, failure and
+credential redaction. Real-provider connect, callback, disconnect and account state require separate
+user authorization and evidence; until then report cloud acceptance unverified.
 
 ## 6. Scope of excluded native and appearance work — PLAN CHANGED
 
@@ -206,18 +212,19 @@ technical design choices and are not represented as completed acceptance.
 ## 11. Official uninstall side effects — OPEN EXTERNAL DEPENDENCY
 
 The official-plugin uninstall path sends an authenticated registry POST through
-`desktop-facade.ts` (`mutateOfficial`) and `registry-client.ts` (`mutate`), outside the
-`ConnectorCloudClient` account-write gate. The repository client, types, tests and fixtures do not
-establish whether this endpoint also disconnects a connector, revokes a provider grant, or changes
-account connection state. Local MCP teardown is not evidence of any of those cloud effects.
+`desktop-facade.ts` (`mutateOfficial`) and `registry-client.ts` (`mutate`), then runs the local
+Connector side-effect pass on the returned answer. The repository client, types, tests and fixtures
+do not establish whether this endpoint also disconnects a connector, revokes a provider grant, or
+changes account connection state. Local MCP teardown is not evidence of any of those cloud effects.
 
 Closing this dependency requires an authoritative registry-service contract or owner-confirmed
 evidence for the exact deployed uninstall endpoint and version, covering connector association,
-disconnection and provider-grant revocation, including failure and partial-success semantics. If
-it can cause an account disconnect, enforce decision 5 before the relevant write and test it; if it
-cannot, record the source and its endpoint/version scope. Until then indirect uninstall-triggered
-disconnect acceptance remains unverified. Do not infer either behavior or change all uninstall
-semantics merely because this evidence is missing. No real-account operation is authorized here.
+disconnection and provider-grant revocation, including failure and partial-success semantics.
+Per the 2026-12-17 revision of decision 5, uninstall is sent to the registry by default without a
+local account-write gate; the cloud decides acceptance and the client keeps the Connector
+side-effect pass and its warnings. Until then indirect uninstall-triggered disconnect acceptance
+remains unverified. Do not infer either behavior or change all uninstall semantics merely because
+this evidence is missing. No real-account operation is authorized here.
 
 ## 12. Sidebar and application-update capability — PLAN CLARIFIED
 

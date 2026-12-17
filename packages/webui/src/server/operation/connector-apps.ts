@@ -53,9 +53,9 @@ const INPUT_SHAPES: Readonly<Record<WebuiConnectorAppsAction, InputShape>> = {
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/u;
 
 /**
- * Connector application reads and writes. The runtime owns write authorization
+ * Connector application reads and writes. The runtime owns account write dispatch
  * and the server-generated OAuth completion URL; callers cannot supply it.
- * Account writes fail closed unless the deployment explicitly enables them.
+ * Account writes go to the cloud without a local opt-in switch, matching Desktop.
  */
 export const connectorAppsOperation: WebuiOperation<
   WebuiConnectorAppsRequest,

@@ -688,12 +688,10 @@ export function createWebuiConnectorWorkflows(deps: {
           return;
         }
         applyConnectOutcome(input.provider, context, outcome, input.clientRequestId);
-      } catch (reason) {
+      } catch {
         if (generation !== writeGeneration) return;
-        // Only the fixed gate refusal is safe to show; other errors may contain credentials.
-        const disabled = reason && typeof reason === "object" &&
-          (reason as { code?: unknown }).code === "CONNECTOR_CREDENTIALS_DISABLED";
-        setWrite({ provider: input.provider, state: "credential", operation: "connect", clientRequestId: input.clientRequestId, credential, error: disabled ? "提交连接器凭据不可用：此部署尚未启用连接器云端账号写入。" : "凭据提交失败，请检查后重试。" });
+        // The failure is not echoed here because it may contain credentials.
+        setWrite({ provider: input.provider, state: "credential", operation: "connect", clientRequestId: input.clientRequestId, credential, error: "凭据提交失败，请检查后重试。" });
       }
     },
 

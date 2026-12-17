@@ -232,8 +232,8 @@ describe("the plugin detail dialog", () => {
     expect(success).toContain("GitHub 连接成功");
     expect(success).toContain('data-testid="plugin-detail-app-connect-result"');
 
-    const failure = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "failed", error: "连接账号不可用：此部署尚未启用连接器云端账号写入。" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
-    expect(failure).toContain("连接账号不可用：此部署尚未启用连接器云端账号写入。");
+    const failure = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "failed", error: "云端拒绝连接：请检查授权后重试。" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
+    expect(failure).toContain("云端拒绝连接：请检查授权后重试。");
     expect(failure).toContain('data-testid="plugin-detail-app-connect-error"');
   });
 

@@ -25,10 +25,16 @@ function deferred<T>(): {
   return { promise, resolve, reject };
 }
 
-describe("default account-write gate through the workflow", () => {
-  it("refuses credential submission without a cloud request or leaking values", async () => {
+describe("account writes sent through the workflow by default", () => {
+  it("sends credential submission to the cloud and keeps the values out of the snapshot", async () => {
     let requests = 0;
-    const client = new ConnectorCloudClient({ request: async () => { requests++; return {}; } } as never);
+    const client = new ConnectorCloudClient({
+      request: async (request: { readonly path?: string }) => {
+        requests += 1;
+        if (request.path?.endsWith("/connect")) return { status: "connected" };
+        return {};
+      },
+    } as never);
     const owner = createWebuiConnectorWorkflows({
       newRequestId: () => "synthetic-credential-request",
       port: { connectorApps: async (request) => {
@@ -39,6 +45,7 @@ describe("default account-write gate through the workflow", () => {
         if (request.action === "connectWithCredentials") return client.connectWithCredentials(
           request.input as unknown as Parameters<typeof client.connectWithCredentials>[0],
         );
+        if (request.action === "listConnected") return { apps: [] };
         throw new Error("unexpected operation");
       } },
     });
@@ -47,29 +54,46 @@ describe("default account-write gate through the workflow", () => {
     await owner.submitCredentials({ provider: "gitlab", clientRequestId: "synthetic-credential-request",
       credentials: [{ name: "TOKEN", value: "synthetic-secret-value" }] });
     const snapshot = owner.getSnapshot();
-    expect(snapshot.write.state).toBe("credential");
-    expect(snapshot.write.error).toContain("提交连接器凭据不可用");
-    expect(snapshot.write.error).not.toContain("synthetic-secret-value");
+    expect(snapshot.write).toMatchObject({ state: "succeeded", operation: "connect" });
+    expect(snapshot.write.error).toBeUndefined();
     expect(JSON.stringify(snapshot)).not.toContain("synthetic-secret-value");
-    expect(requests).toBe(0);
+    expect(requests).toBeGreaterThan(0);
   });
 
-  it("shows distinct refusals without contacting the cloud", async () => {
+  it("sends connect and disconnect to the cloud without a local refusal code", async () => {
     let requests = 0;
-    const client = new ConnectorCloudClient({ request: async () => { requests++; return {}; } } as never);
+    const client = new ConnectorCloudClient(
+      {
+        request: async (request: { readonly method?: string; readonly path?: string }) => {
+          requests += 1;
+          if (request.method === "DELETE") return { status: "disconnected", revoked: true };
+          if (request.path?.endsWith("/connect")) {
+            return { authorization_url: "https://cloud.example.invalid/auth", status: "connecting" };
+          }
+          return { connector: { provider: "github", display_name: "GitHub", auth_type: "oauth_mcp" } };
+        },
+      } as never,
+      { consoleBaseUrl: "https://agent.minimax.cn" },
+    );
     const owner = createWebuiConnectorWorkflows({
       newRequestId: () => "synthetic",
       port: { connectorApps: async (request) => {
         if (request.action === "connect") return client.connect(request.input as unknown as Parameters<typeof client.connect>[0]);
         if (request.action === "disconnect") return client.disconnect((request.input as { provider: string }).provider);
+        if (request.action === "listConnected") return { apps: [] };
         throw new Error("unexpected operation");
       } },
     });
     await owner.beginConnect({ provider: "github", origin: "management", appDisplayName: "GitHub" });
-    expect(owner.getSnapshot().write.error).toContain("连接账号不可用");
+    expect(owner.getSnapshot().write).toMatchObject({ state: "polling", operation: "connect" });
+    expect(owner.getSnapshot().write.error).toBeUndefined();
+    expect(requests).toBeGreaterThanOrEqual(2);
+    owner.clearWrite();
     await owner.disconnect("github");
-    expect(owner.getSnapshot().write.error).toContain("断开连接器账号不可用");
-    expect(requests).toBe(0);
+    expect(owner.getSnapshot().write).toMatchObject({ state: "succeeded", operation: "disconnect" });
+    expect(owner.getSnapshot().write.notice).toContain("已断开连接");
+    expect(owner.getSnapshot().write.error).toBeUndefined();
+    expect(requests).toBeGreaterThanOrEqual(3);
   });
 });
 

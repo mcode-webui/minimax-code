@@ -168,7 +168,7 @@ export function webuiMiniAppWindowName(pluginId: string): string {
  */
 export function webuiMiniAppPermissionNote(permissionId: string): string | undefined {
   if (permissionId.startsWith("connector:")) {
-    return "此开关限制 Mini App 子进程对该连接器的访问，不限制页面工具通道；页面工具调用另受工具权限和审批约束。账号连接需在「应用」页操作，云端账号写入默认关闭。";
+    return "此开关限制 Mini App 子进程对该连接器的访问，不限制页面工具通道；页面工具调用另受工具权限和审批约束。账号连接需在「应用」页操作。";
   }
   if (permissionId === "device:notifications" || permissionId === "device.notifications") {
     return "浏览器 WebUI 当前无法为 Mini App 提供系统原生通知；此开关仅保留声明状态，不会触发系统通知。";

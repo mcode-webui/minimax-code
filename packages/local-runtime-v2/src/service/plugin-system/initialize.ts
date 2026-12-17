@@ -157,10 +157,8 @@ export function initializePluginService(
     dataDir: compatibility.dataDir,
     fetchImpl: compatibility.fetchImpl,
   });
-  const allowConnectorAccountWrites = process.env.MAVIS_CONNECTOR_ACCOUNT_WRITES === "true";
   const connectorClient = new ConnectorCloudClient(cloudTransport, {
     consoleBaseUrl: resolveCloudBaseUrl(),
-    allowAccountWrites: allowConnectorAccountWrites,
     // The Connector cloud surface rejects a non-release client version; WebUI
     // identifies as the desktop release it mirrors, on reads and writes alike.
     desktopVersion: MARKETPLACE_VISIBILITY_DESKTOP_VERSION,
@@ -269,7 +267,6 @@ export function initializePluginService(
   const plugin = new PluginDesktopFacade({
     system,
     registryClient,
-    allowOfficialUninstall: allowConnectorAccountWrites,
     // The catalogue a declared App is decorated from. Its read is the Connector
     // client's, and its failure is decoration loss, never a detail failure.
     connectorCatalog: { listConnectors: () => connectorClient.listConnectors() },

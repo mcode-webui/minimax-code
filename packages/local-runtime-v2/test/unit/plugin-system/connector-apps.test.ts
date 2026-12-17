@@ -52,7 +52,6 @@ describe('the declared desktop version on connector cloud requests', () => {
     });
     const client = new ConnectorCloudClient(transport, {
       desktopVersion: MARKETPLACE_VISIBILITY_DESKTOP_VERSION,
-      allowAccountWrites: true,
     });
     await expect(client.listConnected()).resolves.toEqual([]);
     await expect(client.listTools('github')).resolves.toEqual([]);

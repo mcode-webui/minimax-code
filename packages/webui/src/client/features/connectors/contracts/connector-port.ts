@@ -1,6 +1,6 @@
 // The Connector business's port and row shapes.
 //
-// The `connectorApps` operation carries reads and runtime-gated account writes. Every row
+// The `connectorApps` operation carries reads and account writes. Every row
 // below is a projection of a cloud answer, so a field the answer did not state
 // stays optional here and is rendered as 未知 rather than as a default.
 

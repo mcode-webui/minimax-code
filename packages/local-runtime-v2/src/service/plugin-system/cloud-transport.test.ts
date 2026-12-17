@@ -460,8 +460,8 @@ describe('plugin update source dispatch', () => {
   });
 });
 
-describe('official uninstall account-write gate', () => {
-  it('fails closed before any cloud write when the operator opt-in is absent', async () => {
+describe('official uninstall without a local gate', () => {
+  it('sends the uninstall by default without any operator opt-in', async () => {
     const fetchImpl = vi.fn(async () => Response.json({ source: 1, install_exists: false, enabled: false }));
     const transport = new PluginSystemCloudTransport({
       baseUrl: 'https://agent.example',
@@ -476,30 +476,10 @@ describe('official uninstall account-write gate', () => {
       waitForOfficialAuth,
     } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
     await expect(facade.uninstallPlugin({ pluginName: 'official', source: 1 }))
-      .rejects.toMatchObject({ code: 'OFFICIAL_PLUGIN_UNINSTALL_DISABLED' });
-    expect(fetchImpl).not.toHaveBeenCalled();
-    expect(waitForOfficialAuth).not.toHaveBeenCalled();
-    expect(applyOfficialMutation).not.toHaveBeenCalled();
-  });
-
-  it('sends the uninstall only when the operator explicitly opted in', async () => {
-    const fetchImpl = vi.fn(async () => Response.json({ source: 1, install_exists: false, enabled: false }));
-    const transport = new PluginSystemCloudTransport({
-      baseUrl: 'https://agent.example',
-      fetchImpl,
-      authContextGetter: () => ({ accessToken: 'test-token', realUserID: 'test-user' }),
-    });
-    const applyOfficialMutation = vi.fn(async () => undefined);
-    const facade = new PluginDesktopFacade({
-      system: { captureOfficialScope: () => ({ identity: 'test' }), applyOfficialMutation },
-      registryClient: new PluginRegistryClient(transport),
-      waitForOfficialAuth: async () => 'ready',
-      allowOfficialUninstall: true,
-    } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
-    await expect(facade.uninstallPlugin({ pluginName: 'official', source: 1 }))
       .resolves.toMatchObject({ source: 1, installExists: false, enabled: false });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(String((fetchImpl.mock.calls[0] as unknown[])[0])).toContain('/plugins/official/uninstall');
+    expect(waitForOfficialAuth).toHaveBeenCalledOnce();
     expect(applyOfficialMutation).toHaveBeenCalledOnce();
   });
 });
@@ -510,7 +490,6 @@ describe('official uninstall Connector side effects', () => {
     readonly connectorApps?: unknown;
     readonly listConnected?: () => Promise<unknown>;
     readonly disconnect?: (provider: string) => Promise<unknown>;
-    readonly allowOfficialUninstall?: boolean;
   } = {}) => {
     const mutate = vi.fn(async () => ({ source: 1, installExists: false, enabled: false }));
     const applyOfficialMutation = vi.fn(async () => undefined);
@@ -529,21 +508,10 @@ describe('official uninstall Connector side effects', () => {
       },
       registryClient: { mutate },
       waitForOfficialAuth: async () => 'ready',
-      allowOfficialUninstall: overrides.allowOfficialUninstall ?? true,
       ...(connectorApps === undefined ? {} : { connectorApps }),
     } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
     return { facade, mutate, applyOfficialMutation, listConnected, disconnect };
   };
-
-  it('keeps the account-write gate before any uninstall, list or connector write', async () => {
-    const { facade, mutate, applyOfficialMutation, listConnected, disconnect } = officialUninstall({ allowOfficialUninstall: false });
-    await expect(facade.uninstallPlugin({ pluginName: 'official', source: 1 }))
-      .rejects.toMatchObject({ code: 'OFFICIAL_PLUGIN_UNINSTALL_DISABLED' });
-    expect(mutate).not.toHaveBeenCalled();
-    expect(applyOfficialMutation).not.toHaveBeenCalled();
-    expect(listConnected).not.toHaveBeenCalled();
-    expect(disconnect).not.toHaveBeenCalled();
-  });
 
   it('reports uninstall_app_disconnect_failed when the associated App cannot be disconnected', async () => {
     const { facade, disconnect } = officialUninstall({

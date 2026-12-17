@@ -124,7 +124,8 @@ describe("the plugin catalogue's apps area", () => {
     expect(webuiMiniAppPermissionNote("connector:matrix")).toContain("「应用」");
     expect(webuiMiniAppPermissionNote("connector:matrix")).toContain("子进程");
     expect(webuiMiniAppPermissionNote("connector:matrix")).toContain("不限制页面工具通道");
-    expect(webuiMiniAppPermissionNote("connector:matrix")).toContain("默认关闭");
+    expect(webuiMiniAppPermissionNote("connector:matrix")).toContain("账号连接需在「应用」页操作");
+    expect(webuiMiniAppPermissionNote("connector:matrix")).not.toContain("默认关闭");
   });
 
   it("shows an opening state while the runtime starts a Mini App", async () => {

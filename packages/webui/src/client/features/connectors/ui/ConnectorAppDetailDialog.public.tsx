@@ -24,7 +24,9 @@ import {
 import {
   connectorConnectionTimes,
   connectorWaitingCopy,
+  connectorWriteStatusOverlay,
   readConnectorAppStatus,
+  readConnectorStatusView,
   type ConnectorStatusView,
 } from "../projection/connector-view.public.js";
 import type {
@@ -75,6 +77,14 @@ export function WebuiConnectorAppDetailDialog({
     provider !== undefined && snapshot.detail?.provider === provider
       ? snapshot.detail
       : undefined;
+  // The settled write is fresher than a detail snapshot that was read before
+  // it settled (or re-read from a lagging cloud), so the dialog's status, time
+  // rows and action derivation all follow this overlay.
+  const writeOverlay =
+    provider !== undefined ? connectorWriteStatusOverlay(provider, snapshot.write) : undefined;
+  const overlayStatus = writeOverlay
+    ? readConnectorStatusView(writeOverlay.status, writeOverlay.statusReason)
+    : undefined;
   const unavailable = !workflows || !workflows.canRead;
   const close = (): void => {
     workflows?.closeDetail();
@@ -128,7 +138,7 @@ export function WebuiConnectorAppDetailDialog({
           tools={detail.tools}
           toolsState={detail.toolsState}
           toolsError={detail.toolsError}
-          status={detail.status}
+          status={overlayStatus ?? detail.status}
           write={snapshot.write}
           onRetryTools={retry}
           onConnect={() => {
@@ -189,10 +199,15 @@ function ConnectorAppDetailBody({
   const connectedish =
     statusView.key === "connected" ||
     statusView.key === "needs_reconnect" ||
-    statusView.key === "error" ||
-    app?.connection?.status === "connected";
-  const canDisconnect = app?.actions?.canDisconnect ?? connectedish;
-  const canConnect = app?.actions?.canConnect ?? statusView.key !== "connected";
+    statusView.key === "error";
+  // Actions derive from the effective status: a pre-disconnect snapshot can
+  // still carry canDisconnect/canConnect hints for the previous connection.
+  const canDisconnect = connectedish && app?.actions?.canDisconnect !== false;
+  const canConnect =
+    statusView.key === "disconnected" ||
+    (statusView.key !== "connected" && app?.actions?.canConnect !== false);
+  const connectDisabled =
+    statusView.key !== "disconnected" && app?.actions?.canConnect === false;
   const connectLabel =
     statusView.key === "needs_reconnect" || statusView.key === "error"
       ? PLUGIN_APP_CONTROL_LABELS.reconnect
@@ -210,7 +225,7 @@ function ConnectorAppDetailBody({
               <p key={time.label} className="webui-connector-detail-note">{time.label}：{time.value}{time.expired ? "（已过期）" : ""}</p>
             ))
           : null}
-        {app?.connection?.statusReason ? (
+        {statusView.key !== "disconnected" && app?.connection?.statusReason ? (
           <p className="webui-connector-detail-note">{app.connection.statusReason}</p>
         ) : null}
         <div className="webui-connector-detail-actions">
@@ -235,7 +250,7 @@ function ConnectorAppDetailBody({
                 <WebuiButton
                   variant="outline-secondary"
                   size="compact"
-                  disabled={app?.actions?.canConnect === false}
+                  disabled={connectDisabled}
                   title={app?.actions?.disabledReason}
                   onClick={onConnect}
                 >

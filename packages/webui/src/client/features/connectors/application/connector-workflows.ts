@@ -122,6 +122,23 @@ export const initialWebuiConnectorWorkflowsState: WebuiConnectorWorkflowsState =
   write: initialConnectorWriteState,
 };
 
+/**
+ * The row a successful disconnect leaves behind.
+ *
+ * The disconnect answer is authoritative: connection timestamps and the old
+ * action hints belong to the previous connection and must not survive it.
+ */
+function markConnectorAppDisconnected(app: ConnectorAppRow): ConnectorAppRow {
+  const next: ConnectorAppRow = {
+    ...app,
+    status: "disconnected",
+    connection: { status: "disconnected" },
+    actions: { ...app.actions, canConnect: true, canDisconnect: false },
+  };
+  delete next.statusReason;
+  return next;
+}
+
 const defaultPollEnvironment = (): ConnectorPollEnvironment => ({
   setTimeout: (callback, ms) => setTimeout(callback, ms),
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -191,6 +208,61 @@ export function createWebuiConnectorWorkflows(deps: {
     set({ ...state, write });
   };
 
+  const settledDisconnectProvider = (): string | undefined => {
+    const write = state.write;
+    return write.state === "succeeded" && write.operation === "disconnect"
+      ? write.provider
+      : undefined;
+  };
+
+  /**
+   * Project a list answer after a settled disconnect.
+   *
+   * A row that still claims connected is a pre-disconnect read and is dropped
+   * from the connected list; any other row for that provider is converged on
+   * the disconnect answer.
+   */
+  const projectConnectorApps = (answer: unknown): readonly ConnectorAppRow[] => {
+    const apps = projectConnectorAppList(answer);
+    const provider = settledDisconnectProvider();
+    if (provider === undefined) return apps;
+    return apps.flatMap((app) => {
+      if (app.provider !== provider) return [app];
+      if (app.status === "connected" || app.connection?.status === "connected") return [];
+      return [markConnectorAppDisconnected(app)];
+    });
+  };
+
+  /**
+   * Converge both snapshots on a successful disconnect immediately.
+   *
+   * Depending only on the follow-up reads lets a stale or dropped read leave the
+   * dialog showing the prior connection's status, times and actions, or leave
+   * the 应用 page row connected. Patching the open detail and the listed row
+   * here makes both surfaces settle the same way on every entry path.
+   */
+  const settleDisconnected = (provider: string): void => {
+    const detail = state.detail;
+    const nextDetail =
+      detail && detail.provider === provider && detail.state === "ready"
+        ? {
+            ...detail,
+            status: readConnectorStatusView("disconnected"),
+            ...(detail.app ? { app: markConnectorAppDisconnected(detail.app) } : {}),
+          }
+        : detail;
+    const apps = state.listing.apps;
+    const nextApps = apps.some((app) => app.provider === provider)
+      ? apps.map((app) => (app.provider === provider ? markConnectorAppDisconnected(app) : app))
+      : apps;
+    if (nextDetail === detail && nextApps === apps) return;
+    set({
+      ...state,
+      ...(nextDetail !== detail ? { detail: nextDetail } : {}),
+      ...(nextApps !== apps ? { listing: { ...state.listing, apps: nextApps } } : {}),
+    });
+  };
+
   const finishWrite = (
     provider: string,
     outcome: "succeeded" | "failed",
@@ -209,8 +281,10 @@ export function createWebuiConnectorWorkflows(deps: {
       ...(extra.notice ? { notice: extra.notice } : {}),
     });
     if (outcome !== "succeeded") return Promise.resolve();
-    void reloadListing();
-    return refreshDetailAfterWrite(provider);
+    if (extra.operation === "disconnect") settleDisconnected(provider);
+    return Promise.allSettled([reloadListing(), refreshDetailAfterWrite(provider)]).then(
+      () => undefined,
+    );
   };
 
   const reloadListing = async (): Promise<void> => {
@@ -224,7 +298,7 @@ export function createWebuiConnectorWorkflows(deps: {
       if (generation !== listingGeneration) return;
       set({
         ...state,
-        listing: { state: "ready", apps: projectConnectorAppList(answer), keyword },
+        listing: { state: "ready", apps: projectConnectorApps(answer), keyword },
       });
     } catch (reason) {
       if (generation !== listingGeneration) return;
@@ -288,7 +362,10 @@ export function createWebuiConnectorWorkflows(deps: {
     if (!current || current.provider !== provider || current.state !== "ready") return;
     const status = statusAnswer.status === "fulfilled" ? projectConnectorStatus(statusAnswer.value) : undefined;
     const app = detailAnswer.status === "fulfilled" ? projectConnectorAppDetail(detailAnswer.value) : undefined;
-    const nextApp = app
+    // A settled disconnect outranks a follow-up read that still carries the
+    // pre-disconnect status, timestamps or action hints.
+    const disconnected = settledDisconnectProvider() === provider;
+    const resolvedApp = app
       ? {
           ...app,
           ...(status?.connection
@@ -296,16 +373,19 @@ export function createWebuiConnectorWorkflows(deps: {
             : {}),
         }
       : current.app;
+    const nextApp = resolvedApp && disconnected ? markConnectorAppDisconnected(resolvedApp) : resolvedApp;
     const next: WebuiConnectorDetail = {
       ...current,
-      ...(status
-        ? {
-            status: readConnectorStatusView(
-              status.status,
-              status.statusReason ?? status.connection?.statusReason,
-            ),
-          }
-        : {}),
+      ...(disconnected
+        ? { status: readConnectorStatusView("disconnected") }
+        : status
+          ? {
+              status: readConnectorStatusView(
+                status.status,
+                status.statusReason ?? status.connection?.statusReason,
+              ),
+            }
+          : {}),
       ...(nextApp ? { app: nextApp } : {}),
     };
     set({ ...state, detail: next });
@@ -519,7 +599,7 @@ export function createWebuiConnectorWorkflows(deps: {
           ...(keyword ? { input: { keyword } } : {}),
         });
         if (generation !== listingGeneration) return;
-        set({ ...state, listing: { state: "ready", apps: projectConnectorAppList(answer), keyword } });
+        set({ ...state, listing: { state: "ready", apps: projectConnectorApps(answer), keyword } });
       } catch (reason) {
         if (generation !== listingGeneration) return;
         set({

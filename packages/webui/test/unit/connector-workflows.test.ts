@@ -677,6 +677,109 @@ describe("disconnect results and live detail refresh", () => {
     expect(owner.getSnapshot().listing.apps[0]).toMatchObject({ status: "disconnected" });
   });
 
+  it("converges the dialog and listing on the disconnect answer when follow-up reads still say connected", async () => {
+    let listCalls = 0;
+    const actions: string[] = [];
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          actions.push(request.action);
+          if (request.action === "disconnect") {
+            return { status: "disconnected", revoked: true };
+          }
+          // Every read lags behind the disconnect and still reports the old connection.
+          if (request.action === "getDetail") {
+            return {
+              app: {
+                provider: "github",
+                displayName: "GitHub",
+                status: "connected",
+                connection: {
+                  status: "connected",
+                  connectedAtMs: 1_700_000_000_000,
+                  expiresAtMs: 1_800_000_000_000,
+                },
+                actions: { canConnect: false, canDisconnect: true },
+              },
+            };
+          }
+          if (request.action === "getStatus") {
+            return {
+              status: "connected",
+              connection: {
+                status: "connected",
+                connectedAtMs: 1_700_000_000_000,
+                expiresAtMs: 1_800_000_000_000,
+              },
+            };
+          }
+          if (request.action === "listTools") return { tools: [{ name: "search" }] };
+          if (request.action === "listConnected") {
+            listCalls += 1;
+            return {
+              apps: [
+                {
+                  provider: "github",
+                  displayName: "GitHub",
+                  status: "connected",
+                  actions: { canDisconnect: true },
+                },
+              ],
+            };
+          }
+          return {};
+        },
+      },
+    });
+    await owner.openDetail("github");
+    await owner.loadApps();
+    await owner.disconnect("github");
+    const snapshot = owner.getSnapshot();
+    expect(snapshot.write).toMatchObject({ state: "succeeded", operation: "disconnect" });
+    expect(snapshot.detail?.status?.key).toBe("disconnected");
+    expect(snapshot.detail?.app?.status).toBe("disconnected");
+    expect(snapshot.detail?.app?.connection).toEqual({ status: "disconnected" });
+    expect(snapshot.detail?.app?.actions).toMatchObject({ canConnect: true, canDisconnect: false });
+    // A stale connected row is not a connected application any more.
+    expect(snapshot.listing.apps.some((app) => app.provider === "github")).toBe(false);
+    expect(actions.filter((action) => action === "listTools")).toHaveLength(1);
+    expect(listCalls).toBe(2);
+  });
+
+  it("settles the listing locally first and waits for the post-disconnect list read", async () => {
+    let releaseList!: (value: unknown) => void;
+    const pendingList = new Promise<unknown>((resolve) => {
+      releaseList = resolve;
+    });
+    let listCalls = 0;
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "disconnect") return { status: "disconnected", revoked: true };
+          if (request.action === "listConnected") {
+            listCalls += 1;
+            return listCalls === 1
+              ? { apps: [{ provider: "github", displayName: "GitHub", status: "connected" }] }
+              : pendingList;
+          }
+          return {};
+        },
+      },
+    });
+    await owner.loadApps();
+    const disconnecting = owner.disconnect("github");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(owner.getSnapshot().write).toMatchObject({ state: "succeeded", operation: "disconnect" });
+    // The row is already converged before the list read lands.
+    expect(owner.getSnapshot().listing.apps[0]).toMatchObject({
+      status: "disconnected",
+      actions: { canConnect: true, canDisconnect: false },
+    });
+    releaseList({ apps: [] });
+    await disconnecting;
+    expect(owner.getSnapshot().listing.apps).toEqual([]);
+  });
+
   it("does not reopen a closed detail when the disconnect refresh answers", async () => {
     let releaseDetail!: (value: unknown) => void;
     const pendingDetail = new Promise<unknown>((resolve) => {

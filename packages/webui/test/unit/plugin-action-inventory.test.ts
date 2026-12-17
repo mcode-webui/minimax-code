@@ -329,12 +329,43 @@ describe("the typed adapter's inputs are the validator's inputs, field for field
       }
     }
     // Not anchored to a line start: several actions declare their fields on one
-    // line, and anchoring there silently reported them as absent.
+    // line, and anchoring there silently reported them as absent. Only the
+    // direct members of the action's object count: an array of nested rows
+    // (attachments) declares another object inside its element type, and its
+    // members are not top-level input fields — the regex runs over the outer
+    // body with nested brace contents masked out.
+    let nesting = 0;
+    let outer = "";
+    for (const char of typedBlock.slice(open + 1, index)) {
+      if (char === "{") nesting += 1;
+      else if (char === "}") nesting -= 1;
+      outer += nesting === 0 && char !== "{" && char !== "}" ? char : " ";
+    }
     typedFields[match[1]!] = [
-      ...new Set([...typedBlock.slice(open + 1, index).matchAll(/readonly (\w+)\??:/gu)].map((m) => m[1]!)),
+      ...new Set([...outer.matchAll(/readonly (\w+)\??:/gu)].map((m) => m[1]!)),
     ];
     re.lastIndex = index + 1;
   }
+
+  it("keeps submitPluginFeedback attachments a nested image-row array", () => {
+    // Addendum 7 §13 shapes attachments as an array of nested objects, while
+    // the validator sees one optional array field. The typed input must keep
+    // that nesting instead of flattening name/mime/content into top-level
+    // fields.
+    const block = typedBlock.slice(
+      typedBlock.indexOf("  submitPluginFeedback:"),
+      typedBlock.indexOf("  dismissPluginRecommendation:"),
+    );
+    expect(block).toMatch(
+      /readonly attachments\?: readonly \{\s*readonly name: string;\s*readonly mime: string;\s*readonly content: string;?\s*\}\[\]/u,
+    );
+    expect(sorted(typedFields.submitPluginFeedback ?? [])).toEqual([
+      "attachments",
+      "contact",
+      "description",
+      "pluginName",
+    ]);
+  });
 
   it("names exactly the fields the validator accepts, for all 51 actions", () => {
     expect(Object.keys(validatorFields)).toHaveLength(51);

@@ -29,6 +29,8 @@ import {
   connectorConnectionTimes,
   connectorWaitingCopy,
   readConnectorAppStatus,
+  readConnectorSourceStatusView,
+  type ConnectorStatusView,
 } from "../projection/connector-view.public.js";
 import type { ConnectorAppRow, ConnectorWriteState } from "../contracts/connector-port.js";
 import { WebuiConnectorAppDetailDialog } from "./ConnectorAppDetailDialog.public.js";
@@ -126,6 +128,7 @@ export function WebuiConnectorAppsPage({
             <ConnectorAppListRow
               key={app.provider}
               app={app}
+              status={readConnectorSourceStatusView(app.provider, snapshot) ?? readConnectorAppStatus(app)}
               writeState={write}
               onOpen={() => setSelectedProvider(app.provider)}
               onConnect={() =>
@@ -151,18 +154,19 @@ export function WebuiConnectorAppsPage({
 
 function ConnectorAppListRow({
   app,
+  status,
   writeState,
   onOpen,
   onConnect,
   onDisconnect,
 }: {
   readonly app: ConnectorAppRow;
+  readonly status: ConnectorStatusView;
   readonly writeState: ConnectorWriteState;
   readonly onOpen: () => void;
   readonly onConnect: () => void;
   readonly onDisconnect: () => void;
 }): ReactElement {
-  const status = readConnectorAppStatus(app);
   const name = app.displayName ?? app.provider;
   const description =
     app.description ??
@@ -176,10 +180,15 @@ function ConnectorAppListRow({
   const connectedish =
     status.key === "connected" ||
     status.key === "needs_reconnect" ||
-    status.key === "error" ||
-    app.connection?.status === "connected";
-  const canDisconnect = app.actions?.canDisconnect ?? connectedish;
-  const canConnect = app.actions?.canConnect ?? status.key !== "connected";
+    status.key === "error";
+  // The row's controls follow the effective status so a stale write-settled
+  // snapshot cannot keep 断开连接 on a 待连接 row.
+  const canDisconnect = connectedish && app.actions?.canDisconnect !== false;
+  const canConnect =
+    status.key === "disconnected" ||
+    (status.key !== "connected" && app.actions?.canConnect !== false);
+  const connectDisabled =
+    status.key !== "disconnected" && app.actions?.canConnect === false;
   const connectLabel =
     status.key === "needs_reconnect" || status.key === "error"
       ? PLUGIN_APP_CONTROL_LABELS.reconnect
@@ -238,7 +247,7 @@ function ConnectorAppListRow({
               <WebuiButton
                 variant="outline-secondary"
                 size="compact"
-                disabled={app.actions?.canConnect === false}
+                disabled={connectDisabled}
                 title={app.actions?.disabledReason}
                 onClick={onConnect}
               >

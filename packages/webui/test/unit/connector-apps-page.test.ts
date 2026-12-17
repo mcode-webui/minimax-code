@@ -84,6 +84,16 @@ describe("the connector apps page", () => {
     expect(page).toContain("connectorWaitingCopy(writeState.waiting)");
     expect(dialog).not.toContain("授权超时");
   });
+
+  it("reads the settled write overlay and re-derives actions instead of trusting stale snapshot actions", () => {
+    expect(dialog).toContain("connectorWriteStatusOverlay(");
+    expect(dialog).toContain('statusView.key === "disconnected"');
+    expect(dialog).not.toContain("app?.actions?.canDisconnect ?? connectedish");
+    expect(dialog).not.toContain("app?.actions?.canConnect ?? statusView.key !== \"connected\"");
+    expect(page).toContain("readConnectorSourceStatusView(");
+    expect(page).not.toContain("app.actions?.canDisconnect ?? connectedish");
+    expect(page).not.toContain("app.actions?.canConnect ?? status.key !== \"connected\"");
+  });
 });
 
 describe("the plugin detail's App row", () => {

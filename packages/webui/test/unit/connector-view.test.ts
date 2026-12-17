@@ -12,12 +12,14 @@ import {
   connectorAppStatusOverlay,
   connectorConnectionTimes,
   connectorWaitingCopy,
+  connectorWriteStatusOverlay,
   projectConnectorAppDetail,
   projectConnectorAppList,
   projectConnectorConnectOutcome,
   projectConnectorStatus,
   projectConnectorTools,
   readConnectorAppStatus,
+  readConnectorSourceStatusView,
   readConnectorStatus,
   readConnectorStatusView,
   readConnectorWaitingStatus,
@@ -209,6 +211,34 @@ describe("connector answer projection", () => {
         listing: { apps: [{ provider: "gitlab", status: "connected" }] },
       }),
     ).toEqual({ status: "connected" });
+    expect(
+      connectorWriteStatusOverlay("github", {
+        provider: "github",
+        state: "succeeded",
+        operation: "disconnect",
+      }),
+    ).toEqual({ status: "disconnected" });
+    expect(
+      connectorWriteStatusOverlay("github", {
+        provider: "github",
+        state: "succeeded",
+        operation: "connect",
+      }),
+    ).toEqual({ status: "connected" });
+    expect(
+      connectorWriteStatusOverlay("gitlab", {
+        provider: "github",
+        state: "succeeded",
+        operation: "disconnect",
+      }),
+    ).toBeUndefined();
+    // The settled disconnect outranks a detail snapshot that still says connected.
+    expect(
+      readConnectorSourceStatusView("github", {
+        write: { provider: "github", state: "succeeded", operation: "disconnect" },
+        detail: { provider: "github", app: { provider: "github", status: "connected" } },
+      })?.key,
+    ).toBe("disconnected");
   });
 
   it("reads tools and drops an unnamed one", () => {

@@ -129,17 +129,33 @@ export interface ConnectorAppStatusSource {
   readonly write?: ConnectorWriteState;
 }
 
+/**
+ * The owner's settled write statement about one provider.
+ *
+ * A successful connect/disconnect (or a waiting step while polling) is fresher
+ * than a detail snapshot captured before the write settled, so the dialog and
+ * the 应用 page rows must read it before the old snapshot.
+ */
+export function connectorWriteStatusOverlay(
+  provider: string,
+  write: ConnectorWriteState | undefined,
+): ConnectorAppStatusOverlay | undefined {
+  if (write?.provider !== provider) return undefined;
+  if (write.state === "succeeded") {
+    if (write.operation === "connect") return { status: "connected" };
+    if (write.operation === "disconnect") return { status: "disconnected" };
+  }
+  if (write.waiting) return { status: write.waiting };
+  return undefined;
+}
+
 /** One provider's status from the Connector owner, or undefined when it has no fresher statement. */
 export function connectorAppStatusOverlay(
   provider: string,
   source: ConnectorAppStatusSource,
 ): ConnectorAppStatusOverlay | undefined {
-  const write = source.write?.provider === provider ? source.write : undefined;
-  if (write?.state === "succeeded") {
-    if (write.operation === "connect") return { status: "connected" };
-    if (write.operation === "disconnect") return { status: "disconnected" };
-  }
-  if (write?.waiting) return { status: write.waiting };
+  const writeOverlay = connectorWriteStatusOverlay(provider, source.write);
+  if (writeOverlay) return writeOverlay;
   const detail = source.detail?.provider === provider ? source.detail : undefined;
   const listed = source.listing?.apps?.find((app) => app.provider === provider);
   const app = detail?.app ?? listed;
@@ -152,6 +168,16 @@ export function connectorAppStatusOverlay(
     ...(status ? { status } : {}),
     ...(statusReason ? { statusReason } : {}),
   };
+}
+
+/** The owner's freshest status view for one provider, or undefined when it has none. */
+export function readConnectorSourceStatusView(
+  provider: string,
+  source: ConnectorAppStatusSource,
+): ConnectorStatusView | undefined {
+  const overlay = connectorAppStatusOverlay(provider, source);
+  if (!overlay || (!overlay.status && !overlay.statusReason)) return undefined;
+  return readConnectorStatusView(overlay.status, overlay.statusReason);
 }
 
 /**

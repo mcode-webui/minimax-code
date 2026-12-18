@@ -83,6 +83,13 @@ Adding a published non-workspace package (the shape of `packages/code-acp` and `
 
 Do not reference internal hosts, generated IDL, or private services; `check:source` catches known patterns but does not replace publication review. Do not restore paths listed in `scripts/lib/retired-sources.mjs` or remove supported capabilities to make standalone checks pass. Do not commit account data, sessions, logs, credentials, or real user content; use temporary data directories and synthetic test inputs. Documentation and commit messages are written in English; preserve the required languages of localized product strings and bundled runtime prompts. See `CONTRIBUTING.md`.
 
+## Reuse before wiring
+
+- Before wiring a capability, find out whether this repository already implements it. If it does, reuse that implementation and point the caller back at it. A second live path for one capability is a defect, not a hedge.
+- Search the canonical layer before writing anything: the same contract reachable through another package or runtime, a newer protocol version sitting beside the one in use, a structured field the runtime already writes, or an existing adapter. Name the implementation you reused in your conclusion.
+- When the layer you are working in cannot reach the canonical implementation, say so, state what reaching it would take, and agree the scope before building anything parallel. A bridge that exists only for one change needs its reason, its owner, and its removal condition written next to it.
+- Do not leave parallel wiring behind. When an existing implementation turns out to cover the case, delete the one that was added and let the caller go back to the existing path.
+
 ## WebUI
 
 ### 本项目的后续维护入口

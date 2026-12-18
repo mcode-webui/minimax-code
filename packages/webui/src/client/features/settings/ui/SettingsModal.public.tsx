@@ -45,7 +45,7 @@ import { WebuiZoneBoundary } from "../../../shell/WebuiZoneBoundary.js";
 import { WebuiWorktreePanel } from "./SettingsModal.js";
 import { ManagedOverlayBoundary, useDialogLayer } from "../../../ui/overlay-listeners.js";
 import { useOverlayCoordinator } from "../../../ui/overlay-coordinator.js";
-import { useWebuiToastError } from "../../../ui/toast.js";
+import { useWebuiToast, useWebuiToastError } from "../../../ui/toast.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
 import {
   WEBUI_APP_MODE_DEFAULT,
@@ -125,6 +125,7 @@ export function SettingsModal({ open, onClose, initialTab, dataDir, version, ses
     onClose,
   });
   const { dom, storage } = useWebuiBrowserCapabilities();
+  const toast = useWebuiToast();
   const coordinator = useOverlayCoordinator();
   const maskRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLElement | null>(null);
@@ -237,7 +238,7 @@ export function SettingsModal({ open, onClose, initialTab, dataDir, version, ses
     try {
       await Promise.all(ids.map((id) => sessionWorkflows.removeArchived(id)));
     } catch (error) {
-      window.alert(`删除失败：${error instanceof Error ? error.message : String(error)}`);
+      toast.error(`删除失败：${error instanceof Error ? error.message : String(error)}`);
     }
   };
   return (

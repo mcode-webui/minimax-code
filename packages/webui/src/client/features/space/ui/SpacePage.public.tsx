@@ -46,6 +46,7 @@ import {
   WebuiTextInput,
 } from "../../../ui/field.js";
 import { WebuiInline } from "../../../ui/layout-primitives.js";
+import { useWebuiToastError } from "../../../ui/toast.js";
 import {
   WebuiIconClose,
   WebuiIconContextExport,
@@ -94,6 +95,12 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | undefined>(undefined);
   const [uploadBusy, setUploadBusy] = useState(false);
+  useWebuiToastError(
+    snapshot.actionError?.message,
+    snapshot.actionError
+      ? { dataAttributes: { "data-webui-space-action-error": snapshot.actionError.code } }
+      : undefined,
+  );
 
   useEffect(() => {
     if (owner.getSnapshot().status === "idle") {
@@ -292,25 +299,6 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
               }
             />
           ) : null}
-          {snapshot.actionError ? (
-            <FeedbackError
-              message={snapshot.actionError.message}
-              dataAttributes={{ "data-webui-space-action-error": snapshot.actionError.code }}
-              className="webui-space-banner"
-              layout="inline"
-              action={
-                <WebuiIconButton
-                  tone="bare"
-                  size="micro"
-                  label="关闭错误提示"
-                  onClick={() => owner.dismissError()}
-                >
-                  <WebuiIconClose />
-                </WebuiIconButton>
-              }
-            />
-          ) : null}
-
           {breadcrumbVisible ? (
             <nav className="webui-space-breadcrumb" aria-label="文件夹路径">
               {webuiSpaceBreadcrumbs(snapshot.currentPath).map((crumb, index, crumbs) => (
@@ -741,6 +729,7 @@ function DeleteDialog({
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
 }): ReactElement {
+  useWebuiToastError(error, { dataAttributes: { "data-webui-space-delete-error": "true" } });
   return (
     <WebuiDialog
       id="webui-space-delete-dialog"
@@ -784,7 +773,6 @@ function DeleteDialog({
             将删除 {affected.fileCount} 个文件，共 {formatWebuiSpaceBytes(affected.sizeBytes)}。
           </p>
         ) : null}
-        {error ? <FeedbackError message={error} dataAttributes={{ "data-webui-space-delete-error": "true" }} /> : null}
       </div>
     </WebuiDialog>
   );

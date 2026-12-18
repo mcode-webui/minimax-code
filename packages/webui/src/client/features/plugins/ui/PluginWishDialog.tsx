@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type ReactElement } f
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
-import { FeedbackLiveRegion } from "../../../ui/feedback.js";
+import { useWebuiToastError, useWebuiToastSuccess } from "../../../ui/toast.js";
 import { webuiPluginFailureTextFrom } from "../../../projection/common/plugin-failure-text.js";
 import {
   PLUGIN_FEEDBACK_ATTACHMENT_LIMIT,
@@ -34,6 +34,8 @@ export function PluginWishDialog({ open, onSubmit, onClose }: PluginWishDialogPr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  useWebuiToastError(error);
+  useWebuiToastSuccess(success);
 
   useEffect(() => {
     if (!open) {
@@ -107,14 +109,6 @@ export function PluginWishDialog({ open, onSubmit, onClose }: PluginWishDialogPr
           }}
         />
       </label>
-      {error || success ? (
-        <FeedbackLiveRegion
-          className={`webui-plugin-wish-message${error ? " is-error" : ""}`}
-          politeness={error ? "assertive" : "polite"}
-        >
-          {error || success}
-        </FeedbackLiveRegion>
-      ) : null}
       <p className="webui-plugin-wish-tip">你的描述只用于评估插件需求。</p>
     </WebuiDialog>
   );
@@ -136,6 +130,8 @@ export function PluginFeedbackDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  useWebuiToastError(error);
+  useWebuiToastSuccess(success);
   // Desktop keeps an unsent report-issue draft per plugin (module 33958,
   // `plugin_feedback:${pluginName}`), saving it on cancel and restoring it on
   // reopen; only a successful submit clears it.
@@ -297,11 +293,6 @@ export function PluginFeedbackDialog({
         </ul>
       </div>
       <p className="webui-plugin-wish-tip">仅在提交时上传所选截图，不包含会话或诊断日志。</p>
-      {error || success ? (
-        <FeedbackLiveRegion politeness={error ? "assertive" : "polite"}>
-          {error || success}
-        </FeedbackLiveRegion>
-      ) : null}
     </WebuiDialog>
   );
 }

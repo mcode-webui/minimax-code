@@ -692,11 +692,6 @@
     flex-direction: column;
     gap: var(--spacing_8);
   }
-  .webui-design-panel-feedback {
-    font-size: var(--size_12);
-    color: var(--text_default_secondary);
-    overflow-wrap: anywhere;
-  }
   .webui-design-tool-panel {
     width: min(340px, calc(100vw - 24px));
     max-height: calc(100dvh - 24px);

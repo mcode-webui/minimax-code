@@ -701,12 +701,12 @@ describe("MCP authorization entry against the real host", () => {
       form = page.getByRole("dialog", { name: "报告问题：Synthetic Plugin" });
       await form.getByLabel("问题描述（必填）").fill("synthetic issue");
       await form.getByRole("button", { name: "提交", exact: true }).click();
-      await browserExpect(form.getByText(/提交失败/)).toBeVisible();
+      await browserExpect(page.getByText(/提交失败/)).toBeVisible();
       expect(await form.innerText()).not.toContain("synthetic-private-error");
       await browserExpect(form.getByLabel("问题描述（必填）")).toHaveValue("synthetic issue");
       fail = false;
       await form.getByRole("button", { name: "提交", exact: true }).click();
-      await browserExpect(form.getByText("问题已提交，感谢反馈。")).toBeVisible();
+      await browserExpect(page.getByText("问题已提交，感谢反馈。")).toBeVisible();
       expect(writes).toHaveLength(2);
       expect(writes[1]).toMatchObject({ description: "【插件反馈：synthetic-plugin】synthetic issue", contact: "", screenshots: [], upload_diagnostic_log: false });
     } finally { await browser.close(); }

@@ -191,18 +191,18 @@ describe("the Mini App suggestion card contract", () => {
     expect(created).toContain('data-testid="miniapp-suggestion-created"');
     expect(created).not.toContain('data-testid="miniapp-suggestion-create"');
 
-    const failed = renderToStaticMarkup(
-      createElement(MiniAppSuggestionCardContent, {
-        brief: BRIEF,
-        requestId: "miniapp-suggestion-1",
-        phase: "shown",
-        error: "创建失败",
-        onCreate: () => undefined,
-        onDismiss: () => undefined,
-      }),
+    // The card's failures are said once through the toast, not drawn in the
+    // card: the shared component carries the announcement and the marker.
+    const cardSource = readFileSync(
+      new URL(
+        "../../src/client/features/transcript/ui/MiniAppSuggestionCard.tsx",
+        import.meta.url,
+      ),
+      "utf8",
     );
-    expect(failed).toContain('role="alert"');
-    expect(failed).toContain("创建失败");
+    expect(cardSource).toContain("useWebuiToastError(");
+    expect(cardSource).toContain('testId: "miniapp-suggestion-error"');
+    expect(cardSource).not.toContain("FeedbackError");
   });
 
   it("is wired from the transcript and routes create into the authoring session", () => {

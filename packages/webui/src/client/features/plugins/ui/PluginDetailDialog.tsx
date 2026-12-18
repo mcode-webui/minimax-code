@@ -29,6 +29,7 @@ import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilit
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
 import { FeedbackEmpty, FeedbackError, FeedbackLiveRegion } from "../../../ui/feedback.js";
+import { useWebuiToastError, useWebuiToastSuccess } from "../../../ui/toast.js";
 import { ToggleSwitch } from "../../../ui/ToggleSwitch.js";
 import { WebuiDropdown } from "../../../ui/Dropdown.js";
 import { WebuiMenuItem } from "../../../ui/menu-item.js";
@@ -163,6 +164,37 @@ export function PluginDetailDialog({
   };
   const installed = detail?.installExists === true;
   const postInstall = detail?.postInstall;
+  // Connect/disconnect outcomes and a failed prepare are events, not state:
+  // they are said once through the shared toast instead of drawn in the dialog.
+  const writeApp =
+    detail && appWrite ? detail.apps.find((app) => app.provider === appWrite.provider) : undefined;
+  const writeOutcome =
+    writeApp && appWrite && (appWrite.state === "failed" || appWrite.state === "succeeded")
+      ? {
+          state: appWrite.state,
+          message:
+            appWrite.state === "failed"
+              ? appWrite.error ??
+                pluginAppWriteResultCopy(
+                  appWrite.operation === "disconnect" ? "disconnect_failed" : "connect_failed",
+                  writeApp.displayName,
+                )
+              : appWrite.notice ??
+                pluginAppWriteResultCopy(
+                  appWrite.operation === "disconnect" ? "disconnect_success" : "connect_success",
+                  writeApp.displayName,
+                ),
+        }
+      : undefined;
+  useWebuiToastError(writeOutcome?.state === "failed" ? writeOutcome.message : undefined, {
+    testId: "plugin-detail-app-connect-error",
+  });
+  useWebuiToastSuccess(writeOutcome?.state === "succeeded" ? writeOutcome.message : undefined, {
+    testId: "plugin-detail-app-connect-result",
+  });
+  useWebuiToastError(trialError ? `插件准备失败，请重试：${trialError}` : undefined, {
+    testId: "plugin-detail-trial-error",
+  });
   return (
     <WebuiDialog
       id="plugin-detail-dialog"
@@ -265,11 +297,6 @@ export function PluginDetailDialog({
         ) : undefined
       }
     >
-      {trialError ? (
-        <div className="webui-plugin-detail-error" data-testid="plugin-detail-trial-error">
-          <FeedbackError message={`插件准备失败，请重试：${trialError}`} />
-        </div>
-      ) : null}
       {error ? (
         <div className="webui-plugin-detail-error">
           <FeedbackError message={`插件详情加载失败：${error}`} />
@@ -411,38 +438,13 @@ export function PluginDetailDialog({
               </ul>
               {detail.apps.map((app) => {
                 const write = appWrite?.provider === app.provider ? appWrite : undefined;
-                if (!write || write.state === "idle") return null;
-                if (write.state === "failed") {
-                  return (
-                    <div className="webui-plugin-detail-app-write" key={`write-${app.provider}`}>
-                      <FeedbackError
-                        testId="plugin-detail-app-connect-error"
-                        message={
-                          write.error ??
-                          pluginAppWriteResultCopy(
-                            write.operation === "disconnect" ? "disconnect_failed" : "connect_failed",
-                            app.displayName,
-                          )
-                        }
-                      />
-                    </div>
-                  );
-                }
-                if (write.state === "succeeded") {
-                  return (
-                    <FeedbackLiveRegion
-                      className="webui-plugin-detail-app-write"
-                      key={`write-${app.provider}`}
-                      testId="plugin-detail-app-connect-result"
-                    >
-                      {write.notice ??
-                        pluginAppWriteResultCopy(
-                          write.operation === "disconnect" ? "disconnect_success" : "connect_success",
-                          app.displayName,
-                        )}
-                    </FeedbackLiveRegion>
-                  );
-                }
+                if (
+                  !write ||
+                  write.state === "idle" ||
+                  write.state === "failed" ||
+                  write.state === "succeeded"
+                )
+                  return null;
                 const progress =
                   write.state === "credential"
                     ? `请在凭据对话框中填写 ${app.displayName} 的连接信息。`

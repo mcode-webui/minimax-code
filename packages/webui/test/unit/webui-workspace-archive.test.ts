@@ -985,7 +985,7 @@ describe("workspace archive view", () => {
     expect(nested).toContain("bundle.zip › src");
   });
 
-  it("reports an extraction result in place and an extraction failure through the toast", () => {
+  it("reports extraction results and failures through the toast", () => {
     const done = renderListing({
       extractState: {
         status: "done",
@@ -996,8 +996,9 @@ describe("workspace archive view", () => {
         },
       },
     });
-    expect(done).toContain('data-testid="workspace-archive-extract-result"');
-    expect(done).toContain("已解压 3 个文件");
+    expect(done).not.toContain('data-testid="workspace-archive-extract-result"');
+    expect(done).not.toContain("已解压 3 个文件");
+    expect(done).toContain('data-testid="workspace-archive-destination"');
 
     const partial = renderListing({
       extractState: {
@@ -1010,7 +1011,7 @@ describe("workspace archive view", () => {
         },
       },
     });
-    expect(partial).toContain("仅解压了前一部分");
+    expect(partial).not.toContain("仅解压了前一部分");
 
     // The failure is said once, as a toast: the layout does not carry it,
     // and the extract controls keep their own shape, so the extraction can be
@@ -1022,10 +1023,13 @@ describe("workspace archive view", () => {
     expect(failed).not.toContain("不安全");
     expect(failed).toContain('data-testid="workspace-archive-destination"');
     expect(failed).toContain('data-testid="workspace-archive-extract"');
-    // And the failure is reported, not merely hidden: the toast carries it,
-    // under the marker the surface owns.
+    // And both outcomes are reported, not merely hidden: the toast carries
+    // them under the markers the surface owns.
     expect(archiveViewSource).toContain("useWebuiToastError(");
+    expect(archiveViewSource).toContain("useWebuiToastSuccess(");
     expect(archiveViewSource).toContain("workspace-archive-extract-error");
+    expect(archiveViewSource).toContain("workspace-archive-extract-result");
+    expect(archiveViewSource).toContain("仅解压了前一部分");
 
     const running = renderListing({ extractState: { status: "running" } });
     expect(running).toContain("正在解压");

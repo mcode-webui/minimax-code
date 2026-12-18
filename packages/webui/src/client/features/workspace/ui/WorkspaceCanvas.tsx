@@ -51,7 +51,7 @@ import {
 import { WEBUI_CANVAS_COPY, resolveCanvasPointerGesture, stepCanvasZoom, canvasPointerMoveLayout, canvasPointerResizeLayout, canvasArrowDirection, canvasKeyStep, nudgeCanvasLayout, resizeCanvasLayoutBy, canvasLayoutsEqual, buildCanvasUpdateLayoutMutation, buildCanvasAddFileMutation, buildCanvasRemoveNodeMutation, createCanvasOperationId, createCanvasNodeId, buildCanvasOperation, nextCanvasNodeLayout, describeCanvasError, parseCanvasNodes, applyCanvasLayoutPreview } from "../projection/canvas-projection.js";
 import type { CanvasNodeView, CanvasPointerGesture, CanvasLayoutPreview } from "../projection/canvas-projection.js";
 import { FeedbackLiveRegion } from "../../../ui/feedback.js";
-import { useWebuiToastError } from "../../../ui/toast.js";
+import { useWebuiToast, useWebuiToastError } from "../../../ui/toast.js";
 
 export interface CanvasPan {
   readonly x: number;
@@ -108,7 +108,13 @@ export function WorkspaceCanvas({ sessionId }: {
   // The canvas operation failed: the failure is said once, as a toast, and is
   // not drawn in the layout.
   useWebuiToastError(error);
-    const [notice, setNotice] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const toast = useWebuiToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  useEffect(() => {
+    if (notice) toastRef.current.warning(notice);
+  }, [notice]);
   const [draftPath, setDraftPath] = useState("");
   const gestureRef = useRef<CanvasGestureState>();
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -387,7 +393,6 @@ export function WorkspaceCanvas({ sessionId }: {
       {readOnly ? <p style={{ margin: 0, color: "var(--text_default_tertiary)", fontSize: "var(--size_12)" }}>{WEBUI_CANVAS_COPY.canvasReadOnly}</p> : null}
       {/* 保存中的状态与结果都要被听到；播报交给共享契约，内联样式留在承载文字的元素上。 */}
       {busy ? <FeedbackLiveRegion><p style={{ margin: 0, color: "var(--text_default_tertiary)", fontSize: "var(--size_12)" }}>{WEBUI_CANVAS_COPY.canvasSaving}</p></FeedbackLiveRegion> : null}
-      {notice ? <FeedbackLiveRegion><p style={{ margin: 0, color: "var(--text_default_tertiary)", fontSize: "var(--size_12)" }}>{notice}</p></FeedbackLiveRegion> : null}
     </div>
   </div>;
 }

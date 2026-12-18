@@ -4,6 +4,7 @@ import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
 import { WebuiField, WebuiTextInput } from "../../../ui/field.js";
 import { FeedbackBusy, FeedbackEmpty } from "../../../ui/feedback.js";
+import { useWebuiToastError } from "../../../ui/toast.js";
 import { ToggleSwitch } from "../../../ui/ToggleSwitch.js";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import {
@@ -132,6 +133,7 @@ export function PluginMarketplaceSourcesDialog({
   const [sparsePaths, setSparsePaths] = useState("");
   const [removing, setRemoving] = useState<string | undefined>();
   const [confirming, setConfirming] = useState<string | undefined>();
+  useWebuiToastError(open ? error : undefined);
   const added = sources.filter((item) => item.builtIn !== true);
   // A folder source ignores ref/sparse; showing them would suggest they apply.
   const directoryLike = isDirectoryMarketplaceSource(source);
@@ -309,7 +311,6 @@ export function PluginMarketplaceSourcesDialog({
             添加市场源
           </WebuiButton>
         </div>
-        {error ? <p className="webui-plugin-import-error">{error}</p> : null}
         {busy ? <FeedbackBusy label="正在读取市场源" /> : null}
         {!busy && added.length === 0 ? (
           <FeedbackEmpty title="还没有第三方市场源" description="添加后可以浏览其中的插件。" />

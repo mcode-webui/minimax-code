@@ -237,12 +237,21 @@ describe("the plugin detail dialog", () => {
     expect(credential).toContain("请在凭据对话框中填写 GitHub 的连接信息。");
 
     const success = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "succeeded" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
-    expect(success).toContain("GitHub 连接成功");
-    expect(success).toContain('data-testid="plugin-detail-app-connect-result"');
+    expect(success).not.toContain("GitHub 连接成功");
+    expect(success).not.toContain("plugin-detail-app-connect-result");
 
     const failure = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "failed", error: "云端拒绝连接：请检查授权后重试。" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
-    expect(failure).toContain("云端拒绝连接：请检查授权后重试。");
-    expect(failure).toContain('data-testid="plugin-detail-app-connect-error"');
+    expect(failure).not.toContain("云端拒绝连接：请检查授权后重试。");
+    expect(failure).not.toContain("plugin-detail-app-connect-error");
+
+    // Success and failure are said through the shared toast, under the markers
+    // and the write's own operation copy.
+    expect(dialog).toContain("useWebuiToastSuccess(");
+    expect(dialog).toContain("useWebuiToastError(");
+    expect(dialog).toContain('testId: "plugin-detail-app-connect-result"');
+    expect(dialog).toContain('testId: "plugin-detail-app-connect-error"');
+    expect(dialog).toContain('appWrite.operation === "disconnect" ? "disconnect_success" : "connect_success"');
+    expect(dialog).toContain('appWrite.operation === "disconnect" ? "disconnect_failed" : "connect_failed"');
   });
 
   it("drops the stale server action hint once the Connector owner reports connected", () => {
@@ -282,22 +291,15 @@ describe("the plugin detail dialog", () => {
         mcpServers: [],
       },
     });
+    // Neither outcome is drawn in the dialog: both are events said through the
+    // shared toast, using the write's own operation copy.
     const disconnected = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "succeeded", operation: "disconnect", notice: "GitHub 已断开连接" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
-    expect(disconnected).toContain("GitHub 已断开连接");
     expect(disconnected).not.toContain("连接成功");
-    expect(disconnected).toContain('data-testid="plugin-detail-app-connect-result"');
-
-    const fallback = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "succeeded", operation: "disconnect" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
-    expect(fallback).toContain("GitHub 已断开连接");
-    expect(fallback).not.toContain("连接成功");
-
-    const failed = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "failed", operation: "disconnect", error: "云端拒绝断开：暂时不可用" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
-    expect(failed).toContain("云端拒绝断开：暂时不可用");
-    expect(failed).not.toContain("连接成功");
-    expect(failed).not.toContain("plugin-detail-app-connect-result");
-
-    const failedWithoutReason = renderToStaticMarkup(<PluginDetailDialog open loading={false} busy={false} detail={detail} appWrite={{ provider: "github", state: "failed", operation: "disconnect" }} onClose={() => {}} onInstall={() => {}} onReinstall={() => {}} onUninstall={() => {}} onOpenSkill={() => {}} />);
-    expect(failedWithoutReason).toContain("GitHub 断开失败");
+    expect(disconnected).not.toContain("plugin-detail-app-connect-result");
+    expect(dialog).toContain("appWrite.notice ??");
+    expect(dialog).toContain('appWrite.operation === "disconnect" ? "disconnect_success" : "connect_success"');
+    expect(dialog).toContain('appWrite.operation === "disconnect" ? "disconnect_failed" : "connect_failed"');
+    expect(dialog).toContain("appWrite.error ??");
   });
 
   it("shows the GitHub App installation waiting copy instead of an authorization timeout", () => {
@@ -339,9 +341,10 @@ describe("the plugin detail dialog", () => {
     expect(dialog).toContain("该插件暂无详情");
   });
 
-  it("keeps a failed 试用 in the dialog, as Desktop's try_failed does", () => {
+  it("says a failed 试用 through the toast, with Desktop's try_failed copy", () => {
     expect(dialog).toContain("插件准备失败，请重试");
-    expect(dialog).toContain('data-testid="plugin-detail-trial-error"');
+    expect(dialog).toContain('testId: "plugin-detail-trial-error"');
+    expect(dialog).toContain("useWebuiToastError(");
     // The dialog closes only once the conversation actually started.
     expect(catalogue).toContain("() => closePluginDetail()");
   });

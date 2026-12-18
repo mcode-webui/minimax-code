@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { ToggleSwitch } from "../../../ui/ToggleSwitch.js";
-import { FeedbackError } from "../../../ui/feedback.js";
+import { useWebuiToastError } from "../../../ui/toast.js";
 import {
   SettingsDivider,
   SettingsRow,
@@ -37,6 +37,8 @@ export function SuggestionPreferencesSection({
   const [miniAppEnabled, setMiniAppEnabled] = useState<boolean>();
   const [miniAppBusy, setMiniAppBusy] = useState(false);
   const [miniAppError, setMiniAppError] = useState<string>();
+  useWebuiToastError(promptError, { testId: "prompt-suggestion-settings-error" });
+  useWebuiToastError(miniAppError, { testId: "miniapp-suggestion-settings-error" });
 
   useEffect(() => {
     if (!getPromptSuggestionEnabled) return;
@@ -142,13 +144,6 @@ export function SuggestionPreferencesSection({
           当前运行时不支持下一句建议开关。
         </p>
       ) : null}
-      {promptError ? (
-        <FeedbackError
-          message={promptError}
-          testId="prompt-suggestion-settings-error"
-          className="webui-settings-error"
-        />
-      ) : null}
       <SettingsDivider />
       <SettingsRow
         title="轻应用创建建议"
@@ -175,13 +170,6 @@ export function SuggestionPreferencesSection({
         >
           当前运行时不支持轻应用创建建议开关。
         </p>
-      ) : null}
-      {miniAppError ? (
-        <FeedbackError
-          message={miniAppError}
-          testId="miniapp-suggestion-settings-error"
-          className="webui-settings-error"
-        />
       ) : null}
     </SettingsSection>
   );

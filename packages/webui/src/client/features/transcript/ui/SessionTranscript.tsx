@@ -302,6 +302,31 @@ function WebuiSessionTranscriptView({
   const buildFileUrl = workspaceFileUrl && workspaceDir
     ? (path: string) => workspaceFileUrl({ workspaceDir, path })
     : undefined;
+  // The synchronization state carries only its phase and error — no message
+  // or turn identity — so the notice cannot be tied to a specific turn. It
+  // hangs under the last rendered turn instead, inside the transcript flow
+  // rather than floating above the turn list.
+  const synchronizationFailure = transcriptState.synchronization?.phase === "failed" ? (
+    <WebuiInline
+      gap="small"
+      data-webui-transcript-sync="failed"
+      className="w-full"
+    >
+      {/* The synchronization notice is said through the shared live
+          region: the family owns how a message is announced, and this
+          surface keeps the words, the place and the way out. */}
+      <FeedbackLiveRegion className="text-text_default_secondary text-size_12 leading-line_height_16">
+        回复内容已保留，历史记录尚未同步。
+      </FeedbackLiveRegion>
+      <WebuiButton
+        variant="plain"
+        size="regular"
+        onClick={() => settlementOwner?.retry(sessionId)}
+      >
+        重试同步
+      </WebuiButton>
+    </WebuiInline>
+  ) : undefined;
 
   return (
     <WebuiWorkspaceFileUrlProvider build={buildFileUrl}>
@@ -327,15 +352,6 @@ function WebuiSessionTranscriptView({
             testId="transcript-empty-state"
           />
         ) : null}
-        {transcriptState.synchronization?.phase === "failed" ? (
-          <WebuiInline gap="small" data-webui-transcript-sync="failed">
-            {/* The synchronization notice is said through the shared live
-                region: the family owns how a message is announced, and this
-                surface keeps the words, the place and the way out. */}
-            <FeedbackLiveRegion>回复内容已保留，历史记录尚未同步。</FeedbackLiveRegion>
-            <WebuiButton variant="plain" size="regular" onClick={() => settlementOwner?.retry(sessionId)}>重试同步</WebuiButton>
-          </WebuiInline>
-        ) : null}
         {loadOlder ? (
           <WebuiInline align="stretch" justify="center" className="w-full py-1">
             <WebuiButton variant="grouped" size="pill" onClick={loadOlder}
@@ -347,7 +363,7 @@ function WebuiSessionTranscriptView({
             </WebuiButton>
           </WebuiInline>
         ) : null}
-        {renderGroups.map(({ group, view: messageView, questionnaire }) => (
+        {renderGroups.map(({ group, view: messageView, questionnaire }, index) => (
           <Fragment key={messageView?.renderKey ?? group.messageId}>
             {questionnaire ? (
               <WebuiQuestionnaireResponse
@@ -384,8 +400,10 @@ function WebuiSessionTranscriptView({
                   ) : null}
                 </div>
               ) : null}
+            {index === renderGroups.length - 1 ? synchronizationFailure : null}
           </Fragment>
         ))}
+        {renderGroups.length === 0 ? synchronizationFailure : null}
         {showAfterQuery ? <MessageAfterQueryStreamingPlaceholder /> : null}
         {showThinking ? (
           <div className="webui-session-stream-status" data-webui-live-thinking="true">

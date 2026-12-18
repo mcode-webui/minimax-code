@@ -24,8 +24,7 @@ import {
 } from "../../../ui/Dropdown.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
-import { FeedbackLiveRegion } from "../../../ui/feedback.js";
-import { useWebuiToastError } from "../../../ui/toast.js";
+import { useWebuiToastError, useWebuiToastSuccess } from "../../../ui/toast.js";
 import { WebuiFileInput, WebuiTextInput } from "../../../ui/field.js";
 import {
   connectorDiscoverySummary,
@@ -96,6 +95,7 @@ export function DesignDialogs({
   const [feedback, setFeedback] = useState<string>();
   const [operationError, setOperationError] = useState<string>();
   useWebuiToastError(operationError);
+  useWebuiToastSuccess(feedback);
   const [removeTemplate, setRemoveTemplate] = useState<DesignTemplate>();
   useEffect(() => {
     setNaming(false);
@@ -139,6 +139,7 @@ export function DesignDialogs({
     : [];
   const saveOwn = async () => {
     if (!document || !name.trim()) return;
+    setFeedback(undefined);
     if (
       await onAction({
         type: "save_template",
@@ -295,12 +296,13 @@ export function DesignDialogs({
             size="inline-dense"
             className="webui-design-panel-option"
             disabled={!document?.nodes.length}
-            onClick={() =>
+            onClick={() => {
+              setFeedback(undefined);
               setLocal({
                 source: { type: "document_template" },
                 fileName: `${document?.title || "画布"}.模板.json`,
-              })
-            }
+              });
+            }}
           >
             <span>保存到本地</span>
             <small>写成一个 .json 文件，可以发给别的机器</small>
@@ -316,6 +318,7 @@ export function DesignDialogs({
               size="inline-tiny"
               title="删掉既没有被节点引用、也不在画布上的素材"
               onClick={async () => {
+                setFeedback(undefined);
                 const result = await onAction({ type: "gc_library" });
                 if (result)
                   setFeedback(
@@ -399,12 +402,13 @@ export function DesignDialogs({
                     <WebuiButton
                       variant="plain"
                       size="inline-tiny"
-                      onClick={() =>
+                      onClick={() => {
+                        setFeedback(undefined);
                         setLocal({
                           source: { type: "media", media: asset },
                           fileName: asset.name,
-                        })
-                      }
+                        });
+                      }}
                     >
                       保存
                     </WebuiButton>
@@ -620,9 +624,6 @@ export function DesignDialogs({
           {local ? "保存到本地" : labels[active]}
         </div>
         {content}
-        <FeedbackLiveRegion className="webui-design-panel-feedback">
-          {feedback}
-        </FeedbackLiveRegion>
       </WebuiDropdown>
       <WebuiDialog
         open={Boolean(removeTemplate)}

@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { FeedbackLiveRegion } from "../../../ui/feedback.js";
-import { useWebuiToastError } from "../../../ui/toast.js";
+import { useWebuiToastError, useWebuiToastSuccess } from "../../../ui/toast.js";
 import {
   useWebuiWorkspaceArchive,
   useWebuiWorkspaceQueriesState,
@@ -152,6 +152,12 @@ function ArchiveExtractControls({
   useWebuiToastError(extractState.status === "error" ? extractState.error : undefined, {
     testId: "workspace-archive-extract-error",
   });
+  useWebuiToastSuccess(
+    extractState.status === "done"
+      ? `已解压 ${extractState.result.writtenFiles} 个文件到 ${extractState.result.destination}${extractState.result.truncated ? "（条目过多，仅解压了前一部分）" : ""}。`
+      : undefined,
+    { testId: "workspace-archive-extract-result" },
+  );
   return (
     <div className="webui-workspace-archive-extract">
       <p data-testid="workspace-archive-destination">
@@ -167,13 +173,6 @@ function ArchiveExtractControls({
       >
         {extractState.status === "running" ? "正在解压…" : "解压当前目录"}
       </WebuiButton>
-      {extractState.status === "done"
-        ? (
-            <FeedbackLiveRegion testId="workspace-archive-extract-result">
-              {`已解压 ${extractState.result.writtenFiles} 个文件到 ${extractState.result.destination}${extractState.result.truncated ? "（条目过多，仅解压了前一部分）" : ""}。`}
-            </FeedbackLiveRegion>
-          )
-        : null}
     </div>
   );
 }

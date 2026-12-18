@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
-import { FeedbackLiveRegion } from "../../../ui/feedback.js";
+import { useWebuiToastError, useWebuiToastSuccess } from "../../../ui/toast.js";
 import { webuiPluginFailureTextFrom } from "../../../projection/common/plugin-failure-text.js";
 
 export interface PluginRecommendationSettings {
@@ -38,6 +38,8 @@ export function PluginRecommendationSettingsDialog({
   const [notice, setNotice] = useState("");
   const onLoadRef = useRef(onLoad);
   onLoadRef.current = onLoad;
+  useWebuiToastError(error);
+  useWebuiToastSuccess(notice);
 
   const read = (value: unknown): PluginRecommendationSettings => {
     const record = (value ?? {}) as {
@@ -102,16 +104,6 @@ export function PluginRecommendationSettingsDialog({
       <p className="webui-plugin-recommendation-state">
         已忽略 {settings?.dismissedPlugins.length ?? 0} 个插件。
       </p>
-      {error ? (
-        <FeedbackLiveRegion politeness="assertive" className="webui-plugin-recommendation-error">
-          {error}
-        </FeedbackLiveRegion>
-      ) : null}
-      {notice ? (
-        <FeedbackLiveRegion className="webui-plugin-recommendation-notice">
-          {notice}
-        </FeedbackLiveRegion>
-      ) : null}
       <div className="webui-plugin-recommendation-actions">
         <WebuiButton
           variant="secondary"

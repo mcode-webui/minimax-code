@@ -354,12 +354,12 @@ test("plugin feedback requires a click, retains failed text, and retries on succ
   await form.getByLabel("问题描述（必填）").fill("合成问题");
   await page.evaluate(() => window.__fixture.refuseOperation("pluginManagement", "PLUGIN_FEEDBACK_FAILED", "synthetic failure"));
   await form.getByRole("button", { name: "提交", exact: true }).click();
-  await expect(form.getByText(/提交失败/)).toBeVisible();
+  await expect(page.getByText(/提交失败/)).toBeVisible();
   await expect(form.getByLabel("问题描述（必填）")).toHaveValue("合成问题");
   expect(await count()).toBe(1);
   await page.evaluate(() => { window.__fixture.allowOperation("pluginManagement"); window.__fixture.setPluginManagementResult("submitPluginFeedback", { submitted: true }); });
   await form.getByRole("button", { name: "提交", exact: true }).click();
-  await expect(form.getByText("问题已提交，感谢反馈。")).toBeVisible();
+  await expect(page.getByText("问题已提交，感谢反馈。")).toBeVisible();
   expect(await count()).toBe(2);
   const last = await page.evaluate(() => window.__fixture.requests.filter((r) => r.body?.action === "submitPluginFeedback").at(-1).body.input);
   expect(last).toEqual({ pluginName: "github", description: "合成问题", contact: "" });
@@ -650,8 +650,8 @@ test("plugin feedback sends only retained synthetic screenshots on submit and ke
   await form.getByText("remove.png").getByRole("button", { name: "移除" }).click();
   expect(sent).toHaveLength(0);
   await form.getByRole("button", { name: "提交", exact: true }).click();
-  await expect(form.getByText(/提交失败/)).toBeVisible(); await expect(form.getByText("keep.png")).toBeVisible();
+  await expect(page.getByText(/提交失败/)).toBeVisible(); await expect(form.getByText("keep.png")).toBeVisible();
   expect(sent).toHaveLength(1); expect(sent[0].input.attachments.map((item) => item.name)).toEqual(["keep.png"]);
   fail = false; await form.getByRole("button", { name: "提交", exact: true }).click();
-  await expect(form.getByText("问题已提交，感谢反馈。")).toBeVisible(); expect(sent).toHaveLength(2);
+  await expect(page.getByText("问题已提交，感谢反馈。")).toBeVisible(); expect(sent).toHaveLength(2);
 });

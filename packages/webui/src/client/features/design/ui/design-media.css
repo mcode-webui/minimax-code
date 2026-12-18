@@ -212,8 +212,4 @@
     font-size: var(--size_12);
     color: var(--text_default_tertiary);
   }
-  .webui-design-clip-error {
-    color: var(--text_status_error);
-    font-size: var(--size_12);
-  }
 }

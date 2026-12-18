@@ -17,13 +17,14 @@ import {
 } from "../../src/shared/contracts/miniapp-window.js";
 
 interface PageApi {
+  readonly id: string;
   getState(): Promise<{ mode: string; window?: Record<string, number | boolean> }>;
   update(patch: unknown): Promise<{ mode: string }>;
   focus(): Promise<unknown>;
   onDidChangeState(listener: (state: unknown) => void): { dispose?(): void } | undefined;
 }
 
-function page() {
+function page(windowId = "window-fixture-1") {
   const posted: Array<Record<string, unknown>> = [];
   // Every channel the script serves registers its own listener; keeping only the last
   // would disable the others.
@@ -60,7 +61,7 @@ function page() {
   // in needs its own timers: collecting them is what lets a test answer "the host never
   // replied" without waiting.
   const timers: Array<() => void> = [];
-  runInNewContext(miniAppPageBridge("fixture.miniapp").script, {
+  runInNewContext(miniAppPageBridge("fixture.miniapp", windowId).script, {
     window,
     Map,
     Math,
@@ -87,11 +88,11 @@ function page() {
       for (const timer of timers.splice(0)) timer();
     },
     /** Acts as the host view: answers the request the page is waiting on. */
-    answer(state: unknown, requestId?: string) {
+    answer(state: unknown, requestId?: string, ignored?: readonly string[]) {
       for (const listener of listeners) {
         listener({
           source: window.parent,
-          data: { type: WEBUI_MINIAPP_BRIDGE_WINDOW_STATE, requestId, state },
+          data: { type: WEBUI_MINIAPP_BRIDGE_WINDOW_STATE, requestId, state, ignored },
         });
       }
     },
@@ -117,6 +118,24 @@ function page() {
 }
 
 describe("the page-side window API", () => {
+  it("exposes the stable window id synchronously, before any request is answered", () => {
+    const harness = page("surface-fixture-1");
+
+    expect(harness.api.id).toBe("surface-fixture-1");
+    // The plugin reads the id at boot to recognise its own lease; it must not
+    // depend on a round trip that a reloaded page may never finish.
+    expect(harness.posted).toHaveLength(0);
+  });
+
+  it("gives a reloaded document the same window id so its lease stays recoverable", () => {
+    const beforeReload = page("surface-fixture-1");
+    const afterReload = page("surface-fixture-1");
+    const anotherWindow = page("surface-fixture-2");
+
+    expect(afterReload.api.id).toBe(beforeReload.api.id);
+    expect(anotherWindow.api.id).not.toBe(beforeReload.api.id);
+  });
+
   it("asks for its state and resolves with the shape its own code reads", async () => {
     const harness = page();
     const pending = harness.api.getState();
@@ -147,6 +166,24 @@ describe("the page-side window API", () => {
 
     harness.answer({ mode: "window" }, request?.requestId as string);
     await expect(pending).resolves.toEqual({ mode: "window" });
+  });
+
+  it("reports the fields the host could not honour on the update result", async () => {
+    const harness = page();
+    const pending = harness.api.update({ mode: "window", alwaysOnTop: true, skipTaskbar: true });
+
+    const request = harness.posted.at(-1);
+    harness.answer(
+      { mode: "window", window: { x: 0, y: 0, width: 280, height: 340, clickThrough: false, transparent: false } },
+      request?.requestId as string,
+      ["alwaysOnTop", "skipTaskbar"],
+    );
+
+    await expect(pending).resolves.toEqual({
+      mode: "window",
+      window: { x: 0, y: 0, width: 280, height: 340, clickThrough: false, transparent: false },
+      ignored: ["alwaysOnTop", "skipTaskbar"],
+    });
   });
 
   it("refuses a patch that is not an object without putting it on the wire", async () => {

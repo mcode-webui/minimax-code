@@ -363,6 +363,9 @@ window.miniapp.window.update({ mode: "window", clickThrough: true, alwaysOnTop: 
       expect(stateText).toContain('"mode":"window"');
       expect(stateText).toContain('"clickThrough":false');
       expect(stateText).toContain('"transparent":true');
+      // The page is told which Desktop-native fields the browser tab could not
+      // honour, instead of the update looking like native success.
+      expect(stateText).toContain('"ignored":["clickThrough","alwaysOnTop","skipTaskbar"]');
       await browserExpect(frame).toHaveCSS("position", "fixed");
       const box = await frame.boundingBox();
       expect(box).not.toBeNull();

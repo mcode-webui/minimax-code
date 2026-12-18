@@ -757,7 +757,7 @@ describe("the proxy registry", () => {
         credential: "credential-value",
         credentialHeader: "x-mavis-miniapp-token",
       },
-      bridge: miniAppPageBridge("registry.case"),
+      bridge: miniAppPageBridge("registry.case", "registry-window"),
     });
     expect(registry.running()).toHaveLength(1);
 
@@ -806,7 +806,7 @@ describe("the proxy registry", () => {
           credential: "credential-value",
           credentialHeader: "x-mavis-miniapp-token",
         },
-        bridge: miniAppPageBridge("shared.fallback"),
+        bridge: miniAppPageBridge("shared.fallback", "shared-window"),
       });
       expect(new URL(proxy.viewUrl).hostname).toBe("127.0.0.1");
       expect(new URL(proxy.viewUrl).pathname).toBe("/shared.fallback/page");

@@ -67,6 +67,7 @@ const UPDATE_PLUGIN = "operation.miniapp.update";
 const NO_UPDATE_PLUGIN = "operation.miniapp.no-update";
 const REOPEN_FAIL_PLUGIN = "operation.miniapp.reopen-fail";
 const PROXY_FAIL_PLUGIN = "operation.miniapp.proxy-fail";
+const WINDOW_PLUGIN = "operation.miniapp.window";
 
 interface Seen {
   readonly headers: http.IncomingHttpHeaders;
@@ -338,6 +339,13 @@ interface Fetched {
   readonly status: number;
   readonly body: string;
   readonly headers: http.IncomingHttpHeaders;
+}
+
+/** Reads the logical window id embedded in a served page bridge script. */
+function windowIdOf(script: string): string {
+  const match = /var WINDOW_ID = ("(?:[^"\\]|\\.)*");/.exec(script);
+  expect(match).not.toBeNull();
+  return JSON.parse(match?.[1] ?? "") as string;
 }
 
 function get(url: string): Promise<Fetched> {
@@ -740,6 +748,38 @@ describe("openMiniApp over a real loopback proxy", () => {
       expect(calls.stopped).toEqual([]);
     } finally {
       await handle("stopMiniApp", { pluginId: UNREACHABLE_PLUGIN }).catch(() => undefined);
+      await starter.closeAll();
+    }
+  });
+
+  it("keeps one window id across reopens and issues a new one after a stop", async () => {
+    const { port } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    const bridgePath = `/__miniapp/${segmentOf(WINDOW_PLUGIN)}/bridge.js`;
+    try {
+      await handle("openMiniApp", { pluginId: WINDOW_PLUGIN });
+      const first = await get(`http://127.0.0.1:${starter.port()}${bridgePath}`);
+      expect(first.status).toBe(200);
+      const firstId = windowIdOf(first.body);
+      expect(firstId).not.toBe("");
+
+      // A host page reload or view remount opens the running Mini App again.
+      // The refreshed page reads the same id, so its window lease is recovered
+      // instead of falling back to an explicit takeover.
+      await handle("openMiniApp", { pluginId: WINDOW_PLUGIN });
+      const reopened = await get(`http://127.0.0.1:${starter.port()}${bridgePath}`);
+      expect(reopened.status).toBe(200);
+      expect(windowIdOf(reopened.body)).toBe(firstId);
+
+      // Stopping ends the surface's lifecycle; the next open is a new window.
+      expect(await handle("stopMiniApp", { pluginId: WINDOW_PLUGIN })).toEqual({ success: true });
+      await handle("openMiniApp", { pluginId: WINDOW_PLUGIN });
+      const afterStop = await get(`http://127.0.0.1:${starter.port()}${bridgePath}`);
+      expect(afterStop.status).toBe(200);
+      expect(windowIdOf(afterStop.body)).not.toBe(firstId);
+    } finally {
+      await handle("stopMiniApp", { pluginId: WINDOW_PLUGIN }).catch(() => undefined);
       await starter.closeAll();
     }
   });

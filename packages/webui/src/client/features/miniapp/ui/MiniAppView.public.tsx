@@ -802,6 +802,10 @@ export function MiniAppView({
           type: WEBUI_MINIAPP_BRIDGE_WINDOW_STATE,
           requestId: request.requestId,
           state: outcome.state,
+          // The Desktop-native fields this patch named but a browser tab cannot
+          // honour. The page reads this on its update result rather than being
+          // led to believe an approximate box is the native behaviour.
+          ignored: outcome.ignored,
         },
         event.origin,
       );

@@ -75,16 +75,30 @@ describe("a page's window request", () => {
     expect(past.state.y).toBeLessThanOrEqual(BOUNDS.height - past.state.height);
   });
 
-  it("names a field it cannot honour instead of pretending it worked", () => {
+  it("names every Desktop-native window field it cannot honour instead of pretending it worked", () => {
     const result = applyMiniAppWindowPatch(initialMiniAppWindowState(BOUNDS), {
       mode: "window",
       alwaysOnTop: true,
       skipTaskbar: true,
-    } as never, BOUNDS);
+      frame: false,
+      clickThrough: true,
+    }, BOUNDS);
 
-    expect([...result.ignored].sort()).toEqual(["alwaysOnTop", "skipTaskbar"]);
+    // All four are OS-window-level capabilities a browser tab cannot provide;
+    // reporting them is the honest answer, and none is approximated in state.
+    expect([...result.ignored].sort()).toEqual([
+      "alwaysOnTop",
+      "clickThrough",
+      "frame",
+      "skipTaskbar",
+    ]);
     // The mode it could honour still landed.
     expect(result.state.mode).toBe("window");
+    const state = toMiniAppWindowState(result.state);
+    expect(state.window).not.toHaveProperty("alwaysOnTop");
+    expect(state.window).not.toHaveProperty("skipTaskbar");
+    expect(state.window).not.toHaveProperty("frame");
+    expect(state.window?.clickThrough).toBe(false);
   });
 
   it("refuses a mode the page may not choose", () => {

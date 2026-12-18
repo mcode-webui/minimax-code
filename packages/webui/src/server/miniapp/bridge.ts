@@ -68,13 +68,19 @@ import { miniAppRouteShim } from "./route-shim.js";
 /**
  * The script the proxy serves at `WEBUI_MINIAPP_BRIDGE_PATH`.
  *
- * A string rather than a file: the proxy injects it into a document, and a
- * bundler that resolved it as a module would give it a module's scope instead of
- * the page's. Written out once, so the path the tag names and the body it serves
+ * Generated rather than stored in a file: the proxy injects it into a document,
+ * and a bundler that resolved it as a module would give it a module's scope
+ * instead of the page's. Built per registration so the window handle carries the
+ * surface's stable id, while the path the tag names and the body it serves
  * cannot disagree.
  */
-const SCRIPT = `(function () {
+function pageScript(windowId: string): string {
+  return `(function () {
   "use strict";
+  // The logical window id: stable for this Mini App surface across a page
+  // reload or a remount, so the page can recognise its own lease. Desktop
+  // exposes the same concept as its per-surface surfaceId.
+  var WINDOW_ID = ${JSON.stringify(windowId)};
   var REQUEST = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_APPEND_REQUEST)};
   var REPLY = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_APPEND_REPLY)};
   var MAX_TEXT = ${WEBUI_MINIAPP_COMPOSER_MAX_TEXT_LENGTH};
@@ -1029,7 +1035,7 @@ const SCRIPT = `(function () {
       var settle = windowPending.get(data.requestId);
       if (settle) {
         windowPending.delete(data.requestId);
-        settle(data.state);
+        settle(data.state, Array.isArray(data.ignored) ? data.ignored.slice() : []);
       }
     }
     for (var index = 0; index < windowListeners.length; index += 1) {
@@ -1058,9 +1064,25 @@ const SCRIPT = `(function () {
         windowPending.delete(requestId);
         reject(new Error("result_unknown"));
       }, WINDOW_TIMEOUT_MS);
-      windowPending.set(requestId, function (state) {
+      windowPending.set(requestId, function (state, ignored) {
         clearTimeout(timer);
-        resolve(state);
+        if (method !== "update") {
+          resolve(state);
+          return;
+        }
+        // An update answers with the state the page reads plus the fields the
+        // host could not honour, so the page can tell an applied patch from one
+        // whose Desktop-native parts a browser tab cannot provide.
+        if (!state || typeof state !== "object") {
+          resolve(state);
+          return;
+        }
+        var result = {};
+        for (var key in state) {
+          if (Object.prototype.hasOwnProperty.call(state, key)) result[key] = state[key];
+        }
+        result.ignored = ignored;
+        resolve(result);
       });
       var message = { type: WINDOW_REQUEST, requestId: requestId, method: method };
       if (patch && typeof patch === "object") message.patch = patch;
@@ -1068,6 +1090,7 @@ const SCRIPT = `(function () {
     });
   }
   mcode.miniapp.window = {
+    id: WINDOW_ID,
     getState: function () {
       return windowRequest("get");
     },
@@ -1524,6 +1547,7 @@ const SCRIPT = `(function () {
   exposePageApi(mcode.miniapp);
 })();
 `;
+}
 
 /**
  * The bridge the proxy injects into one Mini App's documents.
@@ -1533,9 +1557,9 @@ const SCRIPT = `(function () {
  * and the page bridge itself, which is what `window.mcode.miniapp` exposes.
  * The shim comes first, so it is in place before the page's own scripts run.
  */
-export function miniAppPageBridge(pluginId: string): MiniAppPageBridge {
+export function miniAppPageBridge(pluginId: string, windowId: string): MiniAppPageBridge {
   const speechPath = `/__miniapp/${encodeURIComponent(pluginId)}/speech/transcribe`;
-  const bridgeScript = SCRIPT.replace("__WEBUI_SPEECH_PATH__", speechPath);
+  const bridgeScript = pageScript(windowId).replace("__WEBUI_SPEECH_PATH__", speechPath);
   return {
     path: webuiMiniAppBridgePath(pluginId),
     script: `${miniAppRouteShim(pluginId)}\n${bridgeScript}`,

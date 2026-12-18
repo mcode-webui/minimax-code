@@ -106,7 +106,7 @@ function openPage(): PageHarness {
     Promise,
     console,
   });
-  vm.runInContext(miniAppPageBridge("fixture.miniapp").script, context);
+  vm.runInContext(miniAppPageBridge("fixture.miniapp", "fixture-window").script, context);
   const mcode = pageWindow.mcode as {
     miniapp: { agent: Record<string, (...a: unknown[]) => Promise<unknown>> };
   };

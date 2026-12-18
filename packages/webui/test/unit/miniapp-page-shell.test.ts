@@ -61,7 +61,7 @@ function harness() {
   }
   const warnings: string[] = [];
   const consoleStub = { warn: (text: string) => warnings.push(text), error: () => undefined };
-  runInNewContext(miniAppPageBridge("fixture.miniapp").script, {
+  runInNewContext(miniAppPageBridge("fixture.miniapp", "fixture-window").script, {
     window,
     document: { documentElement: surface, body: surface },
     MutationObserver: MutationObserverStub,

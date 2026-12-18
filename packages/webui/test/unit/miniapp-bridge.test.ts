@@ -70,7 +70,7 @@ describe("the injected page capability list", () => {
       disconnect() {}
     }
     const document = { documentElement: surface, body: surface };
-    runInNewContext(miniAppPageBridge("fixture.miniapp").script, { window, Map, Math, Date, Promise, Error, document, MutationObserver: MutationObserverStub, WeakMap });
+    runInNewContext(miniAppPageBridge("fixture.miniapp", "fixture-window").script, { window, Map, Math, Date, Promise, Error, document, MutationObserver: MutationObserverStub, WeakMap });
     expect(window.parent.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "mcode:miniapp:files-request", method: "document-start", documentId: expect.any(String) }), "*");
     const has = (window.mcode as { miniapp: { capabilities: { has(name: string): boolean } } })
       .miniapp.capabilities.has;
@@ -302,7 +302,7 @@ describe("the Mini App route shim", () => {
       type: WEBUI_MINIAPP_BRIDGE_TITLE_EVENT,
       title: "Native Origin",
     });
-    const bridged = miniAppPageBridge("fixture.miniapp");
+    const bridged = miniAppPageBridge("fixture.miniapp", "fixture-window");
     expect(bridged.perAppOriginScript).toBeDefined();
     expect(bridged.perAppOriginScript).not.toContain("XMLHttpRequest");
     expect(bridged.perAppOriginScript).not.toContain("localStorage");
@@ -672,7 +672,7 @@ describe("the page speech channel", () => {
       disconnect() {}
     }
     const document = { documentElement: surface, body: surface };
-    runInNewContext(miniAppPageBridge("fixture.miniapp").script, {
+    runInNewContext(miniAppPageBridge("fixture.miniapp", "fixture-window").script, {
       window,
       fetch: fetchImpl,
       TextDecoder,

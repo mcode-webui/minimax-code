@@ -17,6 +17,8 @@
 // One presentation lease per plugin, held in the same closure and for the same
 // reason: it describes this service's presentations, not the runtime's state
 // (`../../miniapp/presentation-lease.ts`).
+import { randomUUID } from "node:crypto";
+
 import { WebuiCapabilityUnavailableError } from "../../../shared/envelope.js";
 import { MINIAPP_CAPABILITY_ABSENT } from "../../../runtime/port.js";
 import { isConfirmedMissingSession } from "../../../shared/contracts/session.js";
@@ -285,14 +287,15 @@ export function createMiniAppHandlerEntries(
   }
 
   /** Replaces the plugin's registration, dropping the old one first. */
-  function replaceProxy(target: MiniAppProxyTarget): Promise<MiniAppProxy> {
+  function replaceProxy(target: MiniAppProxyTarget, windowId: string): Promise<MiniAppProxy> {
     return proxies.start({
       target,
       // The page bridge is injected into the document the proxy serves, and it has
       // to be there before the page's own scripts run — the Mini App asks for
       // `window.mcode.miniapp` as it boots. It is that Mini App's own bridge:
-      // it carries the name the proxy routes this Mini App's requests by.
-      bridge: miniAppPageBridge(target.pluginId),
+      // it carries the name the proxy routes this Mini App's requests by, and the
+      // stable window id the page recognises its own lease by.
+      bridge: miniAppPageBridge(target.pluginId, windowId),
       // The page's speech route is served only when this host has the runtime
       // port for it; otherwise the route does not exist and the page fails closed.
       ...(typeof port.transcribeMiniAppSpeech === "function"
@@ -322,6 +325,24 @@ export function createMiniAppHandlerEntries(
    * sharing one.
    */
   const presentations = createMiniAppPresentationLeases();
+  /**
+   * The logical window id per plugin, as the page reads it through
+   * `window.mcode.miniapp.window.id`.
+   *
+   * One id belongs to one Mini App surface: it is generated on the first open,
+   * reused when the same running Mini App is opened again (a host page reload or
+   * a view remount), and dropped when the runtime stops or a start fails. The
+   * WebUI counterpart of Desktop's per-surface `surfaceId`; it is deliberately
+   * unrelated to a session, launch or connection generation.
+   */
+  const windowIds = new Map<string, string>();
+  function windowIdFor(pluginId: string): string {
+    const existing = windowIds.get(pluginId);
+    if (existing !== undefined) return existing;
+    const created = randomUUID();
+    windowIds.set(pluginId, created);
+    return created;
+  }
   /** Which generation of each plugin's page is the one being served. */
   const connections = options.connections ?? createMiniAppAgentConnections();
   const panels = options.panels ?? createMiniAppAgentPanels();
@@ -502,6 +523,7 @@ export function createMiniAppHandlerEntries(
     context: WebuiOperationContext,
     body: { readonly pluginId: string; readonly path?: string },
     launch: Awaited<ReturnType<typeof openLaunch>>,
+    windowId: string,
   ): Promise<WebuiMiniAppView> => {
     const proxy = await replaceProxy({
       pluginId: launch.miniApp.pluginId,
@@ -513,7 +535,7 @@ export function createMiniAppHandlerEntries(
       // resolves it against the Mini App's own origin, so the page the client
       // frames is the page the Mini App serves.
       ...(body.path !== undefined ? { path: body.path } : {}),
-    });
+    }, windowId);
     // The response is the proxy's URL, the plugin it belongs to, and the
     // generation this start issued. The runtime's origin, surface path,
     // credential and process generation stay in this frame of reference.
@@ -536,9 +558,13 @@ export function createMiniAppHandlerEntries(
       // A refused start has no custody to release; only a generation that did
       // start and then could not be framed is stopped.
       const launch = await openLaunch(context, body);
+      const windowId = windowIdFor(launch.miniApp.pluginId);
       try {
-        return { body: await bindView(context, body, launch) };
+        return { body: await bindView(context, body, launch, windowId) };
       } catch (error) {
+        // The start failed, so no window lives; the next successful open is a
+        // new surface with a new id.
+        windowIds.delete(launch.miniApp.pluginId);
         await requireMiniApps(port)
           .stop.call(port, { pluginId: body.pluginId, signal: context.signal })
           .catch(() => undefined);
@@ -558,6 +584,11 @@ export function createMiniAppHandlerEntries(
     body: { readonly pluginId: string },
     failureCode: "update_failed" | "restart_failed",
   ) => {
+    // Restart and update replace the runtime generation that hosted the old
+    // surface, so its window id ends here; the re-opened page is a new surface
+    // and gets a fresh id. A failed reopen leaves no id behind for a later open
+    // to reuse.
+    windowIds.delete(body.pluginId);
     // The launch itself still has to exist: a replacement that cannot start is a
     // failed update/restart, not a page this client merely failed to frame.
     let launch: Awaited<ReturnType<typeof openLaunch>>;
@@ -571,9 +602,13 @@ export function createMiniAppHandlerEntries(
         { code: failureCode, cause: error },
       );
     }
+    const windowId = windowIdFor(body.pluginId);
     try {
-      return { body: { success: true as const, view: await bindView(context, body, launch) } };
+      return {
+        body: { success: true as const, view: await bindView(context, body, launch, windowId) },
+      };
     } catch {
+      windowIds.delete(body.pluginId);
       // Commit happened and the app is running; only this service's page is
       // missing. Desktop leaves it to the person to start again.
       return { body: { success: true as const, reopenFailed: true as const } };
@@ -642,6 +677,9 @@ export function createMiniAppHandlerEntries(
         pluginId: body.pluginId,
         signal: context.signal,
       });
+      // The window ends with the runtime that hosted it; a later open starts a
+      // new surface with a new id.
+      windowIds.delete(body.pluginId);
       await closeProxy(body.pluginId);
       // Dropped only after the stop succeeded: a stop that threw leaves the listener
       // where it was for a retry, and a retry still has to know which panels to

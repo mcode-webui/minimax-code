@@ -8,11 +8,21 @@
  * presentation: the same view keeps the same lease and the same iframe, so a page that
  * switches layout does not reload and does not lose what it was doing.
  *
- * The request is applied, not obeyed. Three fields cannot be honoured in a tab
- * (`alwaysOnTop` is a stacking hint that stops applying once the tab is in the
- * background, `skipTaskbar` has no meaning, and a page may not choose `standalone`
- * because that presentation is the user's choice), and every one of them is reported
- * back in `ignored` rather than silently dropped.
+ * The request is applied, not obeyed. Four Desktop-native window fields cannot be
+ * honoured in a browser tab and are reported back in `ignored` rather than silently
+ * dropped or approximated:
+ *
+ *   - `alwaysOnTop` — OS window stacking belongs to the browser window; a CSS
+ *     z-index only orders elements inside this page and does not survive another
+ *     tab or application taking focus.
+ *   - `skipTaskbar` — a page cannot hide the browser window from the OS taskbar.
+ *   - `frame` — native window chrome belongs to the browser; the floating box is
+ *     an in-page layout with no OS title bar to show or remove.
+ *   - `clickThrough` — a tab cannot pass pointer events through the browser
+ *     window to the desktop, and disabling pointer events on the frame would also
+ *     stop the page receiving the move events it needs to turn click-through off.
+ *
+ * A page also may not choose `standalone`: that presentation is the user's choice.
  */
 
 export const WEBUI_MINIAPP_BRIDGE_WINDOW_REQUEST = "webui.miniapp.window.request";
@@ -47,6 +57,13 @@ export interface WebuiMiniAppWindowPatch {
   readonly height?: number;
   readonly x?: number;
   readonly y?: number;
+  /** Desktop-native; a browser tab cannot honour it, so it is reported in `ignored`. */
+  readonly alwaysOnTop?: boolean;
+  /** Desktop-native; a browser tab cannot honour it, so it is reported in `ignored`. */
+  readonly skipTaskbar?: boolean;
+  /** Desktop-native; a browser tab cannot honour it, so it is reported in `ignored`. */
+  readonly frame?: boolean;
+  /** Desktop-native; a browser tab cannot honour it, so it is reported in `ignored`. */
   readonly clickThrough?: boolean;
   readonly transparent?: boolean;
 }
@@ -92,8 +109,9 @@ export function toMiniAppWindowState(box: MiniAppWindowBox): WebuiMiniAppWindowS
 }
 
 /**
- * What a tab can honour. Click-through is absent on purpose: it is refused, so a page that
- * asks for it is told rather than handed a frame that ignores its pointer.
+ * What a tab can honour. The Desktop-native flags (`alwaysOnTop`, `skipTaskbar`,
+ * `frame`, `clickThrough`) are absent on purpose: they are refused, so a page that
+ * asks for one is told rather than handed a frame that pretends to be an OS window.
  */
 const HONOURED = new Set(["mode", "width", "height", "x", "y", "transparent"]);
 const MODES = new Set<WebuiMiniAppWindowMode>(["inline", "window"]);

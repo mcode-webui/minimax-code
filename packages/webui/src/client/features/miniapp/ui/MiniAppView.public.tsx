@@ -643,6 +643,9 @@ export function MiniAppView({
    */
   const reload = useCallback(() => {
     filesBrokerRef.current?.documentReplaced();
+    // A refresh keeps the turn running but replaces the document, so the old
+    // document's watch streams must end; the replacement starts from no watch.
+    agentHostRef.current?.handleDocumentReloaded();
     reloadPendingRef.current = true;
     setReloadRevision((revision) => revision + 1);
   }, []);
@@ -1062,6 +1065,8 @@ export function MiniAppView({
         frameLoadsRef.current += 1;
         if (reloadPendingRef.current) {
           reloadPendingRef.current = false;
+          // The refresh already ended the replaced document's watches while
+          // keeping its turns; a navigation instead replaces the document wholly.
           return;
         }
         if (frameLoadsRef.current > 1) {

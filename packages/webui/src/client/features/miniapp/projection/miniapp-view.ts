@@ -15,6 +15,7 @@ import type {
   WebuiMiniAppCatalogueRow,
   WebuiMiniAppRuntimeStatus,
 } from "../../../../shared/contracts/miniapp.js";
+import { WEBUI_MINIAPP_NOTIFICATIONS_PERMISSION_NOTE } from "../../../../shared/contracts/miniapp-notifications.js";
 
 /**
  * How many Mini Apps run at once.
@@ -172,7 +173,7 @@ export function webuiMiniAppPermissionNote(permissionId: string): string | undef
     return "此开关限制 Mini App 子进程对该连接器的访问，不限制页面工具通道；页面工具调用另受工具权限和审批约束。账号连接需在「应用」页操作。";
   }
   if (permissionId === "device:notifications" || permissionId === "device.notifications") {
-    return "由 WebUI 宿主通过浏览器通知通道投递，需要浏览器允许通知权限；Mini App 页面不能直接申请该权限。通知的显示与点击由浏览器管理，不是桌面系统原生通知。";
+    return WEBUI_MINIAPP_NOTIFICATIONS_PERMISSION_NOTE;
   }
   return undefined;
 }

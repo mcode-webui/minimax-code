@@ -24,6 +24,7 @@ import type {
   MiniAppAgentRunEvent,
   MiniAppAgentRunResult,
 } from "@mavis/shared/miniapp-surface";
+import { MINIAPP_AGENT_MAX_REQUEST_ID_LENGTH } from "@mavis/shared/miniapp-surface";
 
 // The approval gateway is not one of the runtime package's published entry points,
 // and this is the only way to exercise the rule the ticket's AC6 names without
@@ -50,7 +51,11 @@ import type {
   WebuiMiniAppAgentTurnFrame,
   WebuiMiniAppAgentTurnRequest,
 } from "../../src/shared/contracts/miniapp-agent.js";
-import { WEBUI_MINIAPP_BRIDGE_AGENT_REQUEST } from "../../src/shared/contracts/miniapp-agent.js";
+import {
+  WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE,
+  WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
+  WEBUI_MINIAPP_BRIDGE_AGENT_REQUEST,
+} from "../../src/shared/contracts/miniapp-agent.js";
 import type { WebuiMiniAppPortSlice } from "../../src/client/features/miniapp/application/miniapp-workflows.js";
 import type { WebuiHarnessPort } from "../../src/runtime/port.js";
 
@@ -259,6 +264,28 @@ const BODY = {
 };
 
 describe("the page bridge's agent block", () => {
+  function sendObserve(harness: Harness, data: Record<string, unknown>): void {
+    harness.host.handleMessage(
+      {
+        data: { type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE, ...data },
+        origin: ORIGIN,
+        source: harness.page.window,
+      },
+      harness.page.window,
+    );
+  }
+
+  function sendRawRequest(harness: Harness, data: Record<string, unknown>): void {
+    harness.host.handleMessage(
+      {
+        data: { type: WEBUI_MINIAPP_BRIDGE_AGENT_REQUEST, ...data },
+        origin: ORIGIN,
+        source: harness.page.window,
+      },
+      harness.page.window,
+    );
+  }
+
   it("carries a run's events and its settlement back to the page that asked", async () => {
     const harness = bridgeHarness({
       onWatch: (_request, onFrame) => {
@@ -448,6 +475,179 @@ describe("the page bridge's agent block", () => {
     expect(harness.turns).toHaveLength(2);
     expect(harness.host.inFlight()).toEqual(["retry"]);
     retried.catch(() => undefined);
+  });
+
+  it("answers an invalid observe request with invalid_request instead of dropping it", () => {
+    const harness = bridgeHarness();
+    sendObserve(harness, {});
+    sendObserve(harness, { all: true, requestId: "" });
+    sendObserve(harness, {
+      all: true,
+      requestId: "x".repeat(MINIAPP_AGENT_MAX_REQUEST_ID_LENGTH + 1),
+    });
+    sendObserve(harness, { all: true, requestId: "bad\u0000id" });
+    sendObserve(harness, { requestId: "no-target" });
+    sendObserve(harness, { requestId: "both", all: true, sessionId: "s1" });
+    sendObserve(harness, { requestId: "both-false", all: false, sessionId: "s1" });
+
+    expect(harness.observations).toHaveLength(0);
+    const ends = harness.hostFrames.filter(
+      (frame) => frame.type === WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
+    );
+    expect(ends).toHaveLength(7);
+    expect(ends.every((frame) => frame.ok === false && frame.code === "invalid_request")).toBe(true);
+  });
+
+  it("answers a duplicate observe request id with busy and keeps the first watch open", () => {
+    const detach = vi.fn(() => undefined);
+    const harness = bridgeHarness({ onWatchObservations: () => detach });
+    sendObserve(harness, { requestId: "dup", all: true });
+    expect(harness.observations).toHaveLength(1);
+
+    // The page API refuses its own duplicate before the wire; a direct duplicate
+    // still gets an explicit busy end instead of hanging.
+    sendObserve(harness, { requestId: "dup", all: true });
+    expect(harness.hostFrames.at(-1)).toMatchObject({
+      type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
+      requestId: "dup",
+      ok: false,
+      code: "busy",
+    });
+    expect(harness.observations).toHaveLength(1);
+    expect(detach).not.toHaveBeenCalled();
+
+    harness.host.handleMessage(
+      {
+        data: { type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END, requestId: "dup", cancel: true },
+        origin: ORIGIN,
+        source: harness.page.window,
+      },
+      harness.page.window,
+    );
+    expect(detach).toHaveBeenCalledTimes(1);
+
+    // Cancelling frees the shared id for the next watch.
+    sendObserve(harness, { requestId: "dup", all: true });
+    expect(harness.observations).toHaveLength(2);
+  });
+
+  it("shares request id occupancy across watches, turns and short calls", async () => {
+    const harness = bridgeHarness();
+    sendObserve(harness, { requestId: "shared", all: true });
+    expect(harness.observations).toHaveLength(1);
+
+    sendRawRequest(harness, {
+      requestId: "shared",
+      method: "run",
+      payload: { text: "hi" },
+      observe: true,
+    });
+    expect(harness.turns).toHaveLength(0);
+    expect(harness.hostFrames.at(-1)).toMatchObject({
+      type: "mcode:miniapp:agent-result",
+      requestId: "shared",
+      result: { ok: false, code: "busy" },
+    });
+
+    sendRawRequest(harness, {
+      requestId: "shared",
+      method: "models",
+      payload: {},
+      observe: false,
+    });
+    expect(harness.calls).toHaveLength(0);
+    expect(harness.hostFrames.at(-1)).toMatchObject({
+      type: "mcode:miniapp:agent-result",
+      requestId: "shared",
+      result: { ok: false, code: "busy" },
+    });
+
+    harness.host.handleMessage(
+      {
+        data: { type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END, requestId: "shared", cancel: true },
+        origin: ORIGIN,
+        source: harness.page.window,
+      },
+      harness.page.window,
+    );
+
+    const running = harness.page.agent.run({ text: "hi", requestId: "turn-id" });
+    deliver(harness.page, harness.host);
+    expect(harness.host.inFlight()).toEqual(["turn-id"]);
+
+    sendObserve(harness, { requestId: "turn-id", all: true });
+    expect(harness.observations).toHaveLength(1);
+    expect(harness.hostFrames.at(-1)).toMatchObject({
+      type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
+      requestId: "turn-id",
+      ok: false,
+      code: "busy",
+    });
+    running.catch(() => undefined);
+  });
+
+  it("refuses page-level watch and turn cross-type id reuse before sending", async () => {
+    const harness = bridgeHarness();
+    const running = harness.page.agent.run({ text: "one", requestId: "same" });
+    await expect(
+      harness.page.agent.observe({ all: true, requestId: "same" }, { onEvent: () => undefined }),
+    ).rejects.toThrow("busy");
+    running.catch(() => undefined);
+
+    const second = bridgeHarness();
+    const watching = second.page.agent.observe(
+      { all: true, requestId: "same" },
+      { onEvent: () => undefined },
+    );
+    await expect(second.page.agent.run({ text: "one", requestId: "same" })).rejects.toThrow("busy");
+    second.page.agent.cancel("same");
+    await expect(watching).resolves.toBeUndefined();
+  });
+
+  it("detaches open watches when the page navigates", async () => {
+    const detach = vi.fn(() => undefined);
+    const harness = bridgeHarness({ onWatchObservations: () => detach });
+    void harness.page.agent.observe(
+      { all: true, requestId: "w-1" },
+      { onEvent: () => undefined },
+    );
+    deliver(harness.page, harness.host);
+    await settle();
+    expect(harness.observations).toHaveLength(1);
+
+    harness.host.handleDocumentReplaced();
+    expect(detach).toHaveBeenCalledTimes(1);
+
+    // The replacement document starts clean and can reuse the freed id.
+    sendObserve(harness, { requestId: "w-1", all: true });
+    expect(harness.observations).toHaveLength(2);
+  });
+
+  it("detaches watches on a directed refresh while keeping turns running", async () => {
+    const detach = vi.fn(() => undefined);
+    const harness = bridgeHarness({ onWatchObservations: () => detach });
+    const running = harness.page.agent.run(
+      { text: "long", requestId: "turn-keep" },
+      { onEvent: () => undefined },
+    );
+    deliver(harness.page, harness.host);
+    void harness.page.agent.observe(
+      { all: true, requestId: "watch-drop" },
+      { onEvent: () => undefined },
+    );
+    deliver(harness.page, harness.host);
+    await settle();
+    expect(detach).toHaveBeenCalledTimes(0);
+    expect(harness.host.inFlight()).toEqual(["turn-keep"]);
+
+    harness.host.handleDocumentReloaded();
+    expect(detach).toHaveBeenCalledTimes(1);
+    // A refresh keeps the turn running and its id occupied; the watch id is freed.
+    expect(harness.host.inFlight()).toEqual(["turn-keep"]);
+    expect(harness.calls).toHaveLength(0);
+    sendObserve(harness, { requestId: "watch-drop", all: true });
+    expect(harness.observations).toHaveLength(2);
+    running.catch(() => undefined);
   });
 
   it("cancels the old generation's turns when the page navigates", async () => {

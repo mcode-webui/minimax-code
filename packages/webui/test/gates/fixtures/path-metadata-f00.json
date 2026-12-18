@@ -1679,6 +1679,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/miniapp/application/miniapp-notifications-bridge.ts",
+      "layers": [
+        "application"
+      ],
+      "role": "feature-application",
+      "business": "miniapp",
+      "home": "target"
+    },
+    {
       "path": "client/features/miniapp/application/miniapp-tool-bridge.ts",
       "layers": [
         "application"
@@ -4380,6 +4389,15 @@
     },
     {
       "path": "client/platform/browser-dom.ts",
+      "layers": [
+        "infrastructure"
+      ],
+      "role": "platform",
+      "business": null,
+      "home": "target"
+    },
+    {
+      "path": "client/platform/browser-notifications.ts",
       "layers": [
         "infrastructure"
       ],
@@ -7323,6 +7341,15 @@
     },
     {
       "path": "shared/contracts/miniapp-launchpad.ts",
+      "layers": [
+        "shared"
+      ],
+      "role": "outside",
+      "business": null,
+      "home": "outside"
+    },
+    {
+      "path": "shared/contracts/miniapp-notifications.ts",
       "layers": [
         "shared"
       ],

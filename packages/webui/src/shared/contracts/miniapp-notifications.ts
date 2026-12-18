@@ -18,6 +18,17 @@ export const WEBUI_MINIAPP_NOTIFICATION_ICON_MAX = 2048;
 export const WEBUI_MINIAPP_NOTIFICATION_TAG_MAX = 128;
 export const WEBUI_MINIAPP_NOTIFICATION_ID_MAX = 128;
 
+/**
+ * The honest WebUI explanation for the `device:notifications` permission.
+ *
+ * The switch delegates to the Host's browser-notification channel: the page's
+ * cross-origin frame cannot request that permission itself, and the result is a
+ * browser notification rather than a Desktop-native OS notification. Kept here
+ * once so the Mini App permission panel and the plugin detail cannot drift.
+ */
+export const WEBUI_MINIAPP_NOTIFICATIONS_PERMISSION_NOTE =
+  "由 WebUI 宿主通过浏览器通知通道投递，需要浏览器允许通知权限；Mini App 页面不能直接申请该权限。通知的显示与点击由浏览器管理，不是桌面系统原生通知。";
+
 export type WebuiMiniAppNotificationPermission = "default" | "granted" | "denied";
 
 /** The host browser's answer, including a browser without the Notification API. */

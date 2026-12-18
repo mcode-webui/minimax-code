@@ -1183,7 +1183,12 @@ test("the permissions panel explains connector and notification switches", async
   await expect(panel.getByTestId("miniapp-permission-device:notifications")).toHaveAttribute("aria-checked", "false");
   await expect(panel.getByTestId("miniapp-permission-note-connector:matrix")).toContainText("不限制页面工具通道");
   await expect(panel.getByTestId("miniapp-permission-note-connector:matrix")).toContainText("账号连接需在「应用」页操作");
-  await expect(panel.getByTestId("miniapp-permission-note-device:notifications")).toContainText("不会触发系统通知");
+  await expect(panel.getByTestId("miniapp-permission-note-device:notifications")).toContainText(
+    "由 WebUI 宿主通过浏览器通知通道投递",
+  );
+  await expect(panel.getByTestId("miniapp-permission-note-device:notifications")).toContainText(
+    "不是桌面系统原生通知",
+  );
   await expect(panel.getByTestId("miniapp-permission-connect-matrix")).toBeVisible();
 });
 

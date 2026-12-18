@@ -21,6 +21,7 @@ import {
   webuiMiniAppBridgePath,
 } from "../../shared/contracts/miniapp.js";
 import {
+  WEBUI_MINIAPP_AGENT_BOUNDS,
   WEBUI_MINIAPP_BRIDGE_AGENT_EVENT,
   WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE,
   WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
@@ -341,7 +342,7 @@ function pageScript(windowId: string): string {
         payload && typeof payload.requestId === "string" && payload.requestId
           ? payload.requestId
           : agentPrefix + "-" + (++agentSequence);
-      if (agentPending.has(requestId)) {
+      if (agentPending.has(requestId) || agentWatches.has(requestId)) {
         reject(new Error("busy"));
         return;
       }
@@ -431,14 +432,15 @@ function pageScript(windowId: string): string {
       if (
         typeof request.requestId !== "string" ||
         request.requestId.length === 0 ||
-        request.requestId.length > 256 ||
+        request.requestId.length > ${WEBUI_MINIAPP_AGENT_BOUNDS.requestId} ||
         /[\u0000-\u001f\u007f]/.test(request.requestId)
       ) {
         return Promise.reject(new Error("invalid_request"));
       }
       requestId = request.requestId;
     }
-    if (agentWatches.has(requestId)) return Promise.reject(new Error("busy"));
+    if (agentWatches.has(requestId) || agentPending.has(requestId))
+      return Promise.reject(new Error("busy"));
     return new Promise(function (resolve, reject) {
       agentWatches.set(requestId, { onEvent: listener, resolve: resolve, reject: reject });
       var message = { type: AGENT_OBSERVE, requestId: requestId };

@@ -538,7 +538,13 @@ test("the detail follows Desktop's section order and permission presentation", a
   await expect(
     section.getByText("可以读取你所有对话的标题和最终回复，并实时看到进度。"),
   ).toBeVisible();
-  await expect(section.getByText("发送系统通知")).toBeVisible();
+  await expect(section.getByText("发送浏览器通知")).toBeVisible();
+  await expect(
+    section.getByText(
+      "由 WebUI 宿主通过浏览器通知通道投递，需要浏览器允许通知权限；Mini App 页面不能直接申请该权限。",
+    ),
+  ).toBeVisible();
+  await expect(section.getByText("发送系统通知")).toHaveCount(0);
   const info = section.getByTestId("plugin-detail-permissions-info");
   await expect(info).toHaveAttribute("title", "修改立即生效，无需重启");
   await expect(info).toHaveAttribute("aria-label", "修改立即生效，无需重启");

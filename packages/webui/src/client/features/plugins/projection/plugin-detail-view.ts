@@ -28,6 +28,8 @@ import {
 
 import { parseMiniAppPermissionId } from "@mavis/shared/miniapp-permissions";
 
+import { WEBUI_MINIAPP_NOTIFICATIONS_PERMISSION_NOTE } from "../../../../shared/contracts/miniapp-notifications.js";
+
 import type { WebuiPluginRow } from "../contracts/plugin-rows.js";
 import { readWebuiPluginRow as read } from "../contracts/plugin-rows.js";
 
@@ -149,9 +151,9 @@ const WEBUI_PLUGIN_PERMISSION_COPY: Readonly<Record<string, WebuiPluginPermissio
   "device:notifications": {
     label: "发送浏览器通知",
     // The WebUI delivers through the host's browser-notification channel rather
-    // than Desktop's OS notification; keep the explanation beside the switch
-    // instead of letting the label imply desktop-native notifications.
-    note: "由 WebUI 宿主通过浏览器通知通道投递，需要浏览器允许通知权限；Mini App 页面不能直接申请该权限。通知的显示与点击由浏览器管理，不是桌面系统原生通知。",
+    // than Desktop's OS notification; keep the single shared explanation beside
+    // the switch instead of letting the label imply desktop-native notifications.
+    note: WEBUI_MINIAPP_NOTIFICATIONS_PERMISSION_NOTE,
   },
 };
 

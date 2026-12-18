@@ -78,6 +78,15 @@ browser case in §1 (observe resolves after another runtime revokes
 
 ## 3. `device:notifications` is explained honestly in the permission panel
 
+> **Historical record (2026-12-15).** This section records the copy and channel
+> state at that date. The 2026-12-18 Mini App permission/notification batch
+> superseded it: `device:notifications` now delegates through the WebUI host's
+> browser-notification channel, and both the Mini App panel and the plugin detail
+> read the current wording from
+> `WEBUI_MINIAPP_NOTIFICATIONS_PERMISSION_NOTE` in
+> `shared/contracts/miniapp-notifications.ts`. The quoted string below is the
+> copy as of 2026-12-15.
+
 `device:notifications` remains a declared, switchable permission, and the
 iframe still carries no `notifications` allow entry because a cross-origin
 Mini App cannot obtain the browser's Notification permission there and WebUI

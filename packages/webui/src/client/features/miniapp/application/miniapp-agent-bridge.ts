@@ -16,9 +16,9 @@
 //   * **Identity is the host's.** The page names content and a correlation id. The
 //     plugin, the host session, the connection generation — and every runtime fact
 //     behind them — are added here, from the view.
-//   * **One request id is one call.** A second request naming a live id is answered
-//     `busy` rather than sharing that id's events and settlement, and a document
-//     that goes away detaches every turn it had open.
+//   * **One request id is one call.** A second request or watch naming a live id is
+//     answered `busy` rather than sharing that id's events and settlement, and a
+//     document that goes away detaches every turn or watch it had open.
 //
 // Framework-free: it takes a `post` function and a commands object, so a test drives
 // the real routing against a fake frame without a browser.
@@ -117,7 +117,15 @@ export interface WebuiMiniAppAgentBridgeHost {
    * would inherit a settlement addressed to nobody.
    */
   readonly handleDocumentReplaced: () => void;
-  /** Detaches every turn this document had open and stops answering. */
+  /**
+   * The view refreshed the frame at the same URL.
+   *
+   * Turns stay running across a person-requested refresh, but watches belong to
+   * the replaced document: the page's watch map is gone, so the host detaches the
+   * streams instead of leaving them occupying the runtime for nobody.
+   */
+  readonly handleDocumentReloaded: () => void;
+  /** Detaches every turn and watch this document had open and stops answering. */
   readonly close: () => void;
   /** The turn ids in flight, for teardown and for a test. */
   readonly inFlight: () => readonly string[];
@@ -150,9 +158,9 @@ export function createWebuiMiniAppAgentBridge(
 ): WebuiMiniAppAgentBridgeHost {
   /** One detach per in-flight turn, so a teardown can end exactly those. */
   const turns = new Map<string, () => void>();
-  /** One detach per open watch, keyed by the id the page cancels with. */
+  /** One stop per open watch, keyed by the id the page cancels with. */
   const watches = new Map<string, () => void>();
-  /** Request ids are shared across short calls and streamed turns. */
+  /** Request ids are shared across short calls, streamed turns and watches. */
   const inFlightIds = new Set<string>();
   let closed = false;
 
@@ -192,12 +200,34 @@ export function createWebuiMiniAppAgentBridge(
    * leaving the page waiting on a watch nobody opened.
    */
   function startWatch(data: Record<string, unknown>): void {
-    const requestId = typeof data.requestId === "string" ? data.requestId : "";
-    if (!requestId || watches.has(requestId) || inFlightIds.has(requestId)) return;
+    const rawRequestId = data.requestId;
+    if (!isMiniAppAgentRequestId(rawRequestId)) {
+      postToPage({
+        type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
+        requestId: typeof rawRequestId === "string" ? rawRequestId : "",
+        ok: false,
+        code: "invalid_request",
+      });
+      return;
+    }
+    const requestId = rawRequestId;
+    if (watches.has(requestId) || inFlightIds.has(requestId)) {
+      postToPage({
+        type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
+        requestId,
+        ok: false,
+        code: "busy",
+      });
+      return;
+    }
 
+    // Exactly one target, as Desktop's readMiniAppAgentObserveTarget requires:
+    // a session watch names a bounded non-empty id without `all`, and a global
+    // watch is `all: true` without a session id.
     const all = data.all === true;
-    const sessionId = typeof data.sessionId === "string" ? data.sessionId : undefined;
-    if (!all && !sessionId) {
+    const hasSession = data.sessionId !== undefined;
+    const sessionId = hasSession && isBoundedId(data.sessionId) ? data.sessionId : undefined;
+    if ((hasSession && (sessionId === undefined || data.all !== undefined)) || (!hasSession && !all)) {
       postToPage({
         type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
         requestId,
@@ -218,11 +248,15 @@ export function createWebuiMiniAppAgentBridge(
       return;
     }
 
+    inFlightIds.add(requestId);
     let ended = false;
+    let closeStream: (() => void) | undefined;
+    let stop: (() => void) | undefined;
     const finish = (ok: boolean, code?: string): void => {
       if (ended) return;
       ended = true;
-      watches.delete(requestId);
+      if (watches.get(requestId) === stop) watches.delete(requestId);
+      inFlightIds.delete(requestId);
       postToPage({
         type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
         requestId,
@@ -230,35 +264,58 @@ export function createWebuiMiniAppAgentBridge(
         ...(code !== undefined ? { code } : {}),
       });
     };
+    stop = (): void => {
+      if (ended) return;
+      ended = true;
+      if (watches.get(requestId) === stop) watches.delete(requestId);
+      inFlightIds.delete(requestId);
+      try {
+        closeStream?.();
+      } catch {
+        // The stream is already gone; its document is being replaced or closed.
+      }
+    };
 
-    const detach = open(
-      {
-        ...base(requestId),
-        ...(all ? { all: true } : { sessionId: sessionId as string }),
-      },
-      (frame) => {
-        if (ended) return;
-        if (frame.kind === "event") {
-          postToPage({
-            type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_EVENT,
-            requestId,
-            event: frame.event,
-          });
-          return;
-        }
-        finish(false, frame.code);
-      },
-      (error) => {
-        // A closed stream is how a watch ends when the frame goes away; it is not a code
-        // the page has to handle.
-        const code = (error as { code?: string }).code;
-        if (code === "stream_closed") finish(true);
-        else finish(false, code);
-      },
-    );
+    try {
+      closeStream = open(
+        {
+          ...base(requestId),
+          ...(all ? { all: true } : { sessionId: sessionId as string }),
+        },
+        (frame) => {
+          if (ended) return;
+          if (frame.kind === "event") {
+            postToPage({
+              type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_EVENT,
+              requestId,
+              event: frame.event,
+            });
+            return;
+          }
+          finish(false, frame.code);
+        },
+        (error) => {
+          // A closed stream is how a watch ends when the frame goes away; it is not a code
+          // the page has to handle.
+          const code = (error as { code?: string }).code;
+          if (code === "stream_closed") finish(true);
+          else finish(false, code);
+        },
+      );
+    } catch {
+      finish(false, "result_unknown");
+      return;
+    }
 
-    watches.set(requestId, detach);
-    if (ended) detach();
+    if (ended) {
+      try {
+        closeStream?.();
+      } catch {
+        // The watch already settled; the detach is best-effort cleanup.
+      }
+    } else {
+      watches.set(requestId, stop);
+    }
   }
 
   function startTurn(
@@ -493,10 +550,9 @@ export function createWebuiMiniAppAgentBridge(
           typeof record.requestId === "string"
         ) {
           // The page stopped watching: close the stream, which is what ends the watch in
-          // the runtime too.
-          const detach = watches.get(record.requestId);
-          watches.delete(record.requestId);
-          detach?.();
+          // the runtime too, and free its shared request id.
+          const stop = watches.get(record.requestId);
+          stop?.();
           return;
         }
       }
@@ -521,6 +577,11 @@ export function createWebuiMiniAppAgentBridge(
     },
     handleDocumentReplaced() {
       if (closed) return;
+      // A watch belongs to the document that opened it: the replacement document
+      // never sees its events, so detach the streams instead of leaving them
+      // occupying the runtime.
+      for (const stop of [...watches.values()]) stop();
+      watches.clear();
       // Cancel before detaching: the service settles the abort and frees the id, so
       // the replacement document cannot inherit a turn it never opened.
       for (const requestId of [...turns.keys()]) {
@@ -535,6 +596,15 @@ export function createWebuiMiniAppAgentBridge(
       turns.clear();
       inFlightIds.clear();
     },
+    handleDocumentReloaded() {
+      if (closed) return;
+      // A person-requested refresh keeps turns running on the runtime, as the
+      // shipped client does, but the watch streams belonged to the replaced
+      // document and must be closed; freeing their ids lets the new document
+      // reuse any id it picks.
+      for (const stop of [...watches.values()]) stop();
+      watches.clear();
+    },
     close() {
       if (closed) return;
       closed = true;
@@ -542,7 +612,7 @@ export function createWebuiMiniAppAgentBridge(
       turns.clear();
       // A watch belongs to this frame: the frame is going away, so the streams it opened
       // go with it rather than outliving the document nobody can cancel from anymore.
-      for (const detach of watches.values()) detach();
+      for (const stop of [...watches.values()]) stop();
       watches.clear();
       inFlightIds.clear();
     },

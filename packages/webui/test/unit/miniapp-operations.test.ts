@@ -930,6 +930,42 @@ describe("restartMiniApp / updateMiniApp", () => {
     }
   });
 
+  it("drops the window id when reopening fails so the next open starts a fresh surface", async () => {
+    const { port } = createFacade();
+    const starter = countingStarter();
+    let failProxy = false;
+    const startProxy = async (registration: MiniAppProxyRegistration) => {
+      if (failProxy && registration.target.pluginId === WINDOW_PLUGIN) {
+        throw new Error("proxy listener failed");
+      }
+      return starter.startProxy(registration);
+    };
+    const handle = createHandlers(port, startProxy);
+    const bridgePath = `/__miniapp/${segmentOf(WINDOW_PLUGIN)}/bridge.js`;
+    try {
+      await handle("openMiniApp", { pluginId: WINDOW_PLUGIN });
+      const firstId = windowIdOf(
+        (await get(`http://127.0.0.1:${starter.port()}${bridgePath}`)).body,
+      );
+
+      failProxy = true;
+      expect(await handle("restartMiniApp", { pluginId: WINDOW_PLUGIN })).toEqual({
+        success: true,
+        reopenFailed: true,
+      });
+
+      failProxy = false;
+      await handle("openMiniApp", { pluginId: WINDOW_PLUGIN });
+      const nextId = windowIdOf(
+        (await get(`http://127.0.0.1:${starter.port()}${bridgePath}`)).body,
+      );
+      expect(nextId).not.toBe(firstId);
+    } finally {
+      await handle("stopMiniApp", { pluginId: WINDOW_PLUGIN }).catch(() => undefined);
+      await starter.closeAll();
+    }
+  });
+
   it("reports a proxy that cannot serve the replacement as reopenFailed", async () => {
     const { port, calls } = createFacade();
     const starter = countingStarter();

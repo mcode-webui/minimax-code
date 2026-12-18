@@ -944,6 +944,7 @@
   }
 
   .webui-plugin-detail-author {
+    color: var(--text_default_tertiary);
     font-size: var(--size_12);
     line-height: var(--line_height_16);
   }
@@ -1026,13 +1027,13 @@
     color: var(--text_default_tertiary);
   }
 
-  /* Measured against the reference header: the entry's name is 20/28. */
+  /* Desktop's detail header: an 18/26 semibold name. */
   .webui-plugin-detail-name {
     min-width: 0;
     overflow: hidden;
-    font-size: var(--size_20);
+    font-size: 18px;
     font-weight: 600;
-    line-height: var(--line_height_28);
+    line-height: 26px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1064,20 +1065,19 @@
    * patch #7bd7fc on the upper left). WebUI has no gradient token and the
    * reference's colours are not in the ramp, so the measured values are stated
    * as the reference's geometry rather than approximated with product colours. */
+  /* Desktop's case band: 16 radius, 24/16 padding and 16 between cases. */
   .webui-plugin-detail-showcase {
     display: flex;
     flex-direction: column;
-    /* 8 between cases and 20 above and below: the reference band measures 188
-     * for three 44px cases, which is those three numbers. */
-    gap: var(--spacing_8);
+    gap: 16px;
     align-items: center;
-    padding: var(--spacing_20);
-    border-radius: var(--radius_12);
+    padding: 24px 16px;
+    border-radius: 16px;
     background: linear-gradient(160deg, #34cbfe 0%, #33b0ff 100%);
   }
 
   .webui-plugin-showcase-navigation { display: flex; align-items: center; gap: 12px; }
-  .webui-plugin-showcase-list { display: flex; flex-direction: column; align-items: center; gap: var(--spacing_8); }
+  .webui-plugin-showcase-list { display: flex; flex-direction: column; align-items: center; gap: 16px; }
   .webui-plugin-showcase-carousel { display: flex; width: 100%; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; }
   .webui-plugin-showcase-card { flex: 0 0 80%; min-width: 0; scroll-snap-align: center; }
   [data-testid="plugin-showcase-video-preview"] video { display: block; width: 100%; max-height: 70vh; }
@@ -1093,14 +1093,15 @@
     display: inline-flex;
     max-width: 100%;
     align-items: center;
-    gap: var(--spacing_12);
-    padding: 10px var(--spacing_8) 10px var(--spacing_16);
-    border: 0;
+    gap: 8px;
+    padding: 4px 6px 4px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.9);
     border-radius: 999px;
-    background: var(--bg_default_primary);
-    color: var(--text_default_primary);
-    font-size: var(--size_14);
-    line-height: var(--line_height_20);
+    background: rgba(255, 255, 255, 0.9);
+    color: rgba(0, 0, 0, 0.9);
+    box-shadow: 0 8px 24px var(--shadow_default);
+    font-size: 13px;
+    line-height: 18px;
     text-align: start;
   }
 
@@ -1124,8 +1125,8 @@
     align-items: center;
     justify-content: center;
     border-radius: 999px;
-    background: var(--bg_grouped_secondary);
-    color: var(--icon_default_tertiary);
+    background: rgba(0, 0, 0, 0.08);
+    color: inherit;
   }
 
   /* The reference's titled section: its title, 4px, then the list. */
@@ -1133,6 +1134,12 @@
     display: flex;
     flex-direction: column;
     gap: var(--spacing_4);
+  }
+
+  /* Desktop's independent sections (permissions, subagents, details) use the
+   * default 12px gap between their title and content; Apps/MCP/Skills pass 4px. */
+  .webui-plugin-detail-section--wide {
+    gap: var(--spacing_12);
   }
 
   .webui-plugin-detail-section-title {
@@ -1143,25 +1150,39 @@
     line-height: 16px;
   }
 
+  /* Desktop rows extend past the section title by its own 12px inset and keep
+   * a transparent fill until hovered. */
   .webui-plugin-detail-rows {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    margin: 0;
+    margin: 0 -12px;
     padding: 0;
     list-style: none;
   }
 
-  /* 38 tall (44 in the user's scaled capture), which a 32px control fits inside. */
   .webui-plugin-detail-row {
     display: flex;
-    min-height: 38px;
+    min-height: 40px;
     align-items: center;
-    gap: var(--spacing_12);
-    /* 3 + a 32px control + 3 = the reference's 38px row. */
-    padding: 3px var(--spacing_12);
-    border-radius: var(--radius_8);
-    background: var(--bg_grouped_tertiary);
+    gap: 8px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: transparent;
+  }
+
+  .webui-plugin-detail-row:hover {
+    background: var(--bg_interaction_tertiary_hover);
+  }
+
+  .webui-plugin-detail-notice {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--bg_grouped_secondary);
+    color: var(--text_default_secondary);
+    font-size: 13px;
+    line-height: 18px;
   }
 
   .webui-plugin-detail-row-icon {
@@ -1186,8 +1207,9 @@
     min-width: 0;
     flex: 1;
     overflow: hidden;
-    font-size: var(--size_14);
-    line-height: var(--line_height_20);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1247,16 +1269,113 @@
     line-height: var(--line_height_16);
   }
 
-  .webui-plugin-detail-meta {
+  .webui-plugin-detail-section-heading {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--spacing_12);
+    align-items: center;
+    gap: 4px;
+  }
+
+  .webui-plugin-detail-section-info {
+    display: inline-flex;
+    width: 16px;
+    height: 16px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--icon_default_tertiary);
+    cursor: pointer;
+  }
+
+  /* Desktop's permission card: one bordered box, 40px rows divided by the
+   * light border, label and explanation stacked on the left, switch on right. */
+  .webui-plugin-detail-permission-hint {
+    margin: 0;
+    color: var(--text_default_secondary);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .webui-plugin-detail-permission-list {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     margin: 0;
     padding: 0;
-    color: var(--text_default_tertiary);
-    font-size: var(--size_12);
-    line-height: var(--line_height_16);
+    border: 0.5px solid var(--border_default);
+    border-radius: 10px;
     list-style: none;
+  }
+
+  .webui-plugin-detail-permission-row {
+    display: flex;
+    min-height: 40px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border_light);
+  }
+
+  .webui-plugin-detail-permission-row:last-child {
+    border-bottom: 0;
+  }
+
+  .webui-plugin-detail-permission-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .webui-plugin-detail-permission-label {
+    overflow-wrap: anywhere;
+    color: var(--text_default_primary);
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .webui-plugin-detail-permission-description {
+    overflow-wrap: anywhere;
+    color: var(--text_default_secondary);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  /* Desktop's details card: 0.5px border, 10 radius, 12 padding, columns with a
+   * 20px gap; each field has a 12/16 label and a 13/20 value. */
+  .webui-plugin-detail-details {
+    display: flex;
+    gap: 20px;
+    margin: 0;
+    padding: 12px;
+    border: 0.5px solid var(--border_default);
+    border-radius: 10px;
+  }
+
+  .webui-plugin-detail-detail-item {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .webui-plugin-detail-detail-item dt {
+    margin: 0;
+    color: var(--text_default_secondary);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .webui-plugin-detail-detail-item dd {
+    margin: 2px 0 0;
+    overflow: hidden;
+    color: var(--text_default_primary);
+    font-size: 13px;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .webui-plugin-detail-error {

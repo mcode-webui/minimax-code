@@ -148,10 +148,11 @@ const REFERENCE_SHAPE = {
   },
 };
 
-/** A detail that ships a Mini App, which is what gives it a permission section. */
+/** A detail that ships an installed, enabled Mini App, which gives it a permission section. */
 const MINIAPP_DETAIL = {
   plugin: {
     ...DETAIL.plugin,
+    summary: { ...DETAIL.plugin.summary, install_exists: true, enabled: true },
     miniapp: { plugin_id: "github" },
   },
 };
@@ -316,13 +317,15 @@ test("the reference-shaped detail is measured against 687×680", async ({ page }
   // The reference markup is a 600-wide surface; the user's screenshot is that
   // surface at a ~1.145 device scale (600 × 1.145 ≈ 687).
   expect(geometry.width).toBe(600);
-  // Height is `h-auto` between the reference's 60vh and 75vh bounds; the
-  // reference-shaped content lands at the 594 the user's capture scales to.
-  expect(geometry.height).toBeGreaterThanOrEqual(586);
-  expect(geometry.height).toBeLessThanOrEqual(600);
+  // Height is `h-auto` between the reference's 60vh and 75vh bounds. Desktop
+  // shows the 详情 card for the author even without a version, so the
+  // reference-shaped content now lands at 711.
+  expect(geometry.height).toBeGreaterThanOrEqual(700);
+  expect(geometry.height).toBeLessThanOrEqual(720);
   // The reference header: a 46 icon and an 18/26 title.
   expect(geometry.icon?.w).toBe(46);
-  expect(geometry.band).toBe(188);
+  // Desktop's case band: 24/16 padding, 16 between three 34px cases.
+  expect(geometry.band).toBe(182);
   // The evidence a person compares against the user's capture, recorded with the
   // same numbers in docs/verification/evidence/plugin-detail-vs-reference.md.
   const directory = process.env.WEBUI_PLUGIN_DETAIL_SCREENSHOT_DIR;
@@ -467,7 +470,7 @@ test("an answer that carries no detail says so", async ({ page }) => {
 test("a Mini App's declared permissions are the switches the detail shows", async ({ page }) => {
   const dialog = await openDetail(page, MINIAPP_DETAIL, {
     // Desktop's own permission ids, so the labels are the ones it shows.
-    items: [{ id: "device.microphone", enabled: true }, { id: "device.camera", enabled: false }],
+    items: [{ id: "device:microphone", enabled: true }, { id: "device:camera", enabled: false }],
   });
   const section = dialog.getByTestId("plugin-detail-miniapp-permissions");
   await expect(section).toBeVisible();
@@ -475,6 +478,116 @@ test("a Mini App's declared permissions are the switches the detail shows", asyn
   await expect(section.getByRole("switch", { name: "使用麦克风" })).toBeVisible();
   await expect(section.getByRole("switch", { name: "使用摄像头" })).toBeVisible();
   await expect(section.getByText("这个 Mini App 没有声明额外权限")).toHaveCount(0);
+});
+
+test("the detail follows Desktop's section order and permission presentation", async ({ page }) => {
+  const ordered = {
+    plugin: {
+      summary: {
+        name: "github",
+        display_name: "GitHub",
+        author: "MiniMax",
+        description: "读取 GitHub Issue、通过 MCP 提交修复并管理 PR。",
+        version: "0.7.44",
+        marketplace: "official",
+        install_exists: true,
+        enabled: true,
+      },
+      showcase_config: { items: [{ id: "c1", text: "示例一", query: "示例一" }] },
+      miniapp: { plugin_id: "github" },
+      apps: [{ provider: "github", display_name: "GitHub", status: "disconnected" }],
+      mcp_servers: [{ name: "github", transport: "streamable-http", config_json: "{}" }],
+      skills: [{ name: "github-workflow", description: "PR flow", content: "# GitHub Workflow\n" }],
+      example_queries: [],
+    },
+  };
+  const dialog = await openDetail(page, ordered, {
+    items: [
+      { id: "device:notifications", enabled: true },
+      { id: "session:read", enabled: true },
+      { id: "agent:run", enabled: true },
+    ],
+  });
+  const section = dialog.getByTestId("plugin-detail-miniapp-permissions");
+  await expect(section).toBeVisible();
+  // Desktop's order: intro band, 轻应用权限, 应用, MCP, 技能, 详情.
+  const orderedIds = await dialog.evaluate((root) => {
+    const ids = [
+      "plugin-detail-showcase",
+      "plugin-detail-miniapp-permissions",
+      "plugin-detail-apps",
+      "plugin-detail-mcp",
+      "plugin-detail-skills",
+      "plugin-detail-meta",
+    ];
+    const nodes = [...root.querySelectorAll("*")];
+    return ids.map((id) => {
+      const element = root.querySelector(`[data-testid="${id}"]`);
+      return element ? nodes.indexOf(element) : -1;
+    });
+  });
+  expect(orderedIds.every((index) => index >= 0)).toBe(true);
+  expect(orderedIds).toEqual([...orderedIds].sort((left, right) => left - right));
+
+  // Explained permissions lead; the rest keep the package's order.
+  const rows = section.locator("[data-permission-id]");
+  await expect(rows.nth(0)).toHaveAttribute("data-permission-id", "session:read");
+  await expect(rows.nth(1)).toHaveAttribute("data-permission-id", "device:notifications");
+  await expect(rows.nth(2)).toHaveAttribute("data-permission-id", "agent:run");
+  await expect(section.getByText("读取你的对话")).toBeVisible();
+  await expect(
+    section.getByText("可以读取你所有对话的标题和最终回复，并实时看到进度。"),
+  ).toBeVisible();
+  await expect(section.getByText("发送系统通知")).toBeVisible();
+  const info = section.getByTestId("plugin-detail-permissions-info");
+  await expect(info).toHaveAttribute("title", "修改立即生效，无需重启");
+  await expect(info).toHaveAttribute("aria-label", "修改立即生效，无需重启");
+  await info.click();
+  await expect(section.getByText("修改立即生效，无需重启")).toBeVisible();
+
+  const details = dialog.getByTestId("plugin-detail-meta");
+  await expect(details).toContainText("详情");
+  await expect(details).toContainText("版本");
+  await expect(details).toContainText("0.7.44");
+  await expect(details).toContainText("作者");
+  await expect(details).toContainText("MiniMax");
+  await expect(dialog.getByTestId("plugin-detail-mcp")).toContainText("github");
+  await expect(dialog.getByTestId("plugin-detail-mcp")).not.toContainText("streamable-http");
+  await capture(page, "plugin-detail-permissions", dialog);
+});
+
+test("toggling a 轻应用权限 switch writes the Host and persists across reopening", async ({ page }) => {
+  const dialog = await openDetail(page, MINIAPP_DETAIL, {
+    items: [
+      { id: "agent:run", enabled: true },
+      { id: "device:microphone", enabled: true },
+    ],
+  });
+  const section = dialog.getByTestId("plugin-detail-miniapp-permissions");
+  const agentSwitch = section.getByRole("switch", { name: "发起 Agent 任务" });
+  await expect(agentSwitch).toHaveAttribute("aria-checked", "true");
+  await agentSwitch.click();
+  await expect(agentSwitch).toHaveAttribute("aria-checked", "false");
+  const writes = await page.evaluate(() =>
+    window.__fixture.requests
+      .filter((request) => request.operation === "setMiniAppPermission")
+      .map((request) => request.body),
+  );
+  expect(writes).toContainEqual({
+    pluginId: "github",
+    permission: "agent:run",
+    enabled: false,
+  });
+
+  await dialog.getByRole("button", { name: "关闭" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByTestId("plugin-management").getByTestId("plugin-open-detail").first().click();
+  const reopened = page.getByTestId("plugin-detail-dialog");
+  await expect(
+    reopened
+      .getByTestId("plugin-detail-miniapp-permissions")
+      .getByRole("switch", { name: "发起 Agent 任务" }),
+  ).toHaveAttribute("aria-checked", "false");
 });
 
 test("a Mini App that declares nothing says exactly that", async ({ page }) => {
@@ -514,7 +627,7 @@ test("a failed permission read recovers when the retry succeeds", async ({ page 
     window.__WEBUI_FIXTURE_SETUP__ ??= [];
     window.__WEBUI_FIXTURE_SETUP__.push(() => {
       window.__fixture.setMiniAppPermissions("github", {
-        items: [{ id: "device.microphone", enabled: true }],
+        items: [{ id: "device:microphone", enabled: true }],
       });
       window.__fixture.refuseOperation(
         "listMiniAppPermissions",

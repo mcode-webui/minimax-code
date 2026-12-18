@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   projectWebuiPluginDetail,
+  projectWebuiPluginPermissionRows,
   withWebuiPluginAppStatuses,
 } from "../../src/client/features/plugins/projection/plugin-detail-view.js";
 
@@ -251,6 +252,59 @@ describe("the official detail projection", () => {
     const view = projectWebuiPluginDetail(official);
     expect(view?.showcase).toHaveLength(1);
     expect(view?.showcase[0]?.text).not.toBe("");
+  });
+
+  it("folds example_queries into the showcase band when the answer has no showcase config", () => {
+    const view = projectWebuiPluginDetail({
+      plugin: {
+        ...official.plugin,
+        showcase_config: undefined,
+        example_queries: ["整理今天的新闻", "汇总本周的发布"],
+      },
+    });
+    expect(view?.showcase.map((item) => ({ id: item.id, text: item.text, query: item.query }))).toEqual([
+      { id: "legacy-0", text: "整理今天的新闻", query: "整理今天的新闻" },
+      { id: "legacy-1", text: "汇总本周的发布", query: "汇总本周的发布" },
+    ]);
+    // An explicit empty showcase config is still the answer, not a fallback.
+    const explicitEmpty = projectWebuiPluginDetail({
+      plugin: { ...official.plugin, showcase_config: { items: [] } },
+    });
+    expect(explicitEmpty?.showcase).toEqual([]);
+  });
+});
+
+describe("the Mini App permission projection", () => {
+  it("labels permissions with Desktop's copy and puts explained rows first", () => {
+    const rows = projectWebuiPluginPermissionRows([
+      { id: "device:notifications", enabled: true },
+      { id: "session:read", enabled: true },
+      { id: "connector:github", enabled: false },
+      { id: "agent:run", enabled: true },
+      { id: "device:microphone", enabled: false },
+    ]);
+    expect(rows.map((row) => row.id)).toEqual([
+      "session:read",
+      "device:microphone",
+      "device:notifications",
+      "connector:github",
+      "agent:run",
+    ]);
+    expect(rows[0]).toMatchObject({
+      label: "读取你的对话",
+      description: "可以读取你所有对话的标题和最终回复，并实时看到进度。",
+    });
+    expect(rows[1]).toMatchObject({
+      label: "使用麦克风",
+      description: "可以通过麦克风录音，并把录音发送到语音识别服务。",
+    });
+    expect(rows[2]).toEqual({ id: "device:notifications", enabled: true, label: "发送系统通知" });
+    expect(rows[3]).toEqual({ id: "connector:github", enabled: false, label: "使用 github 连接器" });
+    expect(rows[4]).toEqual({ id: "agent:run", enabled: true, label: "发起 Agent 任务" });
+    // An id outside the known vocabulary keeps its own spelling.
+    expect(projectWebuiPluginPermissionRows([{ id: "future:permission", enabled: true }])).toEqual([
+      { id: "future:permission", enabled: true, label: "future:permission" },
+    ]);
   });
 });
 

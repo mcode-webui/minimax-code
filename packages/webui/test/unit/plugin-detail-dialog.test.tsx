@@ -27,6 +27,7 @@ import { PluginDetailDialog } from "../../src/client/features/plugins/ui/PluginD
 import { PluginManagementList } from "../../src/client/features/plugins/ui/PluginManagementList.js";
 import {
   projectWebuiPluginDetail,
+  projectWebuiPluginPermissionRows,
   withWebuiPluginAppStatuses,
 } from "../../src/client/features/plugins/projection/plugin-detail-view.js";
 import {
@@ -127,19 +128,27 @@ describe("offline plugin controls", () => {
 });
 
 describe("the plugin detail dialog", () => {
-  it("renders the reference order: header, description, showcase, sections", () => {
+  it("renders the reference order: header, intro, permissions, apps, MCP, skills, details", () => {
     const header = dialog.indexOf("webui-plugin-detail-header");
     const description = dialog.indexOf("webui-plugin-detail-description");
     const showcase = dialog.indexOf("webui-plugin-detail-showcase");
+    const permissions = dialog.indexOf("plugin-detail-miniapp-permissions");
     const apps = dialog.indexOf("plugin-detail-apps");
+    const mcp = dialog.indexOf("plugin-detail-mcp");
     const skills = dialog.indexOf("plugin-detail-skills");
-    for (const index of [header, description, showcase, apps, skills]) {
+    const agents = dialog.indexOf("plugin-detail-agents");
+    const details = dialog.indexOf("plugin-detail-meta");
+    for (const index of [header, description, showcase, permissions, apps, mcp, skills, agents, details]) {
       expect(index).toBeGreaterThan(-1);
     }
     expect(header).toBeLessThan(description);
     expect(description).toBeLessThan(showcase);
-    expect(showcase).toBeLessThan(apps);
-    expect(apps).toBeLessThan(skills);
+    expect(showcase).toBeLessThan(permissions);
+    expect(permissions).toBeLessThan(apps);
+    expect(apps).toBeLessThan(mcp);
+    expect(mcp).toBeLessThan(skills);
+    expect(skills).toBeLessThan(agents);
+    expect(agents).toBeLessThan(details);
   });
 
   it("changes the bottom action with the installed state", () => {
@@ -179,19 +188,22 @@ describe("the plugin detail dialog", () => {
         `detail.${section}.length > 0`,
       );
     }
-    // The Mini App switches need a Mini App, not merely a plugin.
-    expect(dialog).toContain("detail.miniapp && onSetPermission");
+    // The Mini App switches need an installed, enabled Mini App, as Desktop's
+    // detail does; an uninstalled preview has no stored switches to show.
+    expect(dialog).toContain("detail.miniapp && onSetPermission && detail.installExists && detail.enabled");
   });
 
-  it("names the sections the reference names, and shows 案例 only without a band", () => {
+  it("names the sections the reference names and keeps the cases in the band", () => {
     expect(dialog).toContain("detail.hookCount > 0");
-    // Desktop's own copy for these sections: 应用 / MCP / 技能 / 子 Agent / 案例.
+    // Desktop's own copy for these sections: 应用 / MCP / 技能 / 子 Agent / 详情.
     expect(dialog).toContain("子 Agent");
     expect(dialog).toContain("MCP {detail.mcpServers.length}");
-    // 案例 is Desktop's section too, but the case band already shows the prompts,
-    // so the list section renders only when there is no band.
-    expect(dialog).toContain("detail.showcase.length === 0 && detail.exampleQueries.length > 0");
-    expect(dialog).toContain('data-testid="plugin-detail-examples"');
+    // Desktop folds example_queries into the showcase band; there is no second
+    // 案例 list below the sections.
+    expect(dialog).not.toContain('data-testid="plugin-detail-examples"');
+    expect(dialog).toContain("声明依赖：");
+    expect(dialog).toContain("<dt>版本</dt>");
+    expect(dialog).toContain("<dt>作者</dt>");
   });
 
   it("matches the reference geometry: 600 wide, a 46 icon, a 32px App control", () => {
@@ -351,9 +363,291 @@ describe("the plugin detail dialog", () => {
 
   it("uses Desktop's permission section title and applies switches without a restart", () => {
     expect(dialog).toContain("轻应用权限");
-    expect(catalogue).toContain("修改立即生效，无需重启");
-    expect(catalogue).toContain("发起 Agent 任务");
-    expect(catalogue).toContain("使用麦克风");
+    expect(catalogue).toContain("WEBUI_PLUGIN_PERMISSIONS_APPLY_HINT");
+    expect(catalogue).toContain("projectWebuiPluginPermissionRows");
+  });
+
+  it("renders Desktop's 轻应用权限 rows with labels, explanations, ordering and info entry", () => {
+    const detail = projectWebuiPluginDetail({
+      plugin: {
+        summary: { name: "notes", installExists: true, enabled: true },
+        miniapp: { plugin_id: "notes" },
+        apps: [],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    const onSetPermission = vi.fn();
+    const rows = projectWebuiPluginPermissionRows([
+      { id: "device:notifications", enabled: true },
+      { id: "session:read", enabled: true },
+      { id: "connector:github", enabled: false },
+      { id: "agent:run", enabled: true },
+    ]);
+    const markup = renderToStaticMarkup(
+      <PluginDetailDialog
+        open
+        loading={false}
+        busy={false}
+        detail={detail}
+        permissions={rows}
+        permissionsApplyHint="修改立即生效，无需重启"
+        onSetPermission={onSetPermission}
+        onReloadPermissions={() => {}}
+        onClose={() => {}}
+        onInstall={() => {}}
+        onReinstall={() => {}}
+        onUninstall={() => {}}
+        onOpenSkill={() => {}}
+      />,
+    );
+    // Explained permissions lead, then the rest in declaration order.
+    expect(markup.indexOf('data-permission-id="session:read"')).toBeLessThan(
+      markup.indexOf('data-permission-id="device:notifications"'),
+    );
+    expect(markup.indexOf('data-permission-id="device:notifications"')).toBeLessThan(
+      markup.indexOf('data-permission-id="connector:github"'),
+    );
+    expect(markup.indexOf('data-permission-id="connector:github"')).toBeLessThan(
+      markup.indexOf('data-permission-id="agent:run"'),
+    );
+    expect(markup).toContain("读取你的对话");
+    expect(markup).toContain("可以读取你所有对话的标题和最终回复，并实时看到进度。");
+    expect(markup).toContain("发送系统通知");
+    expect(markup).toContain("使用 github 连接器");
+    expect(markup).toContain('title="修改立即生效，无需重启"');
+    expect(markup).toContain('aria-label="修改立即生效，无需重启"');
+    const toggle = findElement(
+      captured.body as ReactNode,
+      (props) => props.label === "读取你的对话" && props.checked === true,
+    );
+    expect(toggle).toBeDefined();
+    (toggle?.onChange as () => void)();
+    expect(onSetPermission).toHaveBeenCalledWith("session:read", false);
+    const info = findElement(
+      captured.body as ReactNode,
+      (props) => props["data-testid"] === "plugin-detail-permissions-info",
+    );
+    expect(info?.title).toBe("修改立即生效，无需重启");
+    expect(info?.onClick).toBeTypeOf("function");
+  });
+
+  it("disables every permission switch while one write is in flight", () => {
+    const detail = projectWebuiPluginDetail({
+      plugin: {
+        summary: { name: "notes", installExists: true, enabled: true },
+        miniapp: { plugin_id: "notes" },
+        apps: [],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    const rows = projectWebuiPluginPermissionRows([
+      { id: "agent:run", enabled: true },
+      { id: "device:microphone", enabled: false },
+    ]);
+    renderToStaticMarkup(
+      <PluginDetailDialog
+        open
+        loading={false}
+        busy={false}
+        detail={detail}
+        permissions={rows}
+        permissionsSaving="agent:run"
+        onSetPermission={() => {}}
+        onClose={() => {}}
+        onInstall={() => {}}
+        onReinstall={() => {}}
+        onUninstall={() => {}}
+        onOpenSkill={() => {}}
+      />,
+    );
+    const pending = findElement(
+      captured.body as ReactNode,
+      (props) => props.label === "发起 Agent 任务" && props.loading === true,
+    );
+    expect(pending?.disabled).toBe(true);
+    const other = findElement(
+      captured.body as ReactNode,
+      (props) => props.label === "使用麦克风",
+    );
+    expect(other?.disabled).toBe(true);
+  });
+
+  it("shows the permission empty, loading and error states", () => {
+    const detail = projectWebuiPluginDetail({
+      plugin: {
+        summary: { name: "notes", installExists: true, enabled: true },
+        miniapp: { plugin_id: "notes" },
+        apps: [],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    const common = {
+      open: true,
+      loading: false,
+      busy: false,
+      detail,
+      onSetPermission: () => {},
+      onClose: () => {},
+      onInstall: () => {},
+      onReinstall: () => {},
+      onUninstall: () => {},
+      onOpenSkill: () => {},
+    } as const;
+    const empty = renderToStaticMarkup(<PluginDetailDialog {...common} permissions={[]} />);
+    expect(empty).toContain("这个 Mini App 没有声明额外权限");
+    expect(empty).not.toContain('role="switch"');
+
+    const loading = renderToStaticMarkup(
+      <PluginDetailDialog {...common} permissionsLoading permissions={undefined} />,
+    );
+    expect(loading).toContain("读取中…");
+
+    const reload = vi.fn();
+    const failed = renderToStaticMarkup(
+      <PluginDetailDialog
+        {...common}
+        permissionsError="permission read failed"
+        onReloadPermissions={reload}
+      />,
+    );
+    expect(failed).toContain("无法读取轻应用权限：permission read failed");
+    expect(failed).not.toContain("这个 Mini App 没有声明额外权限");
+    const retry = findElement(
+      captured.body as ReactNode,
+      (props) => props["data-testid"] === "plugin-detail-permissions-retry",
+    );
+    expect(retry?.onClick).toBeTypeOf("function");
+    (retry!.onClick as () => void)();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("keeps switches off an uninstalled or disabled preview and shows declarations instead", () => {
+    for (const state of [
+      { installExists: false, enabled: false },
+      { installExists: true, enabled: false },
+    ]) {
+      const detail = projectWebuiPluginDetail({
+        plugin: {
+          summary: { name: "notes", ...state },
+          miniapp: { plugin_id: "notes" },
+          previewMiniappPermissions: ["agent:run"],
+          apps: [],
+          skills: [],
+          mcpServers: [],
+        },
+      });
+      const markup = renderToStaticMarkup(
+        <PluginDetailDialog
+          open
+          loading={false}
+          busy={false}
+          detail={detail}
+          permissions={projectWebuiPluginPermissionRows([{ id: "agent:run", enabled: true }])}
+          declaredPermissions={projectWebuiPluginPermissionRows([{ id: "agent:run", enabled: true }])}
+          onSetPermission={() => {}}
+          onClose={() => {}}
+          onInstall={() => {}}
+          onReinstall={() => {}}
+          onUninstall={() => {}}
+          onOpenSkill={() => {}}
+        />,
+      );
+      expect(markup).not.toContain("plugin-detail-miniapp-permissions");
+      expect(markup).toContain("plugin-detail-declared-permissions");
+      expect(markup).toContain("安装前权限声明");
+      expect(markup).toContain("发起 Agent 任务");
+      expect(markup).not.toContain('role="switch"');
+    }
+    const emptyDeclared = renderToStaticMarkup(
+      <PluginDetailDialog
+        open
+        loading={false}
+        busy={false}
+        detail={projectWebuiPluginDetail({
+          plugin: { summary: { name: "notes", installExists: false }, apps: [], skills: [], mcpServers: [] },
+        })}
+        declaredPermissions={[]}
+        onClose={() => {}}
+        onInstall={() => {}}
+        onReinstall={() => {}}
+        onUninstall={() => {}}
+        onOpenSkill={() => {}}
+      />,
+    );
+    expect(emptyDeclared).toContain("这个 Mini App 没有声明额外权限");
+  });
+
+  it("renders Desktop's details card and dependency notice", () => {
+    const detail = projectWebuiPluginDetail({
+      plugin: {
+        summary: {
+          name: "notes",
+          author: "MiniMax",
+          version: "0.7.44",
+          marketplace: "official",
+          capabilities: { hook_count: 2 },
+        },
+        dependencies: ["core", "lint"],
+        apps: [],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    const markup = renderToStaticMarkup(
+      <PluginDetailDialog
+        open
+        loading={false}
+        busy={false}
+        detail={detail}
+        onClose={() => {}}
+        onInstall={() => {}}
+        onReinstall={() => {}}
+        onUninstall={() => {}}
+        onOpenSkill={() => {}}
+      />,
+    );
+    expect(markup).toContain("声明依赖：core、lint，需另行安装");
+    expect(markup).toContain(">详情</h3>");
+    expect(markup).toContain("<dt>市场</dt>");
+    expect(markup).toContain("official");
+    expect(markup).toContain("<dt>版本</dt>");
+    expect(markup).toContain("0.7.44");
+    expect(markup).toContain("<dt>作者</dt>");
+    expect(markup).toContain("MiniMax");
+    expect(markup).toContain("<dt>Hooks</dt>");
+    expect(markup).toContain("2");
+  });
+
+  it("folds example queries into the showcase band when there is no showcase config", () => {
+    const detail = projectWebuiPluginDetail({
+      plugin: {
+        summary: { name: "notes" },
+        example_queries: ["整理今天的新闻"],
+        apps: [],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    expect(detail?.showcase.map((item) => item.text)).toEqual(["整理今天的新闻"]);
+    const markup = renderToStaticMarkup(
+      <PluginDetailDialog
+        open
+        loading={false}
+        busy={false}
+        detail={detail}
+        onClose={() => {}}
+        onInstall={() => {}}
+        onReinstall={() => {}}
+        onUninstall={() => {}}
+        onOpenSkill={() => {}}
+      />,
+    );
+    expect(markup).toContain('data-testid="plugin-detail-showcase"');
+    expect(markup).toContain("整理今天的新闻");
+    expect(markup).not.toContain('data-testid="plugin-detail-examples"');
   });
 });
 
@@ -372,7 +666,8 @@ describe("the catalogue hosts the plugin detail", () => {
   });
 
   it("reads the Mini App permissions only for a plugin that ships one", () => {
-    expect(catalogue).toContain("projected?.miniapp?.pluginId");
+    expect(catalogue).toContain("projected?.installExists === true && projected.enabled");
+    expect(catalogue).toContain("projected.miniapp?.pluginId");
     expect(catalogue).toContain("miniAppWorkflows");
     expect(catalogue).toContain(".loadPermissions(pluginId)");
     expect(catalogue).toContain(".setPermission(pluginId, permission, enabled)");

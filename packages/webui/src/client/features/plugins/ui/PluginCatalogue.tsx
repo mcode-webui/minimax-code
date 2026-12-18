@@ -25,6 +25,8 @@ import { PluginDetailDialog } from "./PluginDetailDialog.js";
 import { SkillDetailDialog } from "./SkillDetailDialog.js";
 import {
   projectWebuiPluginDetail,
+  projectWebuiPluginPermissionRows,
+  WEBUI_PLUGIN_PERMISSIONS_APPLY_HINT,
   withWebuiPluginAppStatuses,
   type WebuiPluginDetailView,
   type WebuiPluginSkillRow,
@@ -127,43 +129,6 @@ const sameSelection = (
  * The hub's `source_type` is a number in the wire DTO; unmapped stays absent so
  * the header shows no source rather than a number pretending to be a name.
  */
-/**
- * The words a permission switch shows.
- *
- * The runtime names a permission by its id (`agent.session.run`, `tool.call`, …)
- * and the reference shows a localised phrase. An id outside this map keeps its own
- * spelling rather than being guessed at: a wrong label on a permission is worse
- * than a technical one.
- */
-const PERMISSION_LABELS: Readonly<Record<string, string>> = {
-  // Desktop's own copy for these ids (`plugin_detail.miniapp_permissions.*` in its
-  // i18n catalogue), so a switch reads the same words on both clients.
-  "agent:run": "发起 Agent 任务",
-  "agent.session.run": "发起 Agent 任务",
-  "session:read": "读取你的对话",
-  "agent.session.read": "读取你的对话",
-  "host:navigation.read": "感知 Host 页面切换",
-  "host.navigation.read": "感知 Host 页面切换",
-  "host.navigation": "感知 Host 页面切换",
-  "tool:call": "调用你安装的工具",
-  "tool.call": "调用你安装的工具",
-  "connector.use": "连接器权限",
-  "device:microphone": "使用麦克风",
-  "device.microphone": "使用麦克风",
-  "device:camera": "使用摄像头",
-  "device.camera": "使用摄像头",
-  "device:notifications": "通知权限声明",
-  "device.notifications": "通知权限声明",
-};
-
-function permissionLabel(id: string): string {
-  if (id.startsWith("connector:")) {
-    const provider = id.slice("connector:".length);
-    if (provider) return `使用连接器（${provider}）`;
-  }
-  return PERMISSION_LABELS[id] ?? id;
-}
-
 function skillSourceLabel(sourceType: number | undefined): string | undefined {
   switch (sourceType) {
     case 1:
@@ -316,7 +281,13 @@ export function PluginCatalogue({
   const publishPluginUrl = webuiPluginPublishUrl(settingsState.runtimeVersion.value?.region);
   const miniAppCatalogue = useWebuiMiniAppCatalogueSummary();
   const miniAppWorkflows = useWebuiMiniAppPermissionCommands();
-  const permissionSlice = useWebuiMiniAppPermissionSlice(detail?.miniapp?.pluginId);
+  // Desktop shows the switches only for an installed and enabled Mini App:
+  // an uninstalled preview has declarations, not stored switches.
+  const permissionPluginId =
+    detail?.installExists === true && detail.enabled
+      ? detail.miniapp?.pluginId
+      : undefined;
+  const permissionSlice = useWebuiMiniAppPermissionSlice(permissionPluginId);
   const listing = snapshot.listing;
   const shownDetail = useMemo(
     () =>
@@ -515,7 +486,10 @@ export function PluginCatalogue({
         // The rows land in the Mini App business's own state; the render below
         // reads that state through its published selector. Loading or failing
         // here is not this component's to remember.
-        const pluginId = projected?.miniapp?.pluginId;
+        const pluginId =
+          projected?.installExists === true && projected.enabled
+            ? projected.miniapp?.pluginId
+            : undefined;
         if (pluginId) void miniAppWorkflows?.loadPermissions(pluginId);
       })
       .catch((cause: unknown) => {
@@ -1454,18 +1428,23 @@ export function PluginCatalogue({
         loading={detailLoading}
         {...(detailError ? { error: detailError } : {})}
         {...(shownDetail ? { detail: shownDetail } : {})}
-        {...(shownDetail?.previewMiniappPermissions ? { declaredPermissions: shownDetail.previewMiniappPermissions.map(permissionLabel) } : {})}
+        {...(shownDetail?.previewMiniappPermissions
+          ? {
+              declaredPermissions: projectWebuiPluginPermissionRows(
+                shownDetail.previewMiniappPermissions.map((id) => ({ id, enabled: true })),
+              ),
+            }
+          : {})}
         busy={busy || snapshot.mutating}
         {...(shownDetail && detailTarget?.source === InstalledPluginSource.OFFICIAL && workflows ? { onFeedback: () => setFeedbackTarget({ name: shownDetail.name, displayName: shownDetail.displayName }) } : {})}
         {...(permissionSlice
           ? {
-              permissionsApplyHint: "修改立即生效，无需重启",
-              permissions: permissionSlice.items.map((item) => ({
-                id: item.id,
-                label: permissionLabel(item.id),
-                enabled: item.enabled,
-              })),
+              permissionsApplyHint: WEBUI_PLUGIN_PERMISSIONS_APPLY_HINT,
+              permissions: projectWebuiPluginPermissionRows(permissionSlice.items),
               permissionsLoading: permissionSlice.loading,
+              ...(permissionSlice.saving !== undefined
+                ? { permissionsSaving: permissionSlice.saving }
+                : {}),
               ...(permissionSlice.error ? { permissionsError: permissionSlice.error } : {}),
             }
           : {})}

@@ -24,7 +24,7 @@
 // reports the commands it was given.
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { IconArrowRight, IconDots, IconFileCode, IconPlugConnected } from "@tabler/icons-react";
+import { IconArrowRight, IconDots, IconFileCode, IconInfoCircle, IconPlugConnected } from "@tabler/icons-react";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
@@ -85,8 +85,10 @@ export interface PluginDetailDialogProps {
   readonly permissions?: readonly WebuiPluginPermissionRow[];
   readonly permissionsLoading?: boolean;
   readonly permissionsError?: string;
+  readonly permissionsSaving?: string;
   readonly permissionsApplyHint?: string;
-  readonly declaredPermissions?: readonly string[];
+  /** Declared Mini App permissions shown before install (WebUI preview). */
+  readonly declaredPermissions?: readonly WebuiPluginPermissionRow[];
   readonly onReloadPermissions?: (() => void) | undefined;
   readonly onInstall: () => void;
   /** Reinstall, from the header's overflow menu, when the plugin is installed. */
@@ -133,6 +135,7 @@ export function PluginDetailDialog({
   permissions,
   permissionsLoading = false,
   permissionsError,
+  permissionsSaving,
   permissionsApplyHint,
   declaredPermissions,
   onReloadPermissions,
@@ -155,9 +158,10 @@ export function PluginDetailDialog({
   const { dom } = useWebuiBrowserCapabilities();
   const portalTarget = dom.portalTarget();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [permissionHintOpen, setPermissionHintOpen] = useState(false);
   const [showcaseIndex, setShowcaseIndex] = useState(0);
   const showcaseRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { setShowcaseIndex(0); }, [detail?.name, open]);
+  useEffect(() => { setShowcaseIndex(0); setPermissionHintOpen(false); }, [detail?.name, open]);
   const selectShowcase = (index: number) => {
     setShowcaseIndex(index);
     showcaseRef.current?.children[index]?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
@@ -319,6 +323,11 @@ export function PluginDetailDialog({
           {detail.description ? (
             <p className="webui-plugin-detail-description">{detail.description}</p>
           ) : null}
+          {detail.dependencies.length > 0 ? (
+            <p className="webui-plugin-detail-notice" data-testid="plugin-detail-dependencies">
+              声明依赖：{detail.dependencies.join("、")}，需另行安装
+            </p>
+          ) : null}
 
           {detail.showcase.length > 0 ? (
             <section
@@ -356,6 +365,138 @@ export function PluginDetailDialog({
             </section>
           ) : null}
           </div>
+
+          {/*
+            The pre-install declaration is a WebUI-only preview of the package's
+            manifest (Desktop shows it in the GitHub import preview): before a
+            local marketplace entry is installed there is no stored switch to
+            read, so the same permission position lists declarations without
+            switches; once installed, the Host switches take its place.
+          */}
+          {declaredPermissions ? (
+            <section
+              className="webui-plugin-detail-section webui-plugin-detail-section--wide"
+              aria-label="安装前权限声明"
+              data-testid="plugin-detail-declared-permissions"
+            >
+              <div className="webui-plugin-detail-section-heading">
+                <h3 className="webui-plugin-detail-section-title">安装前权限声明</h3>
+              </div>
+              <p className="webui-plugin-detail-permission-description">
+                来自插件包的声明；安装后可查看和修改实际权限。
+              </p>
+              {declaredPermissions.length > 0 ? (
+                <ul className="webui-plugin-detail-permission-list">
+                  {declaredPermissions.map((permission) => (
+                    <li className="webui-plugin-detail-permission-row" key={permission.id}>
+                      <span className="webui-plugin-detail-permission-copy">
+                        <span className="webui-plugin-detail-permission-label">
+                          {permission.label || permission.id}
+                        </span>
+                        {permission.description ? (
+                          <span className="webui-plugin-detail-permission-description">
+                            {permission.description}
+                          </span>
+                        ) : null}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="webui-plugin-detail-row-copy">
+                  这个 Mini App 没有声明额外权限
+                </p>
+              )}
+            </section>
+          ) : null}
+
+          {/*
+            Desktop places the Mini App's permission switches directly after the
+            intro and before the App/MCP lists. The switches are the Host's and
+            exist only for an installed, enabled package.
+          */}
+          {detail.miniapp && onSetPermission && detail.installExists && detail.enabled ? (
+            <section
+              className="webui-plugin-detail-section webui-plugin-detail-section--wide"
+              aria-label="轻应用权限"
+              data-testid="plugin-detail-miniapp-permissions"
+            >
+              <div className="webui-plugin-detail-section-heading">
+                <h3 className="webui-plugin-detail-section-title">轻应用权限</h3>
+                {permissionsApplyHint ? (
+                  <button
+                    type="button"
+                    className="webui-plugin-detail-section-info"
+                    data-testid="plugin-detail-permissions-info"
+                    aria-label={permissionsApplyHint}
+                    title={permissionsApplyHint}
+                    aria-expanded={permissionHintOpen}
+                    onClick={() => setPermissionHintOpen((openHint) => !openHint)}
+                  >
+                    <IconInfoCircle aria-hidden="true" size={16} stroke={1.6} />
+                  </button>
+                ) : null}
+              </div>
+              {permissionHintOpen && permissionsApplyHint ? (
+                <p className="webui-plugin-detail-permission-hint" role="note">
+                  {permissionsApplyHint}
+                </p>
+              ) : null}
+              {permissionsLoading ? (
+                <p className="webui-plugin-detail-row-copy">读取中…</p>
+              ) : permissionsError ? (
+                <div className="webui-plugin-detail-error" role="alert">
+                  <p className="webui-plugin-detail-row-copy">
+                    无法读取轻应用权限：{permissionsError}
+                  </p>
+                  {onReloadPermissions ? (
+                    <WebuiButton
+                      variant="secondary"
+                      size="compact"
+                      data-testid="plugin-detail-permissions-retry"
+                      onClick={onReloadPermissions}
+                    >
+                      重试
+                    </WebuiButton>
+                  ) : null}
+                </div>
+              ) : permissions === undefined ? (
+                <p className="webui-plugin-detail-row-copy">读取中…</p>
+              ) : permissions.length > 0 ? (
+                <ul className="webui-plugin-detail-permission-list">
+                  {permissions.map((permission) => (
+                    <li
+                      className="webui-plugin-detail-permission-row"
+                      key={permission.id}
+                      data-permission-id={permission.id}
+                    >
+                      <span className="webui-plugin-detail-permission-copy">
+                        <span className="webui-plugin-detail-permission-label">
+                          {permission.label || permission.id}
+                        </span>
+                        {permission.description ? (
+                          <span className="webui-plugin-detail-permission-description">
+                            {permission.description}
+                          </span>
+                        ) : null}
+                      </span>
+                      <ToggleSwitch
+                        checked={permission.enabled}
+                        label={permission.label || permission.id}
+                        disabled={permissionsSaving !== undefined}
+                        loading={permissionsSaving === permission.id}
+                        onChange={() => onSetPermission(permission.id, !permission.enabled)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="webui-plugin-detail-row-copy">
+                  这个 Mini App 没有声明额外权限
+                </p>
+              )}
+            </section>
+          ) : null}
 
           {detail.apps.length > 0 ? (
             <section
@@ -468,6 +609,28 @@ export function PluginDetailDialog({
             </section>
           ) : null}
 
+          {detail.mcpServers.length > 0 ? (
+            <section
+              className="webui-plugin-detail-section"
+              aria-label={`MCP ${detail.mcpServers.length}`}
+              data-testid="plugin-detail-mcp"
+            >
+              <h3 className="webui-plugin-detail-section-title">
+                MCP {detail.mcpServers.length}
+              </h3>
+              <ul className="webui-plugin-detail-rows">
+                {detail.mcpServers.map((server) => (
+                  <li className="webui-plugin-detail-row" key={server.name}>
+                    <span className="webui-plugin-detail-row-icon" aria-hidden="true">
+                      <IconPlugConnected size={18} stroke={1.6} />
+                    </span>
+                    <span className="webui-plugin-detail-row-name">{server.name}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
           {detail.skills.length > 0 ? (
             <section
               className="webui-plugin-detail-section"
@@ -496,29 +659,9 @@ export function PluginDetailDialog({
             </section>
           ) : null}
 
-          {detail.mcpServers.length > 0 ? (
-            <section
-              className="webui-plugin-detail-section"
-              aria-label={`MCP ${detail.mcpServers.length}`}
-              data-testid="plugin-detail-mcp"
-            >
-              <h3 className="webui-plugin-detail-section-title">
-                MCP {detail.mcpServers.length}
-              </h3>
-              <ul className="webui-plugin-detail-rows">
-                {detail.mcpServers.map((server) => (
-                  <li className="webui-plugin-detail-row" key={server.name}>
-                    <span className="webui-plugin-detail-row-name">{server.name}</span>
-                    <span className="webui-plugin-detail-status">{server.transport}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-
           {detail.agents.length > 0 ? (
             <section
-              className="webui-plugin-detail-section"
+              className="webui-plugin-detail-section webui-plugin-detail-section--wide"
               aria-label={`子 Agent ${detail.agents.length}`}
               data-testid="plugin-detail-agents"
             >
@@ -538,111 +681,41 @@ export function PluginDetailDialog({
             </section>
           ) : null}
 
-          {/*
-            The Mini App permission section exists only for a plugin that ships a
-            Mini App: the switches are the Host's, keyed by the package's plugin id,
-            and offering them for a plugin without one would be switches over
-            nothing.
-          */}
-          {declaredPermissions ? (
-            <section className="webui-plugin-detail-section" aria-label="安装前权限声明" data-testid="plugin-detail-declared-permissions">
-              <h3 className="webui-plugin-detail-section-title">安装前权限声明</h3>
-              <p className="webui-plugin-detail-row-copy">来自插件包的声明；安装后可查看和修改实际权限。</p>
-              {declaredPermissions.length ? <ul className="webui-plugin-detail-rows">{declaredPermissions.map((permission) => <li className="webui-plugin-detail-row" key={permission}>{permission}</li>)}</ul> : <p className="webui-plugin-detail-row-copy">这个 Mini App 没有声明额外权限</p>}
-            </section>
-          ) : null}
-          {detail.miniapp && onSetPermission ? (
-            <section
-              className="webui-plugin-detail-section"
-              aria-label="轻应用权限"
-              data-testid="plugin-detail-miniapp-permissions"
-            >
-              <h3 className="webui-plugin-detail-section-title">轻应用权限</h3>
-              {permissionsApplyHint ? (
-                <p className="webui-plugin-detail-row-copy">{permissionsApplyHint}</p>
-              ) : null}
-              {permissionsLoading ? (
-                <p className="webui-plugin-detail-row-copy">读取中…</p>
-              ) : permissionsError ? (
-                <div className="webui-plugin-detail-error">
-                  <p className="webui-plugin-detail-row-copy">
-                    无法读取轻应用权限：{permissionsError}
-                  </p>
-                  {onReloadPermissions ? (
-                    <WebuiButton
-                      variant="secondary"
-                      size="compact"
-                      data-testid="plugin-detail-permissions-retry"
-                      onClick={onReloadPermissions}
-                    >
-                      重试
-                    </WebuiButton>
-                  ) : null}
-                </div>
-              ) : permissions === undefined ? (
-                <p className="webui-plugin-detail-row-copy">读取中…</p>
-              ) : permissions.length > 0 ? (
-                <ul className="webui-plugin-detail-rows">
-                  {permissions.map((permission) => (
-                    <li className="webui-plugin-detail-row" key={permission.id}>
-                      <span className="webui-plugin-detail-row-name">
-                        {permission.label || permission.id}
-                      </span>
-                      <ToggleSwitch
-                        checked={permission.enabled}
-                        label={permission.label || permission.id}
-                        onChange={() => onSetPermission(permission.id, !permission.enabled)}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="webui-plugin-detail-row-copy">
-                  这个 Mini App 没有声明额外权限
-                </p>
-              )}
-            </section>
-          ) : null}
 
-          {/*
-            Desktop has a 案例 section too (`detail.examples`); it is the case list
-            without the band's presentation, so it renders only when no case band
-            does — otherwise the same prompts would appear twice.
-          */}
-          {detail.showcase.length === 0 && detail.exampleQueries.length > 0 ? (
-            <section
-              className="webui-plugin-detail-section"
-              aria-label="案例"
-              data-testid="plugin-detail-examples"
-            >
-              <h3 className="webui-plugin-detail-section-title">案例</h3>
-              <ul className="webui-plugin-detail-rows">
-                {detail.exampleQueries.map((example) => (
-                  <li className="webui-plugin-detail-row" key={example}>
-                    <span className="webui-plugin-detail-row-name">{example}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
 
-          {detail.hookCount > 0 ||
-          detail.dependencies.length > 0 ||
-          detail.version ||
-          detail.marketplace ? (
+          {detail.marketplace || detail.version || detail.author || detail.hookCount > 0 ? (
             <section
-              className="webui-plugin-detail-section"
+              className="webui-plugin-detail-section webui-plugin-detail-section--wide"
               aria-label="详情"
               data-testid="plugin-detail-meta"
             >
-              <ul className="webui-plugin-detail-meta">
-                {detail.version ? <li>版本 {detail.version}</li> : null}
-                {detail.marketplace ? <li>市场 {detail.marketplace}</li> : null}
-                {detail.hookCount > 0 ? <li>Hooks {detail.hookCount}</li> : null}
-                {detail.dependencies.length > 0 ? (
-                  <li>依赖 {detail.dependencies.join("、")}</li>
+              <h3 className="webui-plugin-detail-section-title">详情</h3>
+              <dl className="webui-plugin-detail-details">
+                {detail.marketplace ? (
+                  <div className="webui-plugin-detail-detail-item">
+                    <dt>市场</dt>
+                    <dd title={detail.marketplace}>{detail.marketplace}</dd>
+                  </div>
                 ) : null}
-              </ul>
+                {detail.version ? (
+                  <div className="webui-plugin-detail-detail-item">
+                    <dt>版本</dt>
+                    <dd title={detail.version}>{detail.version}</dd>
+                  </div>
+                ) : null}
+                {detail.author ? (
+                  <div className="webui-plugin-detail-detail-item">
+                    <dt>作者</dt>
+                    <dd title={detail.author}>{detail.author}</dd>
+                  </div>
+                ) : null}
+                {detail.hookCount > 0 ? (
+                  <div className="webui-plugin-detail-detail-item">
+                    <dt>Hooks</dt>
+                    <dd>{detail.hookCount}</dd>
+                  </div>
+                ) : null}
+              </dl>
             </section>
           ) : null}
 

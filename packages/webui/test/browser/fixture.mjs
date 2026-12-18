@@ -1000,7 +1000,14 @@ export function installFixtureTransport() {
       return entry ? clone(entry) : { pluginId, source: "official", items: [] };
     }
     if (operation === "setMiniAppPermission") {
-      return { ok: true };
+      const pluginId = typeof body?.pluginId === "string" ? body.pluginId : "";
+      const entry = miniAppPermissions[pluginId];
+      if (!entry || entry === "fail") throw new Error("Mini App permission read failed");
+      const permission = typeof body?.permission === "string" ? body.permission : "";
+      const item = entry.items.find((candidate) => candidate.id === permission);
+      if (!item) throw new Error("Mini App does not declare this permission");
+      item.enabled = body?.enabled === true;
+      return clone(entry);
     }
     if (operation === "listMiniAppLaunchpad") return { creations: [] };
     if (operation === "pluginManagement") {

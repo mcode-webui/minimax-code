@@ -15,14 +15,22 @@ cases, one App, one skill).
 | description y | 106 | 92.6 | 85 |
 | band y | 137 | 119.7 | 117 |
 | band width | 639 | 558.1 | 552 |
-| band height | 215 | 187.8 | 188 |
-| surface height | 680 | 593.9 | 589 |
+| band height | 215 | 187.8 | 182 |
+| surface height | 680 | 593.9 | 719 |
 
 Residual deltas, stated rather than rounded away:
 
 - band width is 552 against 558 because the dialog body keeps an 8px scrollbar gutter on this platform; the reference's body does not scroll for this content.
 - height is 589 against 594 (5 CSS px) from the footer recipe (73 in both measurements of the shell's action row).
 - title x is 83 against 79.5: the shell header's left padding is 20 and the reference's is 20 too; the 3.5 px is the icon gap (16 vs the capture's 15.4).
+- band height is 182 against 187.8: the band now uses Desktop module 69124's
+  `plugin-showcase-text-panel` rules (24/16 padding, 16 gap, 13/18 pill with
+  4/6/4/12 padding and a 24px arrow). The capture-derived 187.8 came from an
+  earlier 20/8/12 approximation, not from Desktop's CSS.
+- surface height is 719 against 593.9: the reference fixture carries an author
+  with no version, and Desktop renders its 详情 card whenever the author is
+  present (`author || version || hookCount || marketplace`), adding the card
+  and its 40px block gap. The old 589 omitted that Desktop section.
 
 ## What the comparison cannot claim
 

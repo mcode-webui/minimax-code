@@ -26,6 +26,8 @@ import {
   pluginAppStatusLabel,
 } from "@mavis/shared/questionnaire";
 
+import { parseMiniAppPermissionId } from "@mavis/shared/miniapp-permissions";
+
 import type { WebuiPluginRow } from "../contracts/plugin-rows.js";
 import { readWebuiPluginRow as read } from "../contracts/plugin-rows.js";
 
@@ -101,7 +103,75 @@ export interface WebuiPluginAgentRow {
 export interface WebuiPluginPermissionRow {
   readonly id: string;
   readonly label: string;
+  readonly description?: string;
   readonly enabled: boolean;
+}
+
+/** Desktop's copy for the permission section's info entry. */
+export const WEBUI_PLUGIN_PERMISSIONS_APPLY_HINT = "修改立即生效，无需重启";
+
+interface WebuiPluginPermissionCopy {
+  readonly label: string;
+  readonly description?: string;
+}
+
+/**
+ * The permission labels Desktop shows, keyed by the canonical Host id.
+ *
+ * The wording lives here rather than in the dialog so the same id maps to the
+ * same label and explanation wherever the plugin detail projects a permission.
+ */
+const WEBUI_PLUGIN_PERMISSION_COPY: Readonly<Record<string, WebuiPluginPermissionCopy>> = {
+  "agent:run": { label: "发起 Agent 任务" },
+  "session:read": {
+    label: "读取你的对话",
+    description: "可以读取你所有对话的标题和最终回复，并实时看到进度。",
+  },
+  "host:navigation.read": {
+    label: "感知 Host 页面切换",
+    description: "仅在轻应用可见时感知主窗口的页面、会话上下文变化和设置是否打开，不包含会话 ID 或内容。",
+  },
+  "tool:call": {
+    label: "调用你安装的工具",
+    description: "可以请求使用你安装的 MCP 工具和连接器，每次调用按你的工具权限规则判定。",
+  },
+  "device:microphone": {
+    label: "使用麦克风",
+    description: "可以通过麦克风录音，并把录音发送到语音识别服务。",
+  },
+  "device:camera": {
+    label: "使用摄像头",
+    description: "可以打开摄像头，在页面里拍摄画面或视频。",
+  },
+  "device:notifications": { label: "发送系统通知" },
+};
+
+/** One permission id's label and, for the ones Desktop explains, its description. */
+export function webuiPluginPermissionCopy(permissionId: string): WebuiPluginPermissionCopy {
+  const parsed = parseMiniAppPermissionId(permissionId);
+  if (!parsed) return { label: permissionId };
+  const copy = WEBUI_PLUGIN_PERMISSION_COPY[parsed.id];
+  if (copy) return copy;
+  if (parsed.domain === "connector") return { label: `使用 ${parsed.item} 连接器` };
+  return { label: parsed.id };
+}
+
+/**
+ * The permission rows Desktop renders: labels and explanations attached, with
+ * the explained rows first and the rest in the package's declaration order.
+ */
+export function projectWebuiPluginPermissionRows(
+  items: readonly { readonly id: string; readonly enabled: boolean }[],
+): readonly WebuiPluginPermissionRow[] {
+  const rows = items.map((item) => ({
+    id: item.id,
+    enabled: item.enabled,
+    ...webuiPluginPermissionCopy(item.id),
+  }));
+  return [
+    ...rows.filter((row) => row.description !== undefined),
+    ...rows.filter((row) => row.description === undefined),
+  ];
 }
 
 /** What the post-install button does, once the plugin is installed and enabled. */
@@ -185,6 +255,18 @@ export function projectWebuiPluginDetail(
   const installExists = summary.installExists === true || summary.install_exists === true;
   const enabled = summary.enabled === true;
   const author = read(summary, "author");
+  const exampleQueries = stringArray(detail.exampleQueries ?? detail.example_queries);
+  const rawShowcase = detail.showcaseConfig ?? detail.showcase_config;
+  const showcase = asRow(rawShowcase).items !== undefined
+    ? readShowcase(rawShowcase)
+    : exampleQueries.map((query, index) => ({
+        id: `legacy-${index}`,
+        text: query,
+        query,
+        pageUrls: [],
+        referenceImages: [],
+        referenceFiles: [],
+      }));
   return {
     name,
     displayName: read(summary, "displayName", "display_name") || name,
@@ -195,7 +277,7 @@ export function projectWebuiPluginDetail(
     ...optionalText(read(summary, "version"), "version"),
     ...optionalText(read(summary, "marketplace"), "marketplace"),
     dependencies: stringArray(detail.dependencies),
-    showcase: readShowcase(detail.showcaseConfig ?? detail.showcase_config),
+    showcase,
     apps: readApps(detail.apps),
     skills: readSkills(detail.skills),
     mcpServers: readMcpServers(detail.mcpServers ?? detail.mcp_servers),
@@ -203,7 +285,7 @@ export function projectWebuiPluginDetail(
     ...readMiniapp(detail.miniapp),
     diagnostics: rows(detail.diagnostics).map((item) => read(item, "code")).filter(Boolean),
     ...(Array.isArray(detail.previewMiniappPermissions) ? { previewMiniappPermissions: stringArray(detail.previewMiniappPermissions) } : {}),
-    exampleQueries: stringArray(detail.exampleQueries ?? detail.example_queries),
+    exampleQueries,
     hookCount: readHookCount(summary),
     ...optionalPostInstall(detail.postInstall ?? detail.post_install),
     installExists,

@@ -29,7 +29,7 @@ export function MiniAppLaunchpadPage({
         <h1 className="text-size_20 font-weight_semibold text-text_default_primary">
           Launchpad
         </h1>
-        <p className="text-size_13 text-text_default_secondary">
+        <p className="text-[13px] text-text_default_secondary">
           从近期对话生成灵感，或用一句话创建轻应用。
         </p>
       </header>

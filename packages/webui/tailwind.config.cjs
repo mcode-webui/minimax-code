@@ -475,6 +475,14 @@ const tailwindConfig = {
           "11px",
           { lineHeight: "16px", letterSpacing: "0" },
         ],
+        // Token-backed sizes for the `text-size_*` utilities. They set
+        // font-size only, so a call site's `leading-line_height_*` still
+        // owns the line height; without these keys Tailwind drops the class
+        // and the element inherits the body size instead of its named token.
+        "size_12": "var(--size_12)",
+        "size_14": "var(--size_14)",
+        "size_16": "var(--size_16)",
+        "size_20": "var(--size_20)",
       },
     },
   },

@@ -36,6 +36,18 @@ test(`a different equal-length history reply keeps observed media and offers syn
   await emitStream(page, "A", { dataJson: "[DONE]" });
   const recovery = page.locator('[data-webui-transcript-sync="failed"]');
   await expect(recovery).toBeVisible({ timeout: 10_000 });
+  const noticeStyle = await recovery.locator('[role="status"]').evaluate((element) => {
+    const style = getComputedStyle(element);
+    const probe = document.createElement("span");
+    probe.style.color = "var(--text_default_secondary)";
+    document.body.appendChild(probe);
+    const secondaryColor = getComputedStyle(probe).color;
+    probe.remove();
+    return { fontSize: style.fontSize, lineHeight: style.lineHeight, color: style.color, secondaryColor };
+  });
+  expect(noticeStyle.fontSize).toBe("12px");
+  expect(noticeStyle.lineHeight).toBe("16px");
+  expect(noticeStyle.color).toBe(noticeStyle.secondaryColor);
   await expect(page.getByTestId("turn-process-trigger")).toHaveAttribute("aria-expanded", "false");
   await expect(deliveredRow(page).getByText("observed.svg")).toBeVisible();
   await expect(deliveredRow(page).getByText("replaced.svg")).toHaveCount(0);

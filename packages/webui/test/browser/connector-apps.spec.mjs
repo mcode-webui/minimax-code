@@ -532,8 +532,8 @@ test("disconnecting a GitHub app reports an incomplete revocation and reloads th
   });
   const apps = await openConnectorApps(page);
   await apps.getByRole("button", { name: "断开连接", exact: true }).click();
-  await expect(page.getByTestId("connector-app-write-notice")).toContainText(
-    "已在 MiniMax 断开 GitHub 连接",
+  await expect(page.getByTestId("connector-app-write-notice")).toHaveText(
+    "已在 MiniMax 断开 GitHub 连接，但 GitHub 侧撤销未完成。如需撤销访问，请前往 GitHub 设置操作。",
   );
   await expect(
     apps.locator(".webui-plugin-row", { hasText: "GitHub" }).getByTestId("connector-app-status"),

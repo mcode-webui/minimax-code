@@ -354,7 +354,9 @@ describe("real host over the loopback service", () => {
       expect(snapshot.write.state).toBe("succeeded");
       expect(JSON.stringify(snapshot)).not.toContain(secret);
       await apps.locator(".webui-plugin-row", { hasText: "GitHub" }).getByRole("button", { name: "断开连接", exact: true }).click();
-      await browserExpect(page.getByTestId("connector-app-write-notice")).toContainText("GitHub 已断开连接");
+      await browserExpect(page.getByTestId("connector-app-write-notice")).toHaveText(
+        "已在 MiniMax 断开 GitHub 连接，但 GitHub 侧撤销未完成。如需撤销访问，请前往 GitHub 设置操作。",
+      );
       expect(requests.some((request) => request.method === "DELETE" && request.path.endsWith("/github"))).toBe(true);
       await page.close();
     } finally {

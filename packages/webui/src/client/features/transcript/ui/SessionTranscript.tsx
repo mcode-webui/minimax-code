@@ -315,7 +315,7 @@ function WebuiSessionTranscriptView({
       {/* The synchronization notice is said through the shared live
           region: the family owns how a message is announced, and this
           surface keeps the words, the place and the way out. */}
-      <FeedbackLiveRegion className="text-text_default_secondary text-size_12 leading-line_height_16">
+      <FeedbackLiveRegion className="text-text_default_secondary text-caption-base leading-line_height_16">
         回复内容已保留，历史记录尚未同步。
       </FeedbackLiveRegion>
       <WebuiButton
@@ -414,7 +414,7 @@ function WebuiSessionTranscriptView({
           // The row is the suite's marker; the announcement belongs to the shared
           // busy family, which owns the live region and the spinner.
           <div
-            className="mt-2 w-full min-w-0 text-text_default_secondary text-size_13 leading-line_height_20"
+            className="mt-2 w-full min-w-0 text-text_default_secondary text-[13px] leading-line_height_20"
             data-webui-command-running="true"
           >
             <FeedbackBusy label="正在压缩会话…" />

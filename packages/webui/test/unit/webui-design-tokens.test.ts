@@ -293,6 +293,31 @@ describe("WebUI compiled stylesheet", () => {
     expect(missing.length).toBe(0);
   });
 
+  it("has no text-size utility in the client source that the design system does not define", () => {
+    // The companion of the `size-*` check above for the token-named type
+    // scale: a `text-size_N` class Tailwind drops leaves the element at the
+    // inherited 16px body size, which reads as a silent no-op rather than an
+    // error. Every one the source names has to be on the compiled stylesheet.
+    const compiledTextSizeClasses = new Set(
+      [...compiled.matchAll(/\.(text-size_[0-9]+)\s*\{/gu)].map((match) => match[1]),
+    );
+    const missing: string[] = [];
+    for (const file of clientSourceFiles()) {
+      const source = readFileSync(file, "utf8");
+      for (const match of source.matchAll(CLASS_NAME_ATTRIBUTE)) {
+        const value = match[1] ?? match[2] ?? match[3] ?? "";
+        for (const token of value.split(/\s+/u)) {
+          const bare = token.split(":").pop() ?? token;
+          if (!/^text-size_[0-9]+$/u.test(bare)) continue;
+          if (!compiledTextSizeClasses.has(bare)) {
+            missing.push(`${path.relative(packageDir, file)}: ${bare}`);
+          }
+        }
+      }
+    }
+    expect(missing.sort()).toEqual([]);
+  });
+
   it("closes every var(--name) reference against a definition in the same stylesheet", () => {
     // The previous assertion only checked that the compiled body matched a
     // hard-coded `var(--kebab-name)` string. That made the test pass against

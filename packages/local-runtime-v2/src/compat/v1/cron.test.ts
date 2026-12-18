@@ -198,6 +198,39 @@ describe("v1 Mavis Cron adapter bridge", () => {
     ]);
   });
 
+  it("lists and reads a sessionId definition before its dedicated session is bound", async () => {
+    const pending = definition({ sessionTarget: { mode: "sessionId" } });
+    const { owner } = cronOwner({
+      listDefinitions: () => ({ items: [pending], hasMore: false }),
+      getDefinition: () => pending,
+      listRuns: () => ({ items: [], hasMore: false }),
+    });
+    const bridge = createV1MavisCronAdapterBridge();
+    bridge.bindService(owner);
+
+    const listed = await bridge.adapter.listCrons({});
+    expect(listed.tasks?.[0]?.session).toEqual({ mode: "sessionId" });
+
+    const fetched = await bridge.adapter.getCron({ cronId: "cron-1" });
+    expect(fetched.task?.session).toEqual({ mode: "sessionId" });
+
+    const history = await bridge.adapter.listCronSessions({ cronId: "cron-1" });
+    expect(history).toEqual({ sessions: [], total: 0, hasMore: false });
+  });
+
+  it("keeps the bound session id when a sessionId definition names one", async () => {
+    const bound = definition({ sessionTarget: { mode: "sessionId", sessionId: "mvs_bound" } });
+    const { owner } = cronOwner({
+      listDefinitions: () => ({ items: [bound], hasMore: false }),
+      getDefinition: () => bound,
+    });
+    const bridge = createV1MavisCronAdapterBridge();
+    bridge.bindService(owner);
+
+    const fetched = await bridge.adapter.getCron({ cronId: "cron-1" });
+    expect(fetched.task?.session).toEqual({ mode: "sessionId", sessionId: "mvs_bound" });
+  });
+
   it("answers CRON_UNAVAILABLE until the Cron owner is bound", async () => {
     const bridge = createV1MavisCronAdapterBridge();
 

@@ -514,15 +514,23 @@ function toCronTask(definition: CronDefinition): LocalMavisCronTask {
       : { timezone: definition.schedule.timezone }),
     enabled: definition.enabled,
     prompt: definition.prompt,
-    session:
-      definition.sessionTarget.mode === CronSessionTargetMode.New
-        ? { mode: 'new' }
-        : { mode: 'sessionId', sessionId: requireSessionTargetId(definition.sessionTarget) },
+    session: toCronSessionTarget(definition.sessionTarget),
     ...(definition.project ? { project: definition.project } : {}),
     ...(definition.model ? { model: definition.model } : {}),
     ...(definition.nextRunAt === undefined ? {} : { nextRun: definition.nextRunAt }),
     status: definitionStatus(definition),
   };
+}
+
+/**
+ * 读取路径忠实映射定义。`sessionId` 模式在首次执行绑定前没有真实 ID，
+ * 此时按 pending 形态返回；绑定后自然带回真实 ID。自提醒等必须拿到真实 ID
+ * 的写入路径继续使用 `requireSessionTargetId()`。
+ */
+function toCronSessionTarget(target: CronSessionTarget): LocalMavisCronTask['session'] {
+  if (target.mode === CronSessionTargetMode.New) return { mode: 'new' };
+  const sessionId = target.sessionId?.trim();
+  return { mode: 'sessionId', ...(sessionId ? { sessionId } : {}) };
 }
 
 function requireSessionTargetId(target: CronSessionTarget): string {

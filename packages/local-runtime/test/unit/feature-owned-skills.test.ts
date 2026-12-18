@@ -38,6 +38,7 @@ describe('feature-owned builtin skills', () => {
       ]),
     );
     expect(active).not.toContain('memory-manage');
+    expect(active).not.toContain('im-routing');
     expect(active).not.toContain('plugin-management');
     expect(active).not.toContain('sidebar-project');
     expect(active).not.toContain('app-manage');
@@ -127,14 +128,13 @@ describe('feature-owned builtin skills', () => {
 
   it('states this host has no IM route management and forbids probing while separating account binding from route rules', async () => {
     clearLocalBuiltinSkillCacheForTest();
-    const im = await readLocalBuiltinSkill('im-routing');
+    expect(await readLocalBuiltinSkill('im-routing')).toBeUndefined();
     const mavisSkill = await readLocalBuiltinSkill('mavis');
     const mavisIm = await readLocalBuiltinSkillFile('mavis', 'references/im.md');
-    expect(im?.content).toBeTruthy();
     expect(mavisSkill?.content).toBeTruthy();
     expect(mavisIm).toBeTruthy();
 
-    for (const raw of [im!.content, mavisSkill!.content, mavisIm!]) {
+    for (const raw of [mavisSkill!.content, mavisIm!]) {
       const content = raw.replace(/\s+/g, ' ');
 
       // 路由规则是按条件选 Agent 的规则；账号绑定只是把账号绑到某个 Agent，做不了条件路由。
@@ -218,10 +218,11 @@ describe('feature-owned builtin skills', () => {
       expect(content).toContain('you may read `channel-routes.yaml` once to answer');
       expect(content).toContain('Never use that read result to infer whether an editing entry point exists');
 
-      // 收口模板：首个工具调用只能是加载 im-routing 本身，之后不得再调用任何工具。
-      expect(content).toContain('the first tool call may only be loading the `im-routing` skill itself');
+      // 收口模板：mavis 技能加载后不得再调用任何工具（im-routing 技能已移除，不再有该引用）。
+      expect(content).toContain('after the `mavis` skill loads');
       expect(content).toContain('call no other tool (including read, glob, grep, bash, a web-fetch tool, or another skill)');
       expect(content).toContain('output one fixed-structure answer, and end the turn');
+      expect(content).not.toContain('im-routing');
 
       // 不得主动提出换宿主/换环境/装 CLI/mcode；只有用户明确问别的宿主时才回答并等确认。
       expect(content).toContain('Do not propose switching hosts, switching environments, installing a CLI, or installing `mcode`');
@@ -232,13 +233,6 @@ describe('feature-owned builtin skills', () => {
       expect(content).not.toContain('WebUI IM connection binding');
       expect(content).not.toContain('WebUI distribution provides only');
     }
-
-    // 收口模板必须在 im-routing/SKILL.md 靠前位置（先于账号绑定说明）。
-    const imNormalized = im!.content.replace(/\s+/g, ' ');
-    expect(imNormalized.indexOf('Closing template for a route-rule request')).toBeGreaterThan(-1);
-    expect(imNormalized.indexOf('Closing template for a route-rule request')).toBeLessThan(
-      imNormalized.indexOf('Account binding is different from route rules'),
-    );
   });
 
   it('tells the model to stop when the panel refuses an inactive session', async () => {
@@ -253,6 +247,7 @@ describe('feature-owned builtin skills', () => {
   it('ships a readable SKILL.md for every newly offered owned skill', async () => {
     clearLocalBuiltinSkillCacheForTest();
     const listed = new Set((await listLocalBuiltinSkills()).map((skill) => skill.name));
+    expect(listed.has('im-routing')).toBe(false);
     for (const name of [
       'agent-manage',
       'session-manage',
@@ -269,7 +264,6 @@ describe('feature-owned builtin skills', () => {
       'panel-manage',
       'app-manage',
       'space',
-      'im-routing',
       'minimax-code-product',
       'extension-creator',
     ]) {

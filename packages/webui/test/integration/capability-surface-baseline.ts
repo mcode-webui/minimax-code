@@ -71,7 +71,6 @@ export const CAPABILITY_SURFACE_BASELINE: CapabilitySurfaceBaseline = {
     "docx",
     "edit-deployed-website",
     "extension-creator",
-    "im-routing",
     "init",
     "lark-tools",
     "llm-call",

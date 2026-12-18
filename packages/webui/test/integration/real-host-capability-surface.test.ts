@@ -410,8 +410,6 @@ describe("the real host, the capability surface a turn offers", () => {
       const sessionSkill = await runTool("skill", { name: "session-manage" });
       expect(sessionSkill.text).toContain("session_open");
       expect(sessionSkill.text).toContain("session_fork");
-      const imSkill = await runTool("skill", { name: "im-routing" });
-      expect(imSkill.text).toContain("if it is absent");
       const createdSection = await runTool("section_create", { name: "验收分区" });
       expect(createdSection.text).toContain('"created":true');
       const listedSections = await runTool("section_list", {});

@@ -10,7 +10,8 @@ questions follow the main Skill body instead.
 MiniMax Code runs a local runtime that owns Agents, conversations, memory, MCP server settings,
 IM routing and skills. Its default data directory is `{{DATA_DIR}}/`, and a profile has its own
 under `{{DATA_DIR}}-<profile>/`. Agents operate it through built-in tools and file edits; there is
-no command line to shell out to for these surfaces, except IM routing.
+no command line to shell out to for these surfaces, and this distribution provides no IM
+route-rule editing.
 
 ## Which Skill answers which question
 
@@ -22,7 +23,7 @@ no command line to shell out to for these surfaces, except IM routing.
 | Which MCP servers are configured, or change one        | `mcp-manage`                                                                      |
 | Something should happen later or on a schedule         | `cron-manage`                                                                     |
 | What to keep in memory and where                       | `memory-manage`                                                                   |
-| Feishu or Telegram messages reach the wrong Agent      | `im-routing`                                                                      |
+| Feishu or Telegram messages reach the wrong Agent      | `mavis` (IM routing boundary in `references/im.md`)                                |
 | Install, edit, move or remove a skill                  | `skill-management`                                                                |
 | A skill script fails on Windows                        | `windows-tool-bootstrap`                                                          |
 | Create a new Agent with a full definition              | `create-agent`                                                                    |
@@ -64,6 +65,6 @@ engineering skills, not here.
 | Local runtime not responding               | Restart the MiniMax Code app; check the profile, since profile data lives under `{{DATA_DIR}}-<profile>/` |
 | A configuration or model change is ignored | An existing conversation keeps its old configuration; open a new one, or rotate it from the app        |
 | A new model is missing from the picker     | It is missing from the provider whitelist in `config.yaml`                                            |
-| A Feishu message reaches the wrong Agent   | Load `im-routing`; adjust the rule priority or bind the chat id                                       |
+| A Feishu message reaches the wrong Agent   | IM route-rule editing is unavailable in this distribution; load `mavis` and read its IM routing boundary. Account binding is not route rules. |
 | A long conversation is slow                | Compress or rotate it from the app                                                                     |
 | Deeper issues, such as a lock or a runtime error | Read the local-runtime logs under `{{DATA_DIR}}/logs/` or `{{DATA_DIR}}-<profile>/logs/`         |

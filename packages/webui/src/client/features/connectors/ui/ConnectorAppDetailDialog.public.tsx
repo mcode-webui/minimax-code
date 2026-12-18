@@ -27,6 +27,7 @@ import {
   connectorWriteStatusOverlay,
   readConnectorAppStatus,
   readConnectorStatusView,
+  readConnectorToolsSection,
   type ConnectorStatusView,
 } from "../projection/connector-view.public.js";
 import type {
@@ -138,6 +139,7 @@ export function WebuiConnectorAppDetailDialog({
           tools={detail.tools}
           toolsState={detail.toolsState}
           toolsError={detail.toolsError}
+          toolsErrorCode={detail.toolsErrorCode}
           status={overlayStatus ?? detail.status}
           write={snapshot.write}
           onRetryTools={retry}
@@ -166,6 +168,7 @@ function ConnectorAppDetailBody({
   tools,
   toolsState,
   toolsError,
+  toolsErrorCode,
   status,
   write,
   onRetryTools,
@@ -177,6 +180,7 @@ function ConnectorAppDetailBody({
   readonly tools: readonly ConnectorToolRow[];
   readonly toolsState: string;
   readonly toolsError?: string;
+  readonly toolsErrorCode?: string;
   readonly status: ConnectorStatusView | undefined;
   readonly write: ConnectorWriteState;
   readonly onRetryTools: () => void;
@@ -189,6 +193,7 @@ function ConnectorAppDetailBody({
     ? (AUTH_METHOD_LABELS[app.authType] ?? app.authType)
     : "未知";
   const shown = tools.slice(0, VISIBLE_TOOLS);
+  const toolsSection = readConnectorToolsSection(toolsState, toolsErrorCode);
   const provider = app?.provider;
   const writeHere = provider !== undefined && write.provider === provider;
   const busy =
@@ -308,9 +313,16 @@ function ConnectorAppDetailBody({
         <h3 className="webui-plugin-detail-section-title">
           {toolsState === "error" ? "工具" : `工具 ${tools.length}`}
         </h3>
-        {toolsState === "loading" ? (
+        {toolsSection.kind === "loading" ? (
           <FeedbackSkeleton rows={2} testId="connector-app-detail-tools-loading" />
-        ) : toolsState === "error" ? (
+        ) : toolsSection.kind === "requires-connect" ? (
+          <p
+            className="webui-connector-detail-note"
+            data-testid="connector-app-detail-tools-requires-connect"
+          >
+            {toolsSection.message}
+          </p>
+        ) : toolsSection.kind === "error" ? (
           <FeedbackError
             testId="connector-app-detail-tools-error"
             layout="inline"

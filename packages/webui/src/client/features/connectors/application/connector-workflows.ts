@@ -16,7 +16,10 @@
 // are injected so the schedule is unit-tested with a fake clock.
 
 import { pluginAppWriteResultCopy } from "@mavis/shared/questionnaire";
-import { webuiPluginFailureTextFrom } from "../../../projection/common/plugin-failure-text.js";
+import {
+  webuiPluginFailureCodeFrom,
+  webuiPluginFailureTextFrom,
+} from "../../../projection/common/plugin-failure-text.js";
 import type {
   ConnectorAppRow,
   ConnectorConnectContext,
@@ -63,6 +66,8 @@ export interface WebuiConnectorDetail {
    */
   readonly toolsState: ConnectorReadState;
   readonly toolsError?: string;
+  /** The failed tool read's stable code; 1406010011 selects Desktop's connect-to-view copy. */
+  readonly toolsErrorCode?: string;
   /** The status read, when it answered; absent means "not read yet". */
   readonly status?: ConnectorStatusView;
   readonly error?: string;
@@ -647,13 +652,18 @@ export function createWebuiConnectorWorkflows(deps: {
       const app = await appPromise;
       if (generation !== detailGeneration) return;
       const patch = (
-        fields: Partial<Pick<WebuiConnectorDetail, "app" | "status" | "tools" | "toolsState" | "toolsError">>,
+        fields: Partial<
+          Pick<WebuiConnectorDetail, "app" | "status" | "tools" | "toolsState" | "toolsError" | "toolsErrorCode">
+        >,
       ): void => {
         if (generation !== detailGeneration) return;
         const current = state.detail;
         if (!current || current.provider !== provider) return;
         const next: WebuiConnectorDetail = { ...current, ...fields };
-        if (next.toolsState === "ready") delete (next as { toolsError?: string }).toolsError;
+        if (next.toolsState === "ready") {
+          delete (next as { toolsError?: string }).toolsError;
+          delete (next as { toolsErrorCode?: string }).toolsErrorCode;
+        }
         set({ ...state, detail: next });
       };
       if (!app.ok) {
@@ -696,10 +706,12 @@ export function createWebuiConnectorWorkflows(deps: {
       if (tools.ok) {
         patch({ tools: tools.value, toolsState: "ready" });
       } else {
+        const toolsErrorCode = webuiPluginFailureCodeFrom(tools.reason);
         patch({
           tools: [],
           toolsState: "error",
           toolsError: webuiPluginFailureTextFrom(tools.reason),
+          ...(toolsErrorCode === undefined ? {} : { toolsErrorCode }),
         });
       }
     },

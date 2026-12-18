@@ -6,11 +6,16 @@
 // that invents one does not read as connected.
 
 import {
+  PLUGIN_APP_PERMISSIONS_COPY,
   PLUGIN_APP_STATUS_LABELS,
   pluginAppConnectionStatus,
   pluginAppWaitingCopy,
   pluginAppWaitingStatus,
 } from "@mavis/shared/questionnaire";
+import {
+  PLUGIN_CLIENT_VERSION_REJECTED_CODE,
+  PLUGIN_CLIENT_VERSION_REJECTED_STATUS,
+} from "../../../projection/common/plugin-failure-text.js";
 import {
   CONNECTOR_STATUS_UNKNOWN,
   type ConnectorActions,
@@ -110,6 +115,44 @@ export function connectorWaitingLabel(waiting: ConnectorWaitingStatus): string {
 /** The visible copy for a waiting state. */
 export function connectorWaitingCopy(waiting: ConnectorWaitingStatus): string {
   return pluginAppWaitingCopy(waiting);
+}
+
+/**
+ * Whether a failed tools read is the cloud refusing this client's declared
+ * version (base_resp 1406010011).
+ *
+ * Desktop's App permissions area checks the numeric code directly (module
+ * 64476) and asks the person to connect; the local runtime translates the same
+ * answer into `CLIENT_VERSION_REJECTED`. Both spellings mean that one refusal
+ * and only it takes the connect-to-view branch.
+ */
+export function connectorToolsRequireConnect(errorCode: string | undefined): boolean {
+  return (
+    errorCode === String(PLUGIN_CLIENT_VERSION_REJECTED_STATUS) ||
+    errorCode === PLUGIN_CLIENT_VERSION_REJECTED_CODE
+  );
+}
+
+/** Which branch the App detail's tools area shows, in Desktop module 64476's order. */
+export type ConnectorToolsSection =
+  | { readonly kind: "loading" }
+  | { readonly kind: "requires-connect"; readonly message: string }
+  | { readonly kind: "error" }
+  | { readonly kind: "ready" };
+
+export function readConnectorToolsSection(
+  state: string,
+  errorCode: string | undefined,
+): ConnectorToolsSection {
+  if (state === "loading") return { kind: "loading" };
+  if (state === "error" && connectorToolsRequireConnect(errorCode)) {
+    return {
+      kind: "requires-connect",
+      message: PLUGIN_APP_PERMISSIONS_COPY.connect_to_view_permissions,
+    };
+  }
+  if (state === "error") return { kind: "error" };
+  return { kind: "ready" };
 }
 
 /** A Connector owner's current statement about one provider's connection state. */

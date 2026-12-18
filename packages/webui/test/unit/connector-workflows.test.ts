@@ -219,6 +219,45 @@ describe("one application's detail", () => {
       toolsState: "error",
     });
     expect(detail?.toolsError).toBeTruthy();
+    expect(detail?.toolsErrorCode).toBeUndefined();
+  });
+
+  it("records the 1406010011 refusal code while leaving the shared failure text unchanged", async () => {
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "getDetail") {
+            return { app: { provider: "github", displayName: "GitHub" } };
+          }
+          if (request.action === "getStatus") return { status: "disconnected" };
+          throw Object.assign(new Error("Plugin System Cloud rejected the declared client version"), {
+            code: "CLIENT_VERSION_REJECTED",
+          });
+        },
+      },
+    });
+    await owner.openDetail("github");
+    const detail = owner.getSnapshot().detail;
+    expect(detail).toMatchObject({
+      toolsState: "error",
+      toolsErrorCode: "CLIENT_VERSION_REJECTED",
+    });
+    // The generic code-to-copy mapping is deliberately untouched.
+    expect(detail?.toolsError).toContain("市场拒绝了当前声明的客户端版本");
+  });
+
+  it("records a bare cloud 1406010011 status code on the tool failure", async () => {
+    const owner = createWebuiConnectorWorkflows({
+      port: {
+        connectorApps: async (request) => {
+          if (request.action === "getDetail") return { app: { provider: "github" } };
+          if (request.action === "getStatus") return { status: "disconnected" };
+          throw Object.assign(new Error("rejected"), { business: { statusCode: 1406010011 } });
+        },
+      },
+    });
+    await owner.openDetail("github");
+    expect(owner.getSnapshot().detail?.toolsErrorCode).toBe("1406010011");
   });
 
   it("clears the tool error when the retry succeeds", async () => {
@@ -228,13 +267,16 @@ describe("one application's detail", () => {
         connectorApps: async (request) => {
           if (request.action === "getDetail") return { app: { provider: "github" } };
           if (request.action === "getStatus") return { status: "connected" };
-          if (toolsFail) throw new Error("tools failed");
+          if (toolsFail) {
+            throw Object.assign(new Error("tools failed"), { code: "CLIENT_VERSION_REJECTED" });
+          }
           return { tools: [{ name: "search" }] };
         },
       },
     });
     await owner.openDetail("github");
     expect(owner.getSnapshot().detail?.toolsState).toBe("error");
+    expect(owner.getSnapshot().detail?.toolsErrorCode).toBe("CLIENT_VERSION_REJECTED");
     toolsFail = false;
     await owner.openDetail("github");
     expect(owner.getSnapshot().detail).toMatchObject({
@@ -242,6 +284,7 @@ describe("one application's detail", () => {
       tools: [{ name: "search" }],
     });
     expect(owner.getSnapshot().detail?.toolsError).toBeUndefined();
+    expect(owner.getSnapshot().detail?.toolsErrorCode).toBeUndefined();
   });
 
   it("keeps a failed detail as an error while still recording the tool outcome", async () => {

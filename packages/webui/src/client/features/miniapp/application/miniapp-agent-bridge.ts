@@ -85,8 +85,8 @@ export interface WebuiMiniAppAgentBridgeCommands {
 
 export interface CreateWebuiMiniAppAgentBridgeInput {
   readonly pluginId: string;
-  /** The session whose view framed the page; the runtime's `hostSessionId`. */
-  readonly hostSessionId: string;
+  /** The session whose view framed the page; absent when the standalone page names none. */
+  readonly hostSessionId?: string;
   /** The generation the service issued when it answered `openMiniApp`. */
   readonly connection: number;
   /** The proxy's URL this view framed, so its origin is the one allowed. */
@@ -177,7 +177,7 @@ export function createWebuiMiniAppAgentBridge(
   function base(requestId: string) {
     return {
       pluginId: input.pluginId,
-      hostSessionId: input.hostSessionId,
+      ...(input.hostSessionId ? { hostSessionId: input.hostSessionId } : {}),
       connection: input.connection,
       requestId,
     } as const;

@@ -5,11 +5,18 @@ import {
   type AssistantMessageEvent,
   type AssistantMessageEventStream,
 } from '@earendil-works/pi-ai';
+import {
+  BYOK_UPSTREAM_ERROR_SOURCE,
+  formatByokErrorAttribution,
+  isByokErrorAttribution,
+  parseByokErrorAttribution,
+} from '@mavis/shared/byok-error-attribution';
 import { classifyLLMErrorToCode, LLM_ERROR_CODES } from '@mavis/shared/llm-error-classifier';
+import { redactSecretText } from '@mavis/shared/logging/redact-log-secret';
 
-const BYOK_ERROR_PREFIX = 'BYOK upstream error';
-export const BYOK_UPSTREAM_ERROR_SOURCE = 'byok_upstream';
 const MAX_ERROR_MESSAGE_LENGTH = 1200;
+
+export { BYOK_UPSTREAM_ERROR_SOURCE };
 
 export interface ByokErrorStatus {
   errorCode: number;
@@ -85,102 +92,36 @@ function attributeByokAssistantMessage(
 }
 
 export function formatByokErrorMessage(raw: unknown, providerId: string): string {
-  const rawMessage = raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : '';
-  if (rawMessage.startsWith(BYOK_ERROR_PREFIX)) return rawMessage;
-
-  const status = buildByokErrorStatus(raw, providerId);
-  return `${BYOK_ERROR_PREFIX}: ${JSON.stringify(status)}`;
+  const rawMessage = errorText(raw);
+  if (isByokErrorAttribution(rawMessage)) return rawMessage;
+  const classified = classifyLLMErrorToCode(raw);
+  const errorCode = classified?.status_code ?? LLM_ERROR_CODES.LLM_UPSTREAM_ERROR;
+  const detail = redactByokErrorMessage(
+    classified?.message ?? (rawMessage || 'LLM provider request failed'),
+  );
+  return formatByokErrorAttribution({ errorCode, providerId, detail });
 }
 
 export function parseByokErrorStatus(
   raw: unknown,
   fallbackErrorCode?: number,
 ): ByokErrorStatus | undefined {
-  const rawMessage = raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : '';
-  if (!rawMessage) return undefined;
-
-  if (rawMessage.startsWith(BYOK_ERROR_PREFIX)) {
-    const payload = parseByokErrorPayload(rawMessage);
-    if (payload) return normalizeByokErrorPayload(payload, fallbackErrorCode);
-  }
-
-  const legacyMatch = rawMessage.match(
-    /^BYOK provider (?<providerId>.+?) upstream error: (?<detail>[\s\S]*)$/u,
-  );
-  const providerId = legacyMatch?.groups?.providerId?.trim();
-  const detail = legacyMatch?.groups?.detail?.trim();
-  if (!providerId || !detail) return undefined;
-  const errorCode = fallbackErrorCode ?? LLM_ERROR_CODES.LLM_UPSTREAM_ERROR;
+  const attributed = parseByokErrorAttribution(errorText(raw));
+  if (!attributed) return undefined;
   return {
-    errorCode,
-    message: rawMessage,
+    errorCode: attributed.errorCode ?? fallbackErrorCode ?? LLM_ERROR_CODES.LLM_UPSTREAM_ERROR,
+    message: attributed.message,
     errorSource: BYOK_UPSTREAM_ERROR_SOURCE,
-    errorDetail: detail,
-    errorProviderId: providerId,
-  };
-}
-
-function buildByokErrorStatus(raw: unknown, providerId: string): ByokErrorStatus {
-  const rawMessage = raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : '';
-  const classified = classifyLLMErrorToCode(raw);
-  const errorCode = classified?.status_code ?? LLM_ERROR_CODES.LLM_UPSTREAM_ERROR;
-  const detailSource = classified?.message ?? rawMessage;
-  const detail = redactByokErrorMessage(detailSource || 'LLM provider request failed');
-  const message = `BYOK provider ${providerId} upstream error: ${detail}`;
-  return {
-    errorCode,
-    message,
-    errorSource: BYOK_UPSTREAM_ERROR_SOURCE,
-    errorDetail: detail,
-    errorProviderId: providerId,
-  };
-}
-
-function parseByokErrorPayload(message: string): Record<string, unknown> | undefined {
-  const start = message.indexOf('{');
-  if (start < 0) return undefined;
-  try {
-    const parsed = JSON.parse(message.slice(start)) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function normalizeByokErrorPayload(
-  payload: Record<string, unknown>,
-  fallbackErrorCode?: number,
-): ByokErrorStatus | undefined {
-  const message = typeof payload.message === 'string' ? payload.message.trim() : '';
-  const legacy = parseByokErrorStatus(message, fallbackErrorCode);
-  const providerId =
-    typeof payload.errorProviderId === 'string' && payload.errorProviderId.trim()
-      ? payload.errorProviderId.trim()
-      : legacy?.errorProviderId;
-  const detail =
-    typeof payload.errorDetail === 'string' && payload.errorDetail.trim()
-      ? payload.errorDetail.trim()
-      : legacy?.errorDetail;
-  if (!providerId || !detail) return undefined;
-  return {
-    errorCode:
-      typeof payload.errorCode === 'number'
-        ? payload.errorCode
-        : (fallbackErrorCode ?? legacy?.errorCode ?? LLM_ERROR_CODES.LLM_UPSTREAM_ERROR),
-    message: message || `BYOK provider ${providerId} upstream error: ${detail}`,
-    errorSource: BYOK_UPSTREAM_ERROR_SOURCE,
-    errorDetail: detail,
-    errorProviderId: providerId,
+    errorDetail: attributed.errorDetail,
+    errorProviderId: attributed.errorProviderId,
   };
 }
 
 export function redactByokErrorMessage(message: string): string {
-  return message
-    .slice(0, MAX_ERROR_MESSAGE_LENGTH)
-    .replace(/\bsk-[A-Za-z0-9._-]{8,}\b/gu, 'sk-***')
-    .replace(/(authorization\s*[:=]\s*bearer\s+)[^\s"',}]+/giu, '$1***')
-    .replace(/((?:api[_-]?key|x-api-key)\s*[:=]\s*)[^\s"',}]+/giu, '$1***')
-    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/giu, '$1***');
+  return redactSecretText(message).slice(0, MAX_ERROR_MESSAGE_LENGTH);
+}
+
+function errorText(raw: unknown): string {
+  if (raw instanceof Error) return raw.message;
+  return typeof raw === 'string' ? raw : '';
 }

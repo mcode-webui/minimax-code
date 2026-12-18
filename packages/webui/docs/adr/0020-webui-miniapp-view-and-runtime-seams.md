@@ -240,7 +240,9 @@ The mapping is the session rail plus the standalone presentation. `open` selects
 the client's ordinary selection path; while it is the selected session the service reports the panel as
 showing it, and switching away or closing it reports the panel as closed. `hostSessionId` is the
 session whose workspace panel carries the inline view — or, for a standalone tab, the session its deep
-link carried. Selecting the Mini App's session replaces the workspace panel and its inline view.
+link carried. A standalone page opened from the home app launcher carries no session, so its
+`hostSessionId` is absent (as on Desktop); only the calls bound to a host chat, such as `open`, are
+refused. Selecting the Mini App's session replaces the workspace panel and its inline view.
 The standalone presentation keeps the Mini App available in its own tab.
 
 ## Where the inline view lives
@@ -445,8 +447,10 @@ methods, status codes, the page's own headers — passes through unchanged.
 The bridge preserves the page's `requestId` through the `postMessage` request, the host operation
 and the response or event, so concurrent calls settle only the promise that started them. The host
 validates the source frame and its origin before it accepts a request. Malformed payloads answer
-`invalid_request`; a duplicate in-flight request id answers `busy`; a page without a host session
-answers `not_permitted`; and a runtime without the Agent capability answers `runtime_unavailable`.
+`invalid_request`; a duplicate in-flight request id answers `busy`; and a runtime without the Agent
+capability answers `runtime_unavailable`. A page without a host session may still list sessions and
+observe (Desktop's page caller has no host chat there); calls that need one, such as `open`, are
+refused by the runtime with `not_permitted`.
 For supported calls, the service's documented failure code is preserved. If transport fails after a
 turn or call may have taken effect, the bridge answers `result_unknown` rather than inviting an unsafe
 retry. The shared contract and runtime Agent contract define the accepted failure codes and the

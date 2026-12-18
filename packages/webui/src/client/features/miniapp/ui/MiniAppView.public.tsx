@@ -935,7 +935,7 @@ export function MiniAppView({
     if (!workflows || presentation?.kind !== "open" || detached) return;
     const viewUrl = miniappFrameUrl(presentation.viewUrl);
     const connection = presentation.connection;
-    const hostSessionId = sessionId ?? "";
+    const hostSessionId = sessionId;
     const agentHost = createWebuiMiniAppAgentBridge({
       pluginId,
       hostSessionId,
@@ -966,7 +966,7 @@ export function MiniAppView({
               await workflows.reportShown({
                 pluginId,
                 sessionId: response.sessionId,
-                hostSessionId,
+                hostSessionId: response.hostSessionId,
                 connection,
               });
             }

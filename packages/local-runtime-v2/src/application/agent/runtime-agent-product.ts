@@ -1,5 +1,6 @@
 import type { InternalTurnPromptReadRegistry } from '@mavis/agent-runtime';
 import type { RuntimeOwnerPolicy } from '@mavis/local-runtime';
+import { isMiniAppAgentSession } from '@mavis/shared/miniapp-surface';
 
 import { createCoordinatorConfigRepair } from './coordinator-config-repair.js';
 import { createV2AgentExecutionSource } from './execution-source.js';
@@ -102,7 +103,7 @@ export function createRuntimeAgentProduct(
           pptPreviewAvailable,
           ...(pluginRecommendationHost &&
           turnInput.session.sessionKind === 'conversation' &&
-          !turnInput.session.miniAppOrigin
+          !isMiniAppAgentSession(turnInput.session)
             ? { pluginRecommendationAvailable: true }
             : {}),
         });

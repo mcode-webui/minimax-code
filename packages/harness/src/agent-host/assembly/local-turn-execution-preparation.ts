@@ -1,5 +1,6 @@
 import type { PiBeforeToolCallHook, PiTurnRunnerLogger } from '@mavis/agent-core/pi-turn-runner';
 import { isRuntimeToolInputValid } from '@mavis/agent-core/tools';
+import { isMiniAppAgentSession } from '@mavis/shared/miniapp-surface';
 
 import { isComputerUseDefaultEligible } from '../assembly-context.js';
 import type { AgentExecutionSnapshot } from '../preparation/contracts.js';
@@ -20,9 +21,6 @@ import type {
 import { LocalTurnPermissionGate } from '../runner/policy/local-turn-permission-gate.js';
 import type { LocalTurnSessionLineage } from '../runner/policy/local-turn-permission-gate.js';
 import type { SessionContext as SessionRecord } from '../../contracts/session.js';
-
-/** A Mini App Agent Session's purpose prefix; the host owns the label. */
-const MINIAPP_AGENT_PURPOSE_PREFIX = 'miniapp:';
 import { LocalTurnInputPreparer } from './local-turn-input-preparation.js';
 import { readTrustedBuiltinAgentProfileIdentity } from './local-turn-tool-catalog-source.js';
 import { isTrustedCoordinator } from './local-turn-tool-authority.js';
@@ -216,12 +214,7 @@ export class NativeLocalTurnExecutionPreparationSource<
               ? { trustedWorkspaceRoots: context.workspaceRoots }
               : {}),
             signal: signal ?? input.execution.lease.signal,
-            sessionLineage:
-              readMiniAppLineage(input.execution.session) ??
-              {
-                miniApp: input.execution.session.miniAppOrigin !== undefined,
-                parentSessionId: input.execution.session.parentSessionId,
-              },
+            sessionLineage: readMiniAppLineage(input.execution.session),
             preToolPermission: input.execution.pluginApprovalRequests?.get(toolContext.toolCall.id),
             sessionKind: input.execution.session.sessionKind,
             ...(prepared.channelContext ? { channelContext: prepared.channelContext } : {}),
@@ -256,11 +249,11 @@ type PluginPermissionRequestHook = NonNullable<
 /**
  * Mini App lineage of the asking Session, read from the trusted SessionRecord the turn already holds.
  * The ownership label is written only by the runtime's own Mini App session creation, never echoed from
- * a client request.
+ * a client request; the shared predicate also reads legacy `miniAppOrigin` records.
  */
 function readMiniAppLineage(session: SessionRecord): LocalTurnSessionLineage {
   return {
-    miniApp: session.purpose?.startsWith(MINIAPP_AGENT_PURPOSE_PREFIX) === true,
+    miniApp: isMiniAppAgentSession(session),
     parentSessionId: session.parentSessionId ?? null,
   };
 }
@@ -482,7 +475,7 @@ function createToolContext(
     // reminder reads (assemblyContext.plan), so the two cannot disagree.
     ...(execution.assemblyContext.plan?.active === true ? { askUserPlanActive: true } : {}),
     // Same fact the permission gate reads as `sessionLineage.miniApp`.
-    ...(execution.session.miniAppOrigin !== undefined ? { askUserMiniAppSession: true } : {}),
+    ...(isMiniAppAgentSession(execution.session) ? { askUserMiniAppSession: true } : {}),
     ...computerUseGrantContext(execution, isTrustedCoordinator(identity)),
     ...(channelContext ? { channelContext } : {}),
     ...reportReplyChannel(execution.request),

@@ -1,4 +1,4 @@
-import type { MiniAppAgentCapability } from '@mavis/shared/miniapp-surface';
+import { MINIAPP_AGENT_PURPOSE_PREFIX, type MiniAppAgentCapability } from '@mavis/shared/miniapp-surface';
 import type { MiniAppInspectDiagnostics } from '@mavis/agent-extension';
 
 /** Largest `agentConcurrency` a Mini App manifest may declare. */
@@ -7,10 +7,10 @@ export const MINIAPP_AGENT_MAX_CONCURRENCY = 32;
 /**
  * Session `purpose` label that marks a Mini App-owned session, followed by the plugin id.
  *
- * It lives here, with the rest of the Mini App policy constants, because the session boundary rejects
- * client-supplied `purpose` values starting with it and the turn owner reads it for approval lineage.
+ * Defined by the shared Mini App contract; re-exported here so the session boundary and the
+ * turn owner import it from the policy module they already read.
  */
-export const MINIAPP_AGENT_PURPOSE_PREFIX = 'miniapp:';
+export { MINIAPP_AGENT_PURPOSE_PREFIX };
 
 /**
  * The permission a Mini App's tool calls need, in the permission panel's id form.

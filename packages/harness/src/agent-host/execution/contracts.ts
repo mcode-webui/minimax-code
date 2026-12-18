@@ -185,7 +185,7 @@ export interface LocalRuntimeTurnToolContext extends ToolExecutionContext {
   readonly reporter?: TurnEventReporter;
   /** Session is in Plan mode for this Turn; ask_user uses it to pick the Plan policy. */
   readonly askUserPlanActive?: boolean;
-  /** Session carries `miniAppOrigin`; ask_user keeps the legacy protocol so the Turn ends. */
+  /** Session is Mini App-owned (`purpose: miniapp:<pluginId>` or legacy `miniAppOrigin`); ask_user keeps the legacy protocol so the Turn ends. */
   readonly askUserMiniAppSession?: boolean;
   /**
    * Turn-scoped revocable Computer Use grant state shared by reference across `executor` and

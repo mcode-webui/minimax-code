@@ -25,6 +25,7 @@ import {
 import { isLegacyMemoryRecallEnabled, isMemoryV2Enabled } from '@mavis/config';
 import type { IAgentConfig } from '@mavis/protocol';
 import { isCoordinatorAgent } from '@mavis/shared/agent-coordination';
+import { isMiniAppAgentSession } from '@mavis/shared/miniapp-surface';
 import {
   isPromptSnapshotInvalidError,
   PromptSnapshotInvalidError,
@@ -952,7 +953,7 @@ export function resolveMiniAppTurnAvailable(
 
 /** Plugin discovery runs in user conversations only, never in a Mini App's own Agent session. */
 function exposesPluginDiscovery(session: SessionContext): boolean {
-  return session.sessionKind === 'conversation' && !session.miniAppOrigin;
+  return session.sessionKind === 'conversation' && !isMiniAppAgentSession(session);
 }
 
 function createPromptCapabilityOptions(

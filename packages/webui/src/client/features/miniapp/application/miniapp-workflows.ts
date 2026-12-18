@@ -1146,10 +1146,6 @@ export function createWebuiMiniAppWorkflows(deps: {
   };
 
   const watchAgentTurn: WebuiMiniAppWorkflows["watchAgentTurn"] = (request, onFrame, onFailure) => {
-    if (!request.hostSessionId) {
-      onFailure(Object.assign(new Error("not_permitted"), { code: "not_permitted" }));
-      return () => undefined;
-    }
     const watch = port.watchMiniAppAgentTurn;
     if (!watch) {
       onFailure(Object.assign(new Error("runtime_unavailable"), { code: "runtime_unavailable" }));
@@ -1203,10 +1199,9 @@ export function createWebuiMiniAppWorkflows(deps: {
   };
 
   const agentCall: WebuiMiniAppWorkflows["agentCall"] = async (request) => {
-    // No host session means no chat is showing this page, and the runtime refuses
-    // such a caller anyway. Answering here keeps the page from waiting on a reply
-    // the service would never send.
-    if (!request.hostSessionId) return { ok: false, code: "not_permitted" };
+    // The runtime owns what a caller without a host chat may do: Desktop lets it
+    // list sessions and observe, and refuses only the calls that need a host
+    // conversation (open). Forwarding keeps those two paths identical.
     const call = port.miniAppAgentCall;
     if (!call) return { ok: false, code: "runtime_unavailable" };
     return call(request);

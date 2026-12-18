@@ -4,6 +4,44 @@ import type {
   AskQuestionnaireRequest,
 } from './questionnaire.js';
 
+/**
+ * Session `purpose` label that marks a Mini App-owned session, followed by the plugin id.
+ *
+ * It is written only by the runtime's own Mini App session creation; the record has no
+ * structured origin field in this build. Legacy records that predate the label stored a
+ * structured `miniAppOrigin`, read only when `purpose` is absent.
+ */
+export const MINIAPP_AGENT_PURPOSE_PREFIX = 'miniapp:';
+
+/** The session fields that identify a Mini App-owned session. */
+export interface MiniAppSessionIdentity {
+  readonly purpose?: string;
+  /** Legacy origin shape, kept readable for records written before the purpose label. */
+  readonly miniAppOrigin?: { readonly pluginId?: unknown };
+}
+
+/**
+ * The owning plugin id of a Mini App session, or undefined for every other session.
+ *
+ * `purpose` is authoritative; `miniAppOrigin` is a compatibility fallback only for records
+ * without a purpose. Every gate reads this one predicate so they cannot disagree about which
+ * sessions a Mini App owns.
+ */
+export function miniAppSessionPluginId(session: MiniAppSessionIdentity): string | undefined {
+  if (session.purpose !== undefined) {
+    if (!session.purpose.startsWith(MINIAPP_AGENT_PURPOSE_PREFIX)) return undefined;
+    const pluginId = session.purpose.slice(MINIAPP_AGENT_PURPOSE_PREFIX.length);
+    return pluginId.length > 0 ? pluginId : undefined;
+  }
+  const legacy = session.miniAppOrigin?.pluginId;
+  return typeof legacy === 'string' && legacy.length > 0 ? legacy : undefined;
+}
+
+/** Whether the session is owned by a Mini App plugin. */
+export function isMiniAppAgentSession(session: MiniAppSessionIdentity): boolean {
+  return miniAppSessionPluginId(session) !== undefined;
+}
+
 /** Renderer-safe Mini App metadata. Runtime launch coordinates never cross this contract. */
 export type MiniAppRuntimeStatus =
   | 'stopped'

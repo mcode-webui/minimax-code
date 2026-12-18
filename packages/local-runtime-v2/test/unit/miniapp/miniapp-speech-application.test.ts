@@ -30,10 +30,26 @@ const supervisor = {
 } as never;
 
 describe('application page speech', () => {
-  it('refuses while the microphone switch is off', async () => {
+  it('refuses with permission_denied while the microphone switch is off', async () => {
     const transcribe = vi.fn(async () => ({ text: 'never' }));
     const app = createProcessLocalMiniAppApplication(
       plugins([{ id: 'device:microphone', enabled: false }]),
+      supervisor,
+      undefined,
+      undefined,
+      { transcribe },
+    );
+
+    await expect(
+      app!.transcribeSpeech({ pluginId: 'fixture.miniapp', pcm: new Uint8Array([1]) }),
+    ).rejects.toMatchObject({ code: 'permission_denied' });
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  it('refuses with not_permitted when the manifest does not declare the microphone', async () => {
+    const transcribe = vi.fn(async () => ({ text: 'never' }));
+    const app = createProcessLocalMiniAppApplication(
+      plugins([]),
       supervisor,
       undefined,
       undefined,

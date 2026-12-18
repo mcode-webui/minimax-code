@@ -46,7 +46,7 @@ import {
   WebuiTextInput,
 } from "../../../ui/field.js";
 import { WebuiInline } from "../../../ui/layout-primitives.js";
-import { useWebuiToastError } from "../../../ui/toast.js";
+import { useWebuiToast, useWebuiToastError } from "../../../ui/toast.js";
 import {
   WebuiIconClose,
   WebuiIconContextExport,
@@ -95,6 +95,7 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | undefined>(undefined);
   const [uploadBusy, setUploadBusy] = useState(false);
+  const toast = useWebuiToast();
   useWebuiToastError(
     snapshot.actionError?.message,
     snapshot.actionError
@@ -161,7 +162,9 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
     setDeleteBusy(false);
     if (!result.ok) {
       setDeleteError(result.message ?? webuiSpaceErrorText(result.code ?? "UPSTREAM"));
+      return;
     }
+    toast.success("已删除。");
   };
 
   const quota = snapshot.quota;

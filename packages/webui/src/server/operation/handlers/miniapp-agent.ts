@@ -461,6 +461,7 @@ export function createMiniAppAgentHandlerEntries(
         }
         case "panelOpened": {
           const sessionId = body.targetSessionId ?? "";
+          if (!body.hostSessionId) return { body: { ok: false, code: "not_permitted" } };
           await facade.panelOpenedMiniAppAgentSession({
             sessionId,
             hostSessionId: body.hostSessionId,
@@ -476,6 +477,7 @@ export function createMiniAppAgentHandlerEntries(
         }
         case "panelClosed": {
           const sessionId = body.targetSessionId ?? "";
+          if (!body.hostSessionId) return { body: { ok: false, code: "not_permitted" } };
           await facade.panelClosedMiniAppAgentSession({
             sessionId,
             hostSessionId: body.hostSessionId,

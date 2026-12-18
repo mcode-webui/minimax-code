@@ -122,7 +122,8 @@ export interface LocalRuntimeToolContext extends ToolExecutionContext {
    */
   readonly askUserPlanActive?: boolean;
   /**
-   * Frozen at Turn assembly: the Session carries `miniAppOrigin`. A Mini App
+   * Frozen at Turn assembly: the Session is owned by a Mini App plugin (its
+   * `purpose` is `miniapp:<pluginId>`, or legacy `miniAppOrigin`). A Mini App
    * reads a questionnaire from its run result, which exists only once the Turn
    * ends, so ask_user keeps the legacy protocol there instead of waiting.
    */

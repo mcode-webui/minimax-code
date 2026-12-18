@@ -201,6 +201,7 @@ test("资料空间 lists files and folders, previews, navigates and writes", asy
   await deleteDialog.locator('[data-webui-space-delete-confirm]').click();
   await expect(deleteDialog).toHaveCount(0);
   await expect(page.locator('[data-webui-space-item="file-notes"]')).toHaveCount(0);
+  await expect(page.locator("[data-webui-toast-host] [data-webui-toast]")).toContainText("已删除。");
   await expect.poll(() => page.evaluate(() => {
     const body = window.__fixture.requests.filter((request) => request.operation === "space" && request.body?.action === "deleteConfirm").at(-1)?.body;
     return {

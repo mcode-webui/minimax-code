@@ -52,6 +52,8 @@ import type {
   WebuiMiniAppAgentTurnRequest,
 } from "../../src/shared/contracts/miniapp-agent.js";
 import {
+  readWebuiMiniAppAgentCallRequest,
+  readWebuiMiniAppAgentObserveRequest,
   WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE,
   WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
   WEBUI_MINIAPP_BRIDGE_AGENT_REQUEST,
@@ -183,6 +185,8 @@ function bridgeHarness(
       onFrame: (frame: WebuiMiniAppAgentObserveFrame) => void,
       onFailure: (error: Error) => void,
     ) => () => void;
+    /** null omits the host session, as the home launcher-opened standalone page does. */
+    readonly hostSessionId?: string | null;
   } = {},
 ): Harness {
   const page = openPage();
@@ -190,9 +194,11 @@ function bridgeHarness(
   const calls: WebuiMiniAppAgentCallRequest[] = [];
   const turns: WebuiMiniAppAgentTurnRequest[] = [];
   const observations: WebuiMiniAppAgentObserveRequest[] = [];
+  const hostSessionId =
+    options.hostSessionId === null ? undefined : (options.hostSessionId ?? HOST_SESSION);
   const host = createWebuiMiniAppAgentBridge({
     pluginId: PLUGIN,
-    hostSessionId: HOST_SESSION,
+    ...(hostSessionId !== undefined ? { hostSessionId } : {}),
     connection: 1,
     viewUrl: VIEW_URL,
     post: (message) => {
@@ -779,6 +785,90 @@ describe("the page bridge's agent block", () => {
       observe: true,
     });
   });
+
+  it("accepts a standalone page opened without a host session for session reads and observation", async () => {
+    const page = openPage();
+    const calls: WebuiMiniAppAgentCallRequest[] = [];
+    const observations: WebuiMiniAppAgentObserveRequest[] = [];
+    const observed: unknown[] = [];
+    const sessions = {
+      sessions: [
+        { sessionId: MINI_SESSION, title: "running", status: "running", updatedAtMs: 10 },
+      ],
+    };
+    const host = createWebuiMiniAppAgentBridge({
+      pluginId: PLUGIN,
+      connection: 1,
+      viewUrl: VIEW_URL,
+      post: (message) => page.deliver(message),
+      commands: {
+        call: async (request) => {
+          calls.push(request);
+          return { ok: true, method: "sessions", sessions } as never;
+        },
+        watchTurn: () => () => undefined,
+        watchObservations: (request, onFrame) => {
+          observations.push(request);
+          onFrame({
+            kind: "event",
+            event: {
+              type: "tool.started",
+              sessionId: MINI_SESSION,
+              turnId: "turn-1",
+              name: "ask_user",
+            },
+          });
+          return () => undefined;
+        },
+      },
+    });
+
+    const listing = page.agent.sessions();
+    deliver(page, host);
+    await expect(listing).resolves.toEqual(sessions);
+    expect(calls[0]).not.toHaveProperty("hostSessionId");
+    expect(calls[0]).toMatchObject({
+      pluginId: PLUGIN,
+      connection: 1,
+      method: "sessions",
+    });
+
+    const watching = page.agent.observe(
+      { all: true, requestId: "pet-observe-1" },
+      { onEvent: (event: unknown) => observed.push(event) },
+    );
+    deliver(page, host);
+    await settle();
+    expect(observations[0]).not.toHaveProperty("hostSessionId");
+    expect(observations[0]).toMatchObject({
+      pluginId: PLUGIN,
+      connection: 1,
+      requestId: "pet-observe-1",
+      all: true,
+    });
+    expect(observed).toEqual([
+      { type: "tool.started", sessionId: MINI_SESSION, turnId: "turn-1", name: "ask_user" },
+    ]);
+    void watching.catch(() => undefined);
+    host.close();
+  });
+
+  it("reads call and observe bodies with no host session, but rejects an empty one", () => {
+    const call = { pluginId: PLUGIN, connection: 1, requestId: "r-1", method: "sessions" };
+    expect(readWebuiMiniAppAgentCallRequest(call)).toMatchObject({
+      pluginId: PLUGIN,
+      method: "sessions",
+    });
+    expect(readWebuiMiniAppAgentCallRequest({ ...call, hostSessionId: "" })).toBeUndefined();
+    const observe = { pluginId: PLUGIN, connection: 1, requestId: "r-2", all: true };
+    expect(readWebuiMiniAppAgentObserveRequest(observe)).toMatchObject({
+      ok: true,
+      request: { pluginId: PLUGIN, all: true },
+    });
+    expect(readWebuiMiniAppAgentObserveRequest({ ...observe, hostSessionId: "" })).toEqual({
+      ok: false,
+    });
+  });
 });
 
 describe("the agent operations at the service boundary", () => {
@@ -947,6 +1037,50 @@ describe("the agent operations at the service boundary", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("lists sessions and opens observation for a caller without a host session", async () => {
+    const { connections, runs, panels } = registries();
+    connections.register({ pluginId: PLUGIN, runId: "gen-1" });
+    const sessions = {
+      sessions: [{ sessionId: MINI_SESSION, title: "running", status: "running" as const, updatedAtMs: 1 }],
+    };
+    const listMiniAppAgentSessions = vi.fn(async () => sessions);
+    const observeMiniAppAgent = vi.fn(async ({ onEvent }: { onEvent: (event: unknown) => void }) => {
+      onEvent({ type: "tool.started", sessionId: MINI_SESSION, turnId: "t1", name: "ask_user" });
+    });
+    const entries = createMiniAppAgentHandlerEntries(
+      agentPort({ listMiniAppAgentSessions, observeMiniAppAgent }),
+      { connections, runs, panels },
+    );
+    const response = (await entries.get("miniAppAgentCall")!.handle(
+      { requestId: "wire" },
+      { pluginId: PLUGIN, connection: 1, requestId: "call-1", method: "sessions" } as never,
+    )) as { body: { ok: boolean; method: string; sessions: unknown } };
+    expect(response.body).toEqual({ ok: true, method: "sessions", sessions });
+    expect(listMiniAppAgentSessions).toHaveBeenCalledWith({
+      caller: { pluginId: PLUGIN, runId: "gen-1" },
+    });
+
+    const outcome = (await entries.get("watchMiniAppAgentObservations")!.handle(
+      { requestId: "wire-2" },
+      { pluginId: PLUGIN, connection: 1, requestId: "obs-1", all: true } as never,
+    )) as { stream: { source: AsyncIterable<WebuiMiniAppAgentObserveFrame> } };
+    const frames: WebuiMiniAppAgentObserveFrame[] = [];
+    for await (const frame of outcome.stream.source) frames.push(frame);
+    expect(frames).toEqual([
+      {
+        kind: "event",
+        event: { type: "tool.started", sessionId: MINI_SESSION, turnId: "t1", name: "ask_user" },
+      },
+    ]);
+    expect(observeMiniAppAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        caller: { pluginId: PLUGIN, runId: "gen-1" },
+        requestId: "obs-1",
+        all: true,
+      }),
+    );
   });
 });
 
@@ -1280,6 +1414,57 @@ describe("the shown presentation", () => {
       connection: 1,
     });
     expect(workflows.getSnapshot().agentShown).toBeUndefined();
+  });
+});
+
+describe("a view opened without a host session", () => {
+  it("forwards calls and turn watches instead of refusing them locally", async () => {
+    const calls: WebuiMiniAppAgentCallRequest[] = [];
+    const watched: WebuiMiniAppAgentTurnRequest[] = [];
+    const port = {
+      miniAppAgentCall: async (request: WebuiMiniAppAgentCallRequest) => {
+        calls.push(request);
+        return { ok: true as const, method: "sessions" as const, sessions: { sessions: [] } };
+      },
+      watchMiniAppAgentTurn: (
+        request: WebuiMiniAppAgentTurnRequest,
+        onFrame: (frame: WebuiMiniAppAgentTurnFrame) => void,
+      ) => {
+        watched.push(request);
+        onFrame({ kind: "settled", result: turnResult() });
+        return () => undefined;
+      },
+    } as unknown as WebuiMiniAppPortSlice;
+    const workflows = createWebuiMiniAppWorkflows({ port });
+
+    await expect(
+      workflows.agentCall({
+        pluginId: PLUGIN,
+        connection: 1,
+        requestId: "r-1",
+        method: "sessions",
+      }),
+    ).resolves.toEqual({ ok: true, method: "sessions", sessions: { sessions: [] } });
+    expect(calls[0]).not.toHaveProperty("hostSessionId");
+
+    const frames: WebuiMiniAppAgentTurnFrame[] = [];
+    const failures: Error[] = [];
+    const stop = workflows.watchAgentTurn(
+      {
+        pluginId: PLUGIN,
+        connection: 1,
+        requestId: "r-2",
+        method: "run",
+        observe: true,
+        text: "hi",
+      },
+      (frame) => frames.push(frame),
+      (error) => failures.push(error),
+    );
+    expect(failures).toEqual([]);
+    expect(watched[0]).not.toHaveProperty("hostSessionId");
+    expect(frames).toEqual([{ kind: "settled", result: turnResult() }]);
+    stop();
   });
 });
 

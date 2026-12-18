@@ -40,14 +40,14 @@ export interface MiniAppAgentConnections {
    * The caller a request runs as, or nothing when this service is not serving that
    * plugin at that generation.
    *
-   * `hostSessionId` is the session whose view framed the page. It is required: a
-   * page call with no host session could still run a turn, but it could never show
-   * one, and the runtime treats a page caller without a host session as
-   * `not_permitted` rather than guessing which chat is looking.
+   * `hostSessionId` is the session whose view framed the page; a standalone
+   * page opened from the home app launcher names none, so it is absent here and
+   * absent on the caller too, as Desktop's page caller is. The runtime decides
+   * which calls require a host chat; the plugin's read paths do not.
    */
   readonly callerFor: (input: {
     readonly pluginId: string;
-    readonly hostSessionId: string;
+    readonly hostSessionId?: string;
     readonly connection: number;
   }) => WebuiMiniAppAgentCaller | undefined;
   /** Drops a stopped plugin: its next start is a new generation. */
@@ -76,7 +76,7 @@ export function createMiniAppAgentConnections(): MiniAppAgentConnections {
       return {
         pluginId: record.pluginId,
         runId: record.runId,
-        hostSessionId,
+        ...(hostSessionId ? { hostSessionId } : {}),
       };
     },
     revoke(pluginId) {

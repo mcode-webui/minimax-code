@@ -4,6 +4,11 @@ import type {
   TurnAssemblyCtx,
 } from '@mavis/agent-runtime';
 
+import {
+  isMiniAppAgentSession,
+  miniAppSessionPluginId,
+} from '@mavis/shared/miniapp-surface';
+
 import type { SessionContext } from '../contracts/session.js';
 import type { AgentHostRunInput } from './contracts.js';
 import { PROMPT_OVERRIDE_REMINDERS_OFF_KEY } from './preparation/prompt-override-turn-fields.js';
@@ -135,6 +140,7 @@ export function createSecretFreeModelContextAssemblyContext<
 }): ModelContextAssemblyCtx {
   const { sessionId, turnId, session, agent, preparation, history } = scope;
   const model = projectResolvedModel(preparation);
+  const miniAppPluginId = miniAppSessionPluginId(session);
   return {
     sessionId,
     turnId,
@@ -150,9 +156,7 @@ export function createSecretFreeModelContextAssemblyContext<
     },
     model,
     history,
-    ...(session.miniAppOrigin
-      ? { sessionOrigin: { miniApp: { pluginId: session.miniAppOrigin.pluginId } } }
-      : {}),
+    ...(miniAppPluginId ? { sessionOrigin: { miniApp: { pluginId: miniAppPluginId } } } : {}),
   };
 }
 
@@ -377,7 +381,7 @@ function isNextStepSession(session: SessionContext, sideChat: boolean): boolean 
   return (
     (session.sessionKind === 'conversation' || session.sessionKind === 'cron') &&
     (session.visibility !== 'hidden' || sideChat) &&
-    !session.miniAppOrigin
+    !isMiniAppAgentSession(session)
   );
 }
 

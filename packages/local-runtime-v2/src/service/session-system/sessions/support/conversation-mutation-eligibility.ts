@@ -1,3 +1,5 @@
+import { isMiniAppAgentSession } from '@mavis/shared/miniapp-surface';
+
 import { isPrimarySessionAgentName } from '../agent-name.js';
 import type { SessionRecord } from '../repo/contract.js';
 
@@ -56,7 +58,7 @@ const PROJECT_MOVE_BLOCKERS: readonly (readonly [
   [
     'mini-app',
     (session) =>
-      session.purpose === MINIAPP_AUTHORING_PURPOSE || session.miniAppOrigin !== undefined,
+      session.purpose === MINIAPP_AUTHORING_PURPOSE || isMiniAppAgentSession(session),
   ],
   [
     'worktree',

@@ -181,8 +181,15 @@ export function readWebuiMiniAppAgentBridgeRequest(
 /** What one bridge request carries once the host has resolved the page's identity. */
 export interface WebuiMiniAppAgentCaller {
   readonly pluginId: string;
-  /** The session whose view framed the page; the runtime's `hostSessionId`. */
-  readonly hostSessionId: string;
+  /**
+   * The session whose view framed the page; the runtime's `hostSessionId`.
+   *
+   * Absent when the page was opened without one (the home app launcher opens a
+   * standalone Mini App with no conversation). Desktop omits the field in that
+   * case too; the runtime decides which calls need a host chat, so the plugin's
+   * own read paths (listed sessions, observe) still work.
+   */
+  readonly hostSessionId?: string;
   /**
    * The presentation and connection the request was raised under.
    *
@@ -304,7 +311,7 @@ export function readWebuiMiniAppAgentTurnRequest(
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false };
   const record = value as Record<string, unknown>;
   if (!isBoundedId(record.pluginId)) return { ok: false };
-  if (!isBoundedId(record.hostSessionId)) return { ok: false };
+  if (record.hostSessionId !== undefined && !isBoundedId(record.hostSessionId)) return { ok: false };
   if (!isGeneration(record.connection)) return { ok: false };
   if (!isMiniAppAgentRequestId(record.requestId)) return { ok: false };
   if (!isWebuiMiniAppAgentTurnMethod(record.method)) return { ok: false };
@@ -312,7 +319,7 @@ export function readWebuiMiniAppAgentTurnRequest(
 
   const base = {
     pluginId: record.pluginId,
-    hostSessionId: record.hostSessionId,
+    ...(record.hostSessionId !== undefined ? { hostSessionId: record.hostSessionId } : {}),
     connection: record.connection,
     requestId: record.requestId,
     observe: record.observe,
@@ -367,14 +374,14 @@ export function readWebuiMiniAppAgentCallRequest(
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const record = value as Record<string, unknown>;
   if (!isBoundedId(record.pluginId)) return undefined;
-  if (!isBoundedId(record.hostSessionId)) return undefined;
+  if (record.hostSessionId !== undefined && !isBoundedId(record.hostSessionId)) return undefined;
   if (!isGeneration(record.connection)) return undefined;
   if (!isMiniAppAgentRequestId(record.requestId)) return undefined;
   const method = record.method;
   if (!(WEBUI_MINIAPP_AGENT_CALL_METHODS as readonly unknown[]).includes(method)) return undefined;
   const base = {
     pluginId: record.pluginId,
-    hostSessionId: record.hostSessionId,
+    ...(record.hostSessionId !== undefined ? { hostSessionId: record.hostSessionId } : {}),
     connection: record.connection,
     requestId: record.requestId,
   } as const;
@@ -493,7 +500,7 @@ export function readWebuiMiniAppAgentObserveRequest(
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false };
   const record = value as Record<string, unknown>;
   if (!isBoundedId(record.pluginId)) return { ok: false };
-  if (!isBoundedId(record.hostSessionId)) return { ok: false };
+  if (record.hostSessionId !== undefined && !isBoundedId(record.hostSessionId)) return { ok: false };
   if (!isGeneration(record.connection)) return { ok: false };
   if (!isMiniAppAgentRequestId(record.requestId)) return { ok: false };
 
@@ -506,7 +513,9 @@ export function readWebuiMiniAppAgentObserveRequest(
     ok: true,
     request: {
       pluginId: record.pluginId as string,
-      hostSessionId: record.hostSessionId as string,
+      ...(record.hostSessionId !== undefined
+        ? { hostSessionId: record.hostSessionId as string }
+        : {}),
       connection: record.connection as WebuiMiniAppAgentObserveRequest["connection"],
       requestId: record.requestId as string,
       ...(all ? { all: true } : {}),

@@ -1,5 +1,6 @@
 import { totalmem } from 'node:os';
 
+import { miniAppPermissionVerdict } from '@mavis/shared/miniapp-permissions';
 import type { MiniAppSurfaceSummary } from '@mavis/shared/miniapp-surface';
 import {
   createMiniAppHostRequestActivityTracker,
@@ -348,8 +349,15 @@ export function createProcessLocalMiniAppApplication(
       await requireDefinition(pluginId);
       if (!speech) throw applicationError('UNAVAILABLE');
       const permissions = await plugins.listMiniAppPermissions(pluginId);
-      if (permissions.items.some((item) => item.id === 'device:microphone' && !item.enabled))
+      const microphone = permissions.items.find((item) => item.id === 'device:microphone');
+      const verdict = miniAppPermissionVerdict({
+        declared: microphone !== undefined,
+        enabled: microphone?.enabled === true,
+      });
+      if (verdict === 'NOT_PERMITTED')
         throw Object.assign(applicationError('NOT_PERMITTED'), { code: 'not_permitted' });
+      if (verdict === 'PERMISSION_DENIED')
+        throw Object.assign(applicationError('PERMISSION_DENIED'), { code: 'permission_denied' });
       activity.requestStarted(pluginId, 'speech.transcribe');
       try {
         const result = await speech.transcribe({

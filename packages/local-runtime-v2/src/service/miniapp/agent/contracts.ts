@@ -448,7 +448,7 @@ export interface MiniAppAgentGateway {
  * lineage still needs its root resolved.
  */
 export interface MiniAppSessionLineage {
-  /** The session itself carries `miniAppOrigin`, i.e. it is a Mini App root. */
+  /** The session itself is Mini App-owned (`purpose: miniapp:<pluginId>` or legacy `miniAppOrigin`). */
   readonly miniApp: boolean;
   readonly parentSessionId?: string | null;
 }

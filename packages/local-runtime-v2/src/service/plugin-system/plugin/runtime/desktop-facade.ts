@@ -365,7 +365,11 @@ export class PluginDesktopFacade {
           installations,
           this.options.system.forbiddenPluginNames,
         ),
-        ...this.miniappIdentity(response.plugin.summary.name, response.plugin.miniapp),
+        ...this.miniappIdentity(
+          response.plugin.summary.name,
+          response.plugin.miniapp,
+          installed?.plugin?.miniapp !== undefined,
+        ),
       };
       return { ...response, plugin: await this.withConnectorApps(overlay) };
     }
@@ -381,20 +385,20 @@ export class PluginDesktopFacade {
    * The Mini App identity a detail's permission section is keyed by.
    *
    * The cloud detail does not carry one — the package does — so an official
-   * plugin's identity is read from the installed snapshot. A plugin with no Mini
-   * App answers no key, and the detail then has no permission section to render.
+   * plugin's identity is read from the installed package manifest. The published
+   * runtime snapshot cannot answer this: the Mini App publication projection
+   * strips `plugin.miniapp` from every package that is not currently active in
+   * this process, which hid the switches of installed, enabled Mini Apps until
+   * one happened to be running. A plugin with no Mini App answers no key, and
+   * the detail then has no permission section to render.
    */
   private miniappIdentity(
     pluginName: string,
     declared: PluginMarketplaceDetail['miniapp'],
+    installedDeclaresMiniApp: boolean,
   ): { readonly miniapp?: { readonly pluginId: string } } {
     if (declared) return { miniapp: declared };
-    const snapshot = this.options.system.currentSnapshot;
-    const key = normalizedName(pluginName);
-    const installed = snapshot?.officialPackages.some(
-      (entry) => normalizedName(entry.name) === key && !!entry.plugin?.miniapp,
-    );
-    return installed ? { miniapp: { pluginId: pluginName } } : {};
+    return installedDeclaresMiniApp ? { miniapp: { pluginId: pluginName } } : {};
   }
 
   /**

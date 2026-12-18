@@ -530,6 +530,67 @@ describe("the plugin detail dialog", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it("renders an installed official Mini App's switches from the runtime's camelCase detail and writes through", () => {
+    // The runtime answers the cloud detail with camelCase summary/identity
+    // fields; the projection must read them so the section and switch appear.
+    const detail = projectWebuiPluginDetail({
+      plugin: {
+        summary: { name: "minimax-bot", installExists: true, enabled: true },
+        miniapp: { pluginId: "minimax-bot" },
+        apps: [],
+        skills: [],
+        mcpServers: [],
+      },
+    });
+    const onSetPermission = vi.fn();
+    const rows = projectWebuiPluginPermissionRows([{ id: "agent:run", enabled: true }]);
+    const markup = renderToStaticMarkup(
+      <PluginDetailDialog
+        open
+        loading={false}
+        busy={false}
+        detail={detail}
+        permissions={rows}
+        permissionsApplyHint="修改立即生效，无需重启"
+        onSetPermission={onSetPermission}
+        onClose={() => {}}
+        onInstall={() => {}}
+        onReinstall={() => {}}
+        onUninstall={() => {}}
+        onOpenSkill={() => {}}
+      />,
+    );
+    expect(markup).toContain('data-testid="plugin-detail-miniapp-permissions"');
+    expect(markup).toContain("发起 Agent 任务");
+    const toggle = findElement(
+      captured.body as ReactNode,
+      (props) => props.label === "发起 Agent 任务" && props.checked === true,
+    );
+    expect(toggle).toBeDefined();
+    (toggle?.onChange as () => void)();
+    expect(onSetPermission).toHaveBeenCalledWith("agent:run", false);
+
+    const failed = renderToStaticMarkup(
+      <PluginDetailDialog
+        open
+        loading={false}
+        busy={false}
+        detail={detail}
+        permissionsError="permission read failed"
+        onSetPermission={onSetPermission}
+        onReloadPermissions={() => {}}
+        onClose={() => {}}
+        onInstall={() => {}}
+        onReinstall={() => {}}
+        onUninstall={() => {}}
+        onOpenSkill={() => {}}
+      />,
+    );
+    expect(failed).toContain("无法读取轻应用权限：permission read failed");
+    expect(failed).toContain('data-testid="plugin-detail-permissions-retry"');
+    expect(failed).not.toContain("这个 Mini App 没有声明额外权限");
+  });
+
   it("keeps switches off an uninstalled or disabled preview and shows declarations instead", () => {
     for (const state of [
       { installExists: false, enabled: false },

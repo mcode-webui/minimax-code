@@ -437,6 +437,50 @@ describe('installed update state and marketplace detail', () => {
     const detail = await facade.getMarketplacePlugin({ pluginName: 'market', marketplace: 'team-tools' });
     expect(detail.plugin?.summary).toMatchObject({ name: 'market', marketplace: 'team-tools', installExists: true, updateAvailable: true });
   });
+
+  it('projects a Mini App identity from the installed official package, not the cold runtime snapshot', async () => {
+    const installation = { name: 'cold.miniapp', installed: true, enabled: true, package: { version: '1.0.0' } };
+    const system = {
+      listOfficialPluginInstallations: async () => [installation],
+      listOfficialPluginStates: async () => [{
+        installation,
+        plugin: { name: 'cold.miniapp', source: 'OFFICIAL', miniapp: { manifestPath: 'miniapp/miniapp.json' } },
+      }],
+      forbiddenPluginNames: new Set(),
+      // The published snapshot's cold projection strips plugin.miniapp from
+      // every Mini App that is not currently active in this process.
+      currentSnapshot: {
+        officialPackages: [{ name: 'cold.miniapp', plugin: { name: 'cold.miniapp', source: 'OFFICIAL' } }],
+      },
+    };
+    const getMarketplace = vi.fn(async () => ({
+      plugin: { summary: { name: 'cold.miniapp', version: '1.0.0' }, apps: [], mcpServers: [], skills: [] },
+    }));
+    const facade = new PluginDesktopFacade({ system, registryClient: { getMarketplace } } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
+    const detail = await facade.getMarketplacePlugin({ pluginName: 'cold.miniapp', source: 1 });
+    expect(detail.plugin?.miniapp).toEqual({ pluginId: 'cold.miniapp' });
+    expect(detail.plugin?.summary).toMatchObject({ name: 'cold.miniapp', installExists: true, enabled: true });
+  });
+
+  it('omits the Mini App identity when the installed official package declares no Mini App', async () => {
+    const installation = { name: 'plain.plugin', installed: true, enabled: true, package: { version: '1.0.0' } };
+    const system = {
+      listOfficialPluginInstallations: async () => [installation],
+      listOfficialPluginStates: async () => [{
+        installation,
+        plugin: { name: 'plain.plugin', source: 'OFFICIAL' },
+      }],
+      forbiddenPluginNames: new Set(),
+      currentSnapshot: { officialPackages: [] },
+    };
+    const getMarketplace = vi.fn(async () => ({
+      plugin: { summary: { name: 'plain.plugin', version: '1.0.0' }, apps: [], mcpServers: [], skills: [] },
+    }));
+    const facade = new PluginDesktopFacade({ system, registryClient: { getMarketplace } } as unknown as ConstructorParameters<typeof PluginDesktopFacade>[0]);
+    const detail = await facade.getMarketplacePlugin({ pluginName: 'plain.plugin', source: 1 });
+    expect(detail.plugin?.miniapp).toBeUndefined();
+    expect(detail.plugin?.summary).toMatchObject({ name: 'plain.plugin', installExists: true, enabled: true });
+  });
 });
 
 describe('plugin update source dispatch', () => {

@@ -157,6 +157,37 @@ const MINIAPP_DETAIL = {
   },
 };
 
+/** The runtime's official detail shape: camelCase summary, identity and capability counts. */
+const OFFICIAL_MINIAPP_DETAIL = {
+  plugin: {
+    summary: {
+      name: "minimax-bot",
+      displayName: "MiniMax Bot",
+      author: "MiniMax Code",
+      description: "把 MiniMax Code 变成一支长期在线的 Bot 团队。",
+      version: "0.7.44",
+      installExists: true,
+      enabled: true,
+      capabilities: { appCount: 0, mcpServerCount: 1, skillCount: 0, hookCount: 0, agentCount: 0 },
+    },
+    miniapp: { pluginId: "minimax-bot" },
+    apps: [],
+    mcpServers: [{ name: "minimax-bot", transport: "streamable-http", configJson: "{}" }],
+    skills: [],
+    exampleQueries: [],
+  },
+};
+
+const OFFICIAL_MINIAPP_ROW = {
+  name: "minimax-bot",
+  display_name: "MiniMax Bot",
+  description: "把 MiniMax Code 变成一支长期在线的 Bot 团队。",
+  author: "MiniMax Code",
+  install_exists: true,
+  enabled: true,
+  capabilities: { app_count: 0, mcp_server_count: 1, skill_count: 0 },
+};
+
 /** Seed one catalogue row and its detail, then open the plugin detail. */
 async function openDetail(page, detail, permissions) {
   await page.addInitScript(
@@ -594,6 +625,99 @@ test("toggling a 轻应用权限 switch writes the Host and persists across reop
       .getByTestId("plugin-detail-miniapp-permissions")
       .getByRole("switch", { name: "发起 Agent 任务" }),
   ).toHaveAttribute("aria-checked", "false");
+});
+
+test("an installed official plugin's camelCase runtime detail renders the 轻应用权限 switches and persists writes", async ({ page }) => {
+  await page.addInitScript(
+    ({ row, payload, permissions }) => {
+      window.__WEBUI_FIXTURE_SETUP__ ??= [];
+      window.__WEBUI_FIXTURE_SETUP__.push(() => {
+        window.__fixture.setPluginManagementResult("listMarketplacePlugins", {
+          plugins: [row],
+          plugin_total: 1,
+          tag_definitions: [],
+        });
+        window.__fixture.setPluginManagementResult("getMarketplacePlugin", payload);
+        window.__fixture.setMiniAppPermissions("minimax-bot", permissions);
+      });
+    },
+    {
+      row: OFFICIAL_MINIAPP_ROW,
+      payload: OFFICIAL_MINIAPP_DETAIL,
+      permissions: {
+        pluginId: "minimax-bot",
+        source: "official",
+        items: [{ id: "agent:run", enabled: true }],
+      },
+    },
+  );
+  await openApp(page, "#session=A");
+  await page.getByRole("button", { name: "插件" }).first().click();
+  const panel = page.getByTestId("plugin-management");
+  await expect(panel).toBeVisible();
+  await panel.getByTestId("plugin-open-detail").first().click();
+  const dialog = page.getByTestId("plugin-detail-dialog");
+  const section = dialog.getByTestId("plugin-detail-miniapp-permissions");
+  await expect(section).toBeVisible();
+  expect(OFFICIAL_MINIAPP_DETAIL.plugin.miniapp).toEqual({ pluginId: "minimax-bot" });
+  const agentSwitch = section.getByRole("switch", { name: "发起 Agent 任务" });
+  await expect(agentSwitch).toHaveAttribute("aria-checked", "true");
+  await agentSwitch.click();
+  await expect(agentSwitch).toHaveAttribute("aria-checked", "false");
+  const writes = await page.evaluate(() =>
+    window.__fixture.requests
+      .filter((request) => request.operation === "setMiniAppPermission")
+      .map((request) => request.body),
+  );
+  expect(writes).toContainEqual({
+    pluginId: "minimax-bot",
+    permission: "agent:run",
+    enabled: false,
+  });
+
+  await dialog.getByRole("button", { name: "关闭" }).click();
+  await expect(dialog).toBeHidden();
+  await panel.getByTestId("plugin-open-detail").first().click();
+  const reopened = page.getByTestId("plugin-detail-dialog");
+  await expect(
+    reopened
+      .getByTestId("plugin-detail-miniapp-permissions")
+      .getByRole("switch", { name: "发起 Agent 任务" }),
+  ).toHaveAttribute("aria-checked", "false");
+});
+
+test("a failed permission read on an official Mini App detail stays an error with a retry", async ({ page }) => {
+  await page.addInitScript(
+    ({ row, payload }) => {
+      window.__WEBUI_FIXTURE_SETUP__ ??= [];
+      window.__WEBUI_FIXTURE_SETUP__.push(() => {
+        window.__fixture.setPluginManagementResult("listMarketplacePlugins", {
+          plugins: [row],
+          plugin_total: 1,
+          tag_definitions: [],
+        });
+        window.__fixture.setPluginManagementResult("getMarketplacePlugin", payload);
+        window.__fixture.refuseOperation(
+          "listMiniAppPermissions",
+          "harness_error",
+          "Mini App permission read failed",
+        );
+      });
+    },
+    { row: OFFICIAL_MINIAPP_ROW, payload: OFFICIAL_MINIAPP_DETAIL },
+  );
+  await openApp(page, "#session=A");
+  await page.getByRole("button", { name: "插件" }).first().click();
+  const panel = page.getByTestId("plugin-management");
+  await expect(panel).toBeVisible();
+  await panel.getByTestId("plugin-open-detail").first().click();
+  const section = page.getByTestId("plugin-detail-dialog").getByTestId(
+    "plugin-detail-miniapp-permissions",
+  );
+  await expect(section).toBeVisible();
+  await expect(section.getByText(/无法读取轻应用权限/)).toBeVisible();
+  await expect(section.getByTestId("plugin-detail-permissions-retry")).toBeVisible();
+  await expect(section.getByText("这个 Mini App 没有声明额外权限")).toHaveCount(0);
 });
 
 test("a Mini App that declares nothing says exactly that", async ({ page }) => {

@@ -49,7 +49,6 @@ export function resolveFeatureAwareBuiltinSkillNames(
   if (capabilities.features.mavis) {
     selected.add('mavis');
     selected.add('create-agent');
-    selected.add('im-routing');
     selected.add('skill-management');
     selected.add('windows-tool-bootstrap');
   }

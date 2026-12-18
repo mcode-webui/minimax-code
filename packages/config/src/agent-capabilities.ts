@@ -85,7 +85,6 @@ export const AGENT_CAPABILITY_OWNED_SKILL_IDS = [
   'mcp-manage',
   'cron-manage',
   'memory-manage',
-  'im-routing',
   'skill-management',
   'windows-tool-bootstrap',
   'create-agent',

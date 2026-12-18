@@ -1,9 +1,13 @@
 # IM
 
 Use this doc for IM bridge configuration only on a host that provides the `mavis im` CLI.
-The WebUI distribution does not supply that route-management CLI; its IM connection and
-message-filter UI is not a route-rules editor. If `mavis im` is unavailable, report that
-limitation and do not substitute another command or manipulate route state directly.
+The WebUI distribution does not supply that route-management CLI; its IM connection-binding
+(IM 接入) and message-filter UI, including per-channel Agent binding or rebinding, is
+not a route rules editor and is not a substitute for route management. If `mavis im` is
+unavailable, report that limitation and stop: do not present the WebUI IM connection/binding
+UI as an alternative way to edit route rules, do not claim that rebinding a channel rewrites
+route rule files such as `channel-routes.yaml` or changes rule ownership, and do not
+substitute another command or manipulate route state directly.
 
 ## Status
 

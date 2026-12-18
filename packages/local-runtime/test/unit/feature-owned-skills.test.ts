@@ -187,10 +187,58 @@ describe('feature-owned builtin skills', () => {
       expect(content).not.toMatch(/mavis im (route|status|defaults)/);
       expect(content).not.toContain('mavis im route add');
 
+      // 能力事实写死：禁止任何形式的自查（文档、配置、源码、端口/API、安装目录、命令存在性）。
+      expect(content).toContain('must not be self-verified in any form');
+      expect(content).toContain('do not test whether any command exists');
+      expect(content).toContain('read reference or product documentation');
+      expect(content).toContain('search or read configuration files');
+      expect(content).toContain('search or read repository source code');
+      expect(content).toContain('do not probe local ports, processes, sockets, or HTTP APIs');
+      expect(content).toContain('do not fetch external or official documentation');
+      expect(content).toContain('Do not run any shell command or use read, glob, grep, or another skill');
+
+      // 文档中不得出现会诱导模型去自查的具体文件名/命令/路径。
+      for (const forbidden of [
+        'route-api.ts',
+        'channel-route.ts',
+        'channel-route-resolver.ts',
+        'curl',
+        'command -v',
+        'web_fetch',
+        '~/.minimax/bin',
+        'mcode --help',
+        'mcode --version',
+        'ls ~/.minimax/bin',
+      ]) {
+        expect(content).not.toContain(forbidden);
+      }
+
+      // 唯一允许的例外：用户直接问规则条数/内容时可读一次 channel-routes.yaml，且不得反推编辑入口。
+      expect(content).toContain('Only one exception is allowed');
+      expect(content).toContain('you may read `channel-routes.yaml` once to answer');
+      expect(content).toContain('Never use that read result to infer whether an editing entry point exists');
+
+      // 收口模板：首个工具调用只能是加载 im-routing 本身，之后不得再调用任何工具。
+      expect(content).toContain('the first tool call may only be loading the `im-routing` skill itself');
+      expect(content).toContain('call no other tool (including read, glob, grep, bash, a web-fetch tool, or another skill)');
+      expect(content).toContain('output one fixed-structure answer, and end the turn');
+
+      // 不得主动提出换宿主/换环境/装 CLI/mcode；只有用户明确问别的宿主时才回答并等确认。
+      expect(content).toContain('Do not propose switching hosts, switching environments, installing a CLI, or installing `mcode`');
+      expect(content).toContain('Only when the user explicitly asks how another host does this may you answer');
+      expect(content).toContain('waiting for the user to confirm');
+
       // 旧口径把约束只绑在 WebUI 界面上，导致模型改推 Desktop 的绑定操作。
       expect(content).not.toContain('WebUI IM connection binding');
       expect(content).not.toContain('WebUI distribution provides only');
     }
+
+    // 收口模板必须在 im-routing/SKILL.md 靠前位置（先于账号绑定说明）。
+    const imNormalized = im!.content.replace(/\s+/g, ' ');
+    expect(imNormalized.indexOf('Closing template for a route-rule request')).toBeGreaterThan(-1);
+    expect(imNormalized.indexOf('Closing template for a route-rule request')).toBeLessThan(
+      imNormalized.indexOf('Account binding is different from route rules'),
+    );
   });
 
   it('tells the model to stop when the panel refuses an inactive session', async () => {

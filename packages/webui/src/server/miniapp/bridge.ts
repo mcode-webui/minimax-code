@@ -53,6 +53,15 @@ import {
   WEBUI_MINIAPP_BRIDGE_FILES_REQUEST,
   WEBUI_MINIAPP_BRIDGE_FILES_RESULT,
 } from "../../shared/contracts/miniapp-files.js";
+import {
+  WEBUI_MINIAPP_BRIDGE_NOTIFICATION_EVENT,
+  WEBUI_MINIAPP_BRIDGE_NOTIFICATION_REQUEST,
+  WEBUI_MINIAPP_BRIDGE_NOTIFICATION_RESULT,
+  WEBUI_MINIAPP_NOTIFICATION_BODY_MAX,
+  WEBUI_MINIAPP_NOTIFICATION_ICON_MAX,
+  WEBUI_MINIAPP_NOTIFICATION_TAG_MAX,
+  WEBUI_MINIAPP_NOTIFICATION_TITLE_MAX,
+} from "../../shared/contracts/miniapp-notifications.js";
 import type { MiniAppPageBridge } from "./proxy.js";
 import { miniAppRouteShim } from "./route-shim.js";
 
@@ -1152,6 +1161,349 @@ const SCRIPT = `(function () {
       });
     }
   };
+  // ---------------------------------------------------------------------
+  // Notifications: host-delivered browser notifications.
+  //
+  // A cross-origin page cannot hold the WebUI host origin's Notification
+  // permission, so the host requests it and creates the browser Notification.
+  // Every request goes through the host gate, which reads the runtime
+  // device:notifications switch per call. The page also gets a Notification
+  // adapter over the same channel, so code written for the Desktop client
+  // keeps the standard API shape.
+  // ---------------------------------------------------------------------
+  var NOTIFICATION_REQUEST = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_NOTIFICATION_REQUEST)};
+  var NOTIFICATION_RESULT = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_NOTIFICATION_RESULT)};
+  var NOTIFICATION_EVENT = ${JSON.stringify(WEBUI_MINIAPP_BRIDGE_NOTIFICATION_EVENT)};
+  var NOTIFICATION_TITLE_MAX = ${WEBUI_MINIAPP_NOTIFICATION_TITLE_MAX};
+  var NOTIFICATION_BODY_MAX = ${WEBUI_MINIAPP_NOTIFICATION_BODY_MAX};
+  var NOTIFICATION_ICON_MAX = ${WEBUI_MINIAPP_NOTIFICATION_ICON_MAX};
+  var NOTIFICATION_TAG_MAX = ${WEBUI_MINIAPP_NOTIFICATION_TAG_MAX};
+  var notificationPermission = "default";
+  var notificationSequence = 0;
+  var notificationPending = new Map();
+  var notificationInstances = new Map();
+  var notificationEarlyEvents = new Map();
+  function notificationPermissionValue(value) {
+    return value === "granted" || value === "denied" || value === "default" ? value : null;
+  }
+  function notificationFailure(code) {
+    var error = new Error(typeof code === "string" && code ? code : "result_unknown");
+    try { error.code = error.message; } catch (ignored) {}
+    return error;
+  }
+  function notificationRequest(method, payload, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      if (hostEnded) {
+        reject(notificationFailure("host_unavailable"));
+        return;
+      }
+      notificationSequence += 1;
+      var requestId = "notif-" + Date.now().toString(36) + "-" + notificationSequence;
+      var timer = null;
+      function settle(result) {
+        if (!notificationPending.has(requestId)) return;
+        notificationPending.delete(requestId);
+        if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
+        if (result && result.success === true) resolve(result);
+        else reject(notificationFailure(result && result.code));
+      }
+      notificationPending.set(requestId, settle);
+      if (typeof timeoutMs === "number" && timeoutMs > 0 && typeof setTimeout === "function") {
+        timer = setTimeout(function () {
+          if (!notificationPending.has(requestId)) return;
+          settle({ success: false, code: "result_unknown" });
+        }, timeoutMs);
+      }
+      var message = { type: NOTIFICATION_REQUEST, requestId: requestId, method: method };
+      if (payload && typeof payload === "object") {
+        for (var key in payload) {
+          if (Object.prototype.hasOwnProperty.call(payload, key)) message[key] = payload[key];
+        }
+      }
+      try {
+        window.parent.postMessage(message, "*");
+      } catch (error) {
+        settle({ success: false, code: "host_unavailable" });
+      }
+    });
+  }
+  function notificationDispatch(target, type, detail) {
+    var event = { type: type, target: target };
+    if (detail && typeof detail === "object") {
+      for (var key in detail) {
+        if (Object.prototype.hasOwnProperty.call(detail, key)) event[key] = detail[key];
+      }
+    }
+    var handler = target["on" + type];
+    if (typeof handler === "function") {
+      try { handler.call(target, event); } catch (error) {}
+    }
+    var listeners = target.__listeners && target.__listeners[type];
+    if (listeners && listeners.length) {
+      var copy = listeners.slice();
+      for (var index = 0; index < copy.length; index += 1) {
+        try { copy[index].call(target, event); } catch (error) {}
+      }
+    }
+  }
+  window.addEventListener("message", function (event) {
+    if (event.source !== window.parent) return;
+    var data = event.data;
+    if (!data || typeof data !== "object") return;
+    if (data.type === NOTIFICATION_RESULT) {
+      if (typeof data.requestId !== "string") return;
+      var settle = notificationPending.get(data.requestId);
+      if (settle) settle(data.result);
+      return;
+    }
+    if (data.type !== NOTIFICATION_EVENT) return;
+    if (data.event === "permission") {
+      var permission = notificationPermissionValue(data.permission);
+      if (permission) notificationPermission = permission;
+      return;
+    }
+    if (typeof data.notificationId !== "string") return;
+    var instance = notificationInstances.get(data.notificationId);
+    if (!instance) {
+      if (typeof data.event !== "string") return;
+      var early = notificationEarlyEvents.get(data.notificationId);
+      if (!early) {
+        if (notificationEarlyEvents.size >= 64) {
+          var oldestKey = notificationEarlyEvents.keys().next().value;
+          if (typeof oldestKey === "string") notificationEarlyEvents.delete(oldestKey);
+        }
+        early = [];
+        notificationEarlyEvents.set(data.notificationId, early);
+      }
+      if (early.length < 8) early.push({ event: data.event });
+      return;
+    }
+    if (data.event === "close" || data.event === "error") {
+      notificationInstances.delete(data.notificationId);
+      instance.__closed = true;
+      notificationDispatch(instance, data.event);
+      return;
+    }
+    if (data.event === "show" || data.event === "click") {
+      notificationDispatch(instance, data.event);
+    }
+  });
+  function readNotificationPermission(result) {
+    var value = result && typeof result.permission === "string" ? notificationPermissionValue(result.permission) : null;
+    if (value) notificationPermission = value;
+    return value;
+  }
+  function NotificationCtor(title, options) {
+    if (!(this instanceof NotificationCtor)) {
+      throw new TypeError("Failed to construct 'Notification': Please use the 'new' operator.");
+    }
+    if (notificationPermission === "denied") {
+      throw new TypeError("Failed to construct 'Notification': permission denied.");
+    }
+    var text = typeof title === "string" ? title : String(title);
+    var opts = options && typeof options === "object" ? options : {};
+    this.title = text.length > NOTIFICATION_TITLE_MAX ? text.slice(0, NOTIFICATION_TITLE_MAX) : text;
+    this.body = typeof opts.body === "string" ? opts.body : "";
+    this.icon = typeof opts.icon === "string" ? opts.icon : "";
+    this.tag = typeof opts.tag === "string" ? opts.tag : "";
+    this.silent = opts.silent === true;
+    this.onclick = null;
+    this.onshow = null;
+    this.onclose = null;
+    this.onerror = null;
+    this.__listeners = {};
+    this.__id = null;
+    this.__closed = false;
+    this.__closing = false;
+    var self = this;
+    var payload = { title: this.title };
+    if (this.body) payload.body = this.body.length > NOTIFICATION_BODY_MAX ? this.body.slice(0, NOTIFICATION_BODY_MAX) : this.body;
+    if (this.icon) payload.icon = this.icon.length > NOTIFICATION_ICON_MAX ? this.icon.slice(0, NOTIFICATION_ICON_MAX) : this.icon;
+    if (this.tag) payload.tag = this.tag.length > NOTIFICATION_TAG_MAX ? this.tag.slice(0, NOTIFICATION_TAG_MAX) : this.tag;
+    if (this.silent) payload.silent = true;
+    notificationRequest("show", payload, 10000).then(
+      function (result) {
+        if (typeof result.notificationId !== "string") {
+          self.__closed = true;
+          notificationDispatch(self, "error");
+          return;
+        }
+        self.__id = result.notificationId;
+        if (self.__closed || self.__closing) {
+          notificationRequest("close", { notificationId: self.__id }, 5000).catch(function () {});
+          return;
+        }
+        notificationInstances.set(self.__id, self);
+        var early = notificationEarlyEvents.get(self.__id);
+        if (early) {
+          notificationEarlyEvents.delete(self.__id);
+          for (var earlyIndex = 0; earlyIndex < early.length; earlyIndex += 1) {
+            var earlyType = early[earlyIndex] && early[earlyIndex].event;
+            if (earlyType === "show" || earlyType === "click") {
+              notificationDispatch(self, earlyType);
+            } else if (earlyType === "close" || earlyType === "error") {
+              notificationInstances.delete(self.__id);
+              self.__closed = true;
+              notificationDispatch(self, earlyType);
+              break;
+            }
+          }
+        }
+      },
+      function (error) {
+        self.__closed = true;
+        notificationDispatch(self, "error", { error: error });
+      }
+    );
+  }
+  Object.defineProperty(NotificationCtor, "permission", {
+    configurable: true,
+    enumerable: true,
+    get: function () { return notificationPermission; }
+  });
+  NotificationCtor.requestPermission = function (callback) {
+    var pending = notificationRequest("requestPermission", {}, 60000).then(
+      function (result) {
+        var permission = readNotificationPermission(result);
+        if (permission) return permission;
+        notificationPermission = "denied";
+        return "denied";
+      },
+      function () {
+        notificationPermission = "denied";
+        return "denied";
+      }
+    );
+    if (typeof callback === "function") {
+      pending.then(function (permission) {
+        try { callback(permission); } catch (error) {}
+      });
+    }
+    return pending;
+  };
+  NotificationCtor.prototype.addEventListener = function (type, listener) {
+    if (typeof listener !== "function" || typeof type !== "string") return;
+    var list = this.__listeners[type] || (this.__listeners[type] = []);
+    if (list.indexOf(listener) === -1) list.push(listener);
+  };
+  NotificationCtor.prototype.removeEventListener = function (type, listener) {
+    var list = this.__listeners && this.__listeners[type];
+    if (!list) return;
+    var at = list.indexOf(listener);
+    if (at !== -1) list.splice(at, 1);
+  };
+  NotificationCtor.prototype.close = function () {
+    if (this.__closed || this.__closing) return;
+    this.__closing = true;
+    var self = this;
+    if (this.__id) {
+      var id = this.__id;
+      notificationInstances.delete(id);
+      notificationRequest("close", { notificationId: id }, 5000).catch(function () {});
+    }
+    this.__closed = true;
+    notificationDispatch(self, "close");
+  };
+  try {
+    Object.defineProperty(window, "Notification", {
+      configurable: true,
+      writable: true,
+      value: NotificationCtor
+    });
+  } catch (error) {
+    // A page whose global cannot be replaced still has host.notifications below.
+  }
+  mcode.miniapp.host.notifications = {
+    permission: function () {
+      return notificationRequest("permission", {}, 10000).then(function (result) {
+        return readNotificationPermission(result) || "denied";
+      });
+    },
+    requestPermission: function () {
+      return notificationRequest("requestPermission", {}, 60000).then(function (result) {
+        var permission = readNotificationPermission(result);
+        if (!permission) throw notificationFailure("result_unknown");
+        return permission;
+      });
+    },
+    show: function (options) {
+      if (!options || typeof options !== "object" || typeof options.title !== "string") {
+        return Promise.reject(notificationFailure("invalid_request"));
+      }
+      var payload = { title: options.title };
+      if (typeof options.body === "string") payload.body = options.body;
+      if (typeof options.icon === "string") payload.icon = options.icon;
+      if (typeof options.tag === "string") payload.tag = options.tag;
+      if (typeof options.silent === "boolean") payload.silent = options.silent;
+      return notificationRequest("show", payload, 10000).then(function (result) {
+        return { id: typeof result.notificationId === "string" ? result.notificationId : "" };
+      });
+    },
+    close: function (notificationId) {
+      if (typeof notificationId !== "string" || !notificationId) {
+        return Promise.reject(notificationFailure("invalid_request"));
+      }
+      return notificationRequest("close", { notificationId: notificationId }, 5000).then(function () {
+        return undefined;
+      });
+    }
+  };
+  notificationRequest("permission", {}, 10000).then(function (result) {
+    readNotificationPermission(result);
+  }, function () {});
+  // ---------------------------------------------------------------------
+  // Media requests: the runtime switch is checked before the browser call.
+  //
+  // The iframe allow list is the browser's Permissions-Policy gate; this
+  // wrapper makes the runtime switch the request-time gate too, so a page
+  // observes NotAllowedError for an undeclared or disabled device item instead
+  // of relying on the browser's own prompt alone.
+  // ---------------------------------------------------------------------
+  (function () {
+    try {
+      if (typeof navigator === "undefined" || !navigator.mediaDevices ||
+          typeof navigator.mediaDevices.getUserMedia !== "function") return;
+      var mediaDevices = navigator.mediaDevices;
+      var nativeGetUserMedia = mediaDevices.getUserMedia.bind(mediaDevices);
+      function denyMedia(code) {
+        var message = typeof code === "string" && code ? code : "permission_denied";
+        if (typeof DOMException === "function") {
+          return new DOMException(message, "NotAllowedError");
+        }
+        var error = new Error(message);
+        error.name = "NotAllowedError";
+        return error;
+      }
+      function mediaItems(constraints) {
+        var items = [];
+        if (!constraints || typeof constraints !== "object") return items;
+        if (constraints.audio) items.push("microphone");
+        if (constraints.video) items.push("camera");
+        return items;
+      }
+      var wrappedMedia = function (constraints) {
+        var items = mediaItems(constraints);
+        if (items.length === 0) return nativeGetUserMedia(constraints);
+        return hostSend("media.authorize", { items: items }, 10000).then(
+          function () { return nativeGetUserMedia(constraints); },
+          function (error) {
+            throw denyMedia(error && error.message ? error.message : "host_unavailable");
+          }
+        );
+      };
+      try {
+        Object.defineProperty(mediaDevices, "getUserMedia", {
+          configurable: true,
+          writable: true,
+          value: wrappedMedia
+        });
+      } catch (error) {
+        mediaDevices.getUserMedia = wrappedMedia;
+      }
+    } catch (error) {
+      // Without mediaDevices this surface keeps the browser's own answer.
+    }
+  })();
   // window.miniapp is the current spelling; window.mcode.miniapp is the
   // compatibility shell with its own capability table, failure shape and
   // deprecation warning.

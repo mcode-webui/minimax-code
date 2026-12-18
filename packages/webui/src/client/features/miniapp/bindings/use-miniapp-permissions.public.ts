@@ -13,6 +13,7 @@
 // business, and publishing the whole owner would make every one of them reachable
 // from a peer surface: legal by shape, wrong by authority.
 
+import { requestHostNotificationPermissionFromGesture } from "../../../platform/browser-notifications.js";
 import { useWebuiMiniAppWorkflows, useWebuiMiniAppWorkflowsState } from "./use-miniapp-workflows.js";
 import type {
   WebuiMiniAppPermissionSlice,
@@ -29,6 +30,21 @@ export function useWebuiMiniAppPermissionCommands(): WebuiMiniAppPermissionComma
   const workflows = useWebuiMiniAppWorkflows();
   if (!workflows) return undefined;
   return { loadPermissions: workflows.loadPermissions, setPermission: workflows.setPermission };
+}
+
+/**
+ * Ask the browser for the Host origin's notification permission while the
+ * switch click is still a user gesture.
+ *
+ * Delivery still waits on the runtime switch; a browser that refuses the
+ * prompt leaves the host permission unchanged and the broker reports denial.
+ */
+export function requestWebuiMiniAppNotificationPermission(
+  permission: string,
+  enabled: boolean,
+): void {
+  if (permission === "device:notifications" && enabled)
+    requestHostNotificationPermissionFromGesture();
 }
 
 /** One package's declared permissions, in the state its switches render. */

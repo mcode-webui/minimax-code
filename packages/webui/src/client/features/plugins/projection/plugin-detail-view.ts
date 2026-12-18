@@ -143,7 +143,11 @@ const WEBUI_PLUGIN_PERMISSION_COPY: Readonly<Record<string, WebuiPluginPermissio
     label: "使用摄像头",
     description: "可以打开摄像头，在页面里拍摄画面或视频。",
   },
-  "device:notifications": { label: "发送系统通知" },
+  "device:notifications": {
+    label: "发送浏览器通知",
+    description:
+      "由 WebUI 宿主通过浏览器通知通道投递，需要浏览器允许通知权限；Mini App 页面不能直接申请该权限。通知的显示与点击由浏览器管理，不是桌面系统原生通知。",
+  },
 };
 
 /** One permission id's label and, for the ones Desktop explains, its description. */

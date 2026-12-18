@@ -28,6 +28,7 @@ import {
   webuiMiniAppWindowName,
   type WebuiMiniAppRow,
 } from "../projection/miniapp-view.js";
+import { requestWebuiMiniAppNotificationPermission } from "../bindings/use-miniapp-permissions.public.js";
 import { readWebuiPluginRow } from "../../plugins/contracts/plugin-rows.js";
 import { webuiPluginIconSource } from "../../plugins/ui/PluginIconSource.public.js";
 import { FeedbackBusy } from "../../../ui/feedback.js";
@@ -418,6 +419,7 @@ export function MiniAppAppsList({
                       testId={`miniapp-permission-${permission.id}`}
                       loading={permissionSlice.saving === permission.id}
                       onChange={(next) => {
+                        requestWebuiMiniAppNotificationPermission(permission.id, next);
                         void workflows?.setPermission(permissionsPluginId, permission.id, next);
                       }}
                     />

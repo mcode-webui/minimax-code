@@ -95,6 +95,11 @@ describe("the injected page capability list", () => {
     expect(has("window.onDidChangeState")).toBe(true);
     // Files subscribe is served and advertised; a capability the host lacks would stay false.
     expect(has("files.subscribe")).toBe(true);
+    // Host-delivered notifications travel over the gated host channel.
+    expect(has("host.notifications.permission")).toBe(true);
+    expect(has("host.notifications.requestPermission")).toBe(true);
+    expect(has("host.notifications.show")).toBe(true);
+    expect(has("host.notifications.close")).toBe(true);
 
     const page = (window as { miniapp?: Record<string, unknown> }).miniapp;
     const legacy = (window as unknown as { mcode: { miniapp: Record<string, unknown> } }).mcode.miniapp;

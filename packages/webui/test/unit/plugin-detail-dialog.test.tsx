@@ -413,7 +413,11 @@ describe("the plugin detail dialog", () => {
     );
     expect(markup).toContain("读取你的对话");
     expect(markup).toContain("可以读取你所有对话的标题和最终回复，并实时看到进度。");
-    expect(markup).toContain("发送系统通知");
+    expect(markup).toContain("发送浏览器通知");
+    expect(markup).toContain(
+      "由 WebUI 宿主通过浏览器通知通道投递，需要浏览器允许通知权限；Mini App 页面不能直接申请该权限。",
+    );
+    expect(markup).not.toContain("发送系统通知");
     expect(markup).toContain("使用 github 连接器");
     expect(markup).toContain('title="修改立即生效，无需重启"');
     expect(markup).toContain('aria-label="修改立即生效，无需重启"');

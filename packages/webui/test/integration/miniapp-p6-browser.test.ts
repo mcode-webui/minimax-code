@@ -880,7 +880,8 @@ describe("P6 host UI/navigation state operations and permission failure in the r
         .toBeNull();
 
       // A second browser client reads the permission panel: the notification
-      // switch explains that this browser cannot deliver native notifications.
+      // switch says it delivers through the WebUI host's browser notification
+      // channel, not as a desktop OS notification.
       await admin.goto(`http://127.0.0.1:${host.tcpPort}/?token=${TOKEN}#session=${sessionId}`);
       await browserExpect(admin.locator("#webui-root")).toBeVisible();
       await openPermissionsPanel(admin, pluginId);
@@ -894,9 +895,9 @@ describe("P6 host UI/navigation state operations and permission failure in the r
       );
       const note = admin.getByTestId("miniapp-permission-note-device:notifications");
       await browserExpect(note).toBeVisible();
+      await browserExpect(note).toContainText("宿主");
       await browserExpect(note).toContainText("浏览器");
-      await browserExpect(note).toContainText("系统原生通知");
-      await browserExpect(note).toContainText("不会触发系统通知");
+      await browserExpect(note).toContainText("不是桌面系统原生通知");
       await browserExpect(
         admin.getByTestId("miniapp-permission-note-host:navigation.read"),
       ).toHaveCount(0);
@@ -1148,4 +1149,290 @@ describe("P6 cross-runtime permission revocation in two real runtimes and Chromi
       await stub.close();
     }
   }, 240_000);
+});
+
+describe("P6 host-delivered notifications in a real browser", () => {
+  it("delivers while device:notifications is on, revokes and denies when off, and updates the open page", async () => {
+    const host = await bootRealHost({ dev: true, serveBuiltClient: true });
+    const client = await connect(host.url);
+    const pluginId = "p6.notifications";
+    const pageHtml = `<!doctype html><html><head><title>P6 Notifications</title></head><body>
+<p id="marker">notifications-page</p><pre id="doc-id"></pre>
+<pre id="permission">pending</pre><pre id="shown-count">0</pre><pre id="closed-count">0</pre>
+<pre id="title-shown"></pre><pre id="error"></pre><pre id="host-show-result"></pre>
+<button id="notify" type="button">notify</button>
+<button id="request" type="button">request</button>
+<button id="host-show" type="button">host-show</button>
+<script>
+(function () {
+  document.getElementById("doc-id").textContent = String(Math.random());
+  function set(id, value) {
+    document.getElementById(id).textContent = typeof value === "string" ? value : JSON.stringify(value);
+  }
+  var shown = 0;
+  var closed = 0;
+  function updatePermission() { set("permission", Notification.permission); }
+  updatePermission();
+  setInterval(updatePermission, 100);
+  document.getElementById("request").addEventListener("click", function () {
+    Notification.requestPermission().then(
+      function (permission) { set("permission", permission); },
+      function (error) { set("error", "request:" + (error && error.message ? error.message : error)); }
+    );
+  });
+  document.getElementById("notify").addEventListener("click", function () {
+    try {
+      var notification = new Notification("hello from page", { body: "body-text" });
+      notification.onshow = function () {
+        shown += 1;
+        set("shown-count", String(shown));
+        set("title-shown", notification.title + "|" + notification.body);
+      };
+      notification.onclose = function () {
+        closed += 1;
+        set("closed-count", String(closed));
+      };
+      notification.onerror = function (event) {
+        set("error", "notify:" + (event && event.error && event.error.message ? event.error.message : "error"));
+      };
+    } catch (error) {
+      set("error", "throw:" + (error && error.message ? error.message : error));
+    }
+  });
+  document.getElementById("host-show").addEventListener("click", function () {
+    window.miniapp.host.notifications.show({ title: "host api", body: "via bridge" }).then(
+      function (result) { set("host-show-result", { ok: true, result: result }); },
+      function (error) {
+        set("host-show-result", {
+          ok: false,
+          error: { code: error && error.code, message: error && error.message }
+        });
+      }
+    );
+  });
+})();
+</script></body></html>`;
+    await publishLocalPackage(host.dataDir, pluginId, {
+      page: pageHtml,
+      permissions: { device: ["notifications"] },
+    });
+    const enabled = await client.call("pluginManagement", {
+      action: "enablePlugin",
+      input: { pluginName: pluginId, source: LOCAL_SOURCE },
+    });
+    expect(enabled.kind, JSON.stringify(enabled)).toBe("response");
+    await waitFor(
+      async () => rowsOf(await client.call("listMiniApps")).find((row) => row.pluginId === pluginId),
+      `${pluginId} to appear in the catalogue`,
+    );
+    const sessionId = await createSession(client, join(host.dataDir, "workspace"));
+    const origin = `http://127.0.0.1:${host.tcpPort}`;
+    const url = `${origin}/?token=${TOKEN}#session=${sessionId}`;
+    // New headless Chromium supports the real Notification API; Playwright's
+    // default headless shell reports Notification.permission as denied.
+    const browser = await chromium.launch({ headless: true, channel: "chromium" });
+    try {
+      const context = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+      await context.grantPermissions(["notifications"], { origin });
+      const main = await context.newPage();
+      const admin = await context.newPage();
+      await main.goto(url);
+      await browserExpect(main.locator("#webui-root")).toBeVisible();
+      expect(await main.evaluate(() => Notification.permission)).toBe("granted");
+      await openInlineMiniApp(main, pluginId);
+      const frame = main.frameLocator('[data-testid="miniapp-view-frame"]');
+      await browserExpect(frame.locator("#marker")).toBeVisible();
+      const docId = await frame.locator("#doc-id").textContent();
+      await browserExpect.poll(() => frame.locator("#permission").textContent()).toBe("granted");
+
+      await browserExpect(frame.locator("#notify")).toBeVisible();
+      const clickInFrame = (selector: string) =>
+        frame.locator(selector).evaluate((element) => (element as HTMLElement).click());
+      await clickInFrame("#notify");
+      await browserExpect.poll(() => frame.locator("#shown-count").textContent(), { timeout: 10_000 }).toBe("1");
+      expect(await frame.locator("#title-shown").textContent()).toBe("hello from page|body-text");
+      await clickInFrame("#host-show");
+      await browserExpect
+        .poll(() => frame.locator("#host-show-result").textContent(), { timeout: 10_000 })
+        .toContain('"ok":true');
+
+      // Another real client turns the runtime switch off: the open page keeps its
+      // document, observes the denied permission, and its active notification is
+      // closed by the host.
+      await admin.goto(url);
+      await browserExpect(admin.locator("#webui-root")).toBeVisible();
+      await openPermissionsPanel(admin, pluginId);
+      const toggle = admin.getByTestId("miniapp-permission-device:notifications");
+      await browserExpect(toggle).toHaveAttribute("aria-checked", "true");
+      await toggle.click();
+      await browserExpect(toggle).toHaveAttribute("aria-checked", "false");
+      await browserExpect.poll(() => frame.locator("#permission").textContent(), { timeout: 10_000 }).toBe("denied");
+      await browserExpect.poll(() => frame.locator("#closed-count").textContent(), { timeout: 10_000 }).toBe("1");
+      expect(await frame.locator("#doc-id").textContent()).toBe(docId);
+
+      // The standard constructor throws while denied; the explicit bridge API rejects.
+      await clickInFrame("#notify");
+      await browserExpect.poll(() => frame.locator("#error").textContent(), { timeout: 10_000 }).toContain("permission denied");
+      await clickInFrame("#host-show");
+      await browserExpect
+        .poll(() => frame.locator("#host-show-result").textContent(), { timeout: 10_000 })
+        .toContain('"ok":false');
+      expect(await frame.locator("#host-show-result").textContent()).toContain("permission_denied");
+      await clickInFrame("#request");
+      await browserExpect.poll(() => frame.locator("#permission").textContent(), { timeout: 10_000 }).toBe("denied");
+
+      // Turning it back on updates the same open document and allows delivery again.
+      await toggle.click();
+      await browserExpect(toggle).toHaveAttribute("aria-checked", "true");
+      await browserExpect.poll(() => frame.locator("#permission").textContent(), { timeout: 10_000 }).toBe("granted");
+      expect(await frame.locator("#doc-id").textContent()).toBe(docId);
+      await clickInFrame("#notify");
+      await browserExpect.poll(() => frame.locator("#shown-count").textContent(), { timeout: 10_000 }).toBe("2");
+      await context.close();
+    } finally {
+      await browser.close();
+      client.close();
+    }
+  }, 180_000);
+});
+
+describe("P6 microphone and camera switches in a real browser", () => {
+  it("allows getUserMedia only while the matching runtime switch delegates the iframe grant", async () => {
+    const host = await bootRealHost({ dev: true, serveBuiltClient: true });
+    const client = await connect(host.url);
+    const pluginId = "p6.media";
+    const pageHtml = `<!doctype html><html><head><title>P6 Media Permissions</title></head><body>
+<p id="marker">media-page</p><pre id="doc-id"></pre>
+<pre id="audio-result"></pre><pre id="video-result"></pre>
+<button id="audio" type="button">audio</button>
+<button id="video" type="button">video</button>
+<script>
+(function () {
+  document.getElementById("doc-id").textContent = String(Math.random());
+  function set(id, value) {
+    document.getElementById(id).textContent = typeof value === "string" ? value : JSON.stringify(value);
+  }
+  function tryMedia(kind, constraints) {
+    set(kind + "-result", "pending");
+    navigator.mediaDevices.getUserMedia(constraints).then(
+      function (stream) {
+        var tracks = stream.getTracks().map(function (track) { return track.kind; });
+        stream.getTracks().forEach(function (track) { track.stop(); });
+        set(kind + "-result", { ok: true, tracks: tracks });
+      },
+      function (error) {
+        set(kind + "-result", {
+          ok: false,
+          name: error && error.name,
+          message: error && error.message
+        });
+      }
+    );
+  }
+  document.getElementById("audio").addEventListener("click", function () { tryMedia("audio", { audio: true }); });
+  document.getElementById("video").addEventListener("click", function () { tryMedia("video", { video: true }); });
+})();
+</script></body></html>`;
+    await publishLocalPackage(host.dataDir, pluginId, {
+      page: pageHtml,
+      permissions: { device: ["microphone", "camera"] },
+    });
+    const enabled = await client.call("pluginManagement", {
+      action: "enablePlugin",
+      input: { pluginName: pluginId, source: LOCAL_SOURCE },
+    });
+    expect(enabled.kind, JSON.stringify(enabled)).toBe("response");
+    await waitFor(
+      async () => rowsOf(await client.call("listMiniApps")).find((row) => row.pluginId === pluginId),
+      `${pluginId} to appear in the catalogue`,
+    );
+    const sessionId = await createSession(client, join(host.dataDir, "workspace"));
+    const origin = `http://127.0.0.1:${host.tcpPort}`;
+    const url = `${origin}/?token=${TOKEN}#session=${sessionId}`;
+    const browser = await chromium.launch({
+      headless: true,
+      args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+    });
+    try {
+      const context = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+      await context.grantPermissions(["microphone", "camera"]);
+      const main = await context.newPage();
+      const admin = await context.newPage();
+      await main.goto(url);
+      await browserExpect(main.locator("#webui-root")).toBeVisible();
+      await openInlineMiniApp(main, pluginId);
+      const frame = main.frameLocator('[data-testid="miniapp-view-frame"]');
+      await browserExpect(frame.locator("#marker")).toBeVisible();
+      await browserExpect(main.getByTestId("miniapp-view-frame")).toHaveAttribute(
+        "allow",
+        "microphone; camera",
+      );
+      const readResult = async (locator: ReturnType<Page["locator"]>) =>
+        JSON.parse((await locator.textContent()) ?? "null") as {
+          ok?: boolean;
+          tracks?: string[];
+          name?: string;
+          message?: string;
+        };
+      const waitResult = async (kind: "audio" | "video") => {
+        const locator = frame.locator(`#${kind}-result`);
+        await browserExpect.poll(() => locator.textContent(), { timeout: 10_000 }).not.toBe("pending");
+        return readResult(locator);
+      };
+      await frame.locator("#audio").click();
+      expect(await waitResult("audio")).toMatchObject({ ok: true, tracks: ["audio"] });
+      await frame.locator("#video").click();
+      expect(await waitResult("video")).toMatchObject({ ok: true, tracks: ["video"] });
+
+      await admin.goto(url);
+      await browserExpect(admin.locator("#webui-root")).toBeVisible();
+      await openPermissionsPanel(admin, pluginId);
+      const microphone = admin.getByTestId("miniapp-permission-device:microphone");
+      const camera = admin.getByTestId("miniapp-permission-device:camera");
+      await browserExpect(microphone).toHaveAttribute("aria-checked", "true");
+      await browserExpect(camera).toHaveAttribute("aria-checked", "true");
+
+      // Revoking microphone replaces the frame without the microphone grant; its
+      // request is denied while camera keeps working.
+      const firstDocId = await frame.locator("#doc-id").textContent();
+      await microphone.click();
+      await browserExpect(microphone).toHaveAttribute("aria-checked", "false");
+      await browserExpect(main.getByTestId("miniapp-view-frame")).toHaveAttribute("allow", "camera", {
+        timeout: 10_000,
+      });
+      await browserExpect.poll(() => frame.locator("#doc-id").textContent(), { timeout: 10_000 }).not.toBe(firstDocId);
+      await frame.locator("#audio").click();
+      const deniedAudio = await waitResult("audio");
+      expect(deniedAudio.ok).toBe(false);
+      expect(deniedAudio.name).toBe("NotAllowedError");
+      expect(deniedAudio.message).toContain("permission_denied");
+      await frame.locator("#video").click();
+      expect(await waitResult("video")).toMatchObject({ ok: true, tracks: ["video"] });
+
+      // Revoking camera leaves no device grant at all.
+      await camera.click();
+      await browserExpect(camera).toHaveAttribute("aria-checked", "false");
+      await browserExpect
+        .poll(() => main.getByTestId("miniapp-view-frame").getAttribute("allow"), { timeout: 10_000 })
+        .toBeNull();
+      await frame.locator("#video").click();
+      const deniedVideo = await waitResult("video");
+      expect(deniedVideo.ok).toBe(false);
+      expect(deniedVideo.name).toBe("NotAllowedError");
+      expect(deniedVideo.message).toContain("permission_denied");
+
+      // Granting microphone back remounts with the grant and allows it again.
+      await microphone.click();
+      await browserExpect(microphone).toHaveAttribute("aria-checked", "true");
+      await browserExpect(main.getByTestId("miniapp-view-frame")).toHaveAttribute("allow", "microphone", {
+        timeout: 10_000,
+      });
+      await frame.locator("#audio").click();
+      expect(await waitResult("audio")).toMatchObject({ ok: true, tracks: ["audio"] });
+      await context.close();
+    } finally {
+      await browser.close();
+      client.close();
+    }
+  }, 180_000);
 });

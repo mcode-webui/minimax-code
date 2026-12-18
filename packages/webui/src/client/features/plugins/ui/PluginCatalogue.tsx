@@ -32,6 +32,7 @@ import {
   type WebuiPluginSkillRow,
 } from "../projection/plugin-detail-view.js";
 import {
+  requestWebuiMiniAppNotificationPermission,
   useWebuiMiniAppPermissionCommands,
   useWebuiMiniAppPermissionSlice,
 } from "../../miniapp/bindings/use-miniapp-permissions.public.js";
@@ -1565,6 +1566,7 @@ export function PluginCatalogue({
               onSetPermission: (permission: string, enabled: boolean) => {
                 const pluginId = detail?.miniapp?.pluginId;
                 if (!pluginId) return;
+                requestWebuiMiniAppNotificationPermission(permission, enabled);
                 // The switch's value is the business's state; a refused write
                 // leaves it as the runtime last reported it.
                 void miniAppWorkflows.setPermission(pluginId, permission, enabled);

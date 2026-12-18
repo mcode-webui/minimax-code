@@ -18,12 +18,20 @@ export const WEBUI_MINIAPP_BRIDGE_HOST_RESULT = "mcode:miniapp:host-result" as c
 export const WEBUI_MINIAPP_BRIDGE_TITLE_EVENT = "mcode:miniapp:title" as const;
 export const WEBUI_MINIAPP_BRIDGE_HOST_EVENT = "mcode:miniapp:host-event" as const;
 
+export type WebuiMiniAppMediaAccessItem = "microphone" | "camera";
+
 export type WebuiMiniAppHostRequest =
   | {
       readonly type: typeof WEBUI_MINIAPP_BRIDGE_HOST_REQUEST;
       readonly requestId: string;
       readonly method: "composer.append";
       readonly text: string;
+    }
+  | {
+      readonly type: typeof WEBUI_MINIAPP_BRIDGE_HOST_REQUEST;
+      readonly requestId: string;
+      readonly method: "media.authorize";
+      readonly items: readonly WebuiMiniAppMediaAccessItem[];
     }
   | { readonly type: typeof WEBUI_MINIAPP_BRIDGE_HOST_REQUEST; readonly requestId: string; readonly method: "ui.getState" }
   | { readonly type: typeof WEBUI_MINIAPP_BRIDGE_HOST_REQUEST; readonly requestId: string; readonly method: "ui.unsubscribe"; readonly subscriptionId: string }
@@ -106,6 +114,22 @@ export function webuiMiniAppHostRequest(data: unknown): WebuiMiniAppHostRequest 
         method: "composer.append",
         text: data.text,
       };
+    case "media.authorize": {
+      if (!Array.isArray(data.items) || data.items.length === 0 || data.items.length > 2) {
+        return undefined;
+      }
+      const items: WebuiMiniAppMediaAccessItem[] = [];
+      for (const item of data.items) {
+        if ((item !== "microphone" && item !== "camera") || items.includes(item)) return undefined;
+        items.push(item);
+      }
+      return {
+        type: WEBUI_MINIAPP_BRIDGE_HOST_REQUEST,
+        requestId,
+        method: "media.authorize",
+        items,
+      };
+    }
     case "ui.getState":
       return { type: WEBUI_MINIAPP_BRIDGE_HOST_REQUEST, requestId, method: "ui.getState" };
     case "ui.subscribe":

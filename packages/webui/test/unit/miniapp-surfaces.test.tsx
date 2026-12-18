@@ -103,14 +103,15 @@ function render(element: ReactElement, workflows: ReturnType<typeof createWebuiM
 }
 
 describe("the plugin catalogue's apps area", () => {
-  it("explains that the notification switch cannot deliver native browser notifications", () => {
+  it("explains that notifications use the browser channel through the WebUI host", () => {
     const note = webuiMiniAppPermissionNote("device:notifications");
     expect(note).toContain("浏览器");
-    expect(note).toContain("系统原生通知");
-    expect(note).toContain("不会触发系统通知");
+    expect(note).toContain("宿主");
+    expect(note).toContain("不是桌面系统原生通知");
+    expect(note).not.toContain("不会触发");
     expect(webuiMiniAppPermissionNote("device.notifications")).toBe(note);
-    expect(webuiMiniAppPermissionLabel("device:notifications")).toBe("通知权限声明");
-    expect(webuiMiniAppPermissionLabel("device.notifications")).toBe("通知权限声明");
+    expect(webuiMiniAppPermissionLabel("device:notifications")).toBe("发送浏览器通知");
+    expect(webuiMiniAppPermissionLabel("device.notifications")).toBe("发送浏览器通知");
     expect(webuiMiniAppPermissionNote("host:navigation.read")).toBeUndefined();
     expect(webuiMiniAppPermissionNote("device:microphone")).toBeUndefined();
   });

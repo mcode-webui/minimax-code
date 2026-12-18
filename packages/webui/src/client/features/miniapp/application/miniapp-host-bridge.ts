@@ -284,6 +284,20 @@ export function createWebuiMiniAppHostBridge(
           );
         return;
       }
+      case "media.authorize": {
+        const items = options.readPermissions();
+        if (items === undefined) return reply(request.requestId, failure("host_unavailable"));
+        for (const item of request.items) {
+          const grant = items.find((permission) => permission.id === `device:${item}`);
+          const verdict = miniAppPermissionVerdict({
+            declared: grant !== undefined,
+            enabled: grant?.enabled === true,
+          });
+          if (verdict) return reply(request.requestId, failure(pageCodeForVerdict(verdict)));
+        }
+        reply(request.requestId, { success: true });
+        return;
+      }
       case "ui.getState": {
         if (!owner) return reply(request.requestId, failure("host_unavailable"));
         reply(request.requestId, snapshot(owner, "ui"));

@@ -162,16 +162,17 @@ export function webuiMiniAppWindowName(pluginId: string): string {
 /**
  * What a permission switch says about this browser when declaring it is not enough.
  *
- * `device:notifications` has a runtime switch and a manifest declaration, but a cross-origin Mini
- * App page cannot obtain the browser's Notification permission and WebUI has no host notification
- * channel yet. The panel says so instead of implying the switch produces system notifications.
+ * `device:notifications` now travels through the host notification bridge: the WebUI host holds
+ * the browser's Notification permission and delivers what the page asks for only while this switch
+ * is on. The page itself cannot request notification permission from its cross-origin frame, and
+ * the result is a browser notification rather than a desktop OS notification.
  */
 export function webuiMiniAppPermissionNote(permissionId: string): string | undefined {
   if (permissionId.startsWith("connector:")) {
     return "此开关限制 Mini App 子进程对该连接器的访问，不限制页面工具通道；页面工具调用另受工具权限和审批约束。账号连接需在「应用」页操作。";
   }
   if (permissionId === "device:notifications" || permissionId === "device.notifications") {
-    return "浏览器 WebUI 当前无法为 Mini App 提供系统原生通知；此开关仅保留声明状态，不会触发系统通知。";
+    return "由 WebUI 宿主通过浏览器通知通道投递，需要浏览器允许通知权限；Mini App 页面不能直接申请该权限。通知的显示与点击由浏览器管理，不是桌面系统原生通知。";
   }
   return undefined;
 }
@@ -191,8 +192,8 @@ const MINIAPP_PERMISSION_LABELS: Readonly<Record<string, string>> = {
   "device.microphone": "使用麦克风",
   "device:camera": "使用摄像头",
   "device.camera": "使用摄像头",
-  "device:notifications": "通知权限声明",
-  "device.notifications": "通知权限声明",
+  "device:notifications": "发送浏览器通知",
+  "device.notifications": "发送浏览器通知",
 };
 
 /** The Connector provider a `connector:<provider>` permission names, if any. */

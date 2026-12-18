@@ -62,6 +62,11 @@ import {
 import { createWebuiMiniAppAgentBridge } from "../application/miniapp-agent-bridge.js";
 import { miniappFrameUrl } from "../../../platform/miniapp-frame-url.js";
 import {
+  createHostNotification,
+  readHostNotificationPermission,
+  requestHostNotificationPermission,
+} from "../../../platform/browser-notifications.js";
+import {
   WEBUI_MINIAPP_BRIDGE_TOOL_RESULT,
   type WebuiMiniAppToolApprovalPrompt,
 } from "../../../../shared/contracts/miniapp-tools.js";
@@ -77,6 +82,11 @@ import {
   createWebuiMiniAppFileOpenBroker,
   type WebuiMiniAppFileOpenBroker,
 } from "../application/miniapp-files-bridge.js";
+import {
+  createWebuiMiniAppNotificationsBridge,
+  type WebuiMiniAppNotificationsBridge,
+} from "../application/miniapp-notifications-bridge.js";
+import { webuiMiniAppNotificationRequest } from "../../../../shared/contracts/miniapp-notifications.js";
 import {
   webuiMiniAppHostRequest,
   webuiMiniAppTitleEvent,
@@ -380,6 +390,7 @@ export function MiniAppView({
   permissionItemsRef.current = permissionItems;
   const deliveredFileRevisionRef = useRef<number>(0);
   const hostBridgeRef = useRef<WebuiMiniAppHostBridge | null>(null);
+  const notificationsBridgeRef = useRef<WebuiMiniAppNotificationsBridge | null>(null);
   const filesBrokerRef = useRef<WebuiMiniAppFileOpenBroker | null>(null);
   const frameOrigin = (): string | undefined => {
     const current = presentationRef.current;
@@ -458,6 +469,21 @@ export function MiniAppView({
       bridge.dispose();
     };
   }, [deviceGrantKey, detached, dom, hostFrameIdentity, pluginId]);
+  useEffect(() => {
+    if (hostFrameIdentity === "closed") return;
+    const bridge = createWebuiMiniAppNotificationsBridge({
+      readPermissions: () => permissionItemsRef.current,
+      readBrowserPermission: readHostNotificationPermission,
+      requestBrowserPermission: requestHostNotificationPermission,
+      createNotification: createHostNotification,
+      send: (message) => postToFrame(message),
+    });
+    notificationsBridgeRef.current = bridge;
+    return () => {
+      if (notificationsBridgeRef.current === bridge) notificationsBridgeRef.current = null;
+      bridge.dispose();
+    };
+  }, [hostFrameIdentity]);
   const hostNavigationKey = hostNavigation ? JSON.stringify(hostNavigation) : "null";
   const permissionKey = permissionItems ? JSON.stringify(permissionItems) : "unknown";
   useEffect(() => {
@@ -465,6 +491,7 @@ export function MiniAppView({
   }, [hostFrameIdentity, hostNavigationKey]);
   useEffect(() => {
     hostBridgeRef.current?.permissionsChanged();
+    notificationsBridgeRef.current?.permissionsChanged();
     hostBridgeRef.current?.hostStateChanged();
   }, [hostFrameIdentity, permissionKey]);
   useEffect(
@@ -472,9 +499,19 @@ export function MiniAppView({
     [dom],
   );
   useEffect(
-    () => dom.listenForVisibilityChange(() => hostBridgeRef.current?.visibilityChanged()),
+    () =>
+      dom.listenForVisibilityChange(() => {
+        hostBridgeRef.current?.visibilityChanged();
+        notificationsBridgeRef.current?.syncPermission();
+      }),
     [dom],
   );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sync = (): void => notificationsBridgeRef.current?.syncPermission();
+    window.addEventListener("focus", sync);
+    return () => window.removeEventListener("focus", sync);
+  }, []);
   /**
    * Page requests for Host and Files channels.
    *
@@ -505,6 +542,11 @@ export function MiniAppView({
       const titleEvent = webuiMiniAppTitleEvent(event.data);
       if (titleEvent) {
         setPageTitle(titleEvent.title);
+        return;
+      }
+      const notificationRequest = webuiMiniAppNotificationRequest(event.data);
+      if (notificationRequest) {
+        notificationsBridgeRef.current?.handleRequest(notificationRequest);
         return;
       }
       const filesRequest = webuiMiniAppFilesRequest(event.data);
@@ -1012,6 +1054,7 @@ export function MiniAppView({
       src={miniappFrameUrl(presentation.viewUrl)}
       onLoad={() => {
         getFilesBroker().documentLoaded();
+        notificationsBridgeRef.current?.syncPermission();
         frameLoadsRef.current += 1;
         if (reloadPendingRef.current) {
           reloadPendingRef.current = false;

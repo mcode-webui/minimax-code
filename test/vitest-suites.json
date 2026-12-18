@@ -823,6 +823,7 @@
       "packages/webui/test/unit/prompt-suggestion-visibility.test.tsx",
       "packages/webui/test/unit/miniapp-launchpad-route.test.tsx",
       "packages/webui/test/unit/miniapp-host-bridge.test.ts",
+      "packages/webui/test/unit/miniapp-notifications-bridge.test.ts",
       "packages/webui/test/unit/miniapp-page-shell.test.ts",
       "packages/webui/test/unit/miniapp-files-bridge.test.ts"
     ],

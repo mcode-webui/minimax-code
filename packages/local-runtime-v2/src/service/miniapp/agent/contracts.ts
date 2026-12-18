@@ -238,14 +238,59 @@ export interface MiniAppAgentObserveInput {
   readonly sessionId?: string;
 }
 
-/** One settled turn, in the shape a page's own observer code reads. */
-export interface MiniAppAgentObserveEvent {
-  readonly type: 'turn.finished';
-  readonly sessionId: string;
-  readonly turnId: string;
-  readonly title: string;
-  readonly outcome: string;
-}
+export type MiniAppAgentObserveStatus = 'finished' | 'error' | 'aborted';
+
+/**
+ * One event an `observe` watch delivers, in the shape a page's own observer code reads.
+ *
+ * Mirrors the Desktop 3.1.24 observed-event vocabulary: a global watch emits the turn
+ * lifecycle (`turn.started`, `message.committed`, `turn.finished` with `status` and the
+ * session `title`), and a per-session watch additionally projects the turn's text and
+ * tool lifecycle from the session stream.
+ */
+export type MiniAppAgentObserveEvent =
+  | {
+      readonly type: 'turn.started';
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly model?: MiniAppAgentModelSelection;
+      readonly title?: string;
+    }
+  | {
+      readonly type: 'text.delta';
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly text: string;
+    }
+  | {
+      readonly type: 'message.committed';
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly text: string;
+      readonly title?: string;
+    }
+  | {
+      readonly type: 'tool.started';
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly name: string;
+    }
+  | {
+      readonly type: 'tool.finished';
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly name: string;
+      readonly ok: boolean;
+    }
+  | {
+      readonly type: 'turn.finished';
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly status: MiniAppAgentObserveStatus;
+      readonly text?: string;
+      readonly error?: { readonly code: string; readonly message: string };
+      readonly title?: string;
+    };
 
 export interface MiniAppAgentObserveOptions {
   readonly signal?: AbortSignal;
@@ -459,9 +504,30 @@ export interface MiniAppAgentSessionPorts {
   listModels(): Promise<readonly MiniAppAgentModelOption[]>;
   /** `AgentApplication.list({ includeAliases: false })` projected; aliases collapsed on canonicalViewName. */
   listAgents(): Promise<readonly MiniAppAgentAgentOption[]>;
-  /** Read a normal user conversation; hidden, Mini App, task, cron and child sessions are omitted. */
+  /**
+   * List the most recently updated user conversations, with the Desktop baseline's predicate:
+   * branch and root sessions in any workspace are listed; hidden, Mini App, peek/cron,
+   * cron-origin and child sessions are omitted.
+   */
   listUserSessions(): Promise<MiniAppAgentSessions>;
   readUserSession(sessionId: string): Promise<MiniAppAgentSessionContext | undefined>;
+  /**
+   * Project turn lifecycle of every listed user session from the runtime's global events
+   * until `signal` aborts (Desktop `observeAllSessions`).
+   */
+  observeSessions(input: {
+    readonly signal: AbortSignal;
+    readonly onEvent: (event: MiniAppAgentObserveEvent) => void;
+  }): Promise<void>;
+  /**
+   * Follow every turn of one session's stream until `signal` aborts or the stream ends
+   * (Desktop `observeOneSession`), including its tool lifecycle events.
+   */
+  observeSession(input: {
+    readonly sessionId: string;
+    readonly signal: AbortSignal;
+    readonly onEvent: (event: MiniAppAgentObserveEvent) => void;
+  }): Promise<void>;
   /** Read a Mini App session owned by the caller, including its latest assistant reply. */
   readMiniAppSession(sessionId: string): Promise<MiniAppAgentSessionContext | undefined>;
   /** The session record's current model; undefined only for records predating this feature. */

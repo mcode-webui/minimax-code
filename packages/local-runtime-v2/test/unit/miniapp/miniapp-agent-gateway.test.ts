@@ -11,6 +11,7 @@ import {
   MiniAppAgentError,
   type MiniAppAgentArena,
   type MiniAppAgentCaller,
+  type MiniAppAgentObserveEvent,
   type MiniAppAgentRunEvent,
   type MiniAppAgentSessionPorts,
   type MiniAppPermissionAsk,
@@ -1850,26 +1851,59 @@ describe('createMiniAppAgentGateway chosen agent and failing lookups', () => {
 describe('watching turns', () => {
   const READER = { ...ARENA, policy: { ...ARENA.policy, capabilities: ['agent.run', 'session.read'] as const } };
 
-  it('tells a watching page that a turn settled', async () => {
-    const { gateway } = setup();
+  it('streams turn.started, status and tool events from the all-session source and cancels it', async () => {
+    const { gateway, ports } = setup();
     gateway.registerArena(READER);
+    let emit: ((event: MiniAppAgentObserveEvent) => void) | undefined;
+    let aborted = false;
+    ports.observeSessions.mockImplementation(({ signal, onEvent }) => {
+      emit = onEvent;
+      signal.addEventListener('abort', () => { aborted = true; }, { once: true });
+      return waitForAbort(signal);
+    });
 
-    const seen: Array<{ type: string; sessionId: string; outcome: string }> = [];
+    const seen: MiniAppAgentObserveEvent[] = [];
     const done = gateway.observe(CALLER, { requestId: 'w1', all: true }, {
       onEvent: (event) => seen.push(event),
     });
+    await vi.waitFor(() => expect(emit).toBeDefined());
 
-    await gateway.run(CALLER, { text: 'hi' });
+    emit!({ type: 'turn.started', sessionId: 's1', turnId: 't1', title: 'Task' });
+    emit!({ type: 'tool.started', sessionId: 's1', turnId: 't1', name: 'ask_user' });
+    emit!({ type: 'tool.finished', sessionId: 's1', turnId: 't1', name: 'ask_user', ok: true });
+    emit!({ type: 'turn.finished', sessionId: 's1', turnId: 't1', status: 'finished' });
 
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen[0]).toMatchObject({ type: 'turn.finished', outcome: 'finished' });
+    expect(seen).toEqual([
+      { type: 'turn.started', sessionId: 's1', turnId: 't1', title: 'Task' },
+      { type: 'tool.started', sessionId: 's1', turnId: 't1', name: 'ask_user' },
+      { type: 'tool.finished', sessionId: 's1', turnId: 't1', name: 'ask_user', ok: true },
+      { type: 'turn.finished', sessionId: 's1', turnId: 't1', status: 'finished' },
+    ]);
 
     expect(gateway.cancelObserve(CALLER, 'w1')).toBe(true);
+    await done;
+    expect(aborted).toBe(true);
+  });
+
+  it('routes a single-session watch to the per-session source', async () => {
+    const { gateway, ports } = setup();
+    gateway.registerArena(READER);
+    const done = gateway.observe(CALLER, { requestId: 'w-session', sessionId: 's1' }, {
+      onEvent: () => undefined,
+    });
+
+    await vi.waitFor(() =>
+      expect(ports.observeSession).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: 's1' }),
+      ),
+    );
+    expect(ports.observeSessions).not.toHaveBeenCalled();
+    expect(gateway.cancelObserve(CALLER, 'w-session')).toBe(true);
     await done;
   });
 
   it('refuses an id another watch already holds', async () => {
-    const { gateway } = setup();
+    const { gateway, ports } = setup();
     gateway.registerArena(READER);
     const done = gateway.observe(CALLER, { requestId: 'w2', all: true }, { onEvent: () => undefined });
 
@@ -1878,6 +1912,7 @@ describe('watching turns', () => {
         onEvent: () => undefined,
       }),
     ).rejects.toMatchObject({ code: 'busy' });
+    expect(ports.observeSessions).toHaveBeenCalledTimes(1);
 
     expect(gateway.cancelObserve(CALLER, 'w2')).toBe(true);
     await done;
@@ -1920,6 +1955,12 @@ function setup(options: { readonly bind?: boolean } = {}) {
       status: 'finished',
       text: 'continued',
     })),
+    observeSessions: vi.fn<MiniAppAgentSessionPorts['observeSessions']>(({ signal }) =>
+      waitForAbort(signal),
+    ),
+    observeSession: vi.fn<MiniAppAgentSessionPorts['observeSession']>(({ signal }) =>
+      waitForAbort(signal),
+    ),
     replyPermission: vi.fn<MiniAppAgentSessionPorts['replyPermission']>(async () => 'processed'),
     subscribePermissionAsks: vi.fn<MiniAppAgentSessionPorts['subscribePermissionAsks']>(
       (listener) => {
@@ -1938,6 +1979,13 @@ function setup(options: { readonly bind?: boolean } = {}) {
     for (const listener of askListeners) listener(value);
   };
   return { gateway, ports, logger, ask };
+}
+
+function waitForAbort(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve();
+    else signal.addEventListener('abort', () => resolve(), { once: true });
+  });
 }
 
 function untilAborted(

@@ -417,8 +417,22 @@ const SCRIPT = `(function () {
     if (!all && (typeof request.sessionId !== "string" || request.sessionId.length === 0)) {
       return Promise.reject(new Error("invalid_request"));
     }
-    agentWatchSequence += 1;
-    var requestId = "watch-" + Date.now().toString(36) + "-" + agentWatchSequence;
+    var requestId;
+    if (request.requestId === undefined) {
+      agentWatchSequence += 1;
+      requestId = "watch-" + Date.now().toString(36) + "-" + agentWatchSequence;
+    } else {
+      if (
+        typeof request.requestId !== "string" ||
+        request.requestId.length === 0 ||
+        request.requestId.length > 256 ||
+        /[\u0000-\u001f\u007f]/.test(request.requestId)
+      ) {
+        return Promise.reject(new Error("invalid_request"));
+      }
+      requestId = request.requestId;
+    }
+    if (agentWatches.has(requestId)) return Promise.reject(new Error("busy"));
     return new Promise(function (resolve, reject) {
       agentWatches.set(requestId, { onEvent: listener, resolve: resolve, reject: reject });
       var message = { type: AGENT_OBSERVE, requestId: requestId };

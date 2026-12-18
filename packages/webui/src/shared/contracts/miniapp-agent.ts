@@ -434,14 +434,50 @@ export interface WebuiMiniAppAgentObserveRequest extends WebuiMiniAppAgentCaller
   readonly sessionId?: string;
 }
 
-/** One settled turn delivered to a Mini App's activity watch. */
-export interface WebuiMiniAppAgentObserveEvent {
-  readonly type: "turn.finished";
-  readonly sessionId: string;
-  readonly turnId: string;
-  readonly title: string;
-  readonly outcome: string;
-}
+/** One event delivered to a Mini App's activity watch (Desktop observed-event vocabulary). */
+export type WebuiMiniAppAgentObserveEvent =
+  | {
+      readonly type: "turn.started";
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly model?: MiniAppAgentModelSelection;
+      readonly title?: string;
+    }
+  | {
+      readonly type: "text.delta";
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly text: string;
+    }
+  | {
+      readonly type: "message.committed";
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly text: string;
+      readonly title?: string;
+    }
+  | {
+      readonly type: "tool.started";
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly name: string;
+    }
+  | {
+      readonly type: "tool.finished";
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly name: string;
+      readonly ok: boolean;
+    }
+  | {
+      readonly type: "turn.finished";
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly status: "finished" | "error" | "aborted";
+      readonly text?: string;
+      readonly error?: { readonly code: string; readonly message: string };
+      readonly title?: string;
+    };
 
 /** What a watch sends: a settled turn, or why the watch could not open. */
 export type WebuiMiniAppAgentObserveFrame =

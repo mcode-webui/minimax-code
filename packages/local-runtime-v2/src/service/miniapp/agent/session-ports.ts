@@ -26,6 +26,7 @@ import {
   type MiniAppAgentBusyReason,
   type MiniAppAgentErrorCode,
   type MiniAppAgentModelSelection,
+  type MiniAppAgentObserveEvent,
   type MiniAppAgentPermissionDecision,
   type MiniAppAgentRunEvent,
   type MiniAppAgentRunResult,
@@ -41,6 +42,31 @@ import {
   resolveDefaultAgentTurnModel,
 } from '../../agent-turn/session-turn.js';
 import type { AgentTurnSessionOptions } from '../../agent-turn/contracts.js';
+import { createFrameProjector } from './session-ports-projection.js';
+
+/** Session fields the Mini App Agent reads: user session listing/reading and turn observation. */
+type MiniAppUserSessionRecord = Pick<
+  SessionRecord,
+  | 'sessionId'
+  | 'purpose'
+  | 'sessionType'
+  | 'sessionKind'
+  | 'visibility'
+  | 'archived'
+  | 'status'
+  | 'errorMessage'
+  | 'title'
+  | 'createdAtMs'
+  | 'updatedAtMs'
+  | 'agentName'
+  | 'parentSessionId'
+  | 'originCronId'
+  | 'workspaceDir'
+  | 'isDefaultWorkspace'
+  | 'effectiveModel'
+  | 'effectiveModelVariant'
+  | 'effectiveModelThinking'
+>;
 
 export interface MiniAppAgentSessionPortsOptions {
   readonly records: {
@@ -51,46 +77,20 @@ export interface MiniAppAgentSessionPortsOptions {
     mutateSession(sessionId: string, fields: SessionModelSwitchFields): Promise<unknown>;
   };
   readonly repository: {
-    get(
-      sessionId: string,
-    ): Promise<
-      | Pick<
-          SessionRecord,
-          | 'sessionId'
-          | 'purpose'
-          | 'sessionType'
-          | 'sessionKind'
-          | 'visibility'
-          | 'archived'
-          | 'status'
-          | 'errorMessage'
-          | 'title'
-          | 'createdAtMs'
-          | 'updatedAtMs'
-          | 'agentName'
-          | 'parentSessionId'
-          | 'workspaceDir'
-          | 'isDefaultWorkspace'
-          | 'effectiveModel'
-          | 'effectiveModelVariant'
-          | 'effectiveModelThinking'
-        >
-      | undefined
-    >;
+    get(sessionId: string): Promise<MiniAppUserSessionRecord | undefined>;
+    /**
+     * Desktop's session-list query (`listObservableSessions`): no sessionType or
+     * default-workspace filter, so root/branch sessions in any workspace are listed.
+     */
     listPage(input: {
-      readonly sessionType: 'root';
-      readonly archived: false;
-      readonly includeHidden: false;
-      readonly excludeInternalDefaultRoots: true;
-      readonly includeSessionKinds: readonly ['conversation'];
+      readonly archived: boolean;
+      readonly includeHidden: boolean;
+      readonly parentSessionId: null;
+      readonly excludeSessionKinds: readonly SessionRecord['sessionKind'][];
+      readonly originCronId: null;
       readonly excludePurposePrefix: string;
-      readonly limit: 50;
-    }): Promise<{ readonly sessions: readonly Pick<SessionRecord,
-      | 'sessionId' | 'purpose' | 'sessionType' | 'sessionKind' | 'visibility' | 'archived'
-      | 'status' | 'errorMessage' | 'title' | 'createdAtMs' | 'updatedAtMs' | 'agentName'
-      | 'parentSessionId' | 'workspaceDir' | 'isDefaultWorkspace' | 'effectiveModel'
-      | 'effectiveModelVariant' | 'effectiveModelThinking'
-    >[] }>;
+      readonly limit: number;
+    }): Promise<{ readonly sessions: readonly MiniAppUserSessionRecord[] }>;
   };
   readonly turns: Pick<TurnService, 'steer' | 'abort'>;
   readonly stream: {
@@ -156,6 +156,41 @@ interface QuestionnaireReplyResult {
 /** Upper bound on delegated-session hops walked to find a Mini App root. */
 const MAX_MINIAPP_ROOT_HOPS = 16;
 
+/** Kinds the user's own session list leaves out (Desktop's UNLISTED_SESSION_KINDS). */
+const UNLISTED_USER_SESSION_KINDS: readonly SessionRecord['sessionKind'][] = ['peek', 'cron'];
+
+/** Most recently updated user sessions the Mini App API lists (Desktop limit). */
+const MINIAPP_USER_SESSION_LIST_LIMIT = 50;
+
+/**
+ * Why a session is not one of the user's own conversations, in the Desktop
+ * `unlistedReason` order. Mini App sessions are hidden records tagged with the
+ * purpose prefix; there is no structured origin field on this build's records.
+ */
+function unlistedReason(
+  record: Pick<
+    MiniAppUserSessionRecord,
+    'visibility' | 'parentSessionId' | 'purpose' | 'sessionKind' | 'originCronId' | 'archived'
+  >,
+): string | undefined {
+  if (record.visibility === 'hidden') return 'hidden';
+  if (record.parentSessionId) return 'child';
+  if (pluginIdFromPurpose(record.purpose)) return 'miniapp-origin';
+  if (UNLISTED_USER_SESSION_KINDS.includes(record.sessionKind)) return 'session-kind';
+  if (record.originCronId) return 'cron-origin';
+  if (record.archived) return 'archived';
+  return undefined;
+}
+
+function isListedUserSession(
+  record: Pick<
+    MiniAppUserSessionRecord,
+    'visibility' | 'parentSessionId' | 'purpose' | 'sessionKind' | 'originCronId' | 'archived'
+  >,
+): boolean {
+  return unlistedReason(record) === undefined;
+}
+
 /** Binds the Mini App Agent gateway to SessionSystem records/stream and TurnSystem steering. */
 export function createMiniAppAgentSessionPorts(
   options: MiniAppAgentSessionPortsOptions,
@@ -193,18 +228,18 @@ export function createMiniAppAgentSessionPorts(
     listUserSessions: async (): Promise<MiniAppAgentSessions> => {
       const page = await beforeDispatch(options, { stage: 'list-user-sessions', sessionId: 'user-sessions' }, () =>
         options.repository.listPage({
-          sessionType: 'root',
           archived: false,
           includeHidden: false,
-          excludeInternalDefaultRoots: true,
-          includeSessionKinds: ['conversation'],
+          parentSessionId: null,
+          excludeSessionKinds: UNLISTED_USER_SESSION_KINDS,
+          originCronId: null,
           excludePurposePrefix: MINIAPP_AGENT_PURPOSE_PREFIX,
-          limit: 50,
+          limit: MINIAPP_USER_SESSION_LIST_LIMIT,
         }),
       );
       return {
         sessions: page.sessions
-          .filter((session) => session.sessionKind === 'conversation' && !session.purpose?.startsWith(MINIAPP_AGENT_PURPOSE_PREFIX))
+          .filter((session) => isListedUserSession(session))
           .map((session) => projectSessionContext(session)),
       };
     },
@@ -214,16 +249,7 @@ export function createMiniAppAgentSessionPorts(
         { stage: 'read-user-session', sessionId },
         () => options.repository.get(sessionId),
       );
-      if (
-        !session ||
-        session.sessionType !== 'root' ||
-        session.sessionKind !== 'conversation' ||
-        session.visibility === 'hidden' ||
-        session.archived ||
-        session.purpose?.startsWith(MINIAPP_AGENT_PURPOSE_PREFIX)
-      ) {
-        return undefined;
-      }
+      if (!session || !isListedUserSession(session)) return undefined;
       const [latest] = await beforeDispatch(options, { stage: 'read-user-session-message', sessionId }, () =>
         options.messages.listRecent(sessionId, { limit: 1, role: 'assistant' }),
       );
@@ -276,6 +302,8 @@ export function createMiniAppAgentSessionPorts(
       }),
     runTurn: (input) => turnSession.run(input),
     answerQuestion: (input) => turnSession.answer(input),
+    observeSessions: (input) => observeAllSessions(options, input),
+    observeSession: (input) => observeOneSession(options, input),
     replyPermission: (input) => replyMiniAppAgentPermission(options, input),
     subscribePermissionAsks: (listener) =>
       options.eventBus.subscribe({
@@ -557,4 +585,439 @@ function projectPermissionAsk(
     ...(payload.turnId ? { turnId: payload.turnId } : {}),
     ...(payload.toolInput === undefined ? {} : { toolInput: payload.toolInput }),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Session observation (Desktop 3.1.24 `session-observe.js` baseline)
+// ---------------------------------------------------------------------------
+
+/** Placeholder passed to the neutral projector; omitted from emitted observed events. */
+const OBSERVED_MODEL_PLACEHOLDER: MiniAppAgentModelSelection = {
+  providerId: 'unknown',
+  modelId: 'unknown',
+};
+
+/** Runtime error sources are forwarded only when they are short identifiers, never free text. */
+const TURN_ERROR_CODE_PATTERN = /^[A-Za-z][\w.-]{0,63}$/;
+
+interface MiniAppObservedTerminal {
+  readonly status: 'finished' | 'error' | 'aborted';
+  readonly error?: { readonly code: string; readonly message: string };
+}
+
+type MiniAppLifecycleEvent = Extract<
+  GlobalEvent,
+  { readonly type: 'session.start' | 'session.finish' | 'session.error' | 'session.abort' }
+>;
+
+function isLifecycleEvent(event: GlobalEvent): event is MiniAppLifecycleEvent {
+  return (
+    event.type === 'session.start' ||
+    event.type === 'session.finish' ||
+    event.type === 'session.error' ||
+    event.type === 'session.abort'
+  );
+}
+
+/** The terminal a global terminal event reports; `session.error` carries its error source. */
+function lifecycleTerminal(
+  event: Exclude<MiniAppLifecycleEvent, { readonly type: 'session.start' }>,
+): MiniAppObservedTerminal {
+  if (event.type === 'session.finish') return { status: 'finished' };
+  if (event.type === 'session.abort') return { status: 'aborted' };
+  return (
+    readTurnTerminal({ status: 'failed', errorSource: event.payload.errorSource }) ?? {
+      status: 'aborted',
+    }
+  );
+}
+
+/** Undefined when the terminal data carries no known status. */
+function readTurnTerminal(data: unknown): MiniAppObservedTerminal | undefined {
+  if (!isRecord(data)) return undefined;
+  if (data.status === 'completed') return { status: 'finished' };
+  if (data.status === 'aborted') return { status: 'aborted' };
+  if (data.status !== 'failed') return undefined;
+  const code =
+    typeof data.errorSource === 'string' && TURN_ERROR_CODE_PATTERN.test(data.errorSource)
+      ? data.errorSource
+      : 'TURN_FAILED';
+  return { status: 'error', error: { code, message: 'The Agent turn failed.' } };
+}
+
+function finalAssistantText(messages: readonly DisplayMessageRecord[]): string | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role !== 'assistant') continue;
+    const body = message.msg_content ?? message.msgContent ?? message.content;
+    if (typeof body === 'string' && body.trim()) return body;
+  }
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Delivers events while `isOpen()`. A subscriber failure never ends the subscription; the
+ * first one is logged so a broken handler is visible on the Host.
+ */
+function createEventSink(
+  options: MiniAppAgentSessionPortsOptions,
+  onEvent: (event: MiniAppAgentObserveEvent) => void,
+  isOpen: () => boolean,
+): (event: MiniAppAgentObserveEvent) => void {
+  let reported = false;
+  return (event) => {
+    if (!isOpen()) return;
+    try {
+      onEvent(event);
+    } catch (error) {
+      if (reported) return;
+      reported = true;
+      options.logger.warn(
+        { stage: 'observe-deliver', sessionId: event.sessionId, ...errorFields(error) },
+        'Mini App Agent session observer subscriber threw; later failures are not logged',
+      );
+    }
+  };
+}
+
+/**
+ * Projects turn lifecycle of every listed session from the global events until `signal`
+ * aborts. Events are projected one at a time so each session's turns keep their order.
+ */
+function observeAllSessions(
+  options: MiniAppAgentSessionPortsOptions,
+  input: {
+    readonly signal: AbortSignal;
+    readonly onEvent: (event: MiniAppAgentObserveEvent) => void;
+  },
+): Promise<void> {
+  const { signal } = input;
+  if (signal.aborted) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    let open = true;
+    let tail: Promise<void> = Promise.resolve();
+    const deliver = createEventSink(options, input.onEvent, () => open);
+    const unsubscribe = options.eventBus.subscribe({
+      next(event) {
+        if (!open || !isLifecycleEvent(event)) return;
+        tail = projectAfter(tail, () => projectLifecycle(options, event, deliver));
+      },
+    });
+    signal.addEventListener(
+      'abort',
+      () => {
+        open = false;
+        unsubscribe();
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
+
+async function projectAfter(
+  previous: Promise<void>,
+  next: () => Promise<void>,
+): Promise<void> {
+  await previous;
+  await next();
+}
+
+async function projectLifecycle(
+  options: MiniAppAgentSessionPortsOptions,
+  event: MiniAppLifecycleEvent,
+  deliver: (event: MiniAppAgentObserveEvent) => void,
+): Promise<void> {
+  const { sessionId, turnId } = event.payload;
+  if (!turnId) return;
+  try {
+    const record = await options.repository.get(sessionId);
+    if (!record || !isListedUserSession(record)) return;
+    const titled = record.title ? { title: record.title } : {};
+    if (event.type === 'session.start') {
+      const model = modelSelectionFromRecord(record);
+      deliver({
+        type: 'turn.started',
+        sessionId,
+        turnId,
+        ...(model ? { model } : {}),
+        ...titled,
+      });
+      return;
+    }
+    await deliverTerminal(
+      options,
+      { sessionId, turnId, titled },
+      lifecycleTerminal(event),
+      deliver,
+    );
+  } catch (error) {
+    options.logger.warn(
+      {
+        stage: 'observe-lifecycle',
+        sessionId,
+        turnId,
+        eventType: event.type,
+        ...errorFields(error),
+      },
+      'Mini App Agent session observer could not project an event',
+    );
+  }
+}
+
+async function deliverTerminal(
+  options: MiniAppAgentSessionPortsOptions,
+  turn: { readonly sessionId: string; readonly turnId: string; readonly titled: { readonly title?: string } },
+  terminal: MiniAppObservedTerminal,
+  deliver: (event: MiniAppAgentObserveEvent) => void,
+): Promise<void> {
+  const { sessionId, turnId, titled } = turn;
+  const text = await readFinalText(options, sessionId, turnId, terminal);
+  if (text) deliver({ type: 'message.committed', sessionId, turnId, text, ...titled });
+  deliver({
+    type: 'turn.finished',
+    sessionId,
+    turnId,
+    status: terminal.status,
+    ...(terminal.error ? { error: terminal.error } : {}),
+    ...(text ? { text } : {}),
+    ...titled,
+  });
+}
+
+/**
+ * The final reply of a finished turn; nothing for other outcomes. The reply is optional: a
+ * failed read still lets the turn finish, just without text.
+ */
+async function readFinalText(
+  options: MiniAppAgentSessionPortsOptions,
+  sessionId: string,
+  turnId: string,
+  terminal: MiniAppObservedTerminal,
+): Promise<string | undefined> {
+  if (terminal.status !== 'finished') return undefined;
+  try {
+    return finalAssistantText(await options.messages.listTurn(sessionId, turnId));
+  } catch (error) {
+    options.logger.warn(
+      { stage: 'observe-final-text', sessionId, turnId, ...errorFields(error) },
+      'Mini App Agent session observer could not read the final reply',
+    );
+    return undefined;
+  }
+}
+
+const STOPPED = Symbol('stopped');
+
+/**
+ * Follows every turn of one session until `signal` aborts or its stream ends (the session
+ * was deleted or the runtime is closing). Each resume iterator closes on a turn terminal, so
+ * the next turn is picked up by resuming from that terminal's cursor. Every read races the
+ * signal, and nothing is delivered once it aborted.
+ */
+async function observeOneSession(
+  options: MiniAppAgentSessionPortsOptions,
+  input: {
+    readonly sessionId: string;
+    readonly signal: AbortSignal;
+    readonly onEvent: (event: MiniAppAgentObserveEvent) => void;
+  },
+): Promise<void> {
+  if (input.signal.aborted) return;
+  const follower = createSessionFollower(options, input);
+  try {
+    if (!(await follower.stillExists())) return;
+    for (;;) {
+      const frame = await follower.next();
+      if (!frame || !(await follower.handle(frame))) return;
+    }
+  } finally {
+    await follower.close();
+  }
+}
+
+interface ObservedTurnState {
+  readonly turnId: string;
+  readonly model?: MiniAppAgentModelSelection;
+  readonly projector: ReturnType<typeof createFrameProjector>;
+}
+
+/** One single-session subscription: the resume iterator, the turn it is in, and the stop race. */
+function createSessionFollower(
+  options: MiniAppAgentSessionPortsOptions,
+  input: {
+    readonly sessionId: string;
+    readonly signal: AbortSignal;
+    readonly onEvent: (event: MiniAppAgentObserveEvent) => void;
+  },
+) {
+  const { sessionId, signal } = input;
+  const stopped = stopPromise(signal);
+  const untilStopped = <T>(work: Promise<T>): Promise<T | typeof STOPPED> =>
+    Promise.race([work, stopped.promise]);
+  const deliver = createEventSink(options, input.onEvent, () => !signal.aborted);
+  const resume = (afterCursor?: string) =>
+    options.stream.resume({
+      sessionId,
+      ...(afterCursor ? { afterCursor } : {}),
+      waitForTerminal: true,
+    });
+  let source = resume(undefined);
+  let pending: Promise<IteratorResult<SessionFrame>> | undefined;
+  let turn: ObservedTurnState | undefined;
+
+  // Checked after each resume: resuming a deleted session would wait forever, while a
+  // session deleted after the check ends the iterator just opened.
+  const stillExists = async (): Promise<boolean> =>
+    (await untilStopped(sessionExists(options, sessionId))) === true;
+
+  const reopen = async (afterCursor?: string): Promise<boolean> => {
+    await source.return?.();
+    pending = undefined;
+    turn = undefined;
+    source = resume(afterCursor);
+    return stillExists();
+  };
+
+  /** The turn a frame belongs to; the model is read as the turn starts (a run may switch it). */
+  const enterTurn = async (turnId: string): Promise<ObservedTurnState | undefined> => {
+    if (turn?.turnId === turnId) return turn;
+    const model = await untilStopped(readObservedSessionModel(options, sessionId));
+    if (model === STOPPED) return undefined;
+    const selected = model;
+    const next: ObservedTurnState = {
+      turnId,
+      ...(selected ? { model: selected } : {}),
+      projector: createFrameProjector(
+        sessionId,
+        turnId,
+        selected ?? OBSERVED_MODEL_PLACEHOLDER,
+      ),
+    };
+    turn = next;
+    return next;
+  };
+
+  const deliverProjected = (current: ObservedTurnState, frame: SessionFrame): void => {
+    for (const event of current.projector.project(frame)) {
+      if (event.type === 'turn.started') {
+        deliver({
+          type: 'turn.started',
+          sessionId: event.sessionId,
+          turnId: event.turnId,
+          ...(current.model ? { model: current.model } : {}),
+        });
+        continue;
+      }
+      if (
+        event.type === 'text.delta' ||
+        event.type === 'message.committed' ||
+        event.type === 'tool.started' ||
+        event.type === 'tool.finished'
+      ) {
+        deliver(event);
+      }
+    }
+  };
+
+  return {
+    stillExists,
+    /** The next frame; undefined once stopped or the stream ended. */
+    async next(): Promise<SessionFrame | undefined> {
+      pending ??= source.next();
+      const next = await untilStopped(pending);
+      pending = undefined;
+      return next === STOPPED || next.done ? undefined : next.value;
+    },
+    /** False once the subscription is over. */
+    async handle(frame: SessionFrame): Promise<boolean> {
+      if (frame.kind === 'resync-required') return reopen(undefined);
+      if (frame.turnId === undefined) return true;
+      const current = await enterTurn(frame.turnId);
+      if (!current) return false;
+      if (frame.kind !== 'turn-terminal') {
+        deliverProjected(current, frame);
+        return true;
+      }
+      const finished = await untilStopped(
+        readTurnFinished(options, sessionId, current.turnId, frame.data),
+      );
+      if (finished === STOPPED) return false;
+      if (finished) deliver(finished);
+      return reopen(frame.cursor);
+    },
+    async close(): Promise<void> {
+      stopped.dispose();
+      await source.return?.();
+    },
+  };
+}
+
+/** A failed lookup counts as present: the stream itself ends if the session is gone. */
+async function sessionExists(
+  options: MiniAppAgentSessionPortsOptions,
+  sessionId: string,
+): Promise<boolean> {
+  try {
+    return (await options.repository.get(sessionId)) !== undefined;
+  } catch (error) {
+    options.logger.warn(
+      { stage: 'observe-session', sessionId, ...errorFields(error) },
+      'Mini App Agent session observer could not confirm the session',
+    );
+    return true;
+  }
+}
+
+/** The session's current model; undefined when it cannot be read, so `turn.started` omits it. */
+async function readObservedSessionModel(
+  options: MiniAppAgentSessionPortsOptions,
+  sessionId: string,
+): Promise<MiniAppAgentModelSelection | undefined> {
+  try {
+    const record = await options.repository.get(sessionId);
+    return record ? modelSelectionFromRecord(record) : undefined;
+  } catch (error) {
+    options.logger.warn(
+      { stage: 'observe-model', sessionId, ...errorFields(error) },
+      'Mini App Agent session observer could not read the session model',
+    );
+    return undefined;
+  }
+}
+
+/** `turn.finished` with the final reply of a finished turn; undefined for unknown terminal data. */
+async function readTurnFinished(
+  options: MiniAppAgentSessionPortsOptions,
+  sessionId: string,
+  turnId: string,
+  data: unknown,
+): Promise<MiniAppAgentObserveEvent | undefined> {
+  const terminal = readTurnTerminal(data);
+  if (!terminal) return undefined;
+  const text = await readFinalText(options, sessionId, turnId, terminal);
+  return {
+    type: 'turn.finished',
+    sessionId,
+    turnId,
+    status: terminal.status,
+    ...(terminal.error ? { error: terminal.error } : {}),
+    ...(text ? { text } : {}),
+  };
+}
+
+function stopPromise(signal: AbortSignal): {
+  readonly promise: Promise<typeof STOPPED>;
+  dispose(): void;
+} {
+  let onAbort: () => void = () => undefined;
+  const promise = new Promise<typeof STOPPED>((resolve) => {
+    onAbort = () => resolve(STOPPED);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  return { promise, dispose: () => signal.removeEventListener('abort', onAbort) };
 }

@@ -7,6 +7,7 @@ import {
   Role,
   RuntimeEventStatus,
   RuntimeEventType,
+  ToolCallStatus,
 } from '@mavis/agent-core/protocol';
 import type { GlobalEvent } from '@mavis/shared/global-events';
 import type { AskQuestionnaireRequest } from '@mavis/shared/questionnaire';
@@ -14,7 +15,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ModelProviderModelEntry } from '../../../src/service/model-system/index.js';
 import type { SessionFrame } from '../../../src/service/session-system/index.js';
-import type { MiniAppAgentRunEvent } from '../../../src/service/miniapp/agent/contracts.js';
+import type {
+  MiniAppAgentObserveEvent,
+  MiniAppAgentRunEvent,
+} from '../../../src/service/miniapp/agent/contracts.js';
 import {
   createMiniAppAgentSessionPorts,
   type MiniAppAgentSessionPortsOptions,
@@ -1252,11 +1256,329 @@ describe('createMiniAppAgentSessionPorts permissions', () => {
   });
 });
 
+describe('createMiniAppAgentSessionPorts user sessions', () => {
+  it('lists branch and default-workspace sessions with the Desktop predicate', async () => {
+    const fake = fakes();
+    const records: SessionRow[] = [
+      sessionRow({
+        sessionId: 'branch-default',
+        sessionType: 'branch',
+        isDefaultWorkspace: true,
+        status: 'started',
+      }),
+      sessionRow({
+        sessionId: 'root-workspace',
+        sessionType: 'root',
+        isDefaultWorkspace: false,
+        workspaceDir: '/work/project',
+      }),
+      sessionRow({ sessionId: 'hidden', visibility: 'hidden' }),
+      sessionRow({ sessionId: 'child', parentSessionId: 'root-workspace' }),
+      sessionRow({ sessionId: 'miniapp', purpose: 'miniapp:pet', visibility: 'hidden' }),
+      sessionRow({ sessionId: 'miniapp-visible', purpose: 'miniapp:pet' }),
+      sessionRow({ sessionId: 'peek', sessionKind: 'peek' }),
+      sessionRow({ sessionId: 'cron', sessionKind: 'cron' }),
+      sessionRow({ sessionId: 'cron-origin', originCronId: 'cron-1' }),
+      sessionRow({ sessionId: 'archived', archived: true }),
+    ];
+    fake.options.repository.listPage.mockResolvedValue({ sessions: records as never });
+    const ports = createMiniAppAgentSessionPorts(fake.options);
+
+    const result = await ports.listUserSessions();
+
+    expect(fake.options.repository.listPage).toHaveBeenCalledWith({
+      archived: false,
+      includeHidden: false,
+      parentSessionId: null,
+      excludeSessionKinds: ['peek', 'cron'],
+      originCronId: null,
+      excludePurposePrefix: 'miniapp:',
+      limit: 50,
+    });
+    expect(result.sessions.map((session) => session.sessionId)).toEqual([
+      'branch-default',
+      'root-workspace',
+    ]);
+    expect(result.sessions[0]).toMatchObject({
+      sessionId: 'branch-default',
+      status: 'running',
+      isDefaultWorkspace: true,
+    });
+    expect(result.sessions[1]).toMatchObject({
+      sessionId: 'root-workspace',
+      isDefaultWorkspace: false,
+    });
+  });
+
+  it('reads branch and default-workspace sessions and rejects unlisted ones', async () => {
+    const fake = fakes();
+    fake.sessions.set(
+      'branch-default',
+      sessionRow({ sessionId: 'branch-default', status: 'started', isDefaultWorkspace: true }),
+    );
+    fake.sessions.set(
+      'root-workspace',
+      sessionRow({
+        sessionId: 'root-workspace',
+        sessionType: 'root',
+        isDefaultWorkspace: false,
+      }),
+    );
+    for (const [sessionId, overrides] of [
+      ['hidden', { visibility: 'hidden' as const }],
+      ['child', { parentSessionId: 'root-workspace' }],
+      ['miniapp', { purpose: 'miniapp:pet' }],
+      ['peek', { sessionKind: 'peek' as const }],
+      ['cron', { sessionKind: 'cron' as const }],
+      ['cron-origin', { originCronId: 'cron-1' }],
+      ['archived', { archived: true }],
+    ] as const) {
+      fake.sessions.set(sessionId, sessionRow({ sessionId, ...overrides }));
+    }
+    fake.options.messages.listRecent.mockResolvedValue([
+      { role: 'assistant', msg_content: 'last reply' },
+    ]);
+    const ports = createMiniAppAgentSessionPorts(fake.options);
+
+    await expect(ports.readUserSession('branch-default')).resolves.toMatchObject({
+      sessionId: 'branch-default',
+      status: 'running',
+      isDefaultWorkspace: true,
+      lastAssistantText: 'last reply',
+    });
+    await expect(ports.readUserSession('root-workspace')).resolves.toMatchObject({
+      sessionId: 'root-workspace',
+      status: 'idle',
+    });
+    for (const sessionId of [
+      'hidden',
+      'child',
+      'miniapp',
+      'peek',
+      'cron',
+      'cron-origin',
+      'archived',
+      'missing',
+    ]) {
+      await expect(ports.readUserSession(sessionId)).resolves.toBeUndefined();
+    }
+  });
+});
+
+describe('createMiniAppAgentSessionPorts observations', () => {
+  it('emits turn.started and turn.finished status for listed sessions only', async () => {
+    const fake = fakes();
+    fake.sessions.set(
+      's1',
+      sessionRow({
+        sessionId: 's1',
+        title: 'Branch task',
+        status: 'started',
+        effectiveModel: 'minimax/M3',
+        effectiveModelVariant: 'fast',
+      }),
+    );
+    fake.sessions.set('hidden', sessionRow({ sessionId: 'hidden', visibility: 'hidden' }));
+    fake.messages.push({ role: 'assistant', msg_content: 'finished reply' });
+    const ports = createMiniAppAgentSessionPorts(fake.options);
+    const events: MiniAppAgentObserveEvent[] = [];
+    const controller = new AbortController();
+    const done = ports.observeSessions({
+      signal: controller.signal,
+      onEvent: (event) => events.push(event),
+    });
+
+    fake.publish({
+      type: 'session.start',
+      timestamp: 1,
+      source: 'local-runtime',
+      payload: { sessionId: 's1', agentName: 'mavis', turnId: 't1' },
+    } as GlobalEvent);
+    fake.publish({
+      type: 'session.finish',
+      timestamp: 2,
+      source: 'local-runtime',
+      payload: { sessionId: 's1', agentName: 'mavis', turnId: 't1', status: 'finished' },
+    } as GlobalEvent);
+
+    await vi.waitFor(() => expect(events).toHaveLength(3));
+    expect(events).toEqual([
+      {
+        type: 'turn.started',
+        sessionId: 's1',
+        turnId: 't1',
+        title: 'Branch task',
+        model: { providerId: 'minimax', modelId: 'M3', variant: 'fast' },
+      },
+      {
+        type: 'message.committed',
+        sessionId: 's1',
+        turnId: 't1',
+        title: 'Branch task',
+        text: 'finished reply',
+      },
+      {
+        type: 'turn.finished',
+        sessionId: 's1',
+        turnId: 't1',
+        title: 'Branch task',
+        status: 'finished',
+        text: 'finished reply',
+      },
+    ]);
+
+    fake.publish({
+      type: 'session.error',
+      timestamp: 3,
+      source: 'local-runtime',
+      payload: {
+        sessionId: 's1',
+        agentName: 'mavis',
+        turnId: 't2',
+        status: 'error',
+        errorSource: 'model',
+      },
+    } as GlobalEvent);
+    await vi.waitFor(() => expect(events).toHaveLength(4));
+    expect(events[3]).toEqual({
+      type: 'turn.finished',
+      sessionId: 's1',
+      turnId: 't2',
+      title: 'Branch task',
+      status: 'error',
+      error: { code: 'model', message: 'The Agent turn failed.' },
+    });
+
+    fake.publish({
+      type: 'session.abort',
+      timestamp: 4,
+      source: 'local-runtime',
+      payload: { sessionId: 's1', agentName: 'mavis', turnId: 't3', status: 'aborted' },
+    } as GlobalEvent);
+    await vi.waitFor(() => expect(events).toHaveLength(5));
+    expect(events[4]).toMatchObject({
+      type: 'turn.finished',
+      sessionId: 's1',
+      turnId: 't3',
+      status: 'aborted',
+      title: 'Branch task',
+    });
+
+    fake.publish({
+      type: 'session.start',
+      timestamp: 5,
+      source: 'local-runtime',
+      payload: { sessionId: 'hidden', agentName: 'mavis', turnId: 't-hidden' },
+    } as GlobalEvent);
+    fake.publish({
+      type: 'session.start',
+      timestamp: 6,
+      source: 'local-runtime',
+      payload: { sessionId: 's1', agentName: 'mavis', turnId: 't4' },
+    } as GlobalEvent);
+    await vi.waitFor(() => expect(events).toHaveLength(6));
+    expect(events[5]).toMatchObject({ type: 'turn.started', sessionId: 's1', turnId: 't4' });
+    expect(events.some((event) => event.sessionId === 'hidden')).toBe(false);
+
+    controller.abort();
+    await done;
+  });
+
+  it('projects turn.started, tool lifecycle and turn.finished status for one session', async () => {
+    const fake = fakes();
+    fake.sessions.set(
+      'session-1',
+      sessionRow({
+        sessionId: 'session-1',
+        effectiveModel: 'minimax/M3',
+        effectiveModelVariant: 'thinking',
+        effectiveModelThinking: { effort: 'high' },
+      }),
+    );
+    fake.messages.push({ role: 'assistant', msg_content: 'final answer' });
+    const ports = createMiniAppAgentSessionPorts(fake.options);
+    const events: MiniAppAgentObserveEvent[] = [];
+    const controller = new AbortController();
+    const done = ports.observeSession({
+      sessionId: 'session-1',
+      signal: controller.signal,
+      onEvent: (event) => events.push(event),
+    });
+    await vi.waitFor(() => expect(fake.options.stream.resume).toHaveBeenCalled());
+
+    fake.push(
+      frame('runtime-event', {
+        type: RuntimeEventType.SESSION_STATUS,
+        payload: { status: RuntimeEventStatus.RUNNING },
+      }),
+    );
+    fake.push(
+      frame(
+        'runtime-event',
+        toolChunk('call-1', 'ask_user', ToolCallStatus.Start),
+      ),
+    );
+    fake.push(
+      frame(
+        'runtime-event',
+        toolChunk('call-1', 'ask_user', ToolCallStatus.Finished),
+      ),
+    );
+    fake.push(frame('turn-terminal', { status: 'completed' }));
+
+    await vi.waitFor(() => expect(events).toHaveLength(4));
+    expect(events).toEqual([
+      {
+        type: 'turn.started',
+        sessionId: 'session-1',
+        turnId: 'turn-1',
+        model: {
+          providerId: 'minimax',
+          modelId: 'M3',
+          variant: 'thinking',
+          thinking: { effort: 'high' },
+        },
+      },
+      { type: 'tool.started', sessionId: 'session-1', turnId: 'turn-1', name: 'ask_user' },
+      {
+        type: 'tool.finished',
+        sessionId: 'session-1',
+        turnId: 'turn-1',
+        name: 'ask_user',
+        ok: true,
+      },
+      {
+        type: 'turn.finished',
+        sessionId: 'session-1',
+        turnId: 'turn-1',
+        status: 'finished',
+        text: 'final answer',
+      },
+    ]);
+
+    controller.abort();
+    await done;
+  });
+});
+
 /** Stream responses reach the frame as the JSON `RespData` string the agent projection writes. */
 function textChunk(text: string, turnId = 'turn-1'): string {
   return JSON.stringify({
     type: RespDataType.AgentMessageChunk,
     agent_message_chunk: { msg_id: 'm1', role: Role.Assistant, turn_id: turnId, msg_content: text },
+  });
+}
+
+function toolChunk(id: string, name: string, status: ToolCallStatus, turnId = 'turn-1'): string {
+  return JSON.stringify({
+    type: RespDataType.AgentMessageChunk,
+    agent_message_chunk: {
+      msg_id: 'm1',
+      role: Role.Assistant,
+      turn_id: turnId,
+      msg_content: '',
+      tool_calls: [{ tool_call_id: id, tool_name: name, tool_call_status: status }],
+    },
   });
 }
 
@@ -1276,22 +1598,50 @@ function frame(
   };
 }
 
+type SessionRow = {
+  sessionId?: string;
+  purpose?: string;
+  sessionType?: 'root' | 'branch' | 'task';
+  sessionKind?: 'conversation' | 'task' | 'peek' | 'channel' | 'cron' | 'unknown';
+  visibility?: 'visible' | 'hidden';
+  archived?: boolean;
+  status?: 'idle' | 'started' | 'error' | 'aborted' | 'interrupted';
+  errorMessage?: string;
+  title?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+  agentName?: string;
+  parentSessionId?: string | null;
+  originCronId?: string;
+  workspaceDir?: string;
+  isDefaultWorkspace?: boolean;
+  effectiveModel?: string | null;
+  effectiveModelVariant?: string | null;
+  effectiveModelThinking?: { effort?: string } | null;
+};
+
+function sessionRow(overrides: SessionRow = {}): SessionRow {
+  return {
+    sessionId: 'session-1',
+    sessionType: 'branch',
+    sessionKind: 'conversation',
+    visibility: 'visible',
+    archived: false,
+    status: 'idle',
+    title: 'A task',
+    createdAtMs: 10,
+    updatedAtMs: 20,
+    agentName: 'mavis',
+    parentSessionId: null,
+    workspaceDir: '/work/default',
+    isDefaultWorkspace: true,
+    effectiveModel: 'minimax/M3',
+    ...overrides,
+  };
+}
+
 function fakes() {
-  const sessions = new Map<
-    string,
-    {
-      agentName?: string;
-      workspaceDir?: string;
-      isDefaultWorkspace?: boolean;
-      parentSessionId?: string;
-      purpose?: string;
-      visibility?: 'hidden';
-      archived?: boolean;
-      effectiveModel?: string | null;
-      effectiveModelVariant?: string | null;
-      effectiveModelThinking?: { effort?: string } | null;
-    }
-  >();
+  const sessions = new Map<string, SessionRow>();
   const messages: Record<string, unknown>[] = [];
   const globalSubscribers = new Set<{ next(event: GlobalEvent): void }>();
   const queue: SessionFrame[] = [];
@@ -1334,7 +1684,10 @@ function fakes() {
     lifecycle: {
       mutateSession: vi.fn(async (_sessionId: string, _fields: object) => ({})),
     },
-    repository: { get: vi.fn(async (sessionId: string) => sessions.get(sessionId)) },
+    repository: {
+      get: vi.fn(async (sessionId: string) => sessions.get(sessionId)),
+      listPage: vi.fn(async (_input: unknown) => ({ sessions: [] as SessionRow[] })),
+    },
     turns: {
       steer: vi.fn<MiniAppAgentSessionPortsOptions['turns']['steer']>(async () => ({
         delivered: true,
@@ -1348,7 +1701,10 @@ function fakes() {
       })),
     },
     stream: { resume: vi.fn(() => makeIterator()) },
-    messages: { listTurn: vi.fn(async () => messages) },
+    messages: {
+      listTurn: vi.fn(async () => messages),
+      listRecent: vi.fn(async () => messages),
+    },
     questionnaires: {
       getPending: vi.fn<MiniAppAgentSessionPortsOptions['questionnaires']['getPending']>(
         async () => undefined,

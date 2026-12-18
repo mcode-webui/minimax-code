@@ -83,7 +83,7 @@ interface SessionListener {
 interface GatewayState {
   readonly options: MiniAppAgentGatewayOptions;
   readonly arenas: Map<string, ArenaEntry>;
-  /** Watches a page opened with `agent.observe`, fed by every settled turn. */
+  /** Watches a page opened with `agent.observe`, fed by the session observation sources. */
   readonly observations: MiniAppAgentObservations;
   /** Sessions whose in-flight run registered `onEvent`, i.e. someone can answer an ask. */
   readonly listeners: Map<string, SessionListener>;
@@ -220,13 +220,24 @@ export function createMiniAppAgentGateway(
     },
     observe: async (caller, input, options) => {
       assertMiniAppPermission(state, caller, MINIAPP_AGENT_READ_PERMISSION);
-      return state.observations.subscribe(
+      const bound = state.ports;
+      if (!bound) {
+        throw new MiniAppAgentError('AGENT_UNAVAILABLE', 'Mini App Agent is not available');
+      }
+      if (input.all !== true && !input.sessionId) {
+        throw new MiniAppAgentError(
+          'INVALID_ARGUMENTS',
+          'Mini App Agent observe needs a sessionId or all: true',
+        );
+      }
+      return state.observations.observe(
         {
           pluginId: caller.pluginId,
           requestId: input.requestId,
           ...(input.all === true ? { all: true } : { sessionId: input.sessionId }),
         },
         options,
+        bound,
       );
     },
     cancelObserve: (caller, requestId) => state.observations.cancel(caller.pluginId, requestId),
@@ -507,48 +518,7 @@ async function startTurn(
     arena.inflight.size < arena.maxConcurrent && arena.queue.length === 0
       ? occupy(arena, call.sessionId)
       : await enqueue(state, arena, call);
-  try {
-    const result = await execute(state, admitted, call, slot);
-    publishSettlement(state, call, result);
-    return result;
-  } catch (error) {
-    // A call that never produced a result still ended. A page watching every
-    // conversation counts a started turn that failed as a settled one; without this a
-    // row for it would stay "running" forever.
-    if (call.sessionId) {
-      state.observations.publish({
-        sessionId: call.sessionId,
-        turnId: '',
-        title: '',
-        outcome: 'error',
-      });
-    }
-    throw error;
-  }
-}
-
-/**
- * Tells the watchers that a turn ended.
- *
- * The title is read here, once, because it is what a page puts in its list: leaving every
- * watching page to look it up would be one read per page per turn. A read that fails
- * publishes the settlement anyway — the turn did end, and an empty title reads as an
- * unnamed conversation on the page rather than as a turn that never finished.
- */
-function publishSettlement(
-  state: GatewayState,
-  call: TurnCall,
-  result: MiniAppAgentRunResult,
-): void {
-  const { sessionId } = result;
-  const turnId = result.turnId ?? '';
-  const outcome = String(result.status);
-
-  void readHostSession(state, call.caller, { sessionId })
-    .then((context) =>
-      state.observations.publish({ sessionId, turnId, title: context?.title ?? '', outcome }),
-    )
-    .catch(() => state.observations.publish({ sessionId, turnId, title: '', outcome }));
+  return execute(state, admitted, call, slot);
 }
 
 function occupy(arena: ArenaEntry, sessionId: string | undefined, queuedAt?: number): Slot {

@@ -125,8 +125,8 @@ function scriptedPort(): { port: WebuiHarnessPort; recorded: Recorded } {
         type: "turn.finished";
         sessionId: string;
         turnId: string;
-        title: string;
-        outcome: string;
+        title?: string;
+        status: "finished" | "error" | "aborted";
       }) => void;
     }) => {
       recorded.observations.push({
@@ -141,7 +141,7 @@ function scriptedPort(): { port: WebuiHarnessPort; recorded: Recorded } {
         sessionId: MINI_SESSION,
         turnId: "observed-turn",
         title: "observed",
-        outcome: "finished",
+        status: "finished",
       });
     },
     runMiniAppAgentTurn: (input: {
@@ -370,7 +370,7 @@ describe("the Mini App page bridge over the loopback wire", () => {
         sessionId: MINI_SESSION,
         turnId: "observed-turn",
         title: "observed",
-        outcome: "finished",
+        status: "finished",
       },
     }]);
     expect(recorded.observations).toEqual([{

@@ -95,17 +95,61 @@ describe("a watch a page opens", () => {
     await expect(pending).resolves.toBeUndefined();
   });
 
-  it("hands each settled turn to the page's handler", () => {
+  it("keeps the request id the page chose and cancels by it", async () => {
+    const harness = page();
+    const pending = harness.agent.observe(
+      { all: true, requestId: "pet-observe-1" },
+      { onEvent: () => undefined },
+    );
+
+    const request = harness.posted.at(-1);
+    expect(request?.type).toBe(WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE);
+    expect(request?.requestId).toBe("pet-observe-1");
+
+    harness.agent.cancel("pet-observe-1");
+    await expect(pending).resolves.toBeUndefined();
+    expect(harness.posted.at(-1)).toMatchObject({
+      type: WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE_END,
+      requestId: "pet-observe-1",
+      cancel: true,
+    });
+  });
+
+  it("rejects a duplicate or malformed page-chosen request id", async () => {
+    const harness = page();
+    const first = harness.agent.observe(
+      { all: true, requestId: "dup-watch" },
+      { onEvent: () => undefined },
+    );
+
+    await expect(
+      harness.agent.observe({ all: true, requestId: "dup-watch" }, { onEvent: () => undefined }),
+    ).rejects.toThrow("busy");
+    await expect(
+      harness.agent.observe({ all: true, requestId: "" }, { onEvent: () => undefined }),
+    ).rejects.toThrow("invalid_request");
+    expect(harness.posted).toHaveLength(1);
+
+    harness.agent.cancel("dup-watch");
+    await expect(first).resolves.toBeUndefined();
+  });
+
+  it("hands each observed event to the page's handler", () => {
     const harness = page();
     const seen: unknown[] = [];
     void harness.agent.observe({ all: true }, { onEvent: (event) => seen.push(event) });
 
     const requestId = harness.posted.at(-1)?.requestId as string;
-    harness.event(requestId, { type: "turn.finished", sessionId: "s1", outcome: "finished" });
+    harness.event(requestId, {
+      type: "turn.finished",
+      sessionId: "s1",
+      turnId: "t1",
+      status: "finished",
+    });
     harness.event("not-a-watch", { type: "turn.finished", sessionId: "s2" });
 
     expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({ sessionId: "s1" });
+    expect(seen[0]).toMatchObject({ sessionId: "s1", status: "finished" });
   });
 
   it("rejects with the runtime's code when the watch could not open", async () => {

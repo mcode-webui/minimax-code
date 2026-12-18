@@ -125,7 +125,7 @@ describe('feature-owned builtin skills', () => {
     expect(session?.content).not.toContain('not exposed as a conversation tool');
   });
 
-  it('separates IM account binding from route rules on every host and forbids binding as a route-rules substitute', async () => {
+  it('states this host has no IM route management and forbids probing while separating account binding from route rules', async () => {
     clearLocalBuiltinSkillCacheForTest();
     const im = await readLocalBuiltinSkill('im-routing');
     const mavisSkill = await readLocalBuiltinSkill('mavis');
@@ -161,6 +161,31 @@ describe('feature-owned builtin skills', () => {
 
       // 只有用户明确要求改绑 Agent 时才给绑定步骤，并点明这是绑定而非路由。
       expect(content).toContain('explicitly asks to change which Agent');
+
+      // 开宗明义写死本发行版不提供 mavis CLI / im 子命令 / 路由规则 agent 工具。
+      expect(content).toContain('do not ship a `mavis` CLI');
+      expect(content).toContain('no `im` subcommand');
+      expect(content).toContain('expose no agent tool for route rules');
+      expect(content).toContain('has no `im` group');
+
+      // 禁止探测：不跑 bash 探测、不搜 PATH / npm 全局 / 安装目录，直接报告不可用并停止。
+      expect(content).toContain('Do not probe');
+      expect(content).toContain('do not search PATH, npm global bins, or installation directories');
+      expect(content).toContain('report that IM route rule editing is unavailable and stop');
+      expect(content).not.toContain('command -v');
+      expect(content).not.toContain('Check that the command is present');
+      expect(content).not.toContain('which mavis');
+
+      // 遇到路由规则请求时的收口行为模板：一次能力判断，不探测，不改文件，结束回合。
+      expect(content).toContain('handled in one pass without probing');
+      expect(content).toContain('give one capability judgment');
+      expect(content).toContain('do not hand-edit `channel-routes.yaml`, and end the turn');
+      expect(content).toContain('Do not propose installing a CLI or using another host');
+      expect(content).toContain('Do not hand-edit `channel-routes.yaml` or change routing another way');
+
+      // 不再要求出现可执行的 mavis im 示例；文档里不得有诱导逐条执行的命令样例。
+      expect(content).not.toMatch(/mavis im (route|status|defaults)/);
+      expect(content).not.toContain('mavis im route add');
 
       // 旧口径把约束只绑在 WebUI 界面上，导致模型改推 Desktop 的绑定操作。
       expect(content).not.toContain('WebUI IM connection binding');

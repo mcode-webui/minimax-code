@@ -1,17 +1,18 @@
 ---
 name: mavis
 description: >-
-  Manage MiniMax Code agents, sessions, memory, MCP settings, IM routing, and
-  skills. Use for inspecting or changing runtime configuration, reading session
-  history, rotating sessions, choosing memory scope, or maintaining built-in
-  skills. Read only the reference matching the operation.
+  Manage MiniMax Code agents, sessions, memory, MCP settings, and skills, and
+  explain the IM routing boundary. Use for inspecting or changing runtime
+  configuration, reading session history, rotating sessions, choosing memory
+  scope, or maintaining built-in skills. Read only the reference matching the
+  operation.
 descriptions:
-  zh-Hans: 管理 MiniMax Code 的智能体、会话、记忆、MCP、IM 路由和技能；按操作读取对应参考文档。
+  zh-Hans: 管理 MiniMax Code 的智能体、会话、记忆、MCP 和技能，并说明 IM 路由的能力边界；按操作读取对应参考文档。
 ---
 
 # MiniMax Code runtime management
 
-本技能负责 MiniMax Code 的智能体、会话、记忆、MCP 配置、IM 路由和技能管理。按当前操作读取对应参考文档。
+本技能负责 MiniMax Code 的智能体、会话、记忆、MCP 配置和技能管理，并说明 IM 路由的能力边界。按当前操作读取对应参考文档。
 
 Most operations go through the native `mavis` tool (a model tool, not a shell command):
 
@@ -19,24 +20,16 @@ Most operations go through the native `mavis` tool (a model tool, not a shell co
 mavis({ command: "<group> <action>", args: { ... } })
 ```
 
-Groups: `agent`, `session`, `mcp`. `agent_name: "me"` resolves to the current agent. Call
+Groups: `agent`, `session`, `mcp`, `cron`. `agent_name: "me"` resolves to the current agent. Call
 `mavis({ command: "<group> help" })` for the full arg reference. The `mcp` group manages current-
 profile MCP server settings; read `references/mcp.md` before configuring or changing a server.
 Memory goes through the native `memory` tool; skills load through the native `skill` tool. Do not shell out to a `mavis` CLI for any of these surfaces
-— agents must not invoke it. IM routing (`references/im.md`) uses `mavis im` only on a host
-that provides it; route rules are conditional routing by platform, chat, sender, priority and
-session strategy. Account binding is different from route rules: connect, disconnect, unbind,
-reconnect, or rebind of an IM account or channel to another Agent on any host or interface
-(Desktop and WebUI included) only changes which Agent that account is bound to. It may change
-which Agent receives that account's messages, but it cannot route conditionally by chat,
-sender, or priority; it is account binding, not route rules, and it is not a route rules
-editor. If `mavis im` is absent, this host cannot edit route rules: report that limitation
-and stop, and never present binding operations as an alternative to editing route rules, a
-recommended path, a built-in path, or a workaround for solving a route-rules request. Binding
-does not rewrite route rule files such as `channel-routes.yaml` or change route-rule
-ownership; give binding steps only when the user explicitly asks to change which Agent an IM
-account is bound to, and say plainly that this is binding rather than routing and what it
-affects.
+— agents must not invoke it.
+
+IM routing (`references/im.md`): The Desktop and WebUI distributions do not ship a `mavis` CLI, provide no `im` subcommand, and expose no agent tool for route rules. Do not probe `mavis`, `mavis im`, or `mcode im` with bash, and do not search PATH, npm global bins, or installation directories. By default this host cannot edit route rules: report that IM route rule editing is unavailable and stop. The native `mavis` tool groups are `agent`, `session`, `mcp`, and `cron`; it has no `im` group. A route rules request is handled in one pass without probing: give one capability judgment, state that this host does not provide IM route rule editing, note that the only related capability is binding an IM account to an Agent (account binding, not route rules, with no chat/sender/priority conditions), do not hand-edit `channel-routes.yaml`, and end the turn. Do not propose installing a CLI or using another host unless the user explicitly confirms that next step.
+Route rules are conditional routing: they select the target Agent and session strategy by platform, chat, sender, priority, and the other rule fields. Account binding is different from route rules: connect, disconnect, unbind, reconnect, or rebind of an IM account or channel to another Agent on any host or interface (Desktop and WebUI included) only changes which Agent that account is bound to. It may change which Agent receives that account's messages, but it cannot route conditionally by chat, sender, or priority; it is account binding, not route rules, and it is not a route rules editor.
+Never present binding operations — connect, disconnect, unbind, reconnect, or rebind an IM account or channel to another Agent — as an alternative to editing route rules, a recommended path, a built-in path, or a workaround for solving a route-rules request. Never claim binding or rebinding rewrites route rule files such as `channel-routes.yaml` or changes route-rule ownership. Only when the user explicitly asks to change which Agent an IM account is bound to may you give account-binding steps, and say plainly that this is account binding rather than route rules and what it affects.
+Do not hand-edit `channel-routes.yaml` or change routing another way. The `mavis im` command line applies only to other hosts that actually provide that CLI; the Desktop and WebUI distributions do not provide it, and `references/im.md` documents no executable `mavis im` examples for this host.
 
 Custom Hooks are configured through a local Plugin. Load `plugin-creator` for that task;
 standalone user or Agent hook files are no longer supported.
@@ -50,7 +43,7 @@ standalone user or Agent hook files are no longer supported.
 | `session-and-communication` | Session lifecycle, message history, status semantics, rotation, delegation / result reporting                    | inspect sessions; understand rotation; track delegated work       |
 | `memory`                    | User / agent / project memory, topic files, cleanup model, what belongs where                                    | write memory correctly; read or structure long-term memory        |
 | `mcp`                       | Current-profile MCP server settings and their read/write safety boundary                                         | inspect, create, update, enable, disable, or delete an MCP server |
-| `im`                        | Feishu / Telegram bridge status, route rules, defaults, session strategy selection                               | control how inbound chats map to agents and sessions              |
+| `im`                        | IM routing boundary: this distribution provides no route-rule CLI or agent tool; account binding is not route rules | route-rule requests, or deciding whether changing an IM account binding is what was asked |
 | `skill-management`          | Skill inventory, visibility, installation, file-level create/update/delete/copy, source/runtime locations        | list, inspect, install, or manage skill files                     |
 | `windows-tool-bootstrap`    | Git Bash requirement, tool detection + auto-install (python, jq, poppler, etc.), bash invocation from PowerShell | any skill script fails on Windows due to missing tools            |
 
@@ -65,7 +58,7 @@ standalone user or Agent hook files are no longer supported.
   `references/memory.md`
 - Need to inspect, add, update, enable, disable, or delete current-profile MCP server settings ->
   `references/mcp.md`
-- Need to route Feishu or Telegram inbound traffic to the right agent/session strategy ->
+- Need to handle a route-rule request or confirm that account binding is not route rules ->
   `references/im.md`
 - Need to list, inspect, install, create/update/delete/copy skill files ->
   `references/skill-management.md`

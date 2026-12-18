@@ -43,15 +43,30 @@ describe("the connector apps page", () => {
   });
 
   it("does not let a failed tool read read as an application with no tools", () => {
-    expect(dialog).toContain("toolsState === \"error\"");
+    expect(dialog).toContain("readConnectorToolsSection(toolsState, toolsErrorCode)");
     expect(dialog).toContain("connector-app-detail-tools-error");
     expect(dialog).toContain("工具列表读取失败");
-    const errorBranch = dialog.indexOf("toolsState === \"error\"");
+    const errorBranch = dialog.indexOf("toolsSection.kind === \"error\"");
     const emptyBranch = dialog.indexOf("该应用没有报告可用的工具。");
     expect(errorBranch).toBeGreaterThan(-1);
     expect(emptyBranch).toBeGreaterThan(errorBranch);
     // The empty sentence lives only after the ready/empty check, not in the page.
     expect(dialog).toContain("tools.length === 0 ?");
+  });
+
+  it("shows Desktop's connect-to-view copy for 1406010011 instead of the error copy and retry", () => {
+    expect(dialog).toContain("readConnectorToolsSection(toolsState, toolsErrorCode)");
+    expect(dialog).toContain('data-testid="connector-app-detail-tools-requires-connect"');
+    expect(dialog).toContain("{toolsSection.message}");
+    expect(dialog).not.toContain("连接后查看权限操作项");
+    const requiresConnect = dialog.indexOf("connector-app-detail-tools-requires-connect");
+    const errorBranch = dialog.indexOf("toolsSection.kind === \"error\"");
+    expect(requiresConnect).toBeGreaterThan(-1);
+    expect(requiresConnect).toBeLessThan(errorBranch);
+    const requiresConnectBranch = dialog.slice(requiresConnect, errorBranch);
+    expect(requiresConnectBranch).toContain("{toolsSection.message}");
+    expect(requiresConnectBranch).not.toContain("FeedbackError");
+    expect(requiresConnectBranch).not.toContain("重试");
   });
 
   it("names the truncation when a provider reports more tools than it lists", () => {

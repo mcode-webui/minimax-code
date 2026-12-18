@@ -69,12 +69,39 @@ export function webuiPluginFailureText(input: {
   }
 }
 
+/** The cloud's `base_resp.status_code` for a refused client version declaration. */
+export const PLUGIN_CLIENT_VERSION_REJECTED_STATUS = 1406010011;
+
+/** The local runtime transport's code for that same refusal. */
+export const PLUGIN_CLIENT_VERSION_REJECTED_CODE = "CLIENT_VERSION_REJECTED";
+
 /**
- * The reading of a failed plugin request, from the error itself.
+ * The code a failed plugin request carries, when it names one.
  *
- * The runtime's code is read when it carries one; the message is the runtime's
- * own text, which is what an unrecognised refusal shows.
+ * A numeric cloud status is kept as its decimal string so a caller can match
+ * the cloud's own code (1406010011); otherwise the runtime's stable string code
+ * is used. Undefined means the failure named neither.
  */
+export function webuiPluginFailureCodeFrom(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const record = error as {
+    readonly code?: unknown;
+    readonly errorCode?: unknown;
+    readonly statusCode?: unknown;
+    readonly business?: { readonly statusCode?: unknown } | null;
+  };
+  const numeric =
+    typeof record.errorCode === "number"
+      ? record.errorCode
+      : typeof record.statusCode === "number"
+        ? record.statusCode
+        : typeof record.business?.statusCode === "number"
+          ? record.business.statusCode
+          : undefined;
+  if (numeric !== undefined && Number.isFinite(numeric)) return String(numeric);
+  return typeof record.code === "string" && record.code ? record.code : undefined;
+}
+
 /** The Connector side-effect warning a successful uninstall result carries. */
 export function readWebuiUninstallWarning(result: unknown): PluginUninstallWarning | undefined {
   if (!result || typeof result !== "object" || Array.isArray(result)) return undefined;
@@ -98,6 +125,12 @@ export function webuiUninstallWarningText(
   }
 }
 
+/**
+ * The reading of a failed plugin request, from the error itself.
+ *
+ * The runtime's code is read when it carries one; the message is the runtime's
+ * own text, which is what an unrecognised refusal shows.
+ */
 export function webuiPluginFailureTextFrom(error: unknown): string {
   const code =
     error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string"

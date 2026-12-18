@@ -243,6 +243,18 @@ export const PLUGIN_APP_CONTROL_LABELS: Readonly<
   disconnecting: '断开中',
 };
 
+/**
+ * Desktop 3.1.24's App permissions/tools area copy (module 64476; locale
+ * plugin_marketplace.app.*). A disconnected App answers its tools read with
+ * 1406010011; Desktop asks the person to connect instead of showing a load
+ * failure with a retry.
+ */
+export const PLUGIN_APP_PERMISSIONS_COPY: Readonly<
+  Record<'connect_to_view_permissions', string>
+> = {
+  connect_to_view_permissions: '连接后查看权限操作项',
+};
+
 /** Desktop's write-result sentences for an App row action (plugin_marketplace.app.*). */
 export const PLUGIN_APP_WRITE_RESULT_COPY: Readonly<
   Record<

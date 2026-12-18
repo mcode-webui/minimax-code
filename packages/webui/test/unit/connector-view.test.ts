@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PLUGIN_APP_CONTROL_LABELS,
+  PLUGIN_APP_PERMISSIONS_COPY,
   PLUGIN_APP_STATUS_LABELS,
   pluginAppWriteResultCopy,
 } from "@mavis/shared/questionnaire";
@@ -22,6 +23,7 @@ import {
   readConnectorSourceStatusView,
   readConnectorStatus,
   readConnectorStatusView,
+  readConnectorToolsSection,
   readConnectorWaitingStatus,
 } from "../../src/client/features/connectors/projection/connector-view.public.js";
 
@@ -107,6 +109,33 @@ describe("connector status labels", () => {
     expect(connectorWaitingCopy("github_app_installation_required")).toBe(
       "请为需要访问的仓库安装 GitHub App，安装完成后返回 MiniMax 即可自动完成连接。",
     );
+  });
+});
+
+describe("the App detail tools area", () => {
+  it("shows Desktop's connect-to-view-permissions copy for 1406010011", () => {
+    // Desktop module 64476 checks the cloud's numeric errorCode; the local
+    // runtime transport answers the same refusal as CLIENT_VERSION_REJECTED.
+    expect(PLUGIN_APP_PERMISSIONS_COPY.connect_to_view_permissions).toBe(
+      "连接后查看权限操作项",
+    );
+    expect(readConnectorToolsSection("error", "1406010011")).toEqual({
+      kind: "requires-connect",
+      message: "连接后查看权限操作项",
+    });
+    expect(readConnectorToolsSection("error", "CLIENT_VERSION_REJECTED")).toEqual({
+      kind: "requires-connect",
+      message: "连接后查看权限操作项",
+    });
+  });
+
+  it("keeps every other tool read state on its existing branch", () => {
+    expect(readConnectorToolsSection("loading", undefined)).toEqual({ kind: "loading" });
+    expect(readConnectorToolsSection("error", "connector_apps_failed")).toEqual({
+      kind: "error",
+    });
+    expect(readConnectorToolsSection("error", undefined)).toEqual({ kind: "error" });
+    expect(readConnectorToolsSection("ready", "1406010011")).toEqual({ kind: "ready" });
   });
 });
 

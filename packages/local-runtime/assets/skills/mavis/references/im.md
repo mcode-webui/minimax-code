@@ -1,12 +1,20 @@
 # IM
 
 Use this doc for IM bridge configuration only on a host that provides the `mavis im` CLI.
-The WebUI distribution does not supply that route-management CLI; its IM connection-binding
-(IM 接入) and message-filter UI, including per-channel Agent binding or rebinding, is
-not a route rules editor and is not a substitute for route management. If `mavis im` is
-unavailable, report that limitation and stop: do not present the WebUI IM connection/binding
-UI as an alternative way to edit route rules, do not claim that rebinding a channel rewrites
-route rule files such as `channel-routes.yaml` or changes rule ownership, and do not
+Route rules are conditional routing by platform, chat, sender, priority and session strategy.
+Account binding is different from route rules: connect, disconnect, unbind, reconnect, or
+rebind of an IM account or channel to another Agent on any host or interface (Desktop and
+WebUI included) only changes which Agent that account is bound to. It may change which Agent
+receives that account's messages, but it cannot route conditionally by chat, sender, or
+priority; it is account binding, not route rules, and it is not a route rules editor.
+The Desktop and WebUI distributions do not supply that route-management CLI. If `mavis im`
+is unavailable, this host cannot edit route rules: report that limitation and stop. Never
+present binding operations — connect, disconnect, unbind, reconnect, or rebind an IM account
+or channel to another Agent — as an alternative to editing route rules, a recommended path, a
+built-in path, or a workaround for solving a route-rules request, and never claim they
+rewrite route rule files such as `channel-routes.yaml` or change rule ownership. Only when
+the user explicitly asks to change which Agent an IM account is bound to may you give binding
+steps, and say plainly that this is binding rather than routing and what it affects. Do not
 substitute another command or manipulate route state directly.
 
 ## Status

@@ -25,7 +25,7 @@ interface PageWindow {
   parent: { postMessage: (data: unknown, target?: string) => void };
 }
 
-function harness() {
+function harness(options: { readonly navigator?: unknown } = {}) {
   const posted: Array<Record<string, any>> = [];
   const listeners = new Map<string, Array<(event: unknown) => void>>();
   const timers = new Map<number, () => void>();
@@ -63,6 +63,7 @@ function harness() {
   const consoleStub = { warn: (text: string) => warnings.push(text), error: () => undefined };
   runInNewContext(miniAppPageBridge("fixture.miniapp", "fixture-window").script, {
     window,
+    ...(options.navigator !== undefined ? { navigator: options.navigator } : {}),
     document: { documentElement: surface, body: surface },
     MutationObserver: MutationObserverStub,
     WeakMap,
@@ -112,6 +113,41 @@ function harness() {
     },
   };
 }
+
+describe("the page media permission status gate", () => {
+  it("answers microphone and camera queries through the runtime switch", async () => {
+    const nativeQuery = vi.fn((descriptor: { name: string }) =>
+      Promise.resolve({ name: descriptor.name, state: "granted" }),
+    );
+    const permissions = { query: nativeQuery };
+    const h = harness({ navigator: { permissions } });
+
+    const deniedPending = permissions.query({ name: "microphone" });
+    const deniedRequest = h.hostRequest("media.authorize");
+    expect(deniedRequest?.items).toEqual(["microphone"]);
+    h.answerHost(deniedRequest?.requestId as string, {
+      success: false,
+      code: "permission_denied",
+    });
+    const denied = (await deniedPending) as { state: string };
+    expect(denied.state).toBe("denied");
+    expect(nativeQuery).not.toHaveBeenCalled();
+
+    const allowedPending = permissions.query({ name: "camera" });
+    const allowedRequest = h.hostRequest("media.authorize");
+    expect(allowedRequest?.items).toEqual(["camera"]);
+    h.answerHost(allowedRequest?.requestId as string, { success: true });
+    const allowed = (await allowedPending) as { state: string };
+    expect(allowed.state).toBe("granted");
+    expect(nativeQuery).toHaveBeenCalledWith({ name: "camera" });
+
+    // Non-media queries keep the browser's own answer without a host round trip.
+    const before = h.hostRequest("media.authorize")?.requestId;
+    const geolocation = (await permissions.query({ name: "geolocation" })) as { state: string };
+    expect(geolocation.state).toBe("granted");
+    expect(h.hostRequest("media.authorize")?.requestId).toBe(before);
+  });
+});
 
 describe("the two page shells", () => {
   it("advertises the Desktop page capability table on window.miniapp and any-surface names on the legacy shell", () => {

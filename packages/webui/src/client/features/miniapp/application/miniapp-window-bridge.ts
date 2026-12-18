@@ -8,6 +8,8 @@
 // wire needs: which methods exist, what a malformed message means, and the fact that a
 // state push answers a request *and* reaches the page's subscribers — the page's
 // `onDidChangeState` is fed by the same message that resolves its `await`.
+// An `update` answer also carries the fields the host could not honour in
+// `ignored`, which the page bridge attaches to the state the update resolves with.
 //
 // `focus` carries no state change: focusing a document is what the host view does to
 // the frame it already has, and the page asked for it from a click handler.

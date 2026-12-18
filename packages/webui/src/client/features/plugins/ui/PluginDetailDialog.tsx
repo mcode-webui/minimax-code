@@ -26,6 +26,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { IconArrowRight, IconDots, IconFileCode, IconInfoCircle, IconPlugConnected } from "@tabler/icons-react";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
+import { scrollWebuiTargetIntoView } from "../../../bindings/browser-effects.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
 import { FeedbackEmpty, FeedbackError, FeedbackLiveRegion } from "../../../ui/feedback.js";
@@ -164,7 +165,8 @@ export function PluginDetailDialog({
   useEffect(() => { setShowcaseIndex(0); setPermissionHintOpen(false); }, [detail?.name, open]);
   const selectShowcase = (index: number) => {
     setShowcaseIndex(index);
-    showcaseRef.current?.children[index]?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+    const item = showcaseRef.current?.children[index];
+    if (item) scrollWebuiTargetIntoView(item, { block: "nearest", inline: "center" });
   };
   const installed = detail?.installExists === true;
   const postInstall = detail?.postInstall;
@@ -398,6 +400,11 @@ export function PluginDetailDialog({
                             {permission.description}
                           </span>
                         ) : null}
+                        {permission.note ? (
+                          <span className="webui-plugin-detail-permission-description">
+                            {permission.note}
+                          </span>
+                        ) : null}
                       </span>
                     </li>
                   ))}
@@ -445,21 +452,22 @@ export function PluginDetailDialog({
               {permissionsLoading ? (
                 <p className="webui-plugin-detail-row-copy">读取中…</p>
               ) : permissionsError ? (
-                <div className="webui-plugin-detail-error" role="alert">
-                  <p className="webui-plugin-detail-row-copy">
-                    无法读取轻应用权限：{permissionsError}
-                  </p>
-                  {onReloadPermissions ? (
-                    <WebuiButton
-                      variant="secondary"
-                      size="compact"
-                      data-testid="plugin-detail-permissions-retry"
-                      onClick={onReloadPermissions}
-                    >
-                      重试
-                    </WebuiButton>
-                  ) : null}
-                </div>
+                <FeedbackError
+                  className="webui-plugin-detail-error"
+                  message={`无法读取轻应用权限：${permissionsError}`}
+                  action={
+                    onReloadPermissions ? (
+                      <WebuiButton
+                        variant="secondary"
+                        size="compact"
+                        data-testid="plugin-detail-permissions-retry"
+                        onClick={onReloadPermissions}
+                      >
+                        重试
+                      </WebuiButton>
+                    ) : undefined
+                  }
+                />
               ) : permissions === undefined ? (
                 <p className="webui-plugin-detail-row-copy">读取中…</p>
               ) : permissions.length > 0 ? (
@@ -477,6 +485,11 @@ export function PluginDetailDialog({
                         {permission.description ? (
                           <span className="webui-plugin-detail-permission-description">
                             {permission.description}
+                          </span>
+                        ) : null}
+                        {permission.note ? (
+                          <span className="webui-plugin-detail-permission-description">
+                            {permission.note}
                           </span>
                         ) : null}
                       </span>

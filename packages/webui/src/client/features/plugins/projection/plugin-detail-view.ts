@@ -104,6 +104,8 @@ export interface WebuiPluginPermissionRow {
   readonly id: string;
   readonly label: string;
   readonly description?: string;
+  /** A WebUI-specific note about the channel behind a permission; not Desktop copy. */
+  readonly note?: string;
   readonly enabled: boolean;
 }
 
@@ -113,6 +115,7 @@ export const WEBUI_PLUGIN_PERMISSIONS_APPLY_HINT = "修改立即生效，无需�
 interface WebuiPluginPermissionCopy {
   readonly label: string;
   readonly description?: string;
+  readonly note?: string;
 }
 
 /**
@@ -145,8 +148,10 @@ const WEBUI_PLUGIN_PERMISSION_COPY: Readonly<Record<string, WebuiPluginPermissio
   },
   "device:notifications": {
     label: "发送浏览器通知",
-    description:
-      "由 WebUI 宿主通过浏览器通知通道投递，需要浏览器允许通知权限；Mini App 页面不能直接申请该权限。通知的显示与点击由浏览器管理，不是桌面系统原生通知。",
+    // The WebUI delivers through the host's browser-notification channel rather
+    // than Desktop's OS notification; keep the explanation beside the switch
+    // instead of letting the label imply desktop-native notifications.
+    note: "由 WebUI 宿主通过浏览器通知通道投递，需要浏览器允许通知权限；Mini App 页面不能直接申请该权限。通知的显示与点击由浏览器管理，不是桌面系统原生通知。",
   },
 };
 

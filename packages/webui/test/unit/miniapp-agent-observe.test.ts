@@ -128,7 +128,9 @@ describe("a watch a page opens", () => {
     await expect(
       harness.agent.observe({ all: true, requestId: "" }, { onEvent: () => undefined }),
     ).rejects.toThrow("invalid_request");
-    expect(harness.posted).toHaveLength(1);
+    expect(
+      harness.posted.filter((message) => message.type === WEBUI_MINIAPP_BRIDGE_AGENT_OBSERVE),
+    ).toHaveLength(1);
 
     harness.agent.cancel("dup-watch");
     await expect(first).resolves.toBeUndefined();

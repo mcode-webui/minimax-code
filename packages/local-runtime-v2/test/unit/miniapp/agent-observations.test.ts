@@ -172,6 +172,39 @@ describe("watching one conversation", () => {
   });
 });
 
+describe("revoking a plugin's read permission", () => {
+  it("cancels every watch that plugin opened and leaves other plugins alone", async () => {
+    const observations = createMiniAppAgentObservations();
+    const fake = fakeSource();
+    const first = observations.observe(
+      { pluginId: "pet", requestId: "r1", all: true },
+      { onEvent: () => undefined },
+      fake.source,
+    );
+    const second = observations.observe(
+      { pluginId: "pet", requestId: "r2", sessionId: "s1" },
+      { onEvent: () => undefined },
+      fake.source,
+    );
+    const other = observations.observe(
+      { pluginId: "kid", requestId: "r3", all: true },
+      { onEvent: () => undefined },
+      fake.source,
+    );
+
+    expect(observations.count()).toBe(3);
+    observations.cancelAll("pet");
+
+    await expect(first).resolves.toBeUndefined();
+    await expect(second).resolves.toBeUndefined();
+    expect(observations.count()).toBe(1);
+
+    observations.cancelAll("kid");
+    await expect(other).resolves.toBeUndefined();
+    expect(observations.count()).toBe(0);
+  });
+});
+
 describe("more than one caller", () => {
   it("refuses a request id another watch already holds", () => {
     const observations = createMiniAppAgentObservations();

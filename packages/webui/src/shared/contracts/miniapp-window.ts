@@ -23,6 +23,10 @@
  *     stop the page receiving the move events it needs to turn click-through off.
  *
  * A page also may not choose `standalone`: that presentation is the user's choice.
+ *
+ * The page sees the refusal: an `update` answer carries `ignored` alongside the
+ * state it resolves with, so a page can tell which requested fields a browser tab
+ * did not apply instead of treating an approximate box as native success.
  */
 
 export const WEBUI_MINIAPP_BRIDGE_WINDOW_REQUEST = "webui.miniapp.window.request";

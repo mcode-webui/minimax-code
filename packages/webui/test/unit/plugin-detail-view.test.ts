@@ -302,8 +302,7 @@ describe("the Mini App permission projection", () => {
       id: "device:notifications",
       enabled: true,
       label: "发送浏览器通知",
-      description:
-        "由 WebUI 宿主通过浏览器通知通道投递，需要浏览器允许通知权限；Mini App 页面不能直接申请该权限。通知的显示与点击由浏览器管理，不是桌面系统原生通知。",
+      note: "由 WebUI 宿主通过浏览器通知通道投递，需要浏览器允许通知权限；Mini App 页面不能直接申请该权限。通知的显示与点击由浏览器管理，不是桌面系统原生通知。",
     });
     expect(rows[3]).toEqual({ id: "connector:github", enabled: false, label: "使用 github 连接器" });
     expect(rows[4]).toEqual({ id: "agent:run", enabled: true, label: "发起 Agent 任务" });

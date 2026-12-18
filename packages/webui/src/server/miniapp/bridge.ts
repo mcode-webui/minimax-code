@@ -1541,6 +1541,58 @@ function pageScript(windowId: string): string {
       // Without mediaDevices this surface keeps the browser's own answer.
     }
   })();
+  // Media permission status queries go through the same runtime switch gate.
+  //
+  // The iframe's Permissions-Policy and the getUserMedia wrapper above already
+  // deny an actual capture request when the switch is off; a page that checks
+  // navigator.permissions.query({ name: "microphone" | "camera" }) must see the
+  // same answer instead of reading the browser's own grant for the iframe origin.
+  // An unknown or failed host read fails closed as denied, matching getUserMedia.
+  (function () {
+    try {
+      if (typeof navigator === "undefined" || !navigator.permissions ||
+          typeof navigator.permissions.query !== "function") return;
+      var permissions = navigator.permissions;
+      var nativeQuery = permissions.query.bind(permissions);
+      function deniedPermissionStatus(name) {
+        var listeners = [];
+        var status = {
+          name: name,
+          state: "denied",
+          onchange: null,
+          addEventListener: function (type, listener) {
+            if (type === "change" && typeof listener === "function") listeners.push(listener);
+          },
+          removeEventListener: function (type, listener) {
+            if (type !== "change") return;
+            var at = listeners.indexOf(listener);
+            if (at !== -1) listeners.splice(at, 1);
+          },
+          dispatchEvent: function () { return true; }
+        };
+        return status;
+      }
+      var wrappedQuery = function (descriptor) {
+        var name = descriptor && typeof descriptor === "object" ? descriptor.name : undefined;
+        if (name !== "microphone" && name !== "camera") return nativeQuery(descriptor);
+        return hostSend("media.authorize", { items: [name] }, 10000).then(
+          function () { return nativeQuery(descriptor); },
+          function () { return deniedPermissionStatus(name); }
+        );
+      };
+      try {
+        Object.defineProperty(permissions, "query", {
+          configurable: true,
+          writable: true,
+          value: wrappedQuery
+        });
+      } catch (error) {
+        permissions.query = wrappedQuery;
+      }
+    } catch (error) {
+      // Without navigator.permissions this surface keeps the browser's own answer.
+    }
+  })();
   // window.miniapp is the current spelling; window.mcode.miniapp is the
   // compatibility shell with its own capability table, failure shape and
   // deprecation warning.

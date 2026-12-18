@@ -103,17 +103,24 @@ describe("the tools a page can ask for", () => {
     expect(has("tools.call")).toBe(true);
   });
 
+  const toolRequests = (posted: unknown[]) =>
+    posted.filter(
+      (message) =>
+        (message as { type?: unknown }).type === WEBUI_MINIAPP_BRIDGE_TOOL_REQUEST,
+    ) as Array<Record<string, unknown>>;
+
   it("sends a listing request that names no identity", async () => {
     const { tools, posted } = page();
     void tools.list();
 
-    expect(posted).toHaveLength(1);
-    expect(posted[0]).toMatchObject({
+    const requests = toolRequests(posted);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
       type: WEBUI_MINIAPP_BRIDGE_TOOL_REQUEST,
       method: "list",
     });
     // Nothing but the envelope: a page cannot name a plugin, a session or a switch.
-    expect(Object.keys(posted[0] as Record<string, unknown>).sort()).toEqual([
+    expect(Object.keys(requests[0] as Record<string, unknown>).sort()).toEqual([
       "method",
       "requestId",
       "type",
@@ -124,7 +131,7 @@ describe("the tools a page can ask for", () => {
     const { tools, posted } = page();
     void tools.call("connector__github__list_issues", { limit: 3 });
 
-    expect(posted[0]).toMatchObject({
+    expect(toolRequests(posted)[0]).toMatchObject({
       type: WEBUI_MINIAPP_BRIDGE_TOOL_REQUEST,
       method: "call",
       name: "connector__github__list_issues",
@@ -135,7 +142,7 @@ describe("the tools a page can ask for", () => {
   it("resolves with the result the host answers", async () => {
     const { tools, posted, answer } = page();
     const pending = tools.list();
-    const requestId = (posted[0] as { requestId: string }).requestId;
+    const requestId = toolRequests(posted)[0]?.requestId as string;
 
     answer({
       type: WEBUI_MINIAPP_BRIDGE_TOOL_RESULT,
@@ -151,7 +158,7 @@ describe("the tools a page can ask for", () => {
   it("rejects with the host's code when the call is refused", async () => {
     const { tools, posted, answer } = page();
     const pending = tools.call("mcp__files__read", {});
-    const requestId = (posted[0] as { requestId: string }).requestId;
+    const requestId = toolRequests(posted)[0]?.requestId as string;
 
     answer({
       type: WEBUI_MINIAPP_BRIDGE_TOOL_RESULT,
@@ -166,7 +173,7 @@ describe("the tools a page can ask for", () => {
     const { tools, posted } = page();
 
     await expect(tools.call(7, {})).rejects.toThrow("invalid_request");
-    expect(posted).toEqual([]);
+    expect(toolRequests(posted)).toEqual([]);
   });
 
   it("refuses more names than the wire allows", async () => {
@@ -174,7 +181,7 @@ describe("the tools a page can ask for", () => {
     const names = Array.from({ length: WEBUI_MINIAPP_TOOL_MAX_NAMES + 1 }, (_, index) => `t${index}`);
 
     await expect(tools.request(names)).rejects.toThrow("invalid_request");
-    expect(posted).toEqual([]);
+    expect(toolRequests(posted)).toEqual([]);
   });
 });
 

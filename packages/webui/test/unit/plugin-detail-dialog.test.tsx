@@ -50,6 +50,8 @@ function findElement(node: ReactNode, predicate: (props: Record<string, unknown>
     if (predicate(child.props)) return child.props;
     const nested = findElement(child.props.children as ReactNode, predicate);
     if (nested) return nested;
+    const action = findElement(child.props.action as ReactNode, predicate);
+    if (action) return action;
   }
   return undefined;
 }

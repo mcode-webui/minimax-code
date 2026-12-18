@@ -124,7 +124,9 @@ describe("the page-side window API", () => {
     expect(harness.api.id).toBe("surface-fixture-1");
     // The plugin reads the id at boot to recognise its own lease; it must not
     // depend on a round trip that a reloaded page may never finish.
-    expect(harness.posted).toHaveLength(0);
+    expect(
+      harness.posted.filter((message) => message.type === WEBUI_MINIAPP_BRIDGE_WINDOW_REQUEST),
+    ).toHaveLength(0);
   });
 
   it("gives a reloaded document the same window id so its lease stays recoverable", () => {
@@ -165,7 +167,7 @@ describe("the page-side window API", () => {
     expect(request?.patch).toEqual({ mode: "window", width: 280, height: 340 });
 
     harness.answer({ mode: "window" }, request?.requestId as string);
-    await expect(pending).resolves.toEqual({ mode: "window" });
+    await expect(pending).resolves.toEqual({ mode: "window", ignored: [] });
   });
 
   it("reports the fields the host could not honour on the update result", async () => {
@@ -191,7 +193,9 @@ describe("the page-side window API", () => {
 
     await expect(harness.api.update("window")).rejects.toThrow("invalid_request");
     await expect(harness.api.update(null)).rejects.toThrow("invalid_request");
-    expect(harness.posted).toHaveLength(0);
+    expect(
+      harness.posted.filter((message) => message.type === WEBUI_MINIAPP_BRIDGE_WINDOW_REQUEST),
+    ).toHaveLength(0);
   });
 
   it("rejects instead of leaving the page waiting when the host never answers", async () => {

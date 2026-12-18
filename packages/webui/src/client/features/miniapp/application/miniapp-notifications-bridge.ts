@@ -205,8 +205,18 @@ export function createWebuiMiniAppNotificationsBridge(
                   reply(request.requestId, { success: false, code: "not_supported" });
                   return;
                 }
-                enforceEffectivePermission(true);
-                reply(request.requestId, { success: true, permission });
+                // The browser prompt resolves asynchronously; the runtime switch
+                // may have been turned off while it waited. Reply with the
+                // effective permission as it stands now rather than the raw
+                // browser answer, so the page is never told "granted" and then
+                // corrected by a later event.
+                enforceEffectivePermission(false);
+                const effective = effectivePermission();
+                if (effective === "denied") {
+                  reply(request.requestId, { success: true, permission: "denied" });
+                  return;
+                }
+                reply(request.requestId, { success: true, permission: effective });
               },
               () => {
                 announcePermission(false);

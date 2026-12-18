@@ -784,6 +784,37 @@ describe("openMiniApp over a real loopback proxy", () => {
     }
   });
 
+  it("gives restart and update a fresh window id for the replacement generation", async () => {
+    const { port } = createFacade();
+    const starter = countingStarter();
+    const handle = createHandlers(port, starter.startProxy);
+    const bridgePath = `/__miniapp/${segmentOf(WINDOW_PLUGIN)}/bridge.js`;
+    try {
+      await handle("openMiniApp", { pluginId: WINDOW_PLUGIN });
+      const firstId = windowIdOf(
+        (await get(`http://127.0.0.1:${starter.port()}${bridgePath}`)).body,
+      );
+
+      // Restart replaces the runtime generation, so the replacement page is a
+      // new surface rather than reusing the stopped one's id.
+      await handle("restartMiniApp", { pluginId: WINDOW_PLUGIN });
+      const restartedId = windowIdOf(
+        (await get(`http://127.0.0.1:${starter.port()}${bridgePath}`)).body,
+      );
+      expect(restartedId).not.toBe(firstId);
+
+      const updated = await handle("updateMiniApp", { pluginId: WINDOW_PLUGIN });
+      expect(updated).toMatchObject({ success: true });
+      const updatedId = windowIdOf(
+        (await get(`http://127.0.0.1:${starter.port()}${bridgePath}`)).body,
+      );
+      expect(updatedId).not.toBe(restartedId);
+    } finally {
+      await handle("stopMiniApp", { pluginId: WINDOW_PLUGIN }).catch(() => undefined);
+      await starter.closeAll();
+    }
+  });
+
   it("stops the runtime it started when its proxy cannot be bound", async () => {
     const { port, calls } = createFacade();
     const handle = createHandlers(port, async () => {

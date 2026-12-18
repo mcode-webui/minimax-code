@@ -75,7 +75,15 @@ function harness(options: {
     readBrowserPermission: () => browser,
     requestBrowserPermission: () => {
       requestBrowserCalls += 1;
-      return requestBrowser();
+      const result = requestBrowser();
+      if (typeof result === "string") {
+        if (result !== "unsupported") browser = result;
+        return result;
+      }
+      return result.then((value) => {
+        if (value !== "unsupported") browser = value;
+        return value;
+      });
     },
     createNotification: (input, callbacks) => {
       const record: CreatedNotification = {
@@ -285,6 +293,33 @@ describe("the host notification broker", () => {
     blocked.bridge.handleRequest(notificationRequest("r-2", "requestPermission"));
     expect(blocked.requestBrowserCalls()).toBe(0);
     expect(blocked.replyFor("r-2")).toEqual({ success: false, code: "permission_denied" });
+  });
+
+  it("replies denied when the switch turns off while the browser prompt is pending", async () => {
+    let resolveBrowser!: (permission: "granted") => void;
+    const state = harness({
+      browser: "default",
+      requestBrowser: () =>
+        new Promise<"granted">((resolve) => {
+          resolveBrowser = resolve;
+        }),
+    });
+    state.bridge.handleRequest(notificationRequest("r-1", "requestPermission"));
+    expect(state.requestBrowserCalls()).toBe(1);
+    expect(state.replyFor("r-1")).toBeUndefined();
+
+    // The user revokes device:notifications before the browser prompt settles.
+    state.setPermissions([{ id: "device:notifications", enabled: false }]);
+    state.bridge.permissionsChanged();
+    resolveBrowser("granted");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // The reply itself is denied: no "granted" followed by a corrective event.
+    expect(state.replyFor("r-1")).toEqual({ success: true, permission: "denied" });
+    expect(state.events().filter((message) => message.event === "permission")).toEqual([
+      { type: WEBUI_MINIAPP_BRIDGE_NOTIFICATION_EVENT, event: "permission", permission: "denied" },
+    ]);
   });
 
   it("refuses delivery when the browser permission is not granted or unavailable", () => {

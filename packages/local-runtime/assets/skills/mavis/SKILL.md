@@ -24,10 +24,19 @@ Groups: `agent`, `session`, `mcp`. `agent_name: "me"` resolves to the current ag
 profile MCP server settings; read `references/mcp.md` before configuring or changing a server.
 Memory goes through the native `memory` tool; skills load through the native `skill` tool. Do not shell out to a `mavis` CLI for any of these surfaces
 — agents must not invoke it. IM routing (`references/im.md`) uses `mavis im` only on a host
-that provides it. If that command is absent, report route management unavailable and do not
-offer the WebUI IM connection-binding (IM 接入) or channel Agent-rebinding controls as a
-substitute route rules editor: they are not a route rules editor, and rebinding a channel
-does not rewrite route rule files such as `channel-routes.yaml`.
+that provides it; route rules are conditional routing by platform, chat, sender, priority and
+session strategy. Account binding is different from route rules: connect, disconnect, unbind,
+reconnect, or rebind of an IM account or channel to another Agent on any host or interface
+(Desktop and WebUI included) only changes which Agent that account is bound to. It may change
+which Agent receives that account's messages, but it cannot route conditionally by chat,
+sender, or priority; it is account binding, not route rules, and it is not a route rules
+editor. If `mavis im` is absent, this host cannot edit route rules: report that limitation
+and stop, and never present binding operations as an alternative to editing route rules, a
+recommended path, a built-in path, or a workaround for solving a route-rules request. Binding
+does not rewrite route rule files such as `channel-routes.yaml` or change route-rule
+ownership; give binding steps only when the user explicitly asks to change which Agent an IM
+account is bound to, and say plainly that this is binding rather than routing and what it
+affects.
 
 Custom Hooks are configured through a local Plugin. Load `plugin-creator` for that task;
 standalone user or Agent hook files are no longer supported.

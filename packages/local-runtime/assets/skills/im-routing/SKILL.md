@@ -11,18 +11,29 @@ descriptions:
 
 # IM routing
 
-- Route rules are managed only through `mavis im` on a host that actually
-  provides that command. Check that the command is present before relying on
-  it; if it is absent, report that route management is unavailable in this
-  host.
-- The WebUI distribution provides only IM connection binding (IM 接入),
-  message-filter controls, and per-channel Agent binding or rebinding; it has
-  no route rules editor. Those controls are not a route rules editor and are
-  not a substitute for route management. When `mavis im` is absent, do not
-  present WebUI IM connection binding or rebinding a channel to another Agent
-  as an alternative way to edit route rules, and never claim that rebinding a
-  channel rewrites route rule files such as `channel-routes.yaml` or changes
-  route-rule ownership for a clientName.
+- Route rules are conditional routing: they select the target Agent and session
+  strategy by platform, chat, sender, priority, and the other rule fields below.
+  They are managed only through `mavis im` on a host that actually provides
+  that command. Check that the command is present before relying on it; if it
+  is absent, this host cannot edit route rules. Report that route management is
+  unavailable in this host.
+- Account binding is different from route rules. Connecting, disconnecting,
+  unbinding, reconnecting, or rebinding an IM account or channel to another
+  Agent on any host or interface (Desktop and WebUI included) only changes
+  which Agent that account is bound to. It may change which Agent receives
+  that account's messages, but it cannot route conditionally by chat, sender,
+  or priority: it is account binding, not route rules, and it is not a route
+  rules editor.
+- When `mavis im` is absent, never present binding operations — connect,
+  disconnect, unbind, reconnect, or rebind an IM account or channel to another
+  Agent — as an alternative to editing route rules, a recommended path, a
+  built-in path, or a workaround for solving a route-rules request. Never claim
+  binding or rebinding rewrites route rule files such as `channel-routes.yaml`
+  or changes route-rule ownership.
+- Only when the user explicitly asks to change which Agent an IM account is
+  bound to may you give account-binding steps; say plainly that this is account
+  binding rather than route rules and explain its effect. Do not package
+  binding as a solution to route rules or per-rule routing.
 - Do not assume `mcode` has an `im` subcommand, do not manipulate route state
   files directly, and do not change routing another way.
 - Inspect before changing: read the bridge status, the current rules and the

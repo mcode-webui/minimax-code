@@ -123,16 +123,48 @@ describe('feature-owned builtin skills', () => {
     expect(session?.content).toContain('session_open');
     expect(session?.content).toContain('session_fork');
     expect(session?.content).not.toContain('not exposed as a conversation tool');
+  });
+
+  it('separates IM account binding from route rules on every host and forbids binding as a route-rules substitute', async () => {
+    clearLocalBuiltinSkillCacheForTest();
     const im = await readLocalBuiltinSkill('im-routing');
-    expect(im?.content).toContain('if it is absent');
-    expect(im?.content).toContain('not a route');
-    expect(im?.content).toContain('rebinding a channel');
-    expect(im?.content).toContain('channel-routes.yaml');
     const mavisSkill = await readLocalBuiltinSkill('mavis');
     const mavisIm = await readLocalBuiltinSkillFile('mavis', 'references/im.md');
-    for (const content of [im?.content, mavisSkill?.content, mavisIm]) {
-      expect(content).toContain('not a route rules editor');
+    expect(im?.content).toBeTruthy();
+    expect(mavisSkill?.content).toBeTruthy();
+    expect(mavisIm).toBeTruthy();
+
+    for (const raw of [im!.content, mavisSkill!.content, mavisIm!]) {
+      const content = raw.replace(/\s+/g, ' ');
+
+      // 路由规则是按条件选 Agent 的规则；账号绑定只是把账号绑到某个 Agent，做不了条件路由。
+      expect(content).toContain('conditional routing');
+      expect(content).toContain('Account binding is different from route rules');
+      expect(content).toContain('any host or interface (Desktop and WebUI included)');
+      expect(content).toContain('it is not a route rules editor');
+      expect(content).toContain('cannot route conditionally by chat, sender, or priority');
+
+      // 任何宿主（含 Desktop 与 WebUI）上的绑定操作都只是绑定，不是路由规则。
+      for (const operation of ['connect', 'disconnect', 'unbind', 'reconnect', 'rebind']) {
+        expect(content).toContain(operation);
+      }
+
+      // 无 mavis im 时不得把绑定操作当作路由规则的替代路径、推荐路径、内置路径或 workaround。
+      expect(content).toContain('this host cannot edit route rules');
+      expect(content).toContain(
+        'alternative to editing route rules, a recommended path, a built-in path, or a workaround',
+      );
+
+      // 绑定不会改写路由规则文件，也不会改变规则归属。
       expect(content).toContain('channel-routes.yaml');
+      expect(content).toContain('ownership');
+
+      // 只有用户明确要求改绑 Agent 时才给绑定步骤，并点明这是绑定而非路由。
+      expect(content).toContain('explicitly asks to change which Agent');
+
+      // 旧口径把约束只绑在 WebUI 界面上，导致模型改推 Desktop 的绑定操作。
+      expect(content).not.toContain('WebUI IM connection binding');
+      expect(content).not.toContain('WebUI distribution provides only');
     }
   });
 

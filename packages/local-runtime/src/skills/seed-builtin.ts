@@ -18,6 +18,17 @@ import { combinedSeedFingerprint, fingerprintSkillDir } from './seed-fingerprint
 const SKILL_FILE = 'SKILL.md';
 /** Runtime marker: the combined fingerprint of the last fully successful seed. */
 const SEED_MARKER_FILE = '.seed-fingerprint';
+/** Ownership manifest: skill dir names this seed installed (schema v1). */
+const SEED_OWNED_FILE = '.seed-owned.json';
+/**
+ * Builtin skills retired before the ownership manifest existed. They were
+ * copied by older builds and have no manifest entry, so without this explicit
+ * migration record they would linger in .builtin-skills forever. A name here
+ * is only pruned when it is absent from the current bundled source set.
+ */
+const LEGACY_RETIRED_BUILTIN_SKILLS: ReadonlySet<string> = new Set(['im-routing']);
+/** Only plain directory names from a manifest may ever be turned into a path. */
+const SAFE_SKILL_DIR_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** Build-time per-skill aggregates emitted by scripts/lib/seed-fingerprints.mjs. */
 const SEED_FINGERPRINTS_FILE = '.seed-fingerprints.json';
 /** Per-file manifest of the superseded incremental-sync design. */
@@ -49,10 +60,13 @@ export interface SeedBuiltinSkillsDeps {
  * skill) of the last fully successful seed. When the marker matches the
  * current combined value and every enabled skill dir exists, the whole seed
  * is skipped without a single write. On any mismatch every enabled skill dir
- * is replaced in place (other entries in the shared dir are left alone); the marker is written last, only
- * after every skill copied, so a crash or partial failure replays the whole
- * seed on the next startup (self-healing). Entries not owned by this seed
- * (another host's skills, user files) are never removed.
+ * is replaced in place; the marker is written last, only after every skill
+ * copied, so a crash or partial failure replays the whole seed on the next
+ * startup (self-healing). Ownership is recorded in `.seed-owned.json`: after
+ * a fully successful seed, dirs listed there (or in the one-time legacy
+ * retired list) that are no longer present in the bundled source are pruned.
+ * Entries not owned by this seed (another host's skills, user files) are
+ * never removed.
  *
  * Must not import registry code. Fail-open everywhere: a broken skill or an
  * unreadable source never throws out of this function.
@@ -77,6 +91,9 @@ export function seedBuiltinSkills(deps: SeedBuiltinSkillsDeps): void {
   // unconditional startup path — take down local-runtime startup. Treat an
   // unreadable candidate as "absent": log and move on instead of throwing.
   let sawSourceDir = false;
+  // A partially readable source set must never drive stale-dir pruning: a
+  // skill whose source dir failed to enumerate would look "removed".
+  let sourceComplete = true;
   const sourceSkills = new Map<string, { src: string; buildAggregate: string | undefined }>();
   for (const candidate of sourceDirs) {
     if (!existsSync(candidate)) continue;
@@ -84,6 +101,7 @@ export function seedBuiltinSkills(deps: SeedBuiltinSkillsDeps): void {
     try {
       entries = readdirSync(candidate, { withFileTypes: true });
     } catch (err) {
+      sourceComplete = false;
       logger.error(
         { sourceDir: candidate, err: errorMessage(err) },
         'Failed to enumerate built-in skills source dir (skipping candidate, local-runtime will continue)',
@@ -149,9 +167,21 @@ export function seedBuiltinSkills(deps: SeedBuiltinSkillsDeps): void {
   for (const [skillName, { aggregate }] of enabledSkills) aggregates.set(skillName, aggregate);
   const combined = combinedSeedFingerprint(aggregates);
 
-  // Fast path: marker matches and every enabled skill dir survives — the
-  // whole seed is a no-op with zero writes.
-  if (readSeedMarker(builtinSkillsDir) === combined) {
+  const bundledSkillNames = new Set(sourceSkills.keys());
+  const previousOwned = readOwnedSkillNames(builtinSkillsDir);
+  const presentDirs = readDestDirNames(builtinSkillsDir);
+  const pendingRetired = presentDirs
+    ? collectRetiredOwnedDirNames(presentDirs, previousOwned, bundledSkillNames)
+    : [];
+
+  // Fast path: ownership manifest exists, marker matches, every enabled skill
+  // dir survives, and no owned skill is waiting to be pruned — the whole seed
+  // is a no-op with zero writes.
+  if (
+    previousOwned !== undefined &&
+    pendingRetired.length === 0 &&
+    readSeedMarker(builtinSkillsDir) === combined
+  ) {
     let allPresent = true;
     for (const skillName of enabledSkills.keys()) {
       if (!existsSync(join(builtinSkillsDir, skillName))) {
@@ -205,10 +235,54 @@ export function seedBuiltinSkills(deps: SeedBuiltinSkillsDeps): void {
     }
   }
 
+  // Prune installed dirs that this seed owns but that no longer exist in the
+  // bundled source set (disabled-but-bundled and retired-flagged skills stay).
+  const pruned = new Set<string>();
+  if (allOk && sourceComplete) {
+    const dirsAfterSeed = readDestDirNames(builtinSkillsDir);
+    if (!dirsAfterSeed) {
+      allOk = false;
+    } else {
+      for (const skillName of collectRetiredOwnedDirNames(
+        dirsAfterSeed,
+        previousOwned,
+        bundledSkillNames,
+      )) {
+        try {
+          rmSync(join(builtinSkillsDir, skillName), REMOVE_OPTIONS);
+          pruned.add(skillName);
+          logger.info({ skillName }, 'Pruned retired built-in skill from .builtin-skills');
+        } catch (err) {
+          allOk = false;
+          logger.warn(
+            { skillName, err: errorMessage(err) },
+            'Failed to prune retired built-in skill (will retry next startup)',
+          );
+        }
+      }
+    }
+  }
+
   // The marker is the commit point: written only after every enabled skill
-  // seeded. Withholding it (or crashing before this line) makes the next
-  // startup replay the whole seed.
+  // seeded and stale owned dirs pruned. Withholding it (or crashing before
+  // this line) makes the next startup replay the whole seed.
   if (!allOk) return;
+
+  const nextOwned = new Set<string>([...(previousOwned ?? []), ...enabledSkills.keys()]);
+  for (const skillName of pruned) nextOwned.delete(skillName);
+  const dirsAfterPrune = readDestDirNames(builtinSkillsDir);
+  if (dirsAfterPrune) {
+    for (const skillName of [...nextOwned]) {
+      if (!dirsAfterPrune.has(skillName)) nextOwned.delete(skillName);
+    }
+  }
+  if (!writeOwnedSkillNames(builtinSkillsDir, nextOwned)) {
+    logger.error(
+      { builtinSkillsDir },
+      'Failed to write built-in skill ownership manifest (seed replays next startup, local-runtime will continue)',
+    );
+    return;
+  }
   try {
     writeFileSync(join(builtinSkillsDir, SEED_MARKER_FILE), combined);
   } catch (err) {
@@ -217,6 +291,69 @@ export function seedBuiltinSkills(deps: SeedBuiltinSkillsDeps): void {
       'Failed to write built-in skill seed marker (seed replays next startup, local-runtime will continue)',
     );
   }
+}
+
+/** Read the seed ownership manifest; undefined when missing, unreadable or invalid. */
+function readOwnedSkillNames(builtinSkillsDir: string): Set<string> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(builtinSkillsDir, SEED_OWNED_FILE), 'utf8'));
+    if (!isRecord(parsed) || parsed.schemaVersion !== 1 || !Array.isArray(parsed.skills)) {
+      return undefined;
+    }
+    const names = new Set<string>();
+    for (const value of parsed.skills) {
+      if (typeof value === 'string' && SAFE_SKILL_DIR_NAME_RE.test(value)) names.add(value);
+    }
+    return names;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Persist the ownership manifest; returns false on any write failure. */
+function writeOwnedSkillNames(builtinSkillsDir: string, names: ReadonlySet<string>): boolean {
+  try {
+    const payload = JSON.stringify({ schemaVersion: 1, skills: [...names].sort() });
+    writeFileSync(join(builtinSkillsDir, SEED_OWNED_FILE), `${payload}\n`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Names of top-level directories currently present in the shared dest dir. */
+function readDestDirNames(builtinSkillsDir: string): Set<string> | undefined {
+  if (!existsSync(builtinSkillsDir)) return new Set();
+  try {
+    const names = new Set<string>();
+    for (const entry of readdirSync(builtinSkillsDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) names.add(entry.name);
+    }
+    return names;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Seed-owned dir names present on disk that are no longer in the bundled
+ * source set. Only names recorded in the ownership manifest (or the one-time
+ * legacy retired list) qualify; unknown dirs are never candidates.
+ */
+function collectRetiredOwnedDirNames(
+  presentDirs: ReadonlySet<string>,
+  owned: ReadonlySet<string> | undefined,
+  bundledSkillNames: ReadonlySet<string>,
+): string[] {
+  const candidates = new Set<string>([...(owned ?? []), ...LEGACY_RETIRED_BUILTIN_SKILLS]);
+  const retired: string[] = [];
+  for (const name of candidates) {
+    if (!SAFE_SKILL_DIR_NAME_RE.test(name)) continue;
+    if (bundledSkillNames.has(name)) continue;
+    if (!presentDirs.has(name)) continue;
+    retired.push(name);
+  }
+  return retired;
 }
 
 /**

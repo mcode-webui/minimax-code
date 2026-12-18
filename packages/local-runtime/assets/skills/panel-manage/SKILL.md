@@ -18,6 +18,14 @@ Loading this Skill unlocked this group's tools for this conversation. Their
 definitions are appended below the Skill text; read them there rather than searching
 again.
 
+## These tools only open a view
+
+The panel tools open a file or the review view; there is no agent tool to close
+the panel or its tab. Closing the panel is a user action in the app UI. If the
+user asks you to close it, tell them to close it in the panel; never try to
+close it by driving the UI, browser tabs, or the desktop app, and never inspect
+the app bundle or source to look for a way.
+
 ## Open only when the user asked to look
 
 Open the panel when the user asks to see, open, show, review or check something.
@@ -41,14 +49,20 @@ screen. When the conversation you are running in is not the one the user is look
 at, these tools refuse with `SESSION_NOT_ACTIVE` rather than switching the user
 somewhere else.
 
-When that happens, do not retry and do not try to open the conversation first. Tell
-the user which conversation you are in and what you wanted to show, and let them
-decide. Switching the user's current conversation is never the right way to satisfy
-a request to look at a file.
+When that happens, stop immediately and end the turn after one short message
+to the user. Tell the user which conversation you are in (its session id), what
+you wanted to show, and that the panel was left untouched, then let them decide
+(for example, ask them to switch back to this conversation's tab and ask
+again). Do not retry these tools, do not try to open or switch the conversation,
+and do not investigate why the window refused: do not search logs, processes,
+browser tabs, source code, or the desktop app bundle/asar, and do not use UI
+automation or another tool to force the panel open. Switching the user's current
+conversation is never the right way to satisfy a request to look at a file.
 
 ## When the app window cannot answer
 
 With no window open these tools fail with `UI_UNAVAILABLE`. Tell the user the app
-window needs to be open; do not retry in a loop.
+window needs to be open and stop; do not retry in a loop or investigate the app
+bundle or source.
 
 Write every message to the user in the language the user is writing in.

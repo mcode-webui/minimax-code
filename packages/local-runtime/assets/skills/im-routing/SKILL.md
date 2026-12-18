@@ -11,12 +11,20 @@ descriptions:
 
 # IM routing
 
-- On a host that actually provides `mavis im`, use that CLI for route rules.
-  Check that the command is present before relying on it; if it is absent,
-  report that route management is unavailable in this host. The WebUI
-  distribution provides connection and message-filter controls, not a route
-  rules editor; those controls are not a substitute for route management.
-  Do not assume `mcode` has an `im` subcommand or change routing another way.
+- Route rules are managed only through `mavis im` on a host that actually
+  provides that command. Check that the command is present before relying on
+  it; if it is absent, report that route management is unavailable in this
+  host.
+- The WebUI distribution provides only IM connection binding (IM 接入),
+  message-filter controls, and per-channel Agent binding or rebinding; it has
+  no route rules editor. Those controls are not a route rules editor and are
+  not a substitute for route management. When `mavis im` is absent, do not
+  present WebUI IM connection binding or rebinding a channel to another Agent
+  as an alternative way to edit route rules, and never claim that rebinding a
+  channel rewrites route rule files such as `channel-routes.yaml` or changes
+  route-rule ownership for a clientName.
+- Do not assume `mcode` has an `im` subcommand, do not manipulate route state
+  files directly, and do not change routing another way.
 - Inspect before changing: read the bridge status, the current rules and the
   defaults, so you can say what will change.
 - A rule needs an id, a platform and a target Agent. Selectors narrow it to a

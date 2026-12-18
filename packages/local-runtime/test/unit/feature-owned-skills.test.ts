@@ -6,6 +6,7 @@ import {
   clearLocalBuiltinSkillCacheForTest,
   listLocalBuiltinSkills,
   readLocalBuiltinSkill,
+  readLocalBuiltinSkillFile,
 } from '../../src/skills/builtin.js';
 
 const mavis = resolveAgentCapabilities({
@@ -125,6 +126,23 @@ describe('feature-owned builtin skills', () => {
     const im = await readLocalBuiltinSkill('im-routing');
     expect(im?.content).toContain('if it is absent');
     expect(im?.content).toContain('not a route');
+    expect(im?.content).toContain('rebinding a channel');
+    expect(im?.content).toContain('channel-routes.yaml');
+    const mavisSkill = await readLocalBuiltinSkill('mavis');
+    const mavisIm = await readLocalBuiltinSkillFile('mavis', 'references/im.md');
+    for (const content of [im?.content, mavisSkill?.content, mavisIm]) {
+      expect(content).toContain('not a route rules editor');
+      expect(content).toContain('channel-routes.yaml');
+    }
+  });
+
+  it('tells the model to stop when the panel refuses an inactive session', async () => {
+    clearLocalBuiltinSkillCacheForTest();
+    const panel = await readLocalBuiltinSkill('panel-manage');
+    expect(panel?.content).toContain('SESSION_NOT_ACTIVE');
+    expect(panel?.content).toContain('stop immediately');
+    expect(panel?.content).toContain('app bundle/asar');
+    expect(panel?.content).toContain('no agent tool to close');
   });
 
   it('ships a readable SKILL.md for every newly offered owned skill', async () => {

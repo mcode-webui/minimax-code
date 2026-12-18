@@ -24,8 +24,10 @@ Groups: `agent`, `session`, `mcp`. `agent_name: "me"` resolves to the current ag
 profile MCP server settings; read `references/mcp.md` before configuring or changing a server.
 Memory goes through the native `memory` tool; skills load through the native `skill` tool. Do not shell out to a `mavis` CLI for any of these surfaces
 — agents must not invoke it. IM routing (`references/im.md`) uses `mavis im` only on a host
-that provides it. If that command is absent, report route management unavailable; the WebUI
-connection and message-filter controls are not a route rules editor.
+that provides it. If that command is absent, report route management unavailable and do not
+offer the WebUI IM connection-binding (IM 接入) or channel Agent-rebinding controls as a
+substitute route rules editor: they are not a route rules editor, and rebinding a channel
+does not rewrite route rule files such as `channel-routes.yaml`.
 
 Custom Hooks are configured through a local Plugin. Load `plugin-creator` for that task;
 standalone user or Agent hook files are no longer supported.

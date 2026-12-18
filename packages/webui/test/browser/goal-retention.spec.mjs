@@ -186,7 +186,7 @@ test("goal title stays by the leading status and actions clear the composer masc
   expect(narrow.actions.bottom <= narrow.mascot.top || narrow.actions.right <= narrow.mascot.left).toBe(true);
   expect(narrow.banner.height).toBeLessThan(60);
   const toolbar = await page.locator('[data-webui-composer-toolbar="true"]').evaluate((element) => {
-    const model = element.querySelector('.webui-model-selector-trigger').getBoundingClientRect();
+    const model = element.querySelector('.webui-model-trigger').getBoundingClientRect();
     const send = element.querySelector('[data-webui-composer-submit]').getBoundingClientRect();
     const row = element.getBoundingClientRect();
     return { modelRight: model.right, sendLeft: send.left, sendRight: send.right, rowRight: row.right };

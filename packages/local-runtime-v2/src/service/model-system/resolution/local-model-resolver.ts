@@ -135,6 +135,13 @@ interface FinishResolveInput extends ModelIdentity {
   readonly thinkingCapable?: true;
   readonly catalogModel?: Model<Api>;
   readonly authContext?: LocalRuntimeAuthContext;
+  readonly authScope?: {
+    readonly authContextGetter?: () => LocalRuntimeAuthContext | undefined;
+    readonly authContextInvalidator?: (
+      rejectedAccessToken?: string,
+      loginEpoch?: string,
+    ) => void | Promise<void>;
+  };
   readonly routingContext?: ManagedBackendRoutingContext;
 }
 
@@ -226,7 +233,8 @@ export class LocalModelResolver implements LocalModelResolverLike {
     providerConfig: LocalModelsConfig | undefined,
   ): Promise<LocalResolvedModelConfig> {
     const { provider, modelId, modelRef } = identity;
-    const currentAuthContext = this.options.authContextGetter?.();
+    const authContextGetter = input.authBinding?.authContextGetter ?? this.options.authContextGetter;
+    const currentAuthContext = authContextGetter?.();
     const authContext = currentAuthContext ? { ...currentAuthContext } : undefined;
     const routingContext = this.options.routingContextGetter?.();
     const credentials = resolveLocalProviderCredentials(
@@ -257,6 +265,14 @@ export class LocalModelResolver implements LocalModelResolverLike {
       configHeaders: credentials.headers,
       catalogModel: lookupLocalCatalogModel(provider, modelId),
       ...(authContext ? { authContext } : {}),
+      ...(input.authBinding
+        ? {
+            authScope: {
+              authContextGetter: input.authBinding.authContextGetter,
+              authContextInvalidator: input.authBinding.authContextInvalidator,
+            },
+          }
+        : {}),
       ...(routingContext ? { routingContext } : {}),
     });
   }
@@ -329,9 +345,18 @@ function resolveModelFetch(
   input: FinishResolveInput,
   options: LocalModelResolverOptions,
 ): LocalResolvedModelConfig['fetch'] {
-  return input.managedProvider
-    ? createManagedAuthRetryFetch({ ...options, authContext: input.authContext })
-    : options.fetchImpl;
+  if (!input.managedProvider) return options.fetchImpl;
+  return createManagedAuthRetryFetch({
+    ...options,
+    ...(input.authScope?.authContextGetter
+      ? { authContextGetter: input.authScope.authContextGetter }
+      : {}),
+    ...(input.authScope?.authContextInvalidator
+      ? { authContextInvalidator: input.authScope.authContextInvalidator }
+      : {}),
+    ...(input.authScope?.authContextGetter ? { explicitBinding: true } : {}),
+    authContext: input.authContext,
+  });
 }
 
 function selectModel(

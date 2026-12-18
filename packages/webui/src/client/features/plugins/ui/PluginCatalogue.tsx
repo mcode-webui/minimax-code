@@ -64,7 +64,6 @@ import type {
   WebuiPluginGithubSource,
   WebuiPluginIntent,
 } from "../contracts/plugin-actions.js";
-import { MiniAppAppsList } from "../../miniapp/ui/MiniAppAppsList.public.js";
 import { WebuiConnectorAppsPage } from "../../connectors/ui/ConnectorAppsPage.public.js";
 import { WebuiConnectorAppDetailDialog } from "../../connectors/ui/ConnectorAppDetailDialog.public.js";
 import { WebuiConnectorWriteHost } from "../../connectors/ui/ConnectorWriteHost.public.js";
@@ -87,7 +86,6 @@ import {
 } from "../projection/marketplace-sources.js";
 import { useWebuiMcpAuthController } from "../bindings/use-mcp-auth.js";
 import { McpAuthDialog } from "./McpAuthDialog.public.js";
-import { useWebuiMiniAppCatalogueSummary } from "../../miniapp/bindings/use-miniapp-catalogue.public.js";
 import {
   FeedbackBusy,
 } from "../../../ui/feedback.js";
@@ -98,7 +96,7 @@ import { WebuiSegmentedControl } from "../../../ui/segmented-control.js";
 import { scrollWebuiContainerTo } from "../../../bindings/browser-effects.js";
 import { collectWebuiPages } from "../../../conversation/pagination.js";
 
-type Area = "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
+type Area = "plugins" | "skills" | "connectors" | "mcp" | "agents";
 type PluginCatalogueSelection = {
   readonly area: Area;
   readonly view: "market" | "personal";
@@ -280,7 +278,6 @@ export function PluginCatalogue({
   const snapshot = useWebuiPluginWorkflowsState();
   const settingsState = useWebuiSettingsWorkflowsState();
   const publishPluginUrl = webuiPluginPublishUrl(settingsState.runtimeVersion.value?.region);
-  const miniAppCatalogue = useWebuiMiniAppCatalogueSummary();
   const miniAppWorkflows = useWebuiMiniAppPermissionCommands();
   // Desktop shows the switches only for an installed and enabled Mini App:
   // an uninstalled preview has declarations, not stored switches.
@@ -315,19 +312,10 @@ export function PluginCatalogue({
   useWebuiToastError(error, { testId: "plugin-catalogue-error" });
   const reload = async (): Promise<void> => {
     if (area === "connectors") return;
-    if (area === "miniapps") {
-      await Promise.all([
-        workflows?.loadListing({ area: "plugins", view: "personal", query, category: "" }),
-        miniAppCatalogue.refresh(),
-      ]);
-    } else await workflows?.loadListing({ area, view, query, category: "" });
+    await workflows?.loadListing({ area, view, query, category: "" });
   };
   useEffect(() => {
     if (area === "connectors") return;
-    if (area === "miniapps") {
-      void workflows?.loadListing({ area: "plugins", view: "personal", query, category: "" });
-      return;
-    }
     void workflows?.loadListing({ area, view, query, category: "" });
   }, [area, view, query, workflows]);
   const catalogueView = useMemo(
@@ -344,12 +332,6 @@ export function PluginCatalogue({
   );
   const filtered = useMemo(
     () => catalogueView.rows.map((row) => row.source),
-    [catalogueView.rows],
-  );
-  const installedMiniApps = useMemo(
-    () => catalogueView.rows.filter((row) =>
-      Array.isArray(row.source.tags) && row.source.tags.some((tag: unknown) =>
-        !!tag && typeof tag === "object" && (tag as { key?: unknown }).key === "miniapp")),
     [catalogueView.rows],
   );
   /* Plugins and skills are two catalogues rendered by one page, so they share
@@ -424,9 +406,7 @@ export function PluginCatalogue({
           ? "搜索Agent"
           : area === "connectors"
             ? "搜索应用"
-            : area === "miniapps"
-              ? "搜索 Mini App"
-              : "搜索插件"
+            : "搜索插件"
     : isMarketCatalogue
       ? area === "skills"
         ? "搜索技能"
@@ -1122,11 +1102,9 @@ export function PluginCatalogue({
           <PluginManagementFilters
             area={area}
             rowCount={
-              area === "miniapps"
-                ? installedMiniApps.length
-                : area === "connectors"
-                  ? undefined
-                  : data.length
+              area === "connectors"
+                ? undefined
+                : data.length
             }
             onAreaChange={(nextArea) => {
               setLocalError("");
@@ -1347,17 +1325,6 @@ export function PluginCatalogue({
             setArea("plugins");
             setView("personal");
           }}
-        />
-      ) : area === "miniapps" ? (
-        /* The installed plugin catalogue supplies Mini App identity and icons;
-           the Mini App business supplies runtime state and lifecycle actions. */
-        <MiniAppAppsList
-          selectedSessionId={selectedSessionId}
-          installedPlugins={installedMiniApps}
-          query={query}
-          onOpenConnector={(provider) =>
-            setConnectorAppTarget({ provider, origin: "management" })
-          }
         />
       ) : (
         <>

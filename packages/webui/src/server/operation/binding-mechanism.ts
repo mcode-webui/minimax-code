@@ -128,6 +128,8 @@ export type WebuiOperationPort = Pick<
   | "beginAccountLogin"
   | "getAccountLoginStatus"
   | "cancelAccountLogin"
+  | "listAccounts"
+  | "switchAccount"
   | "signOutAccount"
   | "getAccountStatus"
   | "listUserModelProviders"
@@ -431,6 +433,8 @@ export interface RuntimeGroups {
     | "beginAccountLogin"
     | "getAccountLoginStatus"
     | "cancelAccountLogin"
+    | "listAccounts"
+    | "switchAccount"
   >;
   readonly providers: Pick<
       WebuiHarnessPort,

@@ -95,11 +95,16 @@ styled with the same names the token file declares.
   row of outlined suggestion chips.
 - The emphasis colour is the bright blue from the ramp, used sparingly: a link, the accent bar on a
   card, small badges.
-- The model picker opens one popup with two states, and it is the only place a thinking level is
-  set. The panel names the level in the accent blue above the model name, the model name opens the
-  catalogue grouped by provider, and the level is a blue rail with a white thumb whose stops are the
-  model's own. A white thumb on a blue rail is the only such control in the client, and it stays
-  that way: a second control for the same state is a second thing to disagree with the first.
+- The composer has two independent model entries. The model trigger names the model and its
+  provider/account caption and opens the catalogue; the effort trigger names the current level and
+  opens the effort panel. The catalogue groups shared providers into folders, searches all models or
+  providers grouped by source, lets a multi-account MiniMax group follow the active account or stay
+  pinned to one account, and keeps the context-window footer and the official-candidate note. The
+  effort panel is the only place a thinking level is set: it names the level in accent blue above the
+  model name, draws the model's own stops on a blue rail with a white thumb, and shows the purple
+  Ultra title, gradient rail and `使用额度消耗更快` warning only when the real top depth stop of a
+  non-binary scale is selected. The sublevel line shows the model name or that warning, never both at
+  once. A white thumb on a blue rail is the only such control in the client.
 - Density is low: menu rows sit around 13–14px with 12–14px gaps, and the composer is surrounded by
   empty space.
 - The settings pages share one skeleton: `client/ui/settings-layout.tsx` renders the page column

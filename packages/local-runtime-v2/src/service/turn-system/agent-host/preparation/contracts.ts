@@ -26,6 +26,10 @@ export type {
   TurnRuntimeFactSource,
 } from '@mavis/harness';
 import type { QueueModelOverride, TaskSessionBinding } from '../../../session-system/index.js';
+import {
+  attachAccountBinding,
+  readAccountBinding,
+} from '../../../model-system/account-binding.js';
 
 /** The per-Turn facts the host needs beyond its own capability state. */
 export interface NamespacedSkillGateInput {
@@ -110,14 +114,31 @@ export function queueModelFromAgentHost(
   model: AgentHostUserInput['model'],
 ): QueueModelOverride | undefined {
   if (!model) return undefined;
-  return { ...queueModelIdentity(model), ...queueModelParameters(model) };
+  const binding = readAccountBinding(model);
+  return {
+    ...queueModelIdentity(model),
+    ...queueModelParameters(model),
+    ...(binding
+      ? {
+          accountModelSource: binding.modelSource,
+          accountExecutionRoute: binding.executionRoute,
+        }
+      : {}),
+  };
 }
 
 export function agentHostModelFromQueue(
   model: QueueModelOverride | undefined,
 ): AgentHostUserInput['model'] | undefined {
   if (!model) return undefined;
-  return { ...agentHostModelIdentity(model), ...agentHostModelParameters(model) };
+  const selection = { ...agentHostModelIdentity(model), ...agentHostModelParameters(model) };
+  if (model.accountModelSource && model.accountExecutionRoute) {
+    return attachAccountBinding(selection, {
+      modelSource: model.accountModelSource,
+      executionRoute: model.accountExecutionRoute,
+    });
+  }
+  return selection;
 }
 
 type AgentHostModel = NonNullable<AgentHostUserInput['model']>;

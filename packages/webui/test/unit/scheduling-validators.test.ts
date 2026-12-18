@@ -51,6 +51,70 @@ describe("the scheduled-task validators", () => {
     });
   });
 
+  it("accepts the parallel model source and account revision only on writes", () => {
+    const source = { kind: "pinned", accountRef: "ref-a" } as const;
+    expect(
+      createCronTaskOperation.validate({
+        name: "digest",
+        agentName: "agent-one",
+        prompt: "Write it.",
+        schedule: { kind: "recurring", expression: "0 9 * * *" },
+        sessionTarget: { mode: "new" },
+        model: "minimax/M2",
+        modelSource: source,
+        expectedAccountRevision: 4,
+      }),
+    ).toMatchObject({
+      ok: true,
+      body: {
+        model: "minimax/M2",
+        modelSource: source,
+        expectedAccountRevision: 4,
+      },
+    });
+    expect(
+      createCronTaskOperation.validate({
+        name: "digest",
+        agentName: "agent-one",
+        prompt: "Write it.",
+        schedule: { kind: "recurring", expression: "0 9 * * *" },
+        sessionTarget: { mode: "new" },
+        modelSource: { kind: "pinned" },
+      }),
+    ).toMatchObject({ ok: false, code: WebuiErrorCode.invalidBody });
+    expect(
+      updateCronTaskOperation.validate({
+        cronId: "cron-1",
+        modelSource: { kind: "follow-active" },
+        expectedAccountRevision: 2,
+      }),
+    ).toEqual({
+      ok: true,
+      body: {
+        cronId: "cron-1",
+        modelSource: { kind: "follow-active" },
+        expectedAccountRevision: 2,
+      },
+    });
+    expect(
+      updateCronTaskOperation.validate({
+        cronId: "cron-1",
+        expectedAccountRevision: -1,
+      }),
+    ).toMatchObject({ ok: false, code: WebuiErrorCode.invalidBody });
+    // A legacy official task can be edited back to a confirmed source without
+    // touching its model text.
+    expect(
+      updateCronTaskOperation.validate({
+        cronId: "cron-1",
+        modelSource: { kind: "provider-owned" },
+      }),
+    ).toEqual({
+      ok: true,
+      body: { cronId: "cron-1", modelSource: { kind: "provider-owned" } },
+    });
+  });
+
   it("names the field it rejected, in the words the editor shows", () => {
     expect(rejected(createCronTaskOperation.validate, [])).toEqual({
       ok: false,

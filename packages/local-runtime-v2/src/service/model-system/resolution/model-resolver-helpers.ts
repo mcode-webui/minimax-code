@@ -98,18 +98,30 @@ export function createManagedAuthRetryFetch(input: {
     rejectedAccessToken?: string,
     loginEpoch?: string,
   ) => void | Promise<void>;
+  /** True when the resolver was given an explicit BoundAuth projection. */
+  readonly explicitBinding?: boolean;
 }): LLMModelConfig['fetch'] | undefined {
-  const { fetchImpl, authContextGetter, authContextInvalidator } = input;
-  // A resolved model is reused across LLM steps; bind the login, not its expiring token.
-  const loginEpoch = input.authContext?.loginEpoch;
-  if (!authContextGetter || !loginEpoch) return fetchImpl;
+  const { fetchImpl, authContextGetter, authContextInvalidator, explicitBinding } = input;
+  const initialLoginEpoch = input.authContext?.loginEpoch;
+  const authUnavailableResponse = () =>
+    Response.json(
+      { error: { type: 'authentication_error', message: 'Authentication session changed.' } },
+      { status: 401 },
+    );
+  if (!authContextGetter) {
+    return explicitBinding ? async () => authUnavailableResponse() : fetchImpl;
+  }
+  // Single-account hosts may project a token-only login without a loginEpoch; preserve
+  // that compatibility when no explicit binding was supplied. An explicit BoundAuth
+  // projection must always be revalidated, even when its epoch is absent.
+  if (initialLoginEpoch === undefined && explicitBinding !== true) return fetchImpl;
   const managedFetch = fetchImpl ?? fetch;
   const recoverToken = async (rejectedToken: string, signal?: AbortSignal | null) => {
     if (!authContextInvalidator) return undefined;
     signal?.throwIfAborted();
-    await authContextInvalidator(rejectedToken, loginEpoch);
+    await authContextInvalidator(rejectedToken, initialLoginEpoch);
     signal?.throwIfAborted();
-    const token = tokenForLogin(authContextGetter(), loginEpoch);
+    const token = tokenForLogin(authContextGetter(), initialLoginEpoch);
     return token === rejectedToken ? undefined : token;
   };
   return async (request, init) => {
@@ -118,16 +130,14 @@ export function createManagedAuthRetryFetch(input: {
     const retryRequest = request instanceof Request ? request.clone() : request;
     const headers = mergedRequestHeaders(request, init);
     const currentAuth = authContextGetter();
-    if (hasLoginChanged(currentAuth, loginEpoch)) {
-      return Response.json(
-        { error: { type: 'authentication_error', message: 'Authentication session changed.' } },
-        { status: 401 },
-      );
+    if (hasLoginChanged(currentAuth, initialLoginEpoch)) {
+      return authUnavailableResponse();
     }
-    const currentToken = tokenForLogin(currentAuth, loginEpoch);
-    if (currentToken) {
-      headers.set('Authorization', `Bearer ${currentToken}`);
-    }
+    const currentToken = tokenForLogin(currentAuth, initialLoginEpoch);
+    if (!currentToken) return authUnavailableResponse();
+    // Always overwrite any previously captured Authorization value, so a stale
+    // token can never be replayed when the binding has moved on.
+    headers.set('Authorization', `Bearer ${currentToken}`);
     const requestInit = { ...init, headers };
     const rejectedToken = bearerToken(request, requestInit);
     const response = await managedFetch(request, requestInit);
@@ -138,7 +148,7 @@ export function createManagedAuthRetryFetch(input: {
 
     await discardResponseBody(response);
     signal?.throwIfAborted();
-    const retryToken = tokenForLogin(authContextGetter(), loginEpoch, freshToken);
+    const retryToken = tokenForLogin(authContextGetter(), initialLoginEpoch);
     if (!retryToken || retryToken === rejectedToken) {
       return response;
     }
@@ -147,22 +157,22 @@ export function createManagedAuthRetryFetch(input: {
   };
 }
 
-function hasLoginChanged(auth: LocalRuntimeAuthContext | undefined, loginEpoch: string): boolean {
-  return (
-    auth?.authState === 'logged_out' || Boolean(auth?.loginEpoch && auth.loginEpoch !== loginEpoch)
-  );
+function hasLoginChanged(
+  auth: LocalRuntimeAuthContext | undefined,
+  loginEpoch: string | undefined,
+): boolean {
+  if (!auth) return true;
+  if (auth.authState === 'logged_out' || auth.authState === 'pending') return true;
+  if (loginEpoch !== undefined && auth.loginEpoch !== loginEpoch) return true;
+  return false;
 }
 
 function tokenForLogin(
   auth: LocalRuntimeAuthContext | undefined,
-  loginEpoch: string,
-  recoveredToken?: string,
+  loginEpoch: string | undefined,
 ): string | undefined {
   if (hasLoginChanged(auth, loginEpoch)) return undefined;
-  // A pending projection carries no credentials; retain the token just recovered for this login.
-  if (auth?.authState === 'pending') return recoveredToken;
-  if (auth?.loginEpoch !== loginEpoch) return undefined;
-  return auth.accessToken?.trim();
+  return auth?.accessToken?.trim() || undefined;
 }
 
 function requestSignal(

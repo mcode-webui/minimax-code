@@ -13,6 +13,7 @@ import type {
   SessionModelSnapshot,
 } from '../repo/contract.js';
 import type { ConversationModelThinkingSelection } from '@mavis/conversation-contract';
+import type { ModelSource } from '../../../model-system/index.js';
 import type { SessionMemoryPolicyPatch } from '../memory-policy.js';
 
 export type SessionCommittedFact =
@@ -63,6 +64,7 @@ export interface SessionMutationFields {
   readonly interactionMode?: SessionInteractionMode;
   readonly effectiveModelContextWindow?: number | null;
   readonly effectiveModelMaxOutputTokens?: number | null;
+  readonly modelSource?: ModelSource;
   readonly bunnyModelPlan?: SessionRecord['bunnyModelPlan'];
   /** A catalog repair changes the effective model while preserving the user's mode preference. */
   readonly preserveBunnyModelPlan?: boolean;
@@ -110,6 +112,7 @@ export interface SessionMetadataCreateInput {
   readonly effectiveModelThinking?: ConversationModelThinkingSelection | null;
   readonly effectiveModelContextWindow?: number;
   readonly effectiveModelMaxOutputTokens?: number;
+  readonly modelSource?: ModelSource;
   readonly advisor?: NonNullable<SessionRecord['advisor']>;
   readonly memoryPolicy?: SessionRecord['memoryPolicy'];
   readonly agentDefinition?: SessionAgentDefinitionCreate;

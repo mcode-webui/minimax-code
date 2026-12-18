@@ -5,7 +5,10 @@
 
 import { describe, expect, it } from "vitest";
 
-import { readWebuiComposerSubmitGate } from "../../src/client/features/composer/projection/submission-gate.js";
+import {
+  readWebuiComposerModelRefusal,
+  readWebuiComposerSubmitGate,
+} from "../../src/client/features/composer/projection/submission-gate.js";
 
 const DESTINATION = { canCompose: true, canQueue: false };
 const base = {
@@ -76,5 +79,148 @@ describe("the composer's submission gate", () => {
     expect(refused.submitBlocked).toBe(true);
     const stillThere = readWebuiComposerSubmitGate({ ...base, ...DESTINATION });
     expect(stillThere.submitBlocked).toBe(false);
+  });
+
+  it("blocks a normal turn for a model refusal but leaves a runnable slash command alone", () => {
+    const blocked = readWebuiComposerSubmitGate({
+      ...base,
+      ...DESTINATION,
+      modelBlocked: true,
+    });
+    expect(blocked.sendable).toBe(true);
+    expect(blocked.submitBlocked).toBe(true);
+    const command = readWebuiComposerSubmitGate({
+      ...base,
+      ...DESTINATION,
+      commandCanRun: true,
+      modelBlocked: true,
+    });
+    expect(command.submitBlocked).toBe(false);
+  });
+});
+
+describe("the composer's model submission refusal", () => {
+  const managedReady = {
+    managedAccounts: true,
+    directorySnapshotPresent: true,
+    selectedModelPresent: true,
+    invalidSource: false,
+    modelUnavailable: false,
+    sourceKind: "follow-active" as const,
+    activeAccountRef: "acct-a",
+  };
+
+  it("refuses damaged or unavailable selected sources instead of omitting the selection", () => {
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        invalidSource: true,
+      }),
+    ).toContain("来源无效");
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        modelUnavailable: true,
+      }),
+    ).toContain("不可用");
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        statusError: "upstream rejected the credential",
+      }),
+    ).toBe("upstream rejected the credential");
+  });
+
+  it("refuses official sends when the account directory snapshot is missing", () => {
+    for (const sourceKind of ["follow-active", "pinned"] as const) {
+      expect(
+        readWebuiComposerModelRefusal({
+          ...managedReady,
+          directorySnapshotPresent: false,
+          sourceKind,
+        }),
+      ).toContain("账号目录尚未就绪");
+    }
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        selectedModelPresent: false,
+        directorySnapshotPresent: false,
+      }),
+    ).toContain("账号目录尚未就绪");
+    // A local provider-owned model does not need the account directory.
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        directorySnapshotPresent: false,
+        sourceKind: "provider-owned",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("keeps legacy single-account hosts able to submit follow-active without a directory snapshot", () => {
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        managedAccounts: false,
+        directorySnapshotPresent: false,
+        activeAccountRef: undefined,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("refuses a pinned account that disappeared or needs reauthorization", () => {
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        sourceKind: "pinned",
+        pinnedAccountKnown: false,
+        pinnedAccountReady: false,
+      }),
+    ).toContain("已不可用或已被移除");
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        sourceKind: "pinned",
+        pinnedAccountKnown: true,
+        pinnedAccountReady: false,
+      }),
+    ).toContain("重新授权或验证");
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        sourceKind: "pinned",
+        pinnedAccountKnown: true,
+        pinnedAccountReady: true,
+      }),
+    ).toBeUndefined();
+    // A pinned model is unaffected by an unavailable active account.
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        sourceKind: "pinned",
+        pinnedAccountKnown: true,
+        pinnedAccountReady: true,
+        accountUnavailable: true,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("refuses follow-active without a resolved account and by default credential failure", () => {
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        activeAccountRef: undefined,
+      }),
+    ).toContain("没有可用的默认账号");
+    expect(
+      readWebuiComposerModelRefusal({
+        ...managedReady,
+        accountUnavailable: true,
+      }),
+    ).toBe("No usable credentials are available for the selected model.");
+    expect(
+      readWebuiComposerModelRefusal(managedReady),
+    ).toBeUndefined();
   });
 });

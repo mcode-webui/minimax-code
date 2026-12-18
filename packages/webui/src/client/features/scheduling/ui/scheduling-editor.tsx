@@ -24,10 +24,15 @@ import {
   WEBUI_CRON_EMPTY_DRAFT,
   WEBUI_CRON_PRESET_LABELS,
   webuiCronDraftFromTask,
+  webuiCronModelAfterSourcePick,
+  webuiCronModelKey,
+  webuiCronModelSourcePresentation,
   webuiCronScheduleFromDraft,
   webuiCronUpdateRequest,
+  resolveWebuiCronDraftModelSource,
   type WebuiCronDraft,
   type WebuiCronSchedulePreset,
+  type WebuiCronSourceContext,
 } from "../projection/scheduling-panel.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { useWebuiToastError } from "../../../ui/toast.js";
@@ -38,6 +43,7 @@ import { WebuiAgentSelect } from "../../plugins/ui/AgentSelect.public.js";
 export interface SchedulingEditorViewProps {
   readonly mode: "create" | "edit";
   readonly draft: WebuiCronDraft;
+  readonly sourceContext?: WebuiCronSourceContext;
   readonly busy: boolean;
   /** A rejection from the validator or the runtime, shown above the buttons. */
   readonly error?: string;
@@ -49,6 +55,26 @@ export interface SchedulingEditorViewProps {
 
 export function SchedulingEditorView(props: SchedulingEditorViewProps): ReactElement {
   const { draft, onChange } = props;
+  const sourceAware = props.sourceContext?.multiAccount === true;
+  const modelBlank = draft.model.trim() === "";
+  const sourceState = webuiCronModelSourcePresentation(
+    { model: modelBlank ? null : draft.model, modelSource: draft.modelSource },
+    props.sourceContext,
+  );
+  const modelSourceKind = modelBlank ? "unset" : sourceState.kind;
+  const modelWarning =
+    sourceAware && !modelBlank && sourceState.unconfirmed ? sourceState.warning : undefined;
+  const modelDescription = sourceAware
+    ? modelBlank
+      ? draft.modelSource === undefined
+        ? "留空使用默认模型；创建或保存时会按当前账号固定模型来源。"
+        : `执行来源：${sourceState.sourceLabel ?? "固定到当前账号"} · 默认模型`
+      : sourceState.sourceLabel
+        ? `执行来源：${sourceState.sourceLabel}`
+        : undefined
+    : sourceState.sourceLabel
+      ? `执行来源：${sourceState.sourceLabel}`
+      : undefined;
   /* The rejection is an event, not a state: it is said once, and the draft
    * keeps what the person typed. */
   useWebuiToastError(props.error, {
@@ -213,15 +239,35 @@ export function SchedulingEditorView(props: SchedulingEditorViewProps): ReactEle
           : null}
         <WebuiField
           label="模型（可选）"
+          {...(modelDescription === undefined ? {} : { description: modelDescription })}
+          {...(props.fieldErrors?.model !== undefined
+            ? { error: props.fieldErrors.model }
+            : modelWarning === undefined
+              ? {}
+              : { error: modelWarning })}
           control={(props) => (
             <WebuiModelSelect
               {...props}
               controlSize="dense"
               value={draft.model}
+              {...(webuiCronModelKey(draft.model) === undefined
+                ? {}
+                : { modelKey: webuiCronModelKey(draft.model) })}
+              sourceAware={sourceAware}
+              {...(draft.modelSource === undefined ? {} : { modelSource: draft.modelSource })}
               onChange={(model) => onChange({ model })}
+              onChangeModel={(choice) =>
+                onChange({
+                  model: webuiCronModelAfterSourcePick(draft.model, choice.value),
+                  modelSource: choice.modelSource,
+                })
+              }
               placeholder="使用默认模型"
               defaultLabel="使用默认模型"
-              dataAttributes={{ "data-webui-scheduling-field": "model" }}
+              dataAttributes={{
+                "data-webui-scheduling-field": "model",
+                "data-webui-scheduling-model-source": modelSourceKind,
+              }}
             />
           )}
         />
@@ -262,6 +308,7 @@ export function SchedulingEditor(props: {
   readonly owner: WebuiSchedulingOwner;
   readonly task?: WebuiCronTask;
   readonly open: boolean;
+  readonly sourceContext?: WebuiCronSourceContext;
   readonly seed?: Partial<WebuiCronDraft>;
   /** The agent a new task belongs to; the panel passes the client's own. */
   readonly agentName?: string;
@@ -281,7 +328,7 @@ export function SchedulingEditor(props: {
   const [draft, setDraft] = useState<WebuiCronDraft>(initialDraft);
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const { errors: fieldErrors, validateRequired, clearFieldError } = useWebuiFormValidation();
+  const { errors: fieldErrors, validateRequired, setFieldError, clearFieldError } = useWebuiFormValidation();
 
   const submit = async (): Promise<void> => {
     const agentName = draft.agentName.trim();
@@ -295,6 +342,11 @@ export function SchedulingEditor(props: {
     // `webuiCronUpdateRequest`, which owns that rule for the same reason it owns the conversion.
     const converted = webuiCronScheduleFromDraft(draft, props.nowMs());
     if (editingTask === undefined && !converted.ok) return setError(converted.message);
+    const source = resolveWebuiCronDraftModelSource(draft, props.sourceContext);
+    if (!source.ok) {
+      setFieldError("model", source.message);
+      return;
+    }
 
     setBusy(true);
     setError(undefined);
@@ -304,10 +356,20 @@ export function SchedulingEditor(props: {
     const optional = {
       ...(draft.model.trim() ? { model: draft.model.trim() } : {}),
       ...(draft.project.trim() ? { project: draft.project.trim() } : {}),
+      ...(source.modelSource === undefined ? {} : { modelSource: source.modelSource }),
+      ...(source.expectedAccountRevision === undefined
+        ? {}
+        : { expectedAccountRevision: source.expectedAccountRevision }),
     };
     let result: { readonly ok: true } | { readonly ok: false; readonly message: string };
     if (editingTask !== undefined) {
-      const built = webuiCronUpdateRequest(draft, initialDraft, editingTask, props.nowMs());
+      const built = webuiCronUpdateRequest(
+        draft,
+        initialDraft,
+        editingTask,
+        props.nowMs(),
+        props.sourceContext,
+      );
       result = built.ok ? await props.owner.updateTask(built.request) : built;
     } else {
       if (!converted.ok) return setError(converted.message);
@@ -331,10 +393,12 @@ export function SchedulingEditor(props: {
    * The same fields `submit` validates: a task with no name, no instruction or
    * no agent is not offered a button whose only answer is a field error.
    */
+  const sourceReady = resolveWebuiCronDraftModelSource(draft, props.sourceContext).ok;
   const canSubmit =
     draft.name.trim().length > 0 &&
     draft.prompt.trim().length > 0 &&
-    (editingTask !== undefined || draft.agentName.trim().length > 0);
+    (editingTask !== undefined || draft.agentName.trim().length > 0) &&
+    sourceReady;
 
   return (
     <WebuiDialog
@@ -366,6 +430,7 @@ export function SchedulingEditor(props: {
       <SchedulingEditorView
         mode={mode}
         draft={draft}
+        {...(props.sourceContext === undefined ? {} : { sourceContext: props.sourceContext })}
         busy={busy}
         fieldErrors={fieldErrors}
         {...(error === undefined ? {} : { error })}

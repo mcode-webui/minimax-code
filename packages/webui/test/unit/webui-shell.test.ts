@@ -508,6 +508,7 @@ describe("WebUI shell", () => {
       variant: "",
       contextLimit: 1_000_000,
       sessionId: "session-1",
+      modelSource: { kind: "follow-active" },
     });
   });
 
@@ -1457,7 +1458,7 @@ describe("WebUI shell layout", () => {
     expect(html).toMatch(/webui-composer-card/u);
     expect(html).toMatch(/webui-hero-avatar/u);
     expect(html).toMatch(/data-webui-model-selector="true"/u);
-    expect(html).toMatch(/webui-model-selector-trigger/u);
+    expect(html).toMatch(/webui-model-trigger/u);
     expect(html).toMatch(/data-webui-workspace-picker="true"/u);
     expect(html).toMatch(/data-webui-composer-submit="true"/u);
     expect(html).not.toMatch(/data-webui-placeholder-chrome="recommendation-chips"/u);
@@ -2172,6 +2173,37 @@ describe("WebUI composer app-to-helper seam", () => {
     expect(patchApply).not.toHaveBeenCalled();
     expect(submit).toHaveBeenCalledTimes(1);
     expect(createGoal).toHaveBeenCalledTimes(1);
+  });
+
+  it("carries a home draft model selection into the created goal session", async () => {
+    const model = {
+      providerId: "minimax",
+      modelId: "M3",
+      modelSource: { kind: "pinned" as const, accountRef: "acct-b" },
+      expectedAccountRevision: 5,
+    };
+    const submit = vi.fn(async () => ({ kind: "created" as const, sessionId: "goal-session", selected: true }));
+    await submitWebuiGoal({
+      objective: "ship it",
+      model,
+      capabilityFor: () => ({
+        createGoal: async (request: { sessionId: string; objective: string }) => ({
+          goalId: "goal-1",
+          sessionId: request.sessionId,
+          objective: request.objective,
+          status: "active" as const,
+          createdAt: 1,
+          updatedAt: 1,
+          tokensUsed: 0,
+          turnsUsed: 0,
+          timeUsedSeconds: 0,
+          tokenBudget: null,
+          statusReason: null,
+        }),
+      }),
+      submitTask: { submit },
+    });
+    expect(submit).toHaveBeenCalledWith({ name: "main", model });
   });
 
   it("buildWebuiComposerHandlers passes every field through unchanged", () => {

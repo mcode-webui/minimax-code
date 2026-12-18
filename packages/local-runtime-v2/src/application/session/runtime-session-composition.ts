@@ -24,6 +24,7 @@ import {
   freezeManagedQueueModel,
   resolveRequestedSessionModel,
   LocalModelProviderError,
+  ModelRouteError,
   resolveBuiltinAgentModelGroup,
   previewAgentModelSelection,
   resolveEffectiveAgentModelSelection,
@@ -68,6 +69,11 @@ import {
   createCommittedModelProviderSessionPort,
 } from './fact-ports.js';
 import { ModelProviderApplication } from './model-provider-application.js';
+import {
+  createModelRouteCoordinator,
+  type ModelRouteCoordinator,
+} from '../../service/model-system/index.js';
+import type { ManagedAccountsPort } from '../../service/model-system/managed-accounts-contract.js';
 import { createRuntimeCompactionFactSink } from './runtime-compaction-facts.js';
 import { describeError } from './turn-message-delivery.js';
 import { queryCollapseSteeringProjection } from '../conversation/index.js';
@@ -87,6 +93,7 @@ export interface ProductionSessionComposition {
   readonly preparation: ProductionAgentPreparation;
   readonly modelSystem: ModelSystemOwner;
   readonly modelProviderApplication: ModelProviderApplication;
+  readonly modelRouting: ModelRouteCoordinator;
   readonly sessionSystem: SessionSystemOwner;
   readonly pinService: PinService;
   readonly globalInstructions: GlobalInstructions;
@@ -120,6 +127,12 @@ export interface RuntimeSessionCompositionInput {
     ProductionAgentProductCapabilities['inputPreparation']['agentReferenceProjection']
   >;
   readonly modelConfig: ModelSystemConfigPort;
+  readonly managedAccounts?: ManagedAccountsPort;
+  readonly authContextGetter?: () => import('../../infra/config/auth-context.js').LocalRuntimeAuthContext | undefined;
+  readonly authContextInvalidator?: (
+    rejectedAccessToken?: string,
+    loginEpoch?: string,
+  ) => void | Promise<void>;
   readonly refreshOfficialModels?: () => Promise<void>;
   readonly safety: ContentSafetyService;
   readonly logger: PluginServiceLogger;
@@ -152,6 +165,25 @@ export function createProductionSessionComposition(
 ): ProductionSessionComposition {
   const tuiProductPolicy = input.ownerPolicy.execution.reviewPolicy === 'tui';
   let executionSessionSystem: SessionSystemOwner | undefined;
+  const modelRouting = createModelRouteCoordinator({
+    config: () => input.modelConfig.read(),
+    ...(input.managedAccounts ? { managedAccounts: input.managedAccounts } : {}),
+    ...(input.authContextGetter ? { authContextGetter: input.authContextGetter } : {}),
+    ...(input.authContextInvalidator
+      ? { authContextInvalidator: input.authContextInvalidator }
+      : {}),
+    readSession: async (sessionId) => {
+      const session = executionSessionSystem
+        ? await executionSessionSystem.repositories.sessions.get(sessionId)
+        : undefined;
+      return session
+        ? {
+            ...(session.modelSource ? { modelSource: session.modelSource } : {}),
+            effectiveModel: session.effectiveModel,
+          }
+        : undefined;
+    },
+  });
   // The one decision every Session creation and post-compaction refresh reads.
   // Desktop wires this exact policy; a fork that omits it creates every Session
   // as `native`, so `run_code` and the whole PTC transcript path never appear.
@@ -290,6 +322,7 @@ export function createProductionSessionComposition(
       ptcStoreRequested: createPtcStoreDecision(product.preparation.configBuilder.config()),
     },
     modelResolver: modelSystem.resolver,
+    modelRouting,
   });
   const bunnyStore = openBunnyStoreLazily({ dataDir: input.dataDir, nowMs: input.nowMs });
   const bunnyDb = bunnyStore.db;
@@ -352,7 +385,8 @@ export function createProductionSessionComposition(
     facts: facts.session,
     conversationFacts: facts.conversation,
     queueFacts: facts.queue,
-    resolveQueueModel: async (session, model) => {
+    resolveQueueModel: async (session, model, _input, explicitModelUpdate) => {
+      if (explicitModelUpdate && model === undefined) return undefined;
       const config = input.modelConfig.read();
       if (!executionSessionSystem)
         throw new Error('Session model reader unavailable before composition completes');
@@ -363,13 +397,55 @@ export function createProductionSessionComposition(
           );
       const frozenModel =
         binding?.definition.definitionVersion === 2 ? binding.definition.model : undefined;
+      let frozen: ReturnType<typeof freezeManagedQueueModel>;
       try {
-        return freezeManagedQueueModel(config, session, model, frozenModel);
+        frozen = freezeManagedQueueModel(config, session, model, frozenModel);
       } catch (error) {
+        if (error instanceof ModelRouteError) throw error;
         if (error instanceof LocalModelProviderError)
           throw new QueueServiceError('model-invalid', error.message);
         throw error;
       }
+      const target = queueAccountTarget(config, session, model, frozen);
+      if (!target) return frozen;
+      const shouldBind = Boolean(
+        model?.accountModelSource ||
+          model?.expectedAccountRevision !== undefined ||
+          model?.accountExecutionRoute ||
+          modelRouting.hasManagedAccountsHost ||
+          session.modelSource,
+      );
+      if (!shouldBind) return frozen;
+      if (model?.accountExecutionRoute && model?.accountModelSource) {
+        const persisted = withoutExpectedRevision(frozen ?? model);
+        return {
+          ...persisted,
+          provider_id: persisted.provider_id ?? target.providerId,
+          model_id: persisted.model_id ?? target.modelId,
+          accountModelSource: model.accountModelSource,
+          accountExecutionRoute: model.accountExecutionRoute,
+        };
+      }
+      const resolved = await modelRouting.resolveSelection({
+        providerId: target.providerId,
+        modelId: target.modelId,
+        ...(model?.accountModelSource !== undefined
+          ? { modelSource: model.accountModelSource }
+          : {}),
+        ...(model?.expectedAccountRevision !== undefined
+          ? { expectedAccountRevision: model.expectedAccountRevision }
+          : {}),
+        ...(session.modelSource ? { previousSource: session.modelSource } : {}),
+        ...(session.effectiveModel ? { previousModelKey: session.effectiveModel } : {}),
+      });
+      const base = frozen ?? model ?? synthesizeQueueModelSelection(config, session, target);
+      return {
+        ...withoutExpectedRevision(base),
+        provider_id: base.provider_id ?? target.providerId,
+        model_id: base.model_id ?? target.modelId,
+        accountModelSource: resolved.modelSource,
+        accountExecutionRoute: resolved.executionRoute,
+      };
     },
     compactionFacts: createRuntimeCompactionFactSink(input.inspector, input.publishGlobalEvent),
     ...(input.metrics ? { compactionMetrics: input.metrics } : {}),
@@ -405,6 +481,7 @@ export function createProductionSessionComposition(
   const modelProviderApplication = new ModelProviderApplication({
     publish: input.publishGlobalEvent,
     tuiProductPolicy,
+    modelRouting,
     config: input.modelConfig.read,
     providers: modelSystem.providers,
     sessions: createCommittedModelProviderSessionPort({
@@ -433,6 +510,7 @@ export function createProductionSessionComposition(
     preparation,
     modelSystem,
     modelProviderApplication,
+    modelRouting,
     sessionSystem,
     pinService,
     globalInstructions: input.globalInstructions,
@@ -722,4 +800,70 @@ function bindAgentConfigModelPorts(ports: {
       }
     },
   );
+}
+
+
+function withoutExpectedRevision<T extends object>(model: T): T {
+  if (!Object.hasOwn(model, 'expectedAccountRevision')) return model;
+  const { expectedAccountRevision: _ignored, ...rest } = model as T & {
+    readonly expectedAccountRevision?: unknown;
+  };
+  void _ignored;
+  return rest as T;
+}
+
+interface QueueAccountTarget {
+  readonly providerId: string;
+  readonly modelId: string;
+}
+
+function queueAccountTarget(
+  config: ReturnType<ModelSystemConfigPort['read']>,
+  session: { readonly effectiveModel?: string | null },
+  model: { readonly provider_id?: string; readonly model_id?: string } | undefined,
+  frozen: { readonly provider_id?: string; readonly model_id?: string } | undefined,
+): QueueAccountTarget | undefined {
+  const explicit = model?.provider_id && model.model_id
+    ? { providerId: model.provider_id, modelId: model.model_id }
+    : undefined;
+  if (explicit) return explicit;
+  const frozenTarget = frozen?.provider_id && frozen.model_id
+    ? { providerId: frozen.provider_id, modelId: frozen.model_id }
+    : undefined;
+  if (frozenTarget) return frozenTarget;
+  const key = session.effectiveModel?.trim() || config.defaultModel?.trim() || '';
+  const slash = key.indexOf('/');
+  if (slash <= 0 || slash === key.length - 1) return undefined;
+  return { providerId: key.slice(0, slash), modelId: key.slice(slash + 1) };
+}
+
+function synthesizeQueueModelSelection(
+  config: ReturnType<ModelSystemConfigPort['read']>,
+  session: {
+    readonly effectiveModel?: string | null;
+    readonly effectiveModelVariant?: string | null;
+    readonly effectiveModelThinking?: { readonly effort?: string } | null;
+    readonly effectiveModelContextWindow?: number | null;
+  },
+  target: QueueAccountTarget,
+) {
+  const fromSession = Boolean(session.effectiveModel?.trim());
+  const variant = fromSession
+    ? session.effectiveModelVariant
+    : config.defaultModelVariant;
+  const thinking = fromSession
+    ? session.effectiveModelThinking
+    : config.defaultModelThinking;
+  const contextLimit = fromSession
+    ? session.effectiveModelContextWindow
+    : config.defaultModelContextWindow;
+  return {
+    provider_id: target.providerId,
+    model_id: target.modelId,
+    ...(variant !== undefined && variant !== null ? { variant } : {}),
+    ...(thinking ? { thinking: { ...(thinking.effort !== undefined ? { effort: thinking.effort } : {}) } } : {}),
+    ...(typeof contextLimit === 'number' && Number.isSafeInteger(contextLimit) && contextLimit > 0
+      ? { context_limit: contextLimit }
+      : {}),
+  };
 }

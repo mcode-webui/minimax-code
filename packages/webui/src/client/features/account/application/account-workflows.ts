@@ -24,10 +24,20 @@
 import type { WebuiIdentityEpochs } from "../../../application/identity-epochs.js";
 import type { AccountPort } from "../contracts/account-port.js";
 import type {
-  WebuiAccountLoginView,
   WebuiClaimSigninView,
   WebuiSigninPanelView,
 } from "../../../../shared/contracts/account.js";
+import {
+  formatAccountError,
+  isAccountRevisionConflict,
+  readAccountErrorCode,
+  readAccountsChangedRevision,
+  type WebuiAccountLoginIntent,
+  type WebuiAccountLoginView,
+  type WebuiAccountSnapshot,
+  type WebuiAccountTargetRequest,
+  type WebuiSignOutScope,
+} from "../contracts/account-directory.js";
 import type {
   WebuiResetCardFlowView,
   WebuiResetCardOutcome,
@@ -43,6 +53,8 @@ import { validateSigninPanel } from "@mavis/shared/daily-signin";
 /** The transport methods this owner drives. Absent means "not wired". */
 export type WebuiAccountPortSlice = Pick<
   AccountPort,
+  | "listAccounts"
+  | "switchAccount"
   | "getAccountStatus"
   | "getUsageQuota"
   | "getCreditFallback"
@@ -91,12 +103,46 @@ export interface WebuiAccountLoginState {
   readonly view?: WebuiAccountLoginView;
   /** True while the owner is polling the login status. */
   readonly polling: boolean;
+  /** The attempt this owner started/polls; cancel and poll always name it. */
+  readonly attemptId?: string;
+  /** Whether the running attempt adds an account or re-authorizes one. */
+  readonly intent?: WebuiAccountLoginIntent;
+  /** The account being re-authorized, when the intent is `reauth`. */
+  readonly targetAccountRef?: string;
   /**
    * Bumped once per transition into `authenticated`. A consumer that refreshes
    * on login keys on it, so it fires exactly once per transition rather than
    * on every poll.
    */
   readonly authenticatedAt?: number;
+}
+
+/**
+ * The account directory snapshot this browser last accepted.
+ *
+ * The owner is the only snapshot holder: delayed list answers and stale
+ * `accounts.changed` events are compared against `snapshot.revision` before
+ * they may replace it. UI reads accounts from here and never keeps a second
+ * authoritative copy.
+ */
+export interface WebuiAccountDirectoryState {
+  readonly status: "idle" | "loading" | "ready" | "error";
+  readonly snapshot?: WebuiAccountSnapshot;
+  readonly error?: string;
+  /** The target of an in-flight switch; the row shows it as busy. */
+  readonly switchingRef?: string;
+  /** The target of an in-flight sign-out. */
+  readonly signingOutRef?: string;
+  /** The last directory action failure, cleared on the next action or dismiss. */
+  readonly actionError?: string;
+  /**
+   * A switch conflicted with a newer directory revision. The latest snapshot is
+   * already applied; the user confirms again rather than the client retrying.
+   */
+  readonly conflict?: {
+    readonly requestedRef: string;
+    readonly latestRevision: number;
+  };
 }
 
 export interface WebuiAccountSignOutState {
@@ -155,10 +201,13 @@ export interface WebuiAccountProfileState {
 }
 
 export interface WebuiAccountWorkflowsState {
+  readonly directory: WebuiAccountDirectoryState;
   readonly account: WebuiAccountRecordState;
   readonly apiKeyStatus: WebuiAccountCredentialStatusState;
   readonly codexOAuth: WebuiAccountCredentialStatusState;
   readonly usage: WebuiUsageQuotaState;
+  /** Model-side quota reads keyed by the account that resolves the model. */
+  readonly usageByAccount: Readonly<Record<string, WebuiUsageQuotaState>>;
   readonly usageSummary: WebuiAccountUsageSummaryState;
   readonly profile: WebuiAccountProfileState;
   readonly creditFallback: WebuiCreditFallbackState;
@@ -183,6 +232,10 @@ export const initialWebuiSigninState: WebuiSigninState = {
 
 export const initialWebuiAccountLoginState: WebuiAccountLoginState = {
   polling: false,
+};
+
+export const initialWebuiAccountDirectoryState: WebuiAccountDirectoryState = {
+  status: "idle",
 };
 
 export const initialWebuiAccountSignOutState: WebuiAccountSignOutState = {
@@ -222,7 +275,8 @@ export type WebuiResetCardPhase =
   | "retryable"
   | "busy"
   | "unknown"
-  | "refresh_failed";
+  | "refresh_failed"
+  | "account_changed";
 
 /** One paged list — the cards or the history. */
 export interface WebuiResetCardPageState<T = WebuiResetCardView> {
@@ -251,6 +305,16 @@ export interface WebuiResetCardState {
   readonly phase: WebuiResetCardPhase;
   readonly error?: string;
   readonly selected?: WebuiResetCardView;
+  /**
+   * The account identity the confirmation was opened under. Redeeming checks
+   * this against the owner's snapshot and passes it to the wire; a switch in
+   * another tab turns the confirmation into a re-confirmation instead of an
+   * action on the new account.
+   */
+  readonly confirmScope?: {
+    readonly accountRef?: string;
+    readonly revision?: number;
+  };
   readonly dialogOpen: boolean;
   readonly historyOpen: boolean;
 }
@@ -282,7 +346,9 @@ export const WEBUI_RESET_CARD_HISTORY_WINDOW_MS = 30 * 24 * 60 * 60 * 1_000;
 const RESET_CARD_PAGE_SIZE = 20;
 
 export const initialWebuiAccountWorkflowsState: WebuiAccountWorkflowsState = {
+  directory: initialWebuiAccountDirectoryState,
   account: initialWebuiAccountRecordState,
+  usageByAccount: {},
   apiKeyStatus: initialWebuiAccountCredentialStatusState,
   codexOAuth: initialWebuiAccountCredentialStatusState,
   usage: initialWebuiUsageQuotaState,
@@ -325,14 +391,47 @@ export interface WebuiAccountWorkflows {
   readonly canReadAccount: boolean;
   readonly canReadUsage: boolean;
   readonly canLogin: boolean;
+  readonly canManageAccounts: boolean;
+  readonly canSwitchAccount: boolean;
+  readonly canSignOutTargeted: boolean;
   readonly canReadSignin: boolean;
   readonly canClaimSignin: boolean;
   readonly canSignOut: boolean;
+
+  /** Read the authoritative account directory snapshot; stale answers are dropped. */
+  readonly loadAccounts: () => Promise<void>;
+  /**
+   * Apply one `accounts.changed` process event: a newer revision invalidates
+   * the held snapshot and re-reads it; an equal or older one is ignored.
+   */
+  readonly applyAccountsChangedEvent: (payload: unknown) => void;
+  /**
+   * Make `accountRef` the active account with the revision this browser holds.
+   * A revision conflict applies the returned latest snapshot and asks the user
+   * to confirm again; no automatic retry.
+   */
+  readonly switchToAccount: (accountRef: string) => Promise<void>;
+  /** Dismiss the last directory action error. */
+  readonly clearDirectoryActionError: () => void;
+  /** Explicit target sign-out; removing the active account leaves no successor. */
+  readonly signOutAccountFor: (
+    accountRef: string,
+    scope?: WebuiSignOutScope,
+  ) => Promise<void>;
 
   /** Read the account record. A superseded answer is dropped. */
   readonly loadAccount: (sessionId?: string) => Promise<void>;
   /** Read the usage quota. `forceRefresh` asks the runtime to bypass its cache. */
   readonly loadUsage: (forceRefresh?: boolean) => Promise<boolean>;
+  /**
+   * Read one account's usage quota for a model source that resolves to it.
+   * Kept apart from the active account's quota cache so a pinned model never
+   * shows the active account's plan figures.
+   */
+  readonly loadUsageForAccount: (
+    accountRef: string,
+    forceRefresh?: boolean,
+  ) => Promise<boolean>;
   /**
    * Read the account page's calendar. A superseded answer is dropped, like
    * every other read this owner drives.
@@ -390,8 +489,14 @@ export interface WebuiAccountWorkflows {
    * nothing.
    */
   readonly loadLoginStatus: () => Promise<void>;
-  /** Begin a device-authorization flow and start polling its status. */
-  readonly beginLogin: () => Promise<void>;
+  /**
+   * Begin a device-authorization flow and start polling its status. Options
+   * distinguish adding a new account from re-authorizing an existing one.
+   */
+  readonly beginLogin: (options?: {
+    readonly intent?: WebuiAccountLoginIntent;
+    readonly accountRef?: string;
+  }) => Promise<void>;
   /** Cancel the in-flight attempt, stop polling and reset the view to idle. */
   readonly cancelLogin: () => Promise<void>;
   /** Stop polling without cancelling the attempt (the dialog closed). */
@@ -433,6 +538,17 @@ export function createWebuiAccountWorkflows(deps: {
    * the answers computed under the previous credential generation.
    */
   readonly identityEpochs?: WebuiIdentityEpochs;
+  /**
+   * Browser recency hints. Both are accelerations only: the server's
+   * `accounts.changed` event, reconnects and the revision guards decide truth.
+   */
+  readonly accountSync?: {
+    readonly subscribeResume: (listener: () => void) => () => void;
+    readonly broadcast?: {
+      readonly subscribe: (listener: (revision: number) => void) => () => void;
+      readonly publish: (revision: number) => void;
+    };
+  };
 }): WebuiAccountWorkflows {
   const { port } = deps;
   /** Called after the credential facts changed; never before they did. */
@@ -465,6 +581,45 @@ export function createWebuiAccountWorkflows(deps: {
   };
   const isCurrent = (key: string, version: number): boolean =>
     (versions.get(key) ?? 0) === version;
+
+  /**
+   * Bumped whenever the active account changes. A read captured under one epoch
+   * is dropped when the epoch moves, so a delayed A response can never be
+   * published as B's profile, quota or list.
+   */
+  let scopeEpoch = 0;
+  let accountsInFlight = false;
+  let accountsReloadQueued = false;
+  let accountsRequest = 0;
+  let switchRequest = 0;
+  let signOutRequest = 0;
+  let highestEventRevision = 0;
+
+  /** The target every current-account read names once a directory snapshot exists. */
+  const currentAccountTarget = (): WebuiAccountTargetRequest | undefined => {
+    const snapshot = state.directory.snapshot;
+    if (!snapshot) return undefined;
+    return snapshot.activeRef ? { accountRef: snapshot.activeRef } : {};
+  };
+
+  /**
+   * Capture the write target at the moment the user acts. A directory-backed
+   * host requires a concrete account and revision; a legacy host keeps the
+   * un-targeted call shape.
+   */
+  const captureWriteTarget = ():
+    | { readonly ok: true; readonly request?: WebuiAccountTargetRequest }
+    | { readonly ok: false; readonly message: string } => {
+    const snapshot = state.directory.snapshot;
+    if (!snapshot) return { ok: true };
+    if (!snapshot.activeRef) {
+      return { ok: false, message: "当前没有可用账号，请先登录。" };
+    }
+    return {
+      ok: true,
+      request: { accountRef: snapshot.activeRef, expectedRevision: snapshot.revision },
+    };
+  };
 
   const set = (
     update: (current: WebuiAccountWorkflowsState) => WebuiAccountWorkflowsState,
@@ -522,6 +677,7 @@ export function createWebuiAccountWorkflows(deps: {
   };
 
   let loginTimer: ReturnType<typeof setInterval> | undefined;
+  let stopAccountSync: (() => void) | undefined;
   let loginAttempt = 0;
   let loginRead = 0;
 
@@ -551,6 +707,8 @@ export function createWebuiAccountWorkflows(deps: {
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    stopAccountSync?.();
+    stopAccountSync = undefined;
     stopLoginPolling();
     stopCodexPolling();
     codexPollHolders = 0;
@@ -567,23 +725,428 @@ export function createWebuiAccountWorkflows(deps: {
     );
   };
 
+  /**
+   * Apply one authoritative snapshot. Snapshots never move backwards: a late
+   * list answer carrying an older revision is ignored, while an equal revision
+   * is accepted only to settle loading/error state.
+   *
+   * When the active account changes, every account-scoped read is cleared and
+   * fenced under a new epoch, the credential generation advances (so model and
+   * provider reads keyed on it retire), and only the reads that had been asked
+   * for are re-issued for the new account.
+   */
+  const applyDirectorySnapshot = (
+    snapshot: WebuiAccountSnapshot,
+  ): boolean => {
+    const previous = state.directory.snapshot;
+    if (previous && snapshot.revision < previous.revision) return false;
+    // The first snapshot establishes the baseline; it is not an account switch.
+    // Advancing the credential epoch there would retire a catalogue read that
+    // was already issued against the same server-active account.
+    const activeChanged =
+      previous !== undefined && previous.activeRef !== snapshot.activeRef;
+    const previousActiveRef = previous?.activeRef;
+    const was = {
+      account: state.account.status !== "idle",
+      usage: state.usage.status !== "idle",
+      usageSummary: state.usageSummary.status !== "idle",
+      profile: state.profile.status !== "idle",
+      signin:
+        state.signin.panel !== undefined ||
+        state.signin.error !== undefined ||
+        state.signin.loading,
+      creditFallback: state.creditFallback.status !== "idle",
+      resetCards:
+        state.resetCards.cards.page !== 0 ||
+        state.resetCards.cards.items.length > 0 ||
+        state.resetCards.selected !== undefined ||
+        state.resetCards.historyOpen,
+      historyOpen: state.resetCards.historyOpen,
+      selectedResetCard: state.resetCards.selected !== undefined,
+    };
+    if (!activeChanged) {
+      set((current) => ({
+        ...current,
+        directory: {
+          ...current.directory,
+          status: "ready",
+          snapshot,
+          error: undefined,
+        },
+      }));
+      if (previous?.revision !== snapshot.revision) {
+        deps.accountSync?.broadcast?.publish(snapshot.revision);
+      }
+      return true;
+    }
+    scopeEpoch += 1;
+    // Any in-flight answer captured under the old active account is now stale:
+    // move the per-query versions so its completion check fails.
+    for (const key of [
+      "account",
+      "usage",
+      "usageSummary",
+      "profile",
+      "signin",
+      "creditFallback",
+      "resetCards.cards",
+      "resetCards.history",
+    ]) {
+      bump(key);
+    }
+    lastCredentialFingerprint = undefined;
+    // Rotate the credential generation before the snapshot is published to
+    // subscribers: owners that react to the snapshot (the model catalogue) must
+    // start their reload under the new generation, not be retired by it.
+    if (previous !== undefined || snapshot.activeRef !== undefined) {
+      afterCredentialChange();
+    }
+    set((current) => ({
+      ...current,
+      directory: {
+        ...current.directory,
+        status: "ready",
+        snapshot,
+        error: undefined,
+      },
+      account: initialWebuiAccountRecordState,
+      usage: initialWebuiUsageQuotaState,
+      usageByAccount: {},
+      usageSummary: initialWebuiAccountUsageSummaryState,
+      profile: initialWebuiAccountProfileState,
+      creditFallback: initialWebuiCreditFallbackState,
+      signin: initialWebuiSigninState,
+      resetCards: {
+        ...initialWebuiResetCardState,
+        // An open confirmation belonged to the previous account: close it and
+        // keep the phase so the surface says the action was not performed.
+        phase: was.selectedResetCard ? "account_changed" : initialWebuiResetCardState.phase,
+        historyOpen: false,
+      },
+    }));
+    if (previous?.revision !== snapshot.revision) {
+      deps.accountSync?.broadcast?.publish(snapshot.revision);
+    }
+    if (snapshot.activeRef === undefined) return true;
+    if (was.account) void loadAccount();
+    if (was.usage) void loadUsage(true);
+    if (was.usageSummary) void loadAccountUsageSummary();
+    if (was.profile) void loadAccountProfile();
+    if (was.creditFallback) void loadCreditFallback();
+    if (was.signin) void loadSigninPanel();
+    if (was.resetCards) {
+      if (was.historyOpen) void loadResetCardPage("history", 1);
+      else void loadResetCardPage("cards", 1);
+    }
+    void previousActiveRef;
+    return true;
+  };
+
+  const loadAccounts = async (): Promise<void> => {
+    if (disposed) return;
+    const read = port.listAccounts;
+    if (!read) return;
+    if (accountsInFlight) {
+      accountsReloadQueued = true;
+      return;
+    }
+    accountsInFlight = true;
+    const request = ++accountsRequest;
+    set((current) => ({
+      ...current,
+      directory: {
+        ...current.directory,
+        status: current.directory.snapshot ? current.directory.status : "loading",
+        error: undefined,
+      },
+    }));
+    try {
+      const snapshot = await read({});
+      if (disposed || request !== accountsRequest) return;
+      const accepted = applyDirectorySnapshot(snapshot);
+      if (
+        !accepted ||
+        (highestEventRevision > snapshot.revision)
+      ) {
+        accountsReloadQueued = true;
+      }
+    } catch (reason) {
+      if (disposed || request !== accountsRequest) return;
+      set((current) => ({
+        ...current,
+        directory: current.directory.snapshot
+          ? {
+              ...current.directory,
+              actionError: formatAccountError(reason, "无法刷新账号列表"),
+            }
+          : {
+              ...current.directory,
+              status: "error",
+              error: formatAccountError(reason, "无法读取账号列表"),
+            },
+      }));
+    } finally {
+      accountsInFlight = false;
+      if (accountsReloadQueued && !disposed) {
+        accountsReloadQueued = false;
+        void loadAccounts();
+      }
+    }
+  };
+
+  const applyAccountsChangedEvent = (payload: unknown): void => {
+    if (disposed || !port.listAccounts) return;
+    const revision = readAccountsChangedRevision(payload);
+    if (revision === undefined) return;
+    if (revision > highestEventRevision) highestEventRevision = revision;
+    const known = state.directory.snapshot?.revision;
+    // An event for the revision already held (or older) is a duplicate or a
+    // delayed delivery: it must not replace a newer snapshot or cause a read.
+    if (known !== undefined && revision <= known) return;
+    void loadAccounts();
+  };
+
+  const switchToAccount = async (accountRef: string): Promise<void> => {
+    if (disposed) return;
+    const switchAccountRead = port.switchAccount;
+    const snapshot = state.directory.snapshot;
+    if (!switchAccountRead || !snapshot) {
+      set((current) => ({
+        ...current,
+        directory: {
+          ...current.directory,
+          actionError: "当前服务不支持切换账号。",
+        },
+      }));
+      return;
+    }
+    if (!snapshot.accounts.some((account) => account.accountRef === accountRef)) {
+      set((current) => ({
+        ...current,
+        directory: {
+          ...current.directory,
+          actionError: "该账号已不可用或已被移除，请刷新账号列表。",
+        },
+      }));
+      void loadAccounts();
+      return;
+    }
+    if (snapshot.activeRef === accountRef) return;
+    const request = ++switchRequest;
+    set((current) => ({
+      ...current,
+      directory: {
+        ...current.directory,
+        switchingRef: accountRef,
+        actionError: undefined,
+        conflict: undefined,
+      },
+    }));
+    try {
+      const next = await switchAccountRead({
+        accountRef,
+        expectedRevision: snapshot.revision,
+      });
+      if (disposed || request !== switchRequest) {
+        // A newer switch owns the UI state, but a newer server snapshot is still
+        // authoritative and may be applied by its monotonic revision guard.
+        if (!disposed) applyDirectorySnapshot(next);
+        return;
+      }
+      const accepted = applyDirectorySnapshot(next);
+      const latest = state.directory.snapshot;
+      const switched = accepted && latest?.activeRef === accountRef;
+      if (!switched) {
+        if (!accepted) void loadAccounts();
+        set((current) => ({
+          ...current,
+          directory: {
+            ...current.directory,
+            switchingRef: undefined,
+            conflict: {
+              requestedRef: accountRef,
+              latestRevision:
+                state.directory.snapshot?.revision ?? snapshot.revision,
+            },
+            actionError: "账号状态已变化，请确认最新账号列表后重试。",
+          },
+        }));
+        return;
+      }
+      set((current) => ({
+        ...current,
+        directory: {
+          ...current.directory,
+          switchingRef: undefined,
+          conflict: undefined,
+          actionError: undefined,
+        },
+      }));
+    } catch (reason) {
+      if (disposed || request !== switchRequest) return;
+      const message = formatAccountError(reason, "切换账号失败");
+      set((current) => ({
+        ...current,
+        directory: {
+          ...current.directory,
+          switchingRef: undefined,
+          actionError: message,
+        },
+      }));
+      const code = readAccountErrorCode(reason);
+      if (
+        isAccountRevisionConflict(reason) ||
+        code === "ACCOUNT_UNAVAILABLE" ||
+        code === "REAUTH_REQUIRED" ||
+        code === "IDENTITY_UNVERIFIED"
+      ) {
+        void loadAccounts();
+      }
+    }
+  };
+
+  const signOutAccountFor = async (
+    accountRef: string,
+    scope: WebuiSignOutScope = "local",
+  ): Promise<void> => {
+    if (disposed) return;
+    const signOut = port.signOut;
+    const snapshot = state.directory.snapshot;
+    if (!signOut || !snapshot) {
+      set((current) => ({
+        ...current,
+        directory: {
+          ...current.directory,
+          actionError: "当前服务不支持指定账号退出。",
+        },
+      }));
+      return;
+    }
+    if (!snapshot.accounts.some((account) => account.accountRef === accountRef)) {
+      set((current) => ({
+        ...current,
+        directory: {
+          ...current.directory,
+          actionError: "该账号已不可用或已被移除，请刷新账号列表。",
+        },
+      }));
+      void loadAccounts();
+      return;
+    }
+    const request = ++signOutRequest;
+    set((current) => ({
+      ...current,
+      directory: {
+        ...current.directory,
+        signingOutRef: accountRef,
+        actionError: undefined,
+        conflict: undefined,
+      },
+    }));
+    try {
+      const result = await signOut({
+        accountRef,
+        expectedRevision: snapshot.revision,
+        scope,
+      });
+      if (disposed || request !== signOutRequest) return;
+      if ("snapshot" in result && result.snapshot) {
+        applyDirectorySnapshot(result.snapshot);
+        set((current) => ({
+          ...current,
+          directory: {
+            ...current.directory,
+            signingOutRef: undefined,
+            actionError:
+              result.revocation === "failed"
+                ? "远端撤销未确认，本地授权已移除。"
+                : undefined,
+          },
+        }));
+      } else {
+        await loadAccounts();
+        set((current) => ({
+          ...current,
+          directory: { ...current.directory, signingOutRef: undefined },
+        }));
+      }
+    } catch (reason) {
+      if (disposed || request !== signOutRequest) return;
+      const message = formatAccountError(reason, "退出账号失败");
+      set((current) => ({
+        ...current,
+        directory: {
+          ...current.directory,
+          signingOutRef: undefined,
+          actionError: message,
+        },
+      }));
+      if (
+        isAccountRevisionConflict(reason) ||
+        readAccountErrorCode(reason) === "ACCOUNT_UNAVAILABLE"
+      ) {
+        void loadAccounts();
+      }
+    }
+  };
+
+  const clearDirectoryActionError = (): void => {
+    set((current) =>
+      current.directory.actionError === undefined && current.directory.conflict === undefined
+        ? current
+        : {
+            ...current,
+            directory: {
+              ...current.directory,
+              actionError: undefined,
+              conflict: undefined,
+            },
+          },
+    );
+  };
+
   const applyLoginView = (view: WebuiAccountLoginView): void => {
     set((current) => {
       // A poll that answers `idle` while the flow is already live (the network
       // slower than the first reply) must not walk a live phase back to idle;
       // only a forward transition is applied.
-      const nextView =
+      let nextView =
         view.state === "idle" &&
         current.login.view !== undefined &&
         current.login.view.state !== "idle"
           ? current.login.view
           : view;
+      if (nextView.state === "error" && nextView.reasonCode) {
+        nextView = {
+          ...nextView,
+          error: formatAccountError(
+            { code: "runtime_rejected", reasonCode: nextView.reasonCode },
+            nextView.error,
+          ),
+        };
+      }
       const authenticated = nextView.state === "authenticated";
+      const terminal = authenticated || nextView.state === "error";
+      const attemptId =
+        nextView.state === "pending" || nextView.state === "authenticated"
+          ? nextView.attemptId ?? current.login.attemptId
+          : current.login.attemptId;
+      const intent =
+        nextView.state === "pending" || nextView.state === "error"
+          ? nextView.intent ?? current.login.intent
+          : current.login.intent;
+      const targetAccountRef =
+        nextView.state === "pending" || nextView.state === "authenticated" || nextView.state === "error"
+          ? nextView.accountRef ?? current.login.targetAccountRef
+          : current.login.targetAccountRef;
       return {
         ...current,
         login: {
           view: nextView,
-          polling: authenticated ? false : current.login.polling,
+          polling: terminal ? false : current.login.polling,
+          ...(attemptId !== undefined ? { attemptId } : {}),
+          ...(intent !== undefined ? { intent } : {}),
+          ...(targetAccountRef !== undefined ? { targetAccountRef } : {}),
           ...(authenticated && current.login.view?.state !== "authenticated"
             ? { authenticatedAt: (current.login.authenticatedAt ?? 0) + 1 }
             : current.login.authenticatedAt !== undefined
@@ -592,11 +1155,16 @@ export function createWebuiAccountWorkflows(deps: {
         },
       };
     });
-    if (view.state === "authenticated") {
+    if (view.state === "authenticated" || view.state === "error") {
       stopLoginPolling();
+    }
+    if (view.state === "authenticated") {
       // Sign-in completed: the credential generation moves, so answers captured
       // while signed out cannot commit afterwards.
       afterCredentialChange();
+      // A completed add/reauth changes the directory; refresh it now instead of
+      // waiting for the broadcast so the new row appears for the acting tab.
+      if (port.listAccounts) void loadAccounts();
     }
   };
 
@@ -605,7 +1173,8 @@ export function createWebuiAccountWorkflows(deps: {
     if (!read || disposed) return;
     const attempt = loginAttempt;
     const request = ++loginRead;
-    void read()
+    const attemptId = state.login.attemptId;
+    void read(attemptId ? { attemptId } : undefined)
       .then((view) => {
         if (!disposed && attempt === loginAttempt && request === loginRead) applyLoginView(view);
       })
@@ -627,8 +1196,9 @@ export function createWebuiAccountWorkflows(deps: {
     if (!read || disposed) return;
     const attempt = loginAttempt;
     const request = ++loginRead;
+    const attemptId = state.login.attemptId;
     try {
-      const view = await read();
+      const view = await read(attemptId ? { attemptId } : undefined);
       if (!disposed && attempt === loginAttempt && request === loginRead) applyLoginView(view);
     } catch {
       // A status that cannot be read leaves the page where it is. The page
@@ -636,11 +1206,16 @@ export function createWebuiAccountWorkflows(deps: {
     }
   };
 
-  const beginLogin = async (): Promise<void> => {
+  const beginLogin = async (options?: {
+    readonly intent?: WebuiAccountLoginIntent;
+    readonly accountRef?: string;
+  }): Promise<void> => {
     if (disposed) return;
     stopLoginPolling();
     const attempt = loginAttempt;
     const begin = port.beginAccountLogin;
+    const intent = options?.intent ?? (options?.accountRef ? "reauth" : undefined);
+    const targetAccountRef = options?.accountRef;
     if (!begin) {
       set((current) => ({
         ...current,
@@ -648,9 +1223,27 @@ export function createWebuiAccountWorkflows(deps: {
       }));
       return;
     }
-    set((current) => ({ ...current, login: { ...current.login, view: undefined } }));
+    set((current) => ({
+      ...current,
+      login: {
+        ...current.login,
+        view: undefined,
+        attemptId: undefined,
+        ...(intent !== undefined ? { intent } : { intent: undefined }),
+        ...(targetAccountRef !== undefined
+          ? { targetAccountRef }
+          : { targetAccountRef: undefined }),
+      },
+    }));
     try {
-      const view = await begin();
+      const request =
+        intent !== undefined || targetAccountRef !== undefined
+          ? {
+              ...(intent !== undefined ? { intent } : {}),
+              ...(targetAccountRef !== undefined ? { accountRef: targetAccountRef } : {}),
+            }
+          : undefined;
+      const view = await (request !== undefined ? begin(request) : begin());
       if (disposed || attempt !== loginAttempt) return;
       applyLoginView(view);
       if (view.state === "pending") startLoginPolling();
@@ -659,23 +1252,40 @@ export function createWebuiAccountWorkflows(deps: {
       if (disposed || attempt !== loginAttempt) return;
       set((current) => ({
         ...current,
-        login: { ...current.login, view: { state: "error", error: message(reason) } },
+        login: {
+          ...current.login,
+          view: { state: "error", error: formatAccountError(reason, "登录失败") },
+        },
       }));
     }
   };
 
   const cancelLogin = async (): Promise<void> => {
     if (disposed) return;
+    const attemptId = state.login.attemptId;
     stopLoginPolling();
     const attempt = loginAttempt;
     try {
-      await port.cancelAccountLogin?.();
+      const cancel = port.cancelAccountLogin;
+      if (cancel) {
+        if (attemptId) await cancel({ attemptId });
+        else await cancel();
+      }
     } catch {
       // Cancelling is best-effort: the surface closes regardless, and the
       // server-side attempt expires on its own.
     }
     if (disposed || attempt !== loginAttempt) return;
-    set((current) => ({ ...current, login: { ...current.login, view: { state: "idle" } } }));
+    set((current) => ({
+      ...current,
+      login: {
+        ...current.login,
+        view: { state: "idle" },
+        attemptId: undefined,
+        intent: undefined,
+        targetAccountRef: undefined,
+      },
+    }));
     await Promise.all([loadAccount(), loadUsage(true)]);
   };
 
@@ -701,6 +1311,7 @@ export function createWebuiAccountWorkflows(deps: {
     const read = port.getAccountStatus;
     const key = "account";
     const version = bump(key);
+    const epoch = scopeEpoch;
     if (!read) {
       set((current) => ({
         ...current,
@@ -711,7 +1322,7 @@ export function createWebuiAccountWorkflows(deps: {
     set((current) => ({ ...current, account: { ...current.account, status: "loading" } }));
     try {
       const value = await read(sessionId ? { sessionId } : undefined);
-      if (disposed || !isCurrent(key, version)) return;
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return;
       set((current) => ({ ...current, account: { status: "ready", value } }));
       // Authoritative reconciliation: the runtime is the credential authority,
       // so an answer that reports a *different* identity advances the epoch. The
@@ -722,7 +1333,7 @@ export function createWebuiAccountWorkflows(deps: {
       }
       lastCredentialFingerprint = fingerprint;
     } catch (reason) {
-      if (disposed || !isCurrent(key, version)) return;
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return;
       set((current) => ({
         ...current,
         account: { ...current.account, status: "error", error: message(reason) },
@@ -738,7 +1349,7 @@ export function createWebuiAccountWorkflows(deps: {
   const loadAccountPageRead = async <T>(
     key: "usageSummary" | "profile",
     field: "summary" | "profile",
-    read: (() => Promise<T>) | undefined,
+    read: ((target?: WebuiAccountTargetRequest) => Promise<T>) | undefined,
     unavailableMessage: string,
   ): Promise<void> => {
     if (!read) {
@@ -749,22 +1360,28 @@ export function createWebuiAccountWorkflows(deps: {
       return;
     }
     const version = bump(key);
+    const epoch = scopeEpoch;
     set((current) => ({
       ...current,
       [key]: { ...current[key], status: "loading" },
     }));
     try {
-      const value = await read();
-      if (disposed || !isCurrent(key, version)) return;
+      const target = currentAccountTarget();
+      const value = await (target === undefined ? read() : read(target));
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return;
       set((current) => ({
         ...current,
         [key]: { status: "ready", [field]: value },
       }));
     } catch (reason) {
-      if (disposed || !isCurrent(key, version)) return;
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return;
+      const code = readAccountErrorCode(reason);
+      if (code === "ACTIVE_ACCOUNT_CHANGED") {
+        void loadAccounts();
+      }
       set((current) => ({
         ...current,
-        [key]: { status: "error", error: message(reason) },
+        [key]: { status: "error", error: formatAccountError(reason, unavailableMessage) },
       }));
     }
   };
@@ -791,6 +1408,7 @@ export function createWebuiAccountWorkflows(deps: {
     const read = port.getCreditFallback;
     const key = "creditFallback";
     const version = bump(key);
+    const epoch = scopeEpoch;
     if (!read) {
       set((current) => ({
         ...current,
@@ -803,8 +1421,9 @@ export function createWebuiAccountWorkflows(deps: {
       creditFallback: { ...current.creditFallback, status: "loading" },
     }));
     try {
-      const view = await read();
-      if (disposed || !isCurrent(key, version)) return;
+      const target = currentAccountTarget();
+      const view = await (target === undefined ? read() : read(target));
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return;
       set((current) => ({
         ...current,
         creditFallback: {
@@ -815,14 +1434,14 @@ export function createWebuiAccountWorkflows(deps: {
         },
       }));
     } catch (reason) {
-      if (disposed || !isCurrent(key, version)) return;
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return;
       set((current) => ({
         ...current,
         creditFallback: {
           status: "error",
           resolved: false,
           saving: false,
-          error: message(reason),
+          error: formatAccountError(reason, "无法读取积分回退设置。"),
         },
       }));
     }
@@ -831,15 +1450,31 @@ export function createWebuiAccountWorkflows(deps: {
   const setCreditFallback = async (enabled: boolean): Promise<void> => {
     const write = port.setCreditFallback;
     if (!write) return;
+    const target = captureWriteTarget();
+    if (!target.ok) {
+      set((current) => ({
+        ...current,
+        creditFallback: {
+          ...current.creditFallback,
+          saving: false,
+          error: target.message,
+        },
+      }));
+      return;
+    }
     const key = "creditFallback";
     const version = bump(key);
+    const epoch = scopeEpoch;
     set((current) => ({
       ...current,
       creditFallback: { ...current.creditFallback, saving: true, error: undefined },
     }));
     try {
-      const view = await write({ enabled });
-      if (disposed || !isCurrent(key, version)) return;
+      const view = await write({
+        enabled,
+        ...(target.request ?? {}),
+      });
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return;
       set((current) => ({
         ...current,
         creditFallback: {
@@ -850,13 +1485,14 @@ export function createWebuiAccountWorkflows(deps: {
         },
       }));
     } catch (reason) {
-      if (disposed || !isCurrent(key, version)) return;
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return;
+      if (isAccountRevisionConflict(reason)) void loadAccounts();
       set((current) => ({
         ...current,
         creditFallback: {
           ...current.creditFallback,
           saving: false,
-          error: message(reason),
+          error: formatAccountError(reason, "未能保存积分回退设置。"),
         },
       }));
     }
@@ -892,11 +1528,21 @@ export function createWebuiAccountWorkflows(deps: {
   };
 
   const selectResetCard = (card: WebuiResetCardView): void => {
+    const snapshot = state.directory.snapshot;
     set((current) => ({
       ...current,
       resetCards: {
         ...current.resetCards,
         selected: card,
+        // Capture the account identity this confirmation belongs to. A switch
+        // in another tab before the press must not turn this into an action
+        // against the new account.
+        confirmScope: snapshot
+          ? {
+              ...(snapshot.activeRef !== undefined ? { accountRef: snapshot.activeRef } : {}),
+              revision: snapshot.revision,
+            }
+          : undefined,
         phase: "idle",
         error: undefined,
       },
@@ -906,7 +1552,11 @@ export function createWebuiAccountWorkflows(deps: {
   const clearResetCardSelection = (): void => {
     set((current) => ({
       ...current,
-      resetCards: { ...current.resetCards, selected: undefined },
+      resetCards: {
+        ...current.resetCards,
+        selected: undefined,
+        confirmScope: undefined,
+      },
     }));
   };
 
@@ -923,6 +1573,31 @@ export function createWebuiAccountWorkflows(deps: {
     const read = port.useResetCard;
     const selected = state.resetCards.selected;
     if (!read || !selected) return;
+    const epoch = scopeEpoch;
+    const confirmScope = state.resetCards.confirmScope;
+    const snapshot = state.directory.snapshot;
+    // A confirmation opened under one account cannot execute against another:
+    // compare with the snapshot this browser holds and refuse locally. When the
+    // event never arrived, the revision on the wire makes the server refuse.
+    if (
+      snapshot &&
+      confirmScope &&
+      (snapshot.activeRef !== confirmScope.accountRef ||
+        snapshot.revision !== confirmScope.revision)
+    ) {
+      set((current) => ({
+        ...current,
+        resetCards: {
+          ...current.resetCards,
+          selected: undefined,
+          confirmScope: undefined,
+          phase: "account_changed",
+          error: undefined,
+        },
+      }));
+      void loadAccounts();
+      return;
+    }
     if (!isOnline()) {
       set((current) => ({
         ...current,
@@ -939,12 +1614,39 @@ export function createWebuiAccountWorkflows(deps: {
       const result = await read({
         ...(selected.sourceType !== undefined ? { sourceType: selected.sourceType } : {}),
         ...(selected.outBizNo !== undefined ? { outBizNo: selected.outBizNo } : {}),
+        ...(confirmScope?.accountRef !== undefined
+          ? { accountRef: confirmScope.accountRef }
+          : {}),
+        ...(confirmScope?.revision !== undefined
+          ? { expectedRevision: confirmScope.revision }
+          : {}),
       });
+      if (disposed || epoch !== scopeEpoch) return;
       outcome = result.outcome;
     } catch (reason) {
+      if (disposed || epoch !== scopeEpoch) return;
+      if (isAccountRevisionConflict(reason)) {
+        void loadAccounts();
+        set((current) => ({
+          ...current,
+          resetCards: {
+            ...current.resetCards,
+            selected: undefined,
+            confirmScope: undefined,
+            phase: "account_changed",
+            error: undefined,
+          },
+        }));
+        return;
+      }
+      if (readAccountErrorCode(reason) === "ACCOUNT_UNAVAILABLE") void loadAccounts();
       set((current) => ({
         ...current,
-        resetCards: { ...current.resetCards, phase: "unknown", error: message(reason) },
+        resetCards: {
+          ...current.resetCards,
+          phase: "unknown",
+          error: formatAccountError(reason, "暂时无法确认重置结果。"),
+        },
       }));
       return;
     }
@@ -957,6 +1659,7 @@ export function createWebuiAccountWorkflows(deps: {
           ...current.resetCards,
           phase: redeemedPhase,
           selected: undefined,
+          confirmScope: undefined,
         },
       }));
       await refreshAfterRedemption(redeemedPhase);
@@ -965,7 +1668,12 @@ export function createWebuiAccountWorkflows(deps: {
     if (outcome === "EXPIRED" || outcome === "NOT_FOUND") {
       set((current) => ({
         ...current,
-        resetCards: { ...current.resetCards, phase: "unavailable", selected: undefined },
+        resetCards: {
+          ...current.resetCards,
+          phase: "unavailable",
+          selected: undefined,
+          confirmScope: undefined,
+        },
       }));
       await loadResetCards();
       return;
@@ -1020,6 +1728,7 @@ export function createWebuiAccountWorkflows(deps: {
   ): Promise<boolean> => {
     const key = `resetCards.${kind}`;
     const version = bump(key);
+    const epoch = scopeEpoch;
     set((current) => ({
       ...current,
       resetCards: {
@@ -1045,8 +1754,10 @@ export function createWebuiAccountWorkflows(deps: {
           }));
           return false;
         }
-        const result = await read({ page, size: RESET_CARD_PAGE_SIZE });
-        if (disposed || !isCurrent(key, version)) return false;
+        const snapshot = state.directory.snapshot;
+        const target = snapshot?.activeRef ? { accountRef: snapshot.activeRef } : {};
+        const result = await read({ page, size: RESET_CARD_PAGE_SIZE, ...target });
+        if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return false;
         set((current) => ({
           ...current,
           resetCards: {
@@ -1076,12 +1787,15 @@ export function createWebuiAccountWorkflows(deps: {
         }));
         return false;
       }
+      const snapshot = state.directory.snapshot;
+      const target = snapshot?.activeRef ? { accountRef: snapshot.activeRef } : {};
       const result = await read({
         page,
         size: RESET_CARD_PAGE_SIZE,
         createTimeMs: Date.now() - WEBUI_RESET_CARD_HISTORY_WINDOW_MS,
+        ...target,
       });
-      if (disposed || !isCurrent(key, version)) return false;
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return false;
       set((current) => ({
         ...current,
         resetCards: {
@@ -1099,7 +1813,8 @@ export function createWebuiAccountWorkflows(deps: {
       }));
       return true;
     } catch (reason) {
-      if (disposed || !isCurrent(key, version)) return false;
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return false;
+      if (isAccountRevisionConflict(reason)) void loadAccounts();
       set((current) => ({
         ...current,
         resetCards: {
@@ -1107,7 +1822,7 @@ export function createWebuiAccountWorkflows(deps: {
           [kind]: {
             ...current.resetCards[kind],
             loading: false,
-            error: message(reason),
+            error: formatAccountError(reason, "加载失败"),
             retryMore: isMore,
           },
         },
@@ -1125,19 +1840,80 @@ export function createWebuiAccountWorkflows(deps: {
     const read = port.getUsageQuota;
     const key = "usage";
     const version = bump(key);
+    const epoch = scopeEpoch;
     if (!read) {
       set((current) => ({ ...current, usage: { status: "idle" } }));
       return false;
     }
     set((current) => ({ ...current, usage: { ...current.usage, status: "loading" } }));
     try {
-      const result = await read(forceRefresh ? { forceRefresh: true } : undefined);
-      if (disposed || !isCurrent(key, version)) return false;
+      const target = currentAccountTarget();
+      const request =
+        forceRefresh || target !== undefined
+          ? { ...(forceRefresh ? { forceRefresh: true } : {}), ...(target ?? {}) }
+          : undefined;
+      const result = await (request === undefined ? read() : read(request));
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return false;
       set((current) => ({ ...current, usage: { status: "ready", result } }));
       return true;
     } catch (reason) {
-      if (disposed || !isCurrent(key, version)) return false;
-      set((current) => ({ ...current, usage: { status: "error", error: message(reason) } }));
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return false;
+      if (isAccountRevisionConflict(reason)) void loadAccounts();
+      set((current) => ({
+        ...current,
+        usage: { status: "error", error: formatAccountError(reason, "无法读取额度。") },
+      }));
+      return false;
+    }
+  };
+
+  /**
+   * Read a resolved model account's quota without touching the active
+   * account's cache. The key is the accountRef itself, so two pinned accounts
+   * never overwrite each other's figures.
+   */
+  const loadUsageForAccount = async (
+    accountRef: string,
+    forceRefresh = false,
+  ): Promise<boolean> => {
+    const read = port.getUsageQuota;
+    if (!read || disposed || accountRef.trim().length === 0) return false;
+    const key = `usageByAccount.${accountRef}`;
+    const version = bump(key);
+    const epoch = scopeEpoch;
+    set((current) => ({
+      ...current,
+      usageByAccount: {
+        ...current.usageByAccount,
+        [accountRef]: { ...(current.usageByAccount[accountRef] ?? { status: "idle" }), status: "loading" },
+      },
+    }));
+    try {
+      const result = await read({
+        accountRef,
+        ...(forceRefresh ? { forceRefresh: true } : {}),
+      });
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return false;
+      set((current) => ({
+        ...current,
+        usageByAccount: {
+          ...current.usageByAccount,
+          [accountRef]: { status: "ready", result },
+        },
+      }));
+      return true;
+    } catch (reason) {
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return false;
+      set((current) => ({
+        ...current,
+        usageByAccount: {
+          ...current.usageByAccount,
+          [accountRef]: {
+            status: "error",
+            error: formatAccountError(reason, "无法读取该账号的额度。"),
+          },
+        },
+      }));
       return false;
     }
   };
@@ -1146,6 +1922,7 @@ export function createWebuiAccountWorkflows(deps: {
     const read = port.getSigninPanel;
     const key = "signin";
     const version = bump(key);
+    const epoch = scopeEpoch;
     if (!read) {
       set((current) => ({
         ...current,
@@ -1155,17 +1932,19 @@ export function createWebuiAccountWorkflows(deps: {
     }
     set((current) => ({ ...current, signin: { ...current.signin, loading: true, error: undefined } }));
     try {
-      const panel = await read();
-      if (disposed || !isCurrent(key, version)) return;
+      const target = currentAccountTarget();
+      const panel = await (target === undefined ? read() : read(target));
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return;
       set((current) => ({
         ...current,
         signin: { ...current.signin, loading: false, panel: normalizeSigninPanel(panel), error: undefined },
       }));
     } catch (reason) {
-      if (disposed || !isCurrent(key, version)) return;
+      if (disposed || !isCurrent(key, version) || epoch !== scopeEpoch) return;
+      if (isAccountRevisionConflict(reason)) void loadAccounts();
       set((current) => ({
         ...current,
-        signin: { ...current.signin, loading: false, error: message(reason) },
+        signin: { ...current.signin, loading: false, error: formatAccountError(reason, "签到暂时不可用，请稍后重试") },
       }));
     }
   };
@@ -1173,25 +1952,41 @@ export function createWebuiAccountWorkflows(deps: {
   const claimSignin = async (): Promise<void> => {
     const claim = port.claimSignin;
     if (!claim) return;
+    const target = captureWriteTarget();
+    if (!target.ok) {
+      set((current) => ({
+        ...current,
+        signin: { ...current.signin, claiming: false, error: target.message },
+      }));
+      return;
+    }
+    const epoch = scopeEpoch;
     set((current) => ({ ...current, signin: { ...current.signin, claiming: true, error: undefined } }));
     try {
-      const result = await claim();
+      const result = await (target.request === undefined ? claim() : claim(target.request));
       // Re-read the account's authoritative panel after the write. Some claim
       // responses can confirm the reward while still carrying the pre-claim
       // day status; relying on that snapshot leaves the button claimable until
       // the next page load. Keep the validated claim panel as a fallback if the
       // follow-up read is unavailable.
+      if (disposed || epoch !== scopeEpoch) return;
       let panel = normalizeSigninPanel(result.panel);
       let refreshError: string | undefined;
       if (port.getSigninPanel) {
         try {
-          panel = normalizeSigninPanel(await port.getSigninPanel());
+          const refreshTarget = currentAccountTarget();
+          panel = normalizeSigninPanel(
+            await (refreshTarget === undefined
+              ? port.getSigninPanel()
+              : port.getSigninPanel(refreshTarget)),
+          );
         } catch (reason) {
           // The claim itself succeeded and its response already contains a
           // usable panel, so a failed reconciliation must not undo that result.
           refreshError = message(reason);
         }
       }
+      if (disposed || epoch !== scopeEpoch) return;
       // A claim changes the account's credential facts, so it retires the
       // answers computed under the previous generation.
       afterCredentialChange();
@@ -1206,9 +2001,15 @@ export function createWebuiAccountWorkflows(deps: {
         },
       }));
     } catch (reason) {
+      if (disposed || epoch !== scopeEpoch) return;
+      if (isAccountRevisionConflict(reason)) void loadAccounts();
       set((current) => ({
         ...current,
-        signin: { ...current.signin, claiming: false, error: message(reason) },
+        signin: {
+          ...current.signin,
+          claiming: false,
+          error: formatAccountError(reason, "签到失败，请稍后重试"),
+        },
       }));
     }
   };
@@ -1219,11 +2020,28 @@ export function createWebuiAccountWorkflows(deps: {
     if (!signOut) throw new Error("当前服务未提供退出登录");
     await signOut();
     if (disposed) return;
+    scopeEpoch += 1;
     lastCredentialFingerprint = undefined;
     afterCredentialChange();
-    set((current) => ({ ...current, account: initialWebuiAccountWorkflowsState.account,
+    set((current) => ({
+      ...current,
+      account: initialWebuiAccountWorkflowsState.account,
       usage: initialWebuiAccountWorkflowsState.usage,
-      login: attempt === loginAttempt ? { ...current.login, view: { state: "idle" } } : current.login }));
+      usageByAccount: {},
+      login:
+        attempt === loginAttempt
+          ? {
+              ...current.login,
+              view: { state: "idle" },
+              attemptId: undefined,
+              intent: undefined,
+              targetAccountRef: undefined,
+            }
+          : current.login,
+    }));
+    // A directory-backed host refreshes the snapshot; the legacy host keeps
+    // the single-account account/usage re-read.
+    if (port.listAccounts) await loadAccounts();
     await Promise.all([loadAccount(), loadUsage(true)]);
   };
 
@@ -1247,6 +2065,36 @@ export function createWebuiAccountWorkflows(deps: {
     );
   };
 
+  const syncStops: (() => void)[] = [];
+  if (deps.accountSync) {
+    syncStops.push(
+      deps.accountSync.subscribeResume(() => {
+        if (!disposed && port.listAccounts) void loadAccounts();
+      }),
+    );
+    const broadcast = deps.accountSync.broadcast;
+    if (broadcast) {
+      syncStops.push(
+        broadcast.subscribe((revision) => {
+          if (disposed || !port.listAccounts) return;
+          applyAccountsChangedEvent({ revision });
+        }),
+      );
+      if (state.directory.snapshot) {
+        broadcast.publish(state.directory.snapshot.revision);
+      }
+    }
+  }
+  stopAccountSync = () => {
+    for (const stop of syncStops.splice(0)) {
+      try {
+        stop();
+      } catch {
+        // A torn-down listener must not block the owner's disposal.
+      }
+    }
+  };
+
   return {
     getSnapshot: () => state,
     subscribe: (listener) => {
@@ -1259,6 +2107,10 @@ export function createWebuiAccountWorkflows(deps: {
     canReadAccount: port.getAccountStatus !== undefined,
     canReadUsage: port.getUsageQuota !== undefined,
     canLogin: port.beginAccountLogin !== undefined,
+    canManageAccounts: port.listAccounts !== undefined,
+    canSwitchAccount: port.switchAccount !== undefined,
+    canSignOutTargeted:
+      port.signOut !== undefined && port.listAccounts !== undefined,
     canReadSignin: port.getSigninPanel !== undefined,
     canClaimSignin: port.claimSignin !== undefined,
     canSignOut: port.signOut !== undefined,
@@ -1290,8 +2142,14 @@ export function createWebuiAccountWorkflows(deps: {
       ),
     acquireCodexOAuthPolling,
     dispose,
+    loadAccounts,
+    applyAccountsChangedEvent,
+    switchToAccount,
+    signOutAccountFor,
+    clearDirectoryActionError,
     loadAccount,
     loadUsage,
+    loadUsageForAccount,
     loadAccountUsageSummary,
     loadAccountProfile,
     loadCreditFallback,

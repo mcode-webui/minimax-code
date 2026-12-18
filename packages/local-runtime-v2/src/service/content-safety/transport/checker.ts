@@ -3,6 +3,12 @@ import type { ManagedBackendRoutingContext } from '@mavis/agent-tools/desktop';
 import { SAFETY_SCENE, type SafetyScene, type SafetyCheckResult } from '../contracts.js';
 import { callSafetyApi } from './api.js';
 import { callTurnSafetyApi } from './turn-api.js';
+import {
+  isUsableScopedAuth,
+  readScopedAuth,
+  resolveScopedAuth,
+  readScopedInvalidator,
+} from '../../model-system/turn-auth-context.js';
 
 type LocalRuntimeAuthContext = { accessToken?: string; loginEpoch?: string };
 /**
@@ -39,13 +45,22 @@ export function createContentSafetyChecker(
   const callApi = deps.apiVersion === 'v2' ? callTurnSafetyApi : callSafetyApi;
   return async (content, scene) => {
     try {
-      const authContext = deps.authContextGetter?.();
+      const scoped = resolveScopedAuth(readScopedAuth(deps.authContextGetter));
+      if (scoped.bounded && !isUsableScopedAuth(scoped.auth)) {
+        return boundAuthUnavailableResult();
+      }
+      const authContext = scoped.auth;
       const loginEpoch = authContext?.loginEpoch;
       const rejectedToken =
-        authContext?.accessToken?.trim() || process.env.MAVIS_ACCESS_TOKEN?.trim();
+        authContext?.accessToken?.trim() ||
+        (scoped.bounded ? undefined : process.env.MAVIS_ACCESS_TOKEN?.trim());
       const request = createRequest(deps, content, scene, authContext);
       const result = await callApi(request);
-      if (result.errorKind !== 'auth_error' || !rejectedToken || !deps.authContextInvalidator) {
+      if (
+        result.errorKind !== 'auth_error' ||
+        !rejectedToken ||
+        !readScopedInvalidator(deps.authContextInvalidator)
+      ) {
         return result;
       }
       return await retryAfterAuthRefresh({
@@ -102,12 +117,18 @@ async function retryAfterAuthRefresh({
 }): Promise<SafetyCheckResult> {
   try {
     // A review belongs to the login that submitted its content, even across refresh.
-    const currentEpoch = deps.authContextGetter?.()?.loginEpoch;
+    const currentScoped = resolveScopedAuth(readScopedAuth(deps.authContextGetter));
+    if (currentScoped.bounded && !isUsableScopedAuth(currentScoped.auth)) return result;
+    const currentEpoch = currentScoped.auth?.loginEpoch;
     if (currentEpoch !== undefined && currentEpoch !== loginEpoch) return result;
-    await deps.authContextInvalidator?.(rejectedToken, loginEpoch);
-    const freshAuth = deps.authContextGetter?.();
+    await readScopedInvalidator(deps.authContextInvalidator)?.(rejectedToken, loginEpoch);
+    const freshScoped = resolveScopedAuth(readScopedAuth(deps.authContextGetter));
+    if (freshScoped.bounded && !isUsableScopedAuth(freshScoped.auth)) return result;
+    const freshAuth = freshScoped.auth;
     if (freshAuth?.loginEpoch !== loginEpoch) return result;
-    const freshToken = freshAuth?.accessToken?.trim() || process.env.MAVIS_ACCESS_TOKEN?.trim();
+    const freshToken =
+      freshAuth?.accessToken?.trim() ||
+      (freshScoped.bounded ? undefined : process.env.MAVIS_ACCESS_TOKEN?.trim());
     if (!freshToken || freshToken === rejectedToken) return result;
     const retryScene =
       result.retryWithV2 && request.scene === SAFETY_SCENE.StreamChunk
@@ -117,4 +138,13 @@ async function retryAfterAuthRefresh({
   } catch {
     return result;
   }
+}
+
+
+function boundAuthUnavailableResult(): SafetyCheckResult {
+  return {
+    pass: false,
+    reason: 'Bound account authorization is unavailable',
+    errorKind: 'auth_error',
+  };
 }

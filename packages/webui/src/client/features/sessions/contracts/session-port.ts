@@ -80,6 +80,8 @@ export interface WebuiClientCreateSessionRequest {
   /** Optional: absent means "use the default workspace" (harness resolves it). */
   readonly workspaceDir?: string;
   readonly teamModeOff?: boolean;
+  /** Initial draft model selection, including its payment source. */
+  readonly model?: import("../../../../shared/contracts/models.js").WebuiModelSelection;
   /** What the session runs as; see `WebuiCreateSessionRequest.appMode`. */
   readonly appMode?: "coding" | "work";
 }

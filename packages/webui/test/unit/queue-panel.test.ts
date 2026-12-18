@@ -8,8 +8,12 @@ import { WebuiQueuePanel } from "../../src/client/features/composer/ui/QueuePane
 import { createWebuiCommandWorkflows } from "../../src/client/features/composer/application/command-workflows.js";
 import { createWebuiQueueSendWorkflow } from "../../src/client/features/composer/application/queue-send-workflow.js";
 import { createWebuiSessionStore } from "../../src/client/application/session-store.js";
+import { createWebuiComposerStore } from "../../src/client/features/composer/application/composer-store.js";
 import { WebuiWireError } from "../../src/shared/envelope.js";
-import type { WebuiQueueItem } from "../../src/shared/contracts/queue.js";
+import type {
+  WebuiQueueItem,
+  WebuiQueueModelInfo,
+} from "../../src/shared/contracts/queue.js";
 
 function item(over: Partial<WebuiQueueItem> = {}): WebuiQueueItem {
   return {
@@ -27,6 +31,7 @@ const render = (
     readonly paused?: boolean;
     readonly onRemove?: (item: WebuiQueueItem) => void;
     readonly onSendNow?: (item: WebuiQueueItem) => void;
+    readonly accountLabelFor?: (accountRef: string) => string | undefined;
   } = {},
 ) => renderToStaticMarkup(createElement(WebuiQueuePanel, { items, ...over }));
 
@@ -184,6 +189,173 @@ describe("WebuiQueuePanel", () => {
     ]);
     expect(html).toMatch(/data-webui-queue-item="q1"/u);
     expect(html).toMatch(/data-webui-queue-item="q2"/u);
+  });
+});
+
+describe("queued message model sources", () => {
+  const model = (over: Partial<WebuiQueueModelInfo> = {}): WebuiQueueModelInfo => ({
+    providerId: "minimax",
+    modelId: "M3",
+    displayName: "M3 官方",
+    ...over,
+  });
+
+  it("shows a pinned queued item's account from the projection or directory", () => {
+    const html = render(
+      [item({
+        modelInfo: model({
+          accountLabel: "账号 B",
+          resolvedAccountRef: "acct-b",
+          modelSource: { kind: "pinned", accountRef: "acct-b" },
+        }),
+      })],
+    );
+    expect(html).toContain("M3 官方 · 账号 B");
+    expect(html).toContain('data-webui-queue-model-source="pinned"');
+    // When the projection carries only the ref, the directory supplies the
+    // display name rather than showing an opaque id.
+    const byRef = render(
+      [item({
+        modelInfo: model({ modelSource: { kind: "pinned", accountRef: "acct-b" } }),
+      })],
+      { accountLabelFor: (ref) => (ref === "acct-b" ? "账号 B" : undefined) },
+    );
+    expect(byRef).toContain("M3 官方 · 账号 B");
+    expect(byRef).not.toContain("M3 官方 · acct-b");
+  });
+
+  it("shows a local provider's channel and a follow-active item's account", () => {
+    const local = render(
+      [item({
+        modelInfo: model({
+          providerId: "minimax_api",
+          modelSource: { kind: "provider-owned" },
+        }),
+      })],
+    );
+    expect(local).toContain("M3 官方 · 自有 API Key");
+    expect(local).toContain('data-webui-queue-model-source="provider-owned"');
+    const follow = render(
+      [item({
+        modelInfo: model({
+          resolvedAccountRef: "acct-a",
+          modelSource: { kind: "follow-active" },
+        }),
+      })],
+      { accountLabelFor: (ref) => (ref === "acct-a" ? "账号 A" : undefined) },
+    );
+    expect(follow).toContain("M3 官方 · 账号 A");
+    expect(follow).toContain('data-webui-queue-model-source="follow-active"');
+    const bare = render(
+      [item({
+        modelInfo: model({ modelSource: { kind: "follow-active" } }),
+      })],
+    );
+    expect(bare).toContain("M3 官方 · 跟随当前账号");
+  });
+
+  it("keeps model-only legacy queue items readable and leaves unprojected items unchanged", () => {
+    const legacy = render([item({ modelInfo: model() })]);
+    expect(legacy).toContain("M3 官方");
+    expect(legacy).toContain('data-webui-queue-model-source="unknown"');
+    expect(legacy).not.toContain("M3 官方 ·");
+    // A legacy queue item with a managed execution route resolves its serving
+    // account from the projected ref even when no source kind was stored.
+    const resolved = render(
+      [item({
+        modelInfo: {
+          providerId: "minimax",
+          modelId: "M3",
+          resolvedAccountRef: "acct-b",
+        },
+      })],
+      { accountLabelFor: (ref) => (ref === "acct-b" ? "账号 B" : undefined) },
+    );
+    expect(resolved).toContain("minimax/M3 · 账号 B");
+    expect(resolved).toContain('data-webui-queue-model-source="resolved"');
+    const plain = render([item()]);
+    expect(plain).not.toContain('data-webui-queue-model="true"');
+  });
+
+  it("renders B's projected queue shape (provider/model + modelSource + resolved ref)", () => {
+    const projected = render(
+      [item({
+        content: "B 队列消息",
+        modelInfo: {
+          providerId: "minimax_api",
+          modelId: "M3",
+          modelSource: { kind: "provider-owned" },
+        },
+      })],
+      { accountLabelFor: () => "账号 A" },
+    );
+    expect(projected).toContain("minimax_api/M3 · 自有 API Key");
+    expect(projected).toContain('data-webui-queue-model-source="provider-owned"');
+    const pinned = render(
+      [item({
+        modelInfo: {
+          providerId: "minimax",
+          modelId: "M3",
+          modelSource: { kind: "pinned", accountRef: "acct-b" },
+          resolvedAccountRef: "acct-b",
+        },
+      })],
+      { accountLabelFor: (ref) => (ref === "acct-b" ? "账号 B" : undefined) },
+    );
+    expect(pinned).toContain("minimax/M3 · 账号 B");
+    expect(pinned).toContain('data-webui-queue-model-source="pinned"');
+  });
+
+  it("keeps the projected model source across a queue refresh or content edit", () => {
+    const store = createWebuiComposerStore();
+    const generation = store.claimQueueDestination("mvs_a");
+    const projected = model({
+      accountLabel: "账号 B",
+      resolvedAccountRef: "acct-b",
+      modelSource: { kind: "pinned", accountRef: "acct-b" },
+    });
+    expect(
+      store.applyQueueRead("mvs_a", generation, {
+        items: [item({ itemId: "pinned", modelInfo: projected })],
+        paused: false,
+      }),
+    ).toBe(true);
+    // A subsequent read after editing the content replaces the item row but
+    // must carry the projection's source through untouched.
+    const edited = {
+      ...item({ itemId: "pinned", content: "编辑后的排队内容", modelInfo: projected }),
+    };
+    expect(
+      store.applyQueueRead("mvs_a", generation, { items: [edited], paused: false }),
+    ).toBe(true);
+    expect(store.readQueue().items).toHaveLength(1);
+    expect(store.readQueue().items[0]).toMatchObject({
+      content: "编辑后的排队内容",
+      modelInfo: {
+        displayName: "M3 官方",
+        modelSource: { kind: "pinned", accountRef: "acct-b" },
+        accountLabel: "账号 B",
+        resolvedAccountRef: "acct-b",
+      },
+    });
+    // A refresh with a different active account cannot rewrite the accepted
+    // source of the already queued item.
+    expect(
+      store.applyQueueRead("mvs_a", generation, {
+        items: [
+          item({
+            itemId: "pinned",
+            content: "编辑后的排队内容",
+            modelInfo: { ...projected },
+          }),
+        ],
+        paused: false,
+      }),
+    ).toBe(true);
+    expect(store.readQueue().items[0]?.modelInfo?.modelSource).toEqual({
+      kind: "pinned",
+      accountRef: "acct-b",
+    });
   });
 });
 

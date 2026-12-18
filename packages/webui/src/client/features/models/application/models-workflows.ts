@@ -30,6 +30,8 @@ import {
   type WebuiResourceState,
 } from "../../../conversation/request-freshness.js";
 import type { ModelsPort } from "../contracts/provider-port.js";
+import type { WebuiModelSelectionRequest } from "../contracts/model-view.js";
+import { formatWebuiModelError, readWebuiModelErrorCode } from "../contracts/model-source.js";
 import type {
   WebuiCreateUserModelProviderRequest,
   WebuiDiscoverUserModelsCandidateRequest,
@@ -131,12 +133,13 @@ export interface WebuiModelsWorkflows {
     sessionId?: string,
   ) => WebuiResourceState<readonly WebuiModelEntry[]>;
   readonly releaseSession: (sessionId: string) => void;
-  readonly selectModel: (request: {
-    readonly providerId: string;
-    readonly modelId: string;
-    readonly variant?: string;
-    readonly sessionId?: string;
-  }) => Promise<void>;
+  readonly selectModel: (request: WebuiModelSelectionRequest) => Promise<void>;
+  /**
+   * Re-read the shown catalogue after the active account changed. The epoch
+   * advance already retired the old answer; this issues the read for the new
+   * account so follow-active rows resolve instead of staying blank.
+   */
+  readonly refreshForAccountChange: () => Promise<void>;
 
   readonly loadProviders: () => Promise<void>;
   /**
@@ -219,6 +222,8 @@ export function createWebuiModelsWorkflows(deps: {
   readonly port: WebuiModelsPortSlice;
   /** `settings`' api-key status read, invoked after `upsertApiKey` writes. */
   readonly refreshApiKeyStatus: () => Promise<void>;
+  /** The account owner's refresh command, called when a selection hits a stale account revision. */
+  readonly refreshAccounts?: () => Promise<void>;
   /**
    * The application's opaque generation context. A provider or
    * credential write changes what the catalogue means, so the answers computed
@@ -477,21 +482,51 @@ export function createWebuiModelsWorkflows(deps: {
     );
   };
 
-  const selectModel = async (request: {
-    readonly providerId: string;
-    readonly modelId: string;
-    readonly variant?: string;
-    readonly sessionId?: string;
-  }): Promise<void> => {
+  const selectModel = async (request: WebuiModelSelectionRequest): Promise<void> => {
     if (!port.selectModel) throw new Error("当前运行时不支持模型切换。");
-    // The answer's own `success` flag is the runtime's verdict, and a refused
-    // selection must not read as one that landed: the composer's raw-prop version
-    // checked it, and moving the call here moves the check with it.
-    const answer = await port.selectModel(request);
+    // A pinned account source belongs to a session; selecting it without one
+    // would have to write the global default, which would move every new
+    // session onto an account the user only picked for this draft.
+    if (!request.sessionId && request.modelSource?.kind === "pinned") {
+      throw new Error("选择账号专属模型需要先创建或打开会话，不能写入全局默认。");
+    }
+    let answer: { readonly success?: boolean };
+    try {
+      // The answer's own `success` flag is the runtime's verdict, and a refused
+      // selection must not read as one that landed: the composer's raw-prop version
+      // checked it, and moving the call here moves the check with it.
+      answer = await port.selectModel(request);
+    } catch (error) {
+      const code = readWebuiModelErrorCode(error);
+      if (
+        code === "ACTIVE_ACCOUNT_CHANGED" ||
+        code === "ACCOUNT_UNAVAILABLE" ||
+        code === "REAUTH_REQUIRED" ||
+        code === "AUTHORIZATION_CHANGED"
+      ) {
+        void deps.refreshAccounts?.().catch(() => undefined);
+      }
+      if (code === "MODEL_SOURCE_UNAVAILABLE" || code === "ACCOUNT_UNAVAILABLE") {
+        void loadModels(request.sessionId).catch(() => undefined);
+      }
+      throw new Error(formatWebuiModelError(error, "模型切换失败"));
+    }
     if (answer?.success === false) throw new Error("The model could not be selected");
     // The selection is a property of the model list: re-read so the marked row
     // follows, and bump this owner's revision so its readers refresh.
     await loadModels(request.sessionId);
+    markModels();
+  };
+
+  const refreshForAccountChange = async (): Promise<void> => {
+    if (disposed || !port.listModels) return;
+    const sessionId = shownSessionId;
+    if (sessionId !== undefined && releasedSessions.has(sessionId)) return;
+    shownCatalogueKey = catalogueKeyFor(sessionId);
+    bindCatalogueEpochs(shownCatalogueKey);
+    await catalogue.load(shownCatalogueKey, () =>
+      port.listModels!(sessionId ? { sessionId } : undefined),
+    );
     markModels();
   };
 
@@ -862,6 +897,7 @@ export function createWebuiModelsWorkflows(deps: {
     setProviderModelEnabled,
     reorderProviderModels,
     selectModel,
+    refreshForAccountChange,
     loadProviders,
     createProvider,
     updateProvider,

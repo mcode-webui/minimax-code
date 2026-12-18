@@ -18,6 +18,7 @@ export interface NativeAgentPreparationOptions {
 export interface NativeLocalAgentPreparationOptions {
   readonly configBuilder: LocalAgentConfigBuilderOptions;
   readonly modelResolver: LocalModelResolverLike;
+  readonly modelRouting?: import('../../model-system/index.js').ModelRouteCoordinator;
 }
 
 /** Builds the shared native config/model preparation used by AgentHost and title calls. */
@@ -39,5 +40,6 @@ export function createNativeLocalAgentPreparation(
         }),
     }),
     modelResolver: options.modelResolver,
+    ...(options.modelRouting ? { modelRouting: options.modelRouting } : {}),
   });
 }

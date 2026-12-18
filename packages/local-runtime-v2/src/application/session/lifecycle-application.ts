@@ -32,6 +32,7 @@ import {
 import {
   LocalModelProviderError,
   AgentModelSelectionError,
+  type ModelSource,
 } from "../../service/model-system/index.js";
 import { AgentServiceError } from "../../service/agent/index.js";
 import type { ApplicationContext } from "../context.js";
@@ -68,6 +69,13 @@ export interface SessionLifecycleApplicationOptions
     }): Promise<SessionRecord>;
   };
   readonly resolveAgentWriteTarget: (requestRef: string) => Promise<string>;
+  /** Validates the initial model source intent and returns the normalized stored policy. */
+  readonly resolveAccountModelSource?: (input: {
+    readonly providerId?: string;
+    readonly modelId?: string;
+    readonly modelSource?: unknown;
+    readonly expectedAccountRevision?: unknown;
+  }) => Promise<ModelSource | undefined>;
   readonly runPluginHookSessionEndFence?: <T>(
     sessionId: string,
     operation: () => Promise<T>,
@@ -253,7 +261,8 @@ export class SessionLifecycleApplication {
               ...(req.title ? { title: req.title } : {}),
             });
           }
-          const input = toCreateInput(req);
+          const reqWithSource = await this.resolveRequestModelSource(req);
+          const input = toCreateInput(reqWithSource);
           return this.options.lifecycle.createSession({
             ...input,
             ...whenDefined("sessionId", reservedSessionId),
@@ -270,6 +279,29 @@ export class SessionLifecycleApplication {
         };
       }),
     );
+  }
+
+  private async resolveRequestModelSource(
+    req: CreateSessionReq,
+  ): Promise<CreateSessionReq> {
+    if (!req.model || !this.options.resolveAccountModelSource) return req;
+    const raw = req.model as NonNullable<CreateSessionReq["model"]> & {
+      readonly modelSource?: unknown;
+      readonly expectedAccountRevision?: unknown;
+    };
+    const source = await this.options.resolveAccountModelSource({
+      ...(raw.providerId !== undefined ? { providerId: raw.providerId } : {}),
+      ...(raw.modelId !== undefined ? { modelId: raw.modelId } : {}),
+      ...(raw.modelSource !== undefined ? { modelSource: raw.modelSource } : {}),
+      ...(raw.expectedAccountRevision !== undefined
+        ? { expectedAccountRevision: raw.expectedAccountRevision }
+        : {}),
+    });
+    if (!source) return req;
+    return {
+      ...req,
+      model: { ...raw, modelSource: source } as CreateSessionReq["model"],
+    };
   }
 
   async updateSession(
@@ -504,6 +536,7 @@ function toModelInput(
   model: CreateSessionReq["model"],
 ): DomainSessionCreateInput["model"] | undefined {
   if (!model) return undefined;
+  const raw = model as typeof model & { readonly modelSource?: ModelSource };
   return {
     ...whenDefined("providerId", model.providerId),
     ...whenDefined("modelId", model.modelId),
@@ -513,6 +546,7 @@ function toModelInput(
     ...(model.thinking?.effort == null
       ? {}
       : { thinking: { effort: model.thinking.effort } }),
+    ...(raw.modelSource ? { modelSource: raw.modelSource } : {}),
   };
 }
 
@@ -541,10 +575,10 @@ function fromDesktopSessionKind(value: unknown): SessionKind | undefined {
 
 function toApplicationError(error: unknown): Error {
   if (error instanceof AppError) return error;
-  if (
-    error instanceof LocalModelProviderError ||
-    error instanceof AgentModelSelectionError
-  ) {
+  if (error instanceof LocalModelProviderError) {
+    return new AppError(error.status, error.code, error.message);
+  }
+  if (error instanceof AgentModelSelectionError) {
     return new AppError(400, "VALIDATION_ERROR", error.message);
   }
   if (error instanceof AgentServiceError) {

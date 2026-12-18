@@ -13,7 +13,12 @@ import type { GlobalEvent } from '@mavis/shared/global-events';
 import type { AskQuestionnaireRequest } from '@mavis/shared/questionnaire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ModelProviderModelEntry } from '../../../src/service/model-system/index.js';
+import type {
+  ModelProviderModelEntry,
+  ManagedAccountsPort,
+  ManagedAccountsSnapshot,
+} from '../../../src/service/model-system/index.js';
+import { createModelRouteCoordinator } from '../../../src/service/model-system/index.js';
 import type { SessionFrame } from '../../../src/service/session-system/index.js';
 import type {
   MiniAppAgentObserveEvent,
@@ -1813,3 +1818,247 @@ function modelEntry(
     ...fields,
   };
 }
+
+
+describe('Mini App trusted model source binding', () => {
+  const MANAGED_CONFIG = {
+    dataDir: '/tmp/miniapp-agent-ports-managed',
+    defaultModel: 'minimax/M3',
+    provider: {
+      minimax: {
+        name: 'MiniMax',
+        options: {
+          authMode: 'managed-login' as const,
+          baseURL: 'https://agent.minimax.io/mavis/api/v1/llm/v1',
+          apiKey: 'placeholder',
+        },
+        models: {
+          M3: {
+            reasoning: true,
+            thinking_config: { mode: 'switchable' as const, default_value: 'true' },
+            limit: { context: 512_000, output: 16_000 },
+          },
+        },
+      },
+    },
+    custom_provider: {
+      local: {
+        name: 'Local',
+        api: 'openai-completions' as const,
+        options: { baseURL: 'http://127.0.0.1:9/v1', apiKey: 'sk-local' },
+        models: { localModel: {} },
+      },
+    },
+  };
+
+  function managedFake() {
+    const snapshot: ManagedAccountsSnapshot = {
+      revision: 2,
+      activeRef: 'account-a',
+      accounts: [
+        { accountRef: 'account-a', displayName: 'Account A', status: 'ready' },
+        { accountRef: 'account-b', displayName: 'Account B', status: 'ready' },
+      ],
+    };
+    const port: ManagedAccountsPort = {
+      snapshot: async () => snapshot,
+      bind: async (source) => {
+        const accountRef = source.kind === 'pinned' ? source.accountRef : snapshot.activeRef;
+        if (!accountRef) throw new Error('no active account');
+        return { accountRef, authorizationRevision: `rev-${accountRef}-1` };
+      },
+      open: async (binding) => ({
+        binding,
+        authContextGetter: () => undefined,
+        authContextInvalidator: () => undefined,
+      }),
+    };
+    const fake = fakes();
+    fake.options.modelConfig.mockReturnValue(MANAGED_CONFIG);
+    const routing = createModelRouteCoordinator({
+      config: () => MANAGED_CONFIG,
+      managedAccounts: port,
+    });
+    Object.assign(fake.options, { modelRouting: routing });
+    return { fake, snapshot, port, routing };
+  }
+
+  it('pins new official Mini App sessions to a concrete trusted source and inherits a host pin', async () => {
+    const { fake, snapshot } = managedFake();
+    const ports = createMiniAppAgentSessionPorts(fake.options);
+    const base = {
+      pluginId: 'demo.board',
+      agentName: 'mavis',
+      workspaceDir: '/tmp/miniapp-managed-ws',
+      createDir: false,
+    };
+
+    await ports.createSession({ ...base, model: { providerId: 'minimax', modelId: 'M3' } });
+    expect(fake.options.records.createInternalSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        effectiveModel: 'minimax/M3',
+        modelSource: { kind: 'pinned', accountRef: 'account-a' },
+      }),
+    );
+
+    // Later active-account switches do not rewrite existing sessions; only new sessions follow
+    // the active account at their own creation time.
+    snapshot.activeRef = 'account-b';
+    await ports.createSession({ ...base, model: { providerId: 'minimax', modelId: 'M3' } });
+    expect(fake.options.records.createInternalSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ modelSource: { kind: 'pinned', accountRef: 'account-b' } }),
+    );
+
+    // Host chat pin is inherited even when the Mini App chose its own official model.
+    await ports.createSession({
+      ...base,
+      model: { providerId: 'minimax', modelId: 'M3' },
+      modelSource: { kind: 'pinned', accountRef: 'account-a' },
+    });
+    expect(fake.options.records.createInternalSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ modelSource: { kind: 'pinned', accountRef: 'account-a' } }),
+    );
+
+    // A host official pin never leaks onto a provider-owned/local model; local
+    // models stay usable and record provider-owned auth.
+    await ports.createSession({
+      ...base,
+      model: { providerId: 'custom_provider:local', modelId: 'localModel' },
+      modelSource: { kind: 'pinned', accountRef: 'account-a' },
+    });
+    expect(fake.options.records.createInternalSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ modelSource: { kind: 'provider-owned' } }),
+    );
+    await ports.createSession({
+      ...base,
+      model: { providerId: 'custom_provider:local', modelId: 'localModel' },
+    });
+    expect(fake.options.records.createInternalSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ modelSource: { kind: 'provider-owned' } }),
+    );
+
+    // The host session read includes its trusted source for gateway inheritance.
+    fake.sessions.set(
+      'host-chat',
+      {
+        ...sessionRow({
+          sessionId: 'host-chat',
+          effectiveModel: 'minimax/M3',
+          workspaceDir: '/tmp/host-ws',
+        }),
+        modelSource: { kind: 'pinned', accountRef: 'account-a' },
+      } as never,
+    );
+    await expect(ports.resolveHostSession('host-chat')).resolves.toMatchObject({
+      model: { providerId: 'minimax', modelId: 'M3' },
+      modelSource: { kind: 'pinned', accountRef: 'account-a' },
+    });
+  });
+
+  it('inherits or rejects an existing session source on switch and never accepts a forged account', async () => {
+    const { fake } = managedFake();
+    const ports = createMiniAppAgentSessionPorts(fake.options);
+    const pinned = {
+      ...sessionRow({ sessionId: 'pinned', effectiveModel: 'minimax/M3' }),
+      modelSource: { kind: 'pinned', accountRef: 'account-b' },
+    } as never;
+    fake.sessions.set('pinned', pinned);
+
+    await ports.setSessionModel('pinned', { providerId: 'minimax', modelId: 'M3' });
+    expect(fake.options.lifecycle.mutateSession).toHaveBeenLastCalledWith(
+      'pinned',
+      expect.objectContaining({ modelSource: { kind: 'pinned', accountRef: 'account-b' } }),
+    );
+
+    // Switching to a local model clears the official pin for provider-owned auth.
+    await ports.setSessionModel('pinned', {
+      providerId: 'custom_provider:local',
+      modelId: 'localModel',
+    });
+    expect(fake.options.lifecycle.mutateSession).toHaveBeenLastCalledWith(
+      'pinned',
+      expect.objectContaining({ modelSource: { kind: 'provider-owned' } }),
+    );
+
+    fake.sessions.set(
+      'provider-session',
+      {
+        ...sessionRow({
+          sessionId: 'provider-session',
+          effectiveModel: 'custom_provider:local/localModel',
+        }),
+        modelSource: { kind: 'provider-owned' },
+      } as never,
+    );
+    fake.sessions.set(
+      'legacy-session',
+      sessionRow({ sessionId: 'legacy-session', effectiveModel: 'minimax/M3' }),
+    );
+    fake.options.lifecycle.mutateSession.mockClear();
+    for (const sessionId of ['provider-session', 'legacy-session']) {
+      await expect(
+        ports.setSessionModel(sessionId, { providerId: 'minimax', modelId: 'M3' }),
+      ).rejects.toMatchObject({ code: 'AGENT_UNAVAILABLE' });
+    }
+    expect(fake.options.lifecycle.mutateSession).not.toHaveBeenCalled();
+
+    // A forged modelSource field in untrusted Mini App input is dropped by the contract reader.
+    const { readMiniAppAgentModelSelection } = await import(
+      '../../../src/service/miniapp/agent/model-selection.js'
+    );
+    expect(
+      readMiniAppAgentModelSelection({
+        providerId: 'minimax',
+        modelId: 'M3',
+        modelSource: { kind: 'pinned', accountRef: 'account-b' },
+        expectedAccountRevision: 1,
+      }),
+    ).toEqual({ providerId: 'minimax', modelId: 'M3' });
+  });
+
+  it('blocks unbound legacy official sessions before dispatch and backfills safe provider-owned sources', async () => {
+    const { fake } = managedFake();
+    const ports = createMiniAppAgentSessionPorts(fake.options);
+    fake.sessions.set(
+      'legacy-official',
+      sessionRow({ sessionId: 'legacy-official', effectiveModel: 'minimax/M3' }),
+    );
+    await expect(
+      ports.runTurn({ sessionId: 'legacy-official', text: 'hello' }),
+    ).rejects.toMatchObject({ code: 'AGENT_UNAVAILABLE' });
+    expect(fake.options.turns.steer).not.toHaveBeenCalled();
+
+    fake.sessions.set(
+      'legacy-local',
+      sessionRow({
+        sessionId: 'legacy-local',
+        effectiveModel: 'custom_provider:local/localModel',
+      }),
+    );
+    const run = ports.runTurn({ sessionId: 'legacy-local', text: 'hello' });
+    await vi.waitFor(() => expect(fake.options.turns.steer).toHaveBeenCalled());
+    expect(fake.options.lifecycle.mutateSession).toHaveBeenCalledWith('legacy-local', {
+      modelSource: { kind: 'provider-owned' },
+    });
+    fake.push(frame('runtime-event', textChunk('ok')));
+    fake.push(frame('message-committed', { messages: [] }));
+    fake.push(frame('turn-terminal', { status: 'completed' }));
+    await expect(run).resolves.toMatchObject({ status: 'finished' });
+
+    // A pinned session inherits its binding and is allowed to run.
+    fake.sessions.set(
+      'pinned-run',
+      {
+        ...sessionRow({ sessionId: 'pinned-run', effectiveModel: 'minimax/M3' }),
+        modelSource: { kind: 'pinned', accountRef: 'account-b' },
+      } as never,
+    );
+    fake.options.turns.steer.mockClear();
+    const pinnedRun = ports.runTurn({ sessionId: 'pinned-run', text: 'hello' });
+    await vi.waitFor(() => expect(fake.options.turns.steer).toHaveBeenCalled());
+    fake.push(frame('runtime-event', textChunk('ok')));
+    fake.push(frame('message-committed', { messages: [] }));
+    fake.push(frame('turn-terminal', { status: 'completed' }));
+    await expect(pinnedRun).resolves.toMatchObject({ status: 'finished' });
+  });
+});

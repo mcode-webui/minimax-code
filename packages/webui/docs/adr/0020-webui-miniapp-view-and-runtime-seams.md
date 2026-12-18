@@ -3,6 +3,12 @@
 **Status:** Product direction accepted and implemented in the Mini App hosting stack.
 **Date:** 2026-10-20, revised 2026-10-26.
 
+**Amended by [ADR 0033](0033-one-apps-page-replaces-the-launcher-and-launchpad.md):** the clause
+that placed an apps area inside the plugin catalogue, and the separate `/launchpad` document, stopped
+applying. The single 应用 entry in the primary rail opens the unified apps page directly, and the
+conversation picker remains the conversation-scoped selection surface. The view, proxy, presentation
+lease, bridge and one-owner-per-app decisions in this record still stand.
+
 The WebUI will host Mini Apps. A Mini App's page is rendered as an iframe the client loads
 from a loopback origin that the WebUI service proxies. The Mini App's own page bridge — the
 `window.mcode.miniapp.*` namespace a Mini App page uses to call its host — is provided by a
@@ -297,8 +303,8 @@ Three crossings, each one line wide:
 
 - The workspace panel mounts the published view for its `miniapp` tab kind, the way it mounts the
   browser panel host today.
-- The plugin catalogue mounts the published apps list for its apps area and holds no Mini App state of
-  its own.
+- The unified apps page mounts the published apps surface and holds no Mini App state of its own.
+  (ADR 0033 moved this crossing out of the plugin catalogue.)
 - The business dispatches the workspace panel's own tab command to open a view; it never reaches into
   the panel's state.
 

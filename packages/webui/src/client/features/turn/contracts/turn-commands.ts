@@ -1,4 +1,5 @@
 import type { WebuiAttachmentInput } from "../../../../shared/contracts/messages.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
 import type { WebuiSubmissionTicket } from "./submission.js";
 import type {
   WebuiStreamPhaseCommands,
@@ -42,6 +43,8 @@ export interface WebuiTurnSendIntent {
   readonly createSessionWorkspaceDir?: string;
   readonly homeAgentName?: string;
   readonly teamModeOff?: boolean;
+  /** Complete model selection this submission carries (including payment source). */
+  readonly model?: WebuiModelSelection;
   /** Apply home-only composer choices to a new session before dispatch. */
   readonly prepareCreatedSession?: (sessionId: string) => Promise<void>;
 }

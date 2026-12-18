@@ -89,8 +89,9 @@ the decisions and remaining design questions for Browser Use. ADR 0022 records t
 a browser tab strip and the two selections it separates, and amends ADR 0019 with **A8**; between
 them they are the decision record for that feature. ADR 0020 records the accepted Mini App view, the runtime seams it needs, the
 native-window capabilities it deliberately drops, and the contract-baseline question it leaves open; it
-is the sole decision record for Mini App hosting. ADR 0021 records the model picker as one popup
-with two states, and the cascade it replaces. ADR 0024 records the client-side workspace boundary
+is the sole decision record for Mini App hosting. ADR 0021 records the model picker's two independent
+entries and popups, the catalogue/source/folder views and the effort scale panel, and the one-popup
+decision it amends. ADR 0024 records the client-side workspace boundary
 for a diff body: a diff entry outside the workspace keeps its name and its counts and loses its
 content, the boundary is lexical, and a diff whose workspace root the client does not know is not
 withheld. The boundary has two trusted roots — the workspace and the session's own artifacts
@@ -111,6 +112,10 @@ repeated semantic elements. ADR 0030 records the client's one way of saying some
 already happened: the shared toast, which reports a failure, a confirmation or a failed read over the
 client instead of in the page, while a field's own validation error and a state that stays keep their
 place.
+
+[ADR 0033](adr/0033-one-apps-page-replaces-the-launcher-and-launchpad.md) records the unified 应用
+page: one rail entry opening the stack (default) and grid presentations of the Mini App catalogue,
+with the old launcher popover, `/launchpad` page and plugin-catalogue apps area removed.
 
 [ADR 0032](adr/0032-responsive-session-observation-and-execution-lifecycle.md) records the accepted
 session observation and execution lifecycle redesign: immediate user feedback,

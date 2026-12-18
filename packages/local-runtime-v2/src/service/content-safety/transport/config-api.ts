@@ -7,6 +7,10 @@ import { SAFETY_SCENE } from '../contracts.js';
 import type { SafetyApiInput, SafetyCheckResult } from '../contracts.js';
 import { callLocalSafetyCheckV2, type LocalSafetyCheckV2Result } from './api-v2.js';
 import { uploadAvatarForSafety } from './avatar-upload.js';
+import {
+  isUsableScopedAuth,
+  resolveScopedAuth,
+} from '../../model-system/turn-auth-context.js';
 
 /**
  * Agent 配置、定时任务标题和项目名只接受明确 Allow，Guide/Replace 不得改写后放行。
@@ -14,9 +18,20 @@ import { uploadAvatarForSafety } from './avatar-upload.js';
  */
 export async function reviewConfigV2(input: SafetyApiInput): Promise<SafetyCheckResult> {
   if (!input.content.trim()) return { pass: true };
+  const scoped = resolveScopedAuth(input.authContext);
+  if (scoped.bounded && !isUsableScopedAuth(scoped.auth)) {
+    return {
+      pass: false,
+      reason: 'Bound account authorization is unavailable',
+      errorKind: 'auth_error',
+    };
+  }
+  const effectiveInput = scoped.bounded
+    ? { ...input, ...(scoped.auth ? { authContext: scoped.auth } : { authContext: undefined }) }
+    : input;
   try {
-    const request = await configRequest(input);
-    const result = await callLocalSafetyCheckV2({ ...input, request });
+    const request = await configRequest(effectiveInput);
+    const result = await callLocalSafetyCheckV2({ ...effectiveInput, request });
     const pass =
       result.action === 'allow' ||
       (isBunnyWriteScene(input.scene) && bunnyWritePasses(result.action));

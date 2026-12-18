@@ -74,8 +74,6 @@ export interface SettingsPort {
   readonly setMiniAppSuggestionEnabled?: (request: {
     readonly enabled: boolean;
   }) => Promise<boolean>;
-  readonly getMiniMaxApiKeyStatus?: () => Promise<Record<string, unknown>>;
-  readonly getCodexOAuthStatus?: () => Promise<Record<string, unknown>>;
   readonly getMiniMaxModelSource?: () => Promise<"token_plan" | "minimax_api_key">;
   readonly setMiniMaxModelSource?: (source: "token_plan" | "minimax_api_key") => Promise<"token_plan" | "minimax_api_key">;
   readonly startCodexOAuthLogin?: (request?: Record<string, unknown>) => Promise<unknown>;

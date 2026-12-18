@@ -2,6 +2,7 @@ import type { WebuiComposerSnapshot } from "./composer-state.js";
 import type { WebuiMentionRange } from "./composer-interactions.js";
 import type { WebuiSlashCommandFields } from "./slash-command.js";
 import type { WebuiAttachmentInput } from "../../../../shared/contracts/messages.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
 
 export interface WebuiComposerSubmitIntent {
   readonly draft: string;
@@ -19,6 +20,8 @@ export interface WebuiComposerSubmitIntent {
   readonly forceTurn?: boolean;
   readonly onSessionCreated?: (sessionId: string, selected: boolean) => void;
   readonly prepareCreatedSession?: (sessionId: string) => Promise<void>;
+  /** Complete model selection (including source) carried by this submission. */
+  readonly model?: WebuiModelSelection;
 }
 
 export type WebuiComposerSubmitOutcome =

@@ -133,11 +133,29 @@ export class RemoteControlCredentialSource {
   private refreshedAtMs = 0;
   private attemptedAtMs = 0;
   private refreshing: Promise<void> | undefined;
+  /** Bumped by reset so an in-flight read for the previous identity is dropped. */
+  private generation = 0;
 
   constructor(
     private readonly read: () => Promise<RemoteControlCredential | undefined>,
     private readonly onFailure?: (message: string) => void,
   ) {}
+
+  /**
+   * Drops the cached credential and reads the current account again. Used when
+   * the active WebUI account may have changed, where an old identity must never
+   * be carried forward even if the new read finds nobody signed in.
+   */
+  async reset(): Promise<void> {
+    this.generation += 1;
+    this.credential = undefined;
+    this.refreshedAtMs = 0;
+    this.attemptedAtMs = 0;
+    // Let this reset's read start immediately even if an earlier refresh is
+    // still awaiting the old identity; that older read is dropped below.
+    this.refreshing = undefined;
+    await this.refresh();
+  }
 
   /** The bearer for the next request; empty when nobody is signed in. */
   get token(): string {
@@ -167,10 +185,12 @@ export class RemoteControlCredentialSource {
       await this.refreshing;
       return;
     }
+    const generation = this.generation;
     const pending = (async () => {
       this.attemptedAtMs = Date.now();
       try {
         const next = await this.read();
+        if (generation !== this.generation) return;
         if (!next) {
           this.onFailure?.("the account credential could not be read");
           return;
@@ -185,6 +205,7 @@ export class RemoteControlCredentialSource {
         };
         this.refreshedAtMs = Date.now();
       } catch (error) {
+        if (generation !== this.generation) return;
         this.onFailure?.(error instanceof Error ? error.message : String(error));
       }
     })();

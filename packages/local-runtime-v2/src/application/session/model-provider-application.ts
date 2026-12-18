@@ -16,8 +16,12 @@ import {
   resolveLegacyMinimaxModel,
   validateAdvisorModel,
   isAdvisorReleased,
+  isManagedProviderRoute,
+  legacyModelSourceForRoute,
+  readModelSource,
   type AdvisorModelSelectionInput,
   type ModelProviderModelEntry,
+  type ModelSource,
 } from '../../service/model-system/index.js';
 
 import {
@@ -36,10 +40,23 @@ import type {
   SelectAdvisorInput,
   SelectRuntimeModelInput,
 } from './model-provider-contracts.js';
+import {
+  ModelRouteError,
+  createModelRouteCoordinator,
+  type ModelRouteCoordinator,
+} from '../../service/model-system/index.js';
 
 /** Cross-capability model catalog and selection workflow owned by Runtime V2. */
 export class ModelProviderApplication {
+  private fallbackRouting?: ModelRouteCoordinator;
+
   constructor(private readonly deps: ModelProviderApplicationDeps) {}
+
+  private routing(): ModelRouteCoordinator {
+    if (this.deps.modelRouting) return this.deps.modelRouting;
+    this.fallbackRouting ??= createModelRouteCoordinator({ config: this.deps.config });
+    return this.fallbackRouting;
+  }
 
   async list(input: { readonly sessionId?: string } = {}): Promise<ModelProviderModelEntry[]> {
     return (await this.readCatalog(input)).models;
@@ -85,7 +102,143 @@ export class ModelProviderApplication {
       session?.effectiveModel !== `${selected.providerId}/${selected.modelId}`
         ? catalog
         : projectStoredParameters(catalog, stored);
-    return { models: projected, session, config };
+    const selectionSource = this.selectionSource(config, session, selected);
+    return {
+      models: await this.applyModelSources(projected, config, selectionSource),
+      session,
+      config,
+    };
+  }
+
+  private selectionSource(
+    config: ReturnType<ModelProviderApplicationDeps['config']>,
+    session: ModelProviderSessionView | undefined,
+    selected: ReturnType<typeof modelSelectionFromSession>,
+  ): ModelSource | undefined {
+    const providerId =
+      selected?.providerId ?? parseSourceQualifiedModelKey(session?.effectiveModel ?? undefined)?.providerId ?? parseSourceQualifiedModelKey(config.defaultModel)?.providerId;
+    const modelId =
+      selected?.modelId ?? parseSourceQualifiedModelKey(session?.effectiveModel ?? undefined)?.modelId ?? parseSourceQualifiedModelKey(config.defaultModel)?.modelId;
+    if (!providerId || !modelId) return undefined;
+    const stored = session?.modelSource;
+    if (stored) {
+      const managed = isManagedProviderRoute(config, providerId, modelId);
+      const compatible =
+        (managed && (stored.kind === 'follow-active' || stored.kind === 'pinned')) ||
+        (!managed && stored.kind === 'provider-owned');
+      // A saved source that no longer matches the model channel must not silently
+      // become follow-active/provider-owned: leave no row selected so the user
+      // explicitly re-picks the channel/source.
+      return compatible ? stored : undefined;
+    }
+    return legacyModelSourceForRoute(config, providerId, modelId);
+  }
+
+  private async applyModelSources(
+    models: ModelProviderModelEntry[],
+    config: ReturnType<ModelProviderApplicationDeps['config']>,
+    selectionSource: ModelSource | undefined,
+  ): Promise<ModelProviderModelEntry[]> {
+    const routing = this.routing();
+    const snapshot = await routing.accountSnapshot();
+    const explicitHost = routing.hasManagedAccountsHost;
+    const accountsByRef = new Map(
+      (snapshot?.accounts ?? []).map((account) => [account.accountRef, account] as const),
+    );
+    const activeRef = snapshot?.activeRef;
+    const activeAccount = activeRef ? accountsByRef.get(activeRef) : undefined;
+    const out: ModelProviderModelEntry[] = [];
+    for (const base of models) {
+      if (!isManagedProviderRoute(config, base.providerId, base.modelId)) {
+        out.push({
+          ...base,
+          modelSource: { kind: 'provider-owned' },
+          availability: 'available',
+          available: true,
+        });
+        continue;
+      }
+      if (!explicitHost) {
+        out.push({
+          ...base,
+          modelSource: { kind: 'follow-active' },
+          availability: 'candidate',
+        });
+        continue;
+      }
+      // Account-specific rows must not inherit shared provider/model probe status
+      // or overwrite shared provider configuration; availability comes from the
+      // account snapshot itself.
+      const { status: _sharedStatus, ...baseWithoutSharedStatus } = base;
+      if (!snapshot) {
+        out.push({
+          ...baseWithoutSharedStatus,
+          modelSource: { kind: 'follow-active' },
+          selected: base.selected && selectionSource?.kind === 'follow-active',
+          availability: 'unavailable',
+          available: false,
+        });
+        if (base.selected && selectionSource?.kind === 'pinned') {
+          out.push({
+            ...baseWithoutSharedStatus,
+            modelSource: selectionSource,
+            selected: true,
+            resolvedAccountRef: selectionSource.accountRef,
+            availability: 'unavailable',
+            available: false,
+          });
+        }
+        continue;
+      }
+      out.push({
+        ...baseWithoutSharedStatus,
+        modelSource: { kind: 'follow-active' },
+        selected: base.selected && selectionSource?.kind === 'follow-active',
+        ...(activeAccount
+          ? {
+              accountLabel: activeAccount.displayName,
+              resolvedAccountRef: activeAccount.accountRef,
+            }
+          : activeRef
+            ? { resolvedAccountRef: activeRef }
+            : {}),
+        // A ready account only shows the model exists in the shared catalog;
+        // no per-account entitlement API exists, so this is a candidate row,
+        // never a confirmed permission claim.
+        availability: activeAccount?.status === 'ready' ? 'candidate' : 'unavailable',
+        ...(activeAccount?.status === 'ready' ? {} : { available: false }),
+      });
+      for (const account of snapshot.accounts) {
+        if (account.status === 'unverified') continue;
+        out.push({
+          ...baseWithoutSharedStatus,
+          modelSource: { kind: 'pinned', accountRef: account.accountRef },
+          selected:
+            base.selected &&
+            selectionSource?.kind === 'pinned' &&
+            selectionSource.accountRef === account.accountRef,
+          accountLabel: account.displayName,
+          resolvedAccountRef: account.accountRef,
+          availability: account.status === 'ready' ? 'candidate' : 'unavailable',
+          ...(account.status === 'ready' ? {} : { available: false }),
+        });
+      }
+      if (
+        base.selected &&
+        selectionSource?.kind === 'pinned' &&
+        !accountsByRef.has(selectionSource.accountRef)
+      ) {
+        out.push({
+          ...baseWithoutSharedStatus,
+          modelSource: selectionSource,
+          selected: true,
+          resolvedAccountRef: selectionSource.accountRef,
+          availability: 'unavailable',
+          available: false,
+        });
+      }
+    }
+    return out;
   }
 
   async selectAdvisor(input: SelectAdvisorInput): Promise<AdvisorSelectionView> {
@@ -201,6 +354,10 @@ export class ModelProviderApplication {
   }
 
   async refresh(): Promise<void> {
+    // The legacy refresh reads the process-global login and writes the shared
+    // provider config. A multi-account host keeps per-account catalogs isolated
+    // from shared config, so this must never run there.
+    if (this.routing().hasManagedAccountsHost) return;
     try {
       await this.deps.refreshOfficialModels?.();
     } catch {
@@ -211,7 +368,15 @@ export class ModelProviderApplication {
   async select(input: SelectRuntimeModelInput): Promise<boolean> {
     const replacement = resolveLegacyMinimaxModel(this.deps.config(), input);
     let selection: SelectRuntimeModelInput = replacement
-      ? { ...replacement, sessionId: input.sessionId, thinking: null }
+      ? {
+          ...replacement,
+          sessionId: input.sessionId,
+          thinking: null,
+          ...(input.modelSource !== undefined ? { modelSource: input.modelSource } : {}),
+          ...(input.expectedAccountRevision !== undefined
+            ? { expectedAccountRevision: input.expectedAccountRevision }
+            : {}),
+        }
       : input;
     const providerId = selection.providerId.trim();
     const modelId = selection.modelId.trim();
@@ -224,19 +389,59 @@ export class ModelProviderApplication {
     }
     this.assertModelAvailable(providerId, modelId);
     this.deps.providers.assertModelSelectable(providerId, modelId);
-    const catalogEntry = listLocalRuntimeModels(this.deps.config(), undefined, {
+    const config = this.deps.config();
+    const catalogEntry = listLocalRuntimeModels(config, undefined, {
       cache: this.deps.providers.loadCacheData(),
     }).find((entry) => entry.providerId === providerId && entry.modelId === modelId);
     selection = normalizeRequestedParameters(
-      this.deps.config(),
+      config,
       { ...selection, providerId, modelId },
       catalogEntry,
     );
     const modelKey = formatModelKey(providerId, modelId);
+    const routing = this.routing();
+    if (!selection.sessionId) {
+      let parsedSource: ModelSource | undefined;
+      try {
+        parsedSource = readModelSource(selection.modelSource);
+      } catch (error) {
+        throw new ModelRouteError({
+          status: 400,
+          code: 'VALIDATION_ERROR',
+          message: error instanceof Error ? error.message : 'Invalid model source',
+        });
+      }
+      if (parsedSource?.kind === 'pinned') {
+        throw new ModelRouteError({
+          status: 400,
+          code: 'MODEL_SOURCE_UNAVAILABLE',
+          message: 'Pinned model sources require a sessionId.',
+        });
+      }
+    }
+    let previousSource: ModelSource | undefined;
+    let previousModelKey: string | undefined;
+    if (selection.sessionId) {
+      const session = await this.deps.sessions.get(selection.sessionId);
+      if (!session) {
+        throw new LocalModelProviderError(404, 'Session not found', 'SESSION_NOT_FOUND');
+      }
+      previousSource = session.modelSource;
+      previousModelKey = session.effectiveModel ?? undefined;
+    }
+    const resolvedRoute = await routing.resolveSelection({
+      providerId,
+      modelId,
+      modelSource: selection.modelSource,
+      expectedAccountRevision: selection.expectedAccountRevision,
+      ...(previousSource ? { previousSource } : {}),
+      ...(previousModelKey ? { previousModelKey } : {}),
+    });
     if (selection.sessionId) {
       await this.selectForSession({
         sessionId: selection.sessionId,
         modelKey,
+        modelSource: resolvedRoute.modelSource,
         input: selection,
         catalogEntry,
         ...(replacement ? { staleModel: formatModelKey(input.providerId, input.modelId) } : {}),
@@ -298,11 +503,12 @@ export class ModelProviderApplication {
   private async selectForSession(scope: {
     readonly sessionId: string;
     readonly modelKey: string;
+    readonly modelSource: ModelSource;
     readonly input: SelectRuntimeModelInput;
     readonly catalogEntry: ModelProviderModelEntry | undefined;
     readonly staleModel?: string;
   }): Promise<void> {
-    const { sessionId, modelKey, input, catalogEntry, staleModel } = scope;
+    const { sessionId, modelKey, modelSource, input, catalogEntry, staleModel } = scope;
     const session = await this.deps.sessions.get(sessionId);
     if (!session) {
       throw new LocalModelProviderError(404, 'Session not found', 'SESSION_NOT_FOUND');
@@ -310,6 +516,7 @@ export class ModelProviderApplication {
     if (staleModel && session.effectiveModel && session.effectiveModel !== staleModel) return;
     await this.deps.sessions.update(sessionId, {
       effectiveModel: modelKey,
+      modelSource,
       effectiveModelVariant: input.variant ?? null,
       ...thinkingSelectionUpdate(session, modelKey, input),
       ...sessionLimitUpdate(this.deps.config(), session, {

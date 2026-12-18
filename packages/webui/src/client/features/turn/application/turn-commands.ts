@@ -45,11 +45,9 @@ import type {
 import { isWebuiSubscriptionProbeCurrent, ownsWebuiStreamGeneration, resolveWebuiSubscriptionRecheck, settleStaleWebuiSubscription, type WebuiStreamState } from "../projection/stream-state.js";
 import { streamRecoveryProjection } from "../projection/stream-recovery.js";
 import { runWebuiStreamLoop } from "../../../conversation/stream-loop.js";
-import type {
-  WebuiDeliveryDeps,
-  WebuiDeliverySink,
-  WebuiDeliveryTransports,
-} from "../../../../shared/contracts/delivery.js";
+import type { WebuiDeliveryDeps, WebuiDeliverySink } from "../../../../shared/contracts/delivery.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
+import { readWebuiErrorCode } from "../../../contracts/value-readers.js";
 import { classifyStreamFrame } from "./stream-frame-classify.js";
 import {
   webuiActiveTurnProbeFor,
@@ -275,6 +273,8 @@ export interface WebuiSendTurnArgs {
   readonly clientIntent?: string;
   readonly planMode?: boolean;
   readonly attachments?: readonly WebuiAttachmentInput[];
+  /** Complete model selection the submission carries (including payment source). */
+  readonly model?: WebuiModelSelection;
   readonly sending: boolean;
   /**
    * The component-owned callbacks. The lease-bearing half of the handler bundle
@@ -396,6 +396,7 @@ export function sendWebuiTurn(
     sending: args.sending,
     deps: args.deps,
     handlers: turnHandlers,
+    ...(args.model ? { model: args.model } : {}),
     ...(args.enqueueMessage ? { enqueueMessage: args.enqueueMessage } : {}),
     ...(args.taskSessions ? { submitTask: args.taskSessions } : {}),
     createSessionWorkspaceDir: args.createSessionWorkspaceDir,
@@ -432,6 +433,11 @@ export interface WebuiTurnCommandContext {
   readonly taskSessions?: WebuiTaskSessionSubmitter;
   /** Refresh the mounted queue projection after an attached turn settles. */
   readonly refreshQueue?: () => void;
+  /**
+   * A turn/enqueue refusal named a moved account or model source; ask the
+   * account owner to re-read its snapshot instead of retrying behind the user.
+   */
+  readonly onAccountConflict?: (code: string) => void;
   /**
    * Reconcile a session whose turn may still be running after this client's own
    * response stream ended.
@@ -517,7 +523,8 @@ export function createWebuiConversationTurnCommands(
   };
   const loopDeps = (
     hold: { readonly onDelivery: (handle: { readonly close: () => void }, targetSessionId?: string) => void },
-  ): WebuiDeliveryTransports => ({
+  ): WebuiDeliveryDeps => ({
+    ...(context.onAccountConflict ? { onAccountConflict: context.onAccountConflict } : {}),
     ...(capabilities?.send
       ? { sendMessage: (body, onFrame) => capabilities.send!(body, onFrame, (handle) => hold.onDelivery(handle, body.id)) }
       : {}),
@@ -640,12 +647,22 @@ export function createWebuiConversationTurnCommands(
         intent: toSubmissionIntent(intent),
         admission: decision,
         attachments: intent.attachments,
+        ...(intent.model ? { model: intent.model } : {}),
         // The UI submits intent only. The execution owner reads the canonical
         // target at invocation time so a stale render cannot choose send vs queue.
         sending: admission.turnLive && decision.kind !== "unsupported" && decision.kind !== "needs-session",
         readStream: readSessionStream,
         deps: loopDeps(hold),
-        ...(capabilities?.enqueue ? { enqueueMessage: capabilities.enqueue } : {}),
+        ...(capabilities?.enqueue
+          ? {
+              enqueueMessage: (body: Parameters<NonNullable<typeof capabilities.enqueue>>[0]) =>
+                capabilities.enqueue!(body).catch((error: unknown) => {
+                  const code = readWebuiErrorCode(error);
+                  if (code) context.onAccountConflict?.(code);
+                  throw error;
+                }),
+            }
+          : {}),
         ...(intent.createSessionWorkspaceDir
           ? { createSessionWorkspaceDir: intent.createSessionWorkspaceDir }
           : {}),

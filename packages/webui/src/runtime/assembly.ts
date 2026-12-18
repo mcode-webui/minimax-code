@@ -37,13 +37,11 @@ import { readExplicitBetaFeature } from "@mavis/config";
 import { getDefaultLocalRuntimeConfig } from "@mavis/local-runtime-v2";
 import { createWebuiPtcDefaultPort } from "./ptc-default-reader.js";
 import type { CreateLocalRuntimeHostOptions } from "@mavis/local-runtime-v2/process-local";
-import { MCODE_OAUTH_SCOPES } from "@mavis/oauth-core";
 import { MARKETPLACE_VISIBILITY_DESKTOP_VERSION } from "@mavis/shared/marketplace-visibility";
 
 import { type WebuiAuthContext } from "./auth-context.js";
 import { createWebuiAuthSession } from "./auth-session.js";
 import { createWebuiRuntimeLifecycle } from "./lifecycle.js";
-import { createWebuiAccountLoginSession } from "./account-login.js";
 import { createHarnessPortFromHost } from "./harness/adapter.js";
 import type {
   WebuiRuntimeCliService,
@@ -56,7 +54,6 @@ import {
   createWebuiUiRequestAdapter,
   createWebuiUiRequestBroker,
 } from "./ui-request-adapter.js";
-import { DailyCheckinClient } from "./check-in.js";
 import {
   createWebuiAuthLeaseSession,
   prepareWebuiMcodeToolsIntegration,
@@ -115,6 +112,8 @@ export interface WebuiAssembledHost extends WebuiRuntimeHostHandle {
   readonly cancelAccountLogin: NonNullable<
     WebuiRuntimeHostHandle["cancelAccountLogin"]
   >;
+  readonly listAccounts: NonNullable<WebuiRuntimeHostHandle["listAccounts"]>;
+  readonly switchAccount: NonNullable<WebuiRuntimeHostHandle["switchAccount"]>;
   readonly signOutAccount: NonNullable<WebuiRuntimeHostHandle["signOutAccount"]>;
 }
 
@@ -164,6 +163,7 @@ export type WebuiForwardedRuntimeHostOptions = Pick<
   | "browserToolExposure"
   | "miniAppSurface"
   | "designTool"
+  | "managedAccounts"
 >;
 
 /**
@@ -190,6 +190,8 @@ export type WebuiRuntimeHostFactory = (
     | "beginAccountLogin"
     | "getAccountLoginStatus"
     | "cancelAccountLogin"
+    | "listAccounts"
+    | "switchAccount"
     | "signOutAccount"
   >
 >;
@@ -288,13 +290,13 @@ export async function createWebuiRuntimeHost(
   const baseConfig = getDefaultLocalRuntimeConfig();
   const quotaRegion = scope.region as "cn" | "en";
   const quotaBuildEnv = scope.buildEnv as "dev" | "test" | "staging" | "prod";
-  // The one OAuth core, lease and refresh timer. It reads the shared `mcode
-  // login` credential the installed client uses, so a browser session never has
-  // to sign in again.
+  // The directory projects the active identity and supplies account-bound
+  // leases to the host. The CLI login stays in its own shared slot.
   const authSession = createWebuiAuthSession({
     dataDir: options.dataDir,
     region: quotaRegion,
     buildEnv: quotaBuildEnv,
+    ...(options.appVersion ? { appVersion: options.appVersion } : {}),
   });
   const browser = adoptWebuiBrowserProvider(
     options.browserProvider,
@@ -415,6 +417,7 @@ export async function createWebuiRuntimeHost(
     },
     authContextGetter: authSession.authContext.getter,
     authContextInvalidator: authSession.invalidateAuth,
+    managedAccounts: authSession.managedAccounts(),
     ...(browser.browserAdapter ? { browserAdapter: browser.browserAdapter } : {}),
     ...(browser.browserToolExposure
       ? { browserToolExposure: browser.browserToolExposure }
@@ -440,6 +443,8 @@ export async function createWebuiRuntimeHost(
     | "beginAccountLogin"
     | "getAccountLoginStatus"
     | "cancelAccountLogin"
+    | "listAccounts"
+    | "switchAccount"
     | "signOutAccount"
   >;
   try {
@@ -483,26 +488,6 @@ export async function createWebuiRuntimeHost(
     if (failures.length === 1) throw failures[0];
     throw new AggregateError(failures, "WebUI runtime startup failed");
   }
-  const dailyCheckin = new DailyCheckinClient({
-    tokenProvider: async () => {
-      try {
-        const lease = await authSession.oauthCore.getAccessToken({
-          requiredScopes: [...MCODE_OAUTH_SCOPES],
-          minValidityMs: 30_000,
-        });
-        const realUserID = authSession.authContext.getter()?.realUserID?.trim();
-        // The check-in query and account guard need a real user id; without
-        // one the panel renders its signed-out copy.
-        if (!realUserID) return undefined;
-        return { accessToken: lease.accessToken, realUserID };
-      } catch {
-        return undefined;
-      }
-    },
-    region: quotaRegion,
-    buildEnv: quotaBuildEnv,
-    appVersion: options.appVersion || "webui",
-  });
   // Consumers rebuild the service port from `host` (the dev launcher does:
   // `createHarnessPortFromHost(assembled.host)`), so the assembly-level
   // enrichments must live on `host` itself — otherwise `getUsageQuota`
@@ -511,7 +496,6 @@ export async function createWebuiRuntimeHost(
   // The account-login session shares the quota core deliberately: one
   // credential store, one watch — a login (here or in the terminal client)
   // refreshes both, and a sign-out clears both.
-  const accountLogin = createWebuiAccountLoginSession(authSession.oauthCore);
   // The broker owns the pending `ui.request` set so the runtime-side desktop
   // tools wait for the mounted browser's answer. It is created before the host
   // handle so the handle can carry it to every rebuilt harness port.
@@ -532,71 +516,79 @@ export async function createWebuiRuntimeHost(
       buildEnv: quotaBuildEnv,
     },
     invalidateAuth: authSession.invalidateAuth,
-    // The remote-control pairing pipeline signs its own HTTP, and the browser
-    // never holds the token — so the credential comes from the one OAuth core,
-    // the same lease the quota and the daily check-in sign with. A second core
-    // would be a second lease and a second way to be signed out; `auth-session.ts`
-    // is where that invariant is kept.
-    getAuthCredential: async () => {
-      try {
-        const lease = await authSession.oauthCore.getAccessToken({
-          requiredScopes: [...MCODE_OAUTH_SCOPES],
-          minValidityMs: 30_000,
-        });
-        // The pairing request sends the account id as a common-param and the
-        // server cross-checks it against the token's own subject, so a credential
-        // without an account id is not sent at all.
-        const realUserID =
-          authSession.authContext.getter()?.realUserID?.trim() ||
-          (await authSession.usageQuota
-            .resolveAccountIdentity(lease.accessToken)
-            .catch(() => undefined))?.realUserID;
-        return {
-          accessToken: lease.accessToken,
-          ...(realUserID ? { realUserID } : {}),
-        };
-      } catch {
-        // Nobody is signed in. The remote-control surface says so; it does not
-        // pretend a signed-out installation is a broken one.
-        return undefined;
-      }
-    },
-    getUsageQuota: (request?: { readonly forceRefresh?: boolean }) =>
-      authSession.usageQuota.getUsageQuota(request),
-    // The account-billing surface of the usage-and-model page rides the same
-    // client and therefore the same credential lease as the quota read.
-    getCreditFallback: () => authSession.usageQuota.getCreditFallback(),
-    setCreditFallback: (request: { readonly enabled: boolean }) =>
-      authSession.usageQuota.setCreditFallback(request),
+    // Pairing uses the active account, even when a model is pinned elsewhere.
+    getAuthCredential: () => authSession.getAuthCredential(),
+    getUsageQuota: (request?: {
+      readonly forceRefresh?: boolean;
+      readonly accountRef?: string;
+      readonly expectedRevision?: number;
+    }) => authSession.getUsageQuota(request),
+    getCreditFallback: (request?: {
+      readonly accountRef?: string;
+      readonly expectedRevision?: number;
+    }) => authSession.getCreditFallback(request),
+    setCreditFallback: (request: {
+      readonly enabled: boolean;
+      readonly accountRef?: string;
+      readonly expectedRevision?: number;
+    }) => authSession.setCreditFallback(request),
     listResetCards: (request?: {
       readonly page?: number;
       readonly size?: number;
-    }) => authSession.usageQuota.listResetCards(request),
+      readonly accountRef?: string;
+      readonly expectedRevision?: number;
+    }) => authSession.listResetCards(request),
     useResetCard: (request: {
       readonly sourceType?: string;
       readonly outBizNo?: string;
-    }) => authSession.usageQuota.useResetCard(request),
+      readonly accountRef?: string;
+      readonly expectedRevision?: number;
+    }) => authSession.useResetCard(request),
     queryResetCardFlows: (request?: {
       readonly page?: number;
       readonly size?: number;
       readonly createTimeMs?: number;
-    }) => authSession.usageQuota.queryResetCardFlows(request),
-    getAccountUsageSummary: () => authSession.usageQuota.getUsageSummary(),
-    getAccountProfile: () => authSession.usageQuota.getAccountProfile(),
-    getSigninPanel: () => dailyCheckin.getSigninPanel(),
-    claimSignin: () => dailyCheckin.claimSignin(),
-    beginAccountLogin: () => accountLogin.begin(),
-    getAccountLoginStatus: () => accountLogin.status(),
-    cancelAccountLogin: () => accountLogin.cancel(),
-    // The real sign-out: revoke + remove the credential, then clear this
-    // process's projections. `invalidateAuth` alone only cleared projections
-    // — the credential survived and the next lease refresh signed straight
-    // back in, which is why 退出登录 never actually logged out.
-    signOutAccount: async () => {
-      const result = await authSession.oauthCore.logout({ revoke: true });
-      authSession.invalidateAuth();
-      return result;
+      readonly accountRef?: string;
+      readonly expectedRevision?: number;
+    }) => authSession.queryResetCardFlows(request),
+    getAccountUsageSummary: (request?: {
+      readonly accountRef?: string;
+      readonly expectedRevision?: number;
+    }) => authSession.getAccountUsageSummary(request),
+    getAccountProfile: (request?: {
+      readonly accountRef?: string;
+      readonly expectedRevision?: number;
+    }) => authSession.getAccountProfile(request),
+    getSigninPanel: (request?: {
+      readonly accountRef?: string;
+      readonly expectedRevision?: number;
+    }) => authSession.getSigninPanel(request),
+    claimSignin: (request?: {
+      readonly accountRef?: string;
+      readonly expectedRevision?: number;
+    }) => authSession.claimSignin(request),
+    beginAccountLogin: (
+      request?: import("../shared/contracts/account.js").WebuiAccountLoginRequest,
+    ) => authSession.beginAccountLogin(request),
+    getAccountLoginStatus: (
+      request?: import("../shared/contracts/account.js").WebuiAccountLoginStatusRequest,
+    ) => authSession.getAccountLoginStatus(request),
+    cancelAccountLogin: async (
+      request?: import("../shared/contracts/account.js").WebuiCancelAccountLoginRequest,
+    ) => {
+      if (!request) return;
+      await authSession.cancelAccountLogin(request);
     },
+    listAccounts: () => authSession.listAccounts(),
+    switchAccount: (request: {
+      readonly accountRef: string;
+      readonly expectedRevision: number;
+    }) => authSession.switchAccount(request),
+    signOutAccount: (
+      request: import("../shared/contracts/account.js").WebuiSignOutRequest,
+    ) => authSession.signOutAccount(request),
+    watchAccountEvents: (signal?: AbortSignal) =>
+      authSession.watchAccountEvents(signal),
   };
   const uiRequestAdapter = createWebuiUiRequestAdapter({
     appVersion: () => hostHandle.appVersion ?? "webui",

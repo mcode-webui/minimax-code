@@ -245,6 +245,7 @@ export interface BuildModelEntryInput {
   providerSource: ModelProviderSource;
   providerKind: ModelProviderKind;
   providerName: string;
+  modelSource?: import('../model-source.js').ModelSource;
   apiFormat?: string;
   status?: ModelCacheStatusEntry;
   implicitCustomProviderThinking?: boolean;
@@ -262,6 +263,7 @@ export function buildModelEntry(input: BuildModelEntryInput): ModelProviderModel
     providerSource: input.providerSource,
     providerKind: input.providerKind,
     providerName: input.providerName,
+    modelSource: input.modelSource ?? { kind: 'provider-owned' },
     ...(input.apiFormat ? { apiFormat: input.apiFormat } : {}),
     ...modelLimitFields(model),
     ...modelHintField(model),

@@ -1,9 +1,10 @@
-// The Mini App catalogue, projected for the two surfaces that render it.
+// The Mini App catalogue, projected for the surfaces that render it.
 //
-// Pure functions: a row list in, what a row says out. The picker and the plugin
-// catalogue's apps area read the same projection, which is what makes them the
+// Pure functions: a row list in, what a row says out. The unified apps page and
+// the workspace picker read the same projection, which is what makes them the
 // same rows rather than two readings of the runtime that can disagree
-// (ADR 0020, "Its rows and the plugin catalogue's apps area are the same rows").
+// (ADR 0020, "Its rows ... are the same rows"; ADR 0033 moves the surface out of
+// the plugin catalogue).
 //
 // The runtime names five states and the row offers a different action for each,
 // so the decision lives here rather than being re-derived in two components.

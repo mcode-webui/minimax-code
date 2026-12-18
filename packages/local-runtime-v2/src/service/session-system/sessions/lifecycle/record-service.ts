@@ -72,6 +72,7 @@ import {
   type InternalMetadataContext,
   type InternalSessionCreateInput,
   type ResolvedCreateWorkspace,
+  type RequestedModelSelection,
   type ResolvedWorkspace,
   type SessionAppMode,
   type SessionCreateInput,
@@ -141,8 +142,8 @@ export interface SessionRecordServiceDeps {
   readonly metadata: SessionMetadataWriter;
   /** Model-only admission for ordinary explicit selections, before record persistence. */
   readonly resolveRequestedModel?: (
-    model: ConversationModelSelection,
-  ) => ConversationModelSelection;
+    model: RequestedModelSelection,
+  ) => RequestedModelSelection;
   readonly agents: {
     getDefaults(agentName: string): Promise<{ readonly defaultWorkspaceDir?: string } | undefined>;
   };
@@ -372,7 +373,12 @@ export class SessionRecordService
     if (input.sessionKind === 'task' || !input.model) return input;
     if (!this.deps.resolveRequestedModel)
       throw new Error('Session model resolution is unavailable');
-    return { ...input, model: this.deps.resolveRequestedModel(input.model) };
+    const modelSource = input.model.modelSource;
+    const resolved = this.deps.resolveRequestedModel(input.model);
+    return {
+      ...input,
+      model: modelSource === undefined ? resolved : { ...resolved, modelSource },
+    };
   }
 
   private async prepareSessionCreate(
@@ -425,6 +431,7 @@ export class SessionRecordService
         effectiveModelVariant: optionalModelVariant(input.model?.variant),
         effectiveModelContextWindow: input.effectiveModelContextWindow,
         effectiveModelMaxOutputTokens: input.effectiveModelMaxOutputTokens,
+        ...(input.model?.modelSource ? { modelSource: input.model.modelSource } : {}),
       }),
       parent,
       appMode,
@@ -472,7 +479,15 @@ export class SessionRecordService
       workspace.workspaceDir,
       (r, dir) => this.resolveRunLocation(r, dir, explicitWorkspaceDir === undefined),
     );
-    const input = { ...requested, ...whenPresent('runLocation', runLocation) };
+    const input = {
+      ...requested,
+      ...(requested.modelSource === undefined &&
+      parent?.modelSource &&
+      (sessionKind === 'task' || sessionKind === 'peek')
+        ? { modelSource: parent.modelSource }
+        : {}),
+      ...whenPresent('runLocation', runLocation),
+    };
     const appMode = input.appMode ?? parent?.appMode;
     const sessionType = input.sessionType ?? 'branch';
     const isDefaultWorkspace =
@@ -538,6 +553,7 @@ export class SessionRecordService
       effectiveModelThinking: input.input.effectiveModelThinking,
       effectiveModelContextWindow: input.input.effectiveModelContextWindow,
       effectiveModelMaxOutputTokens: input.input.effectiveModelMaxOutputTokens,
+      ...(input.input.modelSource ? { modelSource: input.input.modelSource } : {}),
     });
     if (input.input.forkedAgentDefinition && isTaskSession(session)) {
       return {

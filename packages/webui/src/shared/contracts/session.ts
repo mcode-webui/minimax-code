@@ -360,6 +360,12 @@ export interface WebuiCreateSessionRequest {
    * runtime's own default (`coding`), so an older client is unchanged.
    */
   readonly appMode?: "coding" | "work";
+  /**
+   * The initial draft model selection. A first send carries the full choice
+   * and its payment source so the server stores it atomically on the session
+   * instead of mutating the global default.
+   */
+  readonly model?: import("./models.js").WebuiModelSelection;
 }
 
 /**

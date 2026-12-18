@@ -40,7 +40,10 @@ import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 import { WebuiMotionSlot } from "../../../ui/page.js";
 import { WebuiCard } from "../../../ui/card.js";
 import { readContextUsageFromPage } from "../contracts/context-usage.js";
-import { readWebuiComposerSubmitGate } from "../projection/submission-gate.js";
+import {
+  readWebuiComposerModelRefusal,
+  readWebuiComposerSubmitGate,
+} from "../projection/submission-gate.js";
 import {
   type WebuiComposerSeed,
 } from "../projection/seed-application.js";
@@ -92,7 +95,10 @@ import {
 import {
   useWebuiApplicationOptional,
 } from "../../../bindings/application-context.js";
-import { useWebuiAccountWorkflowsState } from "../../../features/account/bindings/use-account-workflows.public.js";
+import {
+  useWebuiAccountWorkflows,
+  useWebuiAccountWorkflowsState,
+} from "../../../features/account/bindings/use-account-workflows.public.js";
 
 import type {
   WebuiGoal,
@@ -106,8 +112,14 @@ import type {
   WebuiQuestionnaireAnswer,
   WebuiQuestionnaireRequest,
 } from "../../../../shared/contracts/interactions.js";
-import type { WebuiModelEntry } from "../../../../shared/contracts/models.js";
-import type { WebuiModelSelectionRequest } from "../../../features/models/contracts/model-view.js";
+import type {
+  WebuiModelEntry,
+  WebuiModelSelection,
+} from "../../../../shared/contracts/models.js";
+import {
+  webuiModelForActiveAccountDisplay,
+  type WebuiModelSelectionRequest,
+} from "../../../features/models/contracts/model-view.js";
 import type { WebuiQueueItem } from "../../../../shared/contracts/queue.js";
 import type { WebuiUsageQuotaResult } from "../../../../shared/contracts/usage-quota.js";
 import { formatUsageResetLabel } from "../../../features/account/projection/usage.public.js";
@@ -118,10 +130,6 @@ import {
   WebuiModelPicker,
   type WebuiModelPickerDraft,
 } from "../../../features/models/ui/ModelPicker.public.js";
-import {
-  chipLevelLabel,
-  resolveEffortOptions,
-} from "../../../features/models/projection/thinking-control.public.js";
 import {
   WebuiIconAttach,
   WebuiIconSkillGeneric,
@@ -134,7 +142,17 @@ import { useWebuiToast, useWebuiToastError } from "../../../ui/toast.js";
 
 import {
 } from "../../../features/sessions/projection/action-requests.public.js";
-import { buildWebuiModelSelectionRequest } from "../../../features/models/contracts/model-selection.js";
+import {
+  buildWebuiModelSelectionRequest,
+  toWebuiWireModelSelection,
+} from "../../../features/models/contracts/model-selection.js";
+import {
+  hasInvalidWebuiModelSource,
+  webuiModelAccountLabel,
+  webuiModelResolvedAccountRef,
+  webuiModelSourceOf,
+} from "../../../features/models/contracts/model-source.js";
+import { formatWebuiError } from "../../../contracts/value-readers.js";
 import {
   findWebuiMentionRange,
   findWebuiSlashRange,
@@ -292,9 +310,17 @@ export function WebuiComposer({
 }): ReactElement {
 
   const { dom } = useWebuiBrowserCapabilities();
+  const accountWorkflows = useWebuiAccountWorkflows();
   const pendingHomeModelSelectionRef = useRef<WebuiModelSelectionRequest | undefined>(undefined);
+  // A model picked on the blank home draft lives here until the first send
+  // creates its session; the selection travels with that create request, never
+  // through the global default.
+  const [homeDraftModel, setHomeDraftModel] = useState<WebuiModelEntry | undefined>(undefined);
   useEffect(() => {
-    if (sessionId) pendingHomeModelSelectionRef.current = undefined;
+    if (sessionId) {
+      pendingHomeModelSelectionRef.current = undefined;
+      setHomeDraftModel(undefined);
+    }
   }, [sessionId]);
   const sending = useWebuiSessionSending(sessionId);
   const streamRefusal = useWebuiSessionRefusal(sessionId);
@@ -634,36 +660,159 @@ export function WebuiComposer({
     }
   };
 
+  const directorySnapshot = accountSnapshot.directory.snapshot;
+  const directoryAccounts = directorySnapshot?.accounts ?? [];
+  const queueModelAccountLabel = useCallback(
+    (accountRef: string): string | undefined =>
+      directoryAccounts
+        .find((account) => account.accountRef === accountRef)
+        ?.displayName?.trim() || undefined,
+    [directoryAccounts],
+  );
+  const activeAccountRef = directorySnapshot?.activeRef;
+  const activeAccountLabel = activeAccountRef
+    ? directoryAccounts.find((account) => account.accountRef === activeAccountRef)?.displayName?.trim()
+    : undefined;
+  const accountRevision = directorySnapshot?.activeRef ? directorySnapshot.revision : undefined;
+
   const handleSelectModel = async (
     model: WebuiModelEntry,
     draft: WebuiModelPickerDraft,
   ) => {
-    if (!modelsWorkflows) return;
     setInteractionError(undefined);
     try {
+      const request = buildWebuiModelSelectionRequest(model, draft, sessionId, {
+        ...(accountRevision !== undefined ? { expectedAccountRevision: accountRevision } : {}),
+      });
+      if (!sessionId) {
+        // No session exists yet: keep the choice as a draft. Writing it to the
+        // global default would silently move every future session onto an
+        // account the user picked only for this draft.
+        pendingHomeModelSelectionRef.current = request;
+        setHomeDraftModel({
+          ...model,
+          ...(draft.variant !== undefined ? { variant: draft.variant } : {}),
+          ...(draft.contextLimit !== undefined ? { contextLimit: draft.contextLimit } : {}),
+          ...(draft.thinkingEffort === undefined
+            ? {}
+            : draft.thinkingEffort === null
+              ? { thinking: {} }
+              : { thinking: { effort: draft.thinkingEffort } }),
+          selected: true,
+        });
+        return;
+      }
+      if (!modelsWorkflows) return;
       // The owner checks the runtime's own success flag and re-reads the
       // catalogue, so the marked row follows the write.
-      await modelsWorkflows.selectModel(
-        buildWebuiModelSelectionRequest(model, draft, sessionId),
-      );
-      if (!sessionId) {
-        pendingHomeModelSelectionRef.current = buildWebuiModelSelectionRequest(model, draft);
-      }
+      await modelsWorkflows.selectModel(request);
     } catch (error) {
-      setInteractionError(
-        error instanceof Error ? error.message : String(error),
-      );
+      setInteractionError(formatWebuiError(error));
     }
   };
 
-  const selectedModel = models.find((model) => model.selected);
+  const selectedModel =
+    !sessionId && homeDraftModel ? homeDraftModel : models.find((model) => model.selected);
+  const selectedModelSource = selectedModel ? webuiModelSourceOf(selectedModel) : undefined;
+  // A follow-active model resolves to whoever is active now. Never let the
+  // account label captured when the row was picked outlive an account switch.
+  const selectedModelForDisplay = selectedModel
+    ? webuiModelForActiveAccountDisplay(
+        selectedModel,
+        activeAccountRef,
+        activeAccountLabel,
+      )
+    : undefined;
+  const modelEnforcedAccounts =
+    accountWorkflows?.canManageAccounts === true &&
+    (directorySnapshot === undefined ||
+      directoryAccounts.length > 0 ||
+      models.some((model) => model.modelSource !== undefined));
+  const selectedPinnedAccountRef =
+    selectedModelSource?.kind === "pinned"
+      ? selectedModelSource.accountRef
+      : undefined;
+  const selectedPinnedAccount =
+    selectedPinnedAccountRef === undefined
+      ? undefined
+      : directoryAccounts.find(
+          (account) => account.accountRef === selectedPinnedAccountRef,
+        );
+  const selectedModelStatusError =
+    typeof selectedModel?.status?.lastErrorMessage === "string" &&
+    selectedModel.status.lastErrorMessage.trim().length > 0
+      ? selectedModel.status.lastErrorMessage
+      : undefined;
+  const modelSubmissionError = readWebuiComposerModelRefusal({
+    managedAccounts: modelEnforcedAccounts,
+    directorySnapshotPresent: directorySnapshot !== undefined,
+    selectedModelPresent: selectedModel !== undefined,
+    invalidSource:
+      selectedModel !== undefined && hasInvalidWebuiModelSource(selectedModel),
+    modelUnavailable: selectedModel?.available === false,
+    ...(selectedModelStatusError !== undefined
+      ? { statusError: selectedModelStatusError }
+      : {}),
+    ...(selectedModelSource ? { sourceKind: selectedModelSource.kind } : {}),
+    ...(activeAccountRef !== undefined ? { activeAccountRef } : {}),
+    ...(selectedPinnedAccountRef !== undefined
+      ? {
+          pinnedAccountKnown: selectedPinnedAccount !== undefined,
+          pinnedAccountReady: selectedPinnedAccount?.status === "ready",
+        }
+      : {}),
+    ...(selectedModelSource?.kind !== "pinned" &&
+    selectedModelSource?.kind !== "provider-owned" &&
+    accountStatus?.available === false
+      ? { accountUnavailable: true }
+      : {}),
+  });
+  const resolvedModelAccountRef = selectedModel
+    ? selectedModelSource?.kind === "pinned"
+      ? selectedModelSource.accountRef
+      : webuiModelResolvedAccountRef(selectedModel) ??
+        (selectedModelSource?.kind === "follow-active" ? activeAccountRef : undefined)
+    : undefined;
+  /** Official (follow or pinned) models show the quota of the account that serves them. */
+  const modelQuotaAccountRef =
+    selectedModelSource && selectedModelSource.kind !== "provider-owned"
+      ? resolvedModelAccountRef
+      : undefined;
+  useEffect(() => {
+    if (!modelQuotaAccountRef || modelQuotaAccountRef === activeAccountRef) return;
+    void accountWorkflows?.loadUsageForAccount(modelQuotaAccountRef);
+  }, [
+    accountWorkflows,
+    modelQuotaAccountRef,
+    activeAccountRef,
+    directorySnapshot?.revision,
+  ]);
+  const resolvedUsageState = modelQuotaAccountRef
+    ? modelQuotaAccountRef !== activeAccountRef
+      ? accountSnapshot.usageByAccount[modelQuotaAccountRef]
+      : accountSnapshot.usage
+    : undefined;
+  const effectiveUsageQuota = modelQuotaAccountRef
+    ? resolvedUsageState?.result
+    : usageQuota;
+  const selectedAccountLabel =
+    selectedModelSource?.kind === "follow-active"
+      ? activeAccountLabel
+      : modelQuotaAccountRef
+        ? (selectedModel ? webuiModelAccountLabel(selectedModel) : undefined) ??
+          directoryAccounts.find((account) => account.accountRef === modelQuotaAccountRef)?.displayName?.trim()
+        : undefined;
+  const modelSelection = useMemo<WebuiModelSelection | undefined>(() => {
+    // A damaged explicit source is never repaired into a derived default here:
+    // omit the selection so the server rejects the stored source instead.
+    if (!selectedModel || hasInvalidWebuiModelSource(selectedModel)) return undefined;
+    return toWebuiWireModelSelection(
+      buildWebuiModelSelectionRequest(selectedModel, {}, sessionId, {
+        ...(accountRevision !== undefined ? { expectedAccountRevision: accountRevision } : {}),
+      }),
+    );
+  }, [selectedModel, sessionId, accountRevision]);
   const enabledModels = models.filter((model) => model.enabled !== false);
-  // The active model's thinking options, resolved ONCE and read by both the
-  // model chip (to name the level) and the brain trigger (to decide whether
-  // there is a level to name). Two `resolveEffortOptions` calls would be two
-  // chances to disagree about this model's shape, and the disagreement renders
-  // as a chip stating a level beside a brain claiming the model has none.
-  const thinkingOptions = selectedModel ? resolveEffortOptions(selectedModel) : [];
   // The slash token the caret sits in, found the same way as an `@` mention.
   // Every slash opens the palette, not only one at the start of the draft:
   // `findWebuiSlashRange` anchors on the caret and on `(?:^|\s)`, so `帮我 /pl`
@@ -825,16 +974,20 @@ export function WebuiComposer({
     ) ||
       (extensionCommandMatch && extensionOwner)),
   );
-  const credentialMessage =
-    sessionId && typeof selectedModel?.status?.lastErrorMessage === "string"
-      ? selectedModel.status.lastErrorMessage
-      : sessionId && accountStatus && accountStatus.available === false
-        ? "No usable credentials are available for the selected model."
-        : undefined;
+  const credentialMessage = modelSubmissionError;
+  const directoryRefusalPending =
+    modelEnforcedAccounts &&
+    directorySnapshot === undefined &&
+    (accountSnapshot.directory.status === "idle" ||
+      accountSnapshot.directory.status === "loading") &&
+    (selectedModel === undefined ||
+      (!hasInvalidWebuiModelSource(selectedModel) &&
+        selectedModel.available !== false &&
+        selectedModelStatusError === undefined));
   // The credentials are missing: the composer says it once and the input row
   // keeps the room it needs.
   useWebuiToastError(
-    credentialMessage === undefined
+    credentialMessage === undefined || directoryRefusalPending
       ? undefined
       : `Model credentials unavailable: ${credentialMessage}`,
   );
@@ -860,6 +1013,7 @@ export function WebuiComposer({
     attachmentCount: attachments.length,
     commandRunning,
     goalSubmitting,
+    modelBlocked: modelSubmissionError !== undefined,
   });
   const recordedTurn = composerSnapshot.retry;
   const retryPlan = planWebuiRetryResend({
@@ -894,6 +1048,11 @@ export function WebuiComposer({
         });
       return;
     }
+    if (modelSubmissionError !== undefined && !commandCanRun) {
+      event.preventDefault();
+      setInteractionError(modelSubmissionError);
+      return;
+    }
     if (sessionId) promptSuggestion.owner?.submitted(sessionId);
     submission.submit(event);
   };
@@ -912,12 +1071,7 @@ export function WebuiComposer({
     ...(createSessionWorkspaceDir ? { createSessionWorkspaceDir } : {}),
     teamModeOff,
     pendingHomeModelSelection: pendingHomeModelSelectionRef,
-    ...(modelsWorkflows
-      ? {
-          prepareModelSelection: (request: WebuiModelSelectionRequest, createdSessionId: string) =>
-            modelsWorkflows.selectModel({ ...request, sessionId: createdSessionId }),
-        }
-      : {}),
+    ...(modelSelection ? { modelSelection } : {}),
     refusal: streamRefusal,
     recordedTurn,
     isAttachedTo,
@@ -997,6 +1151,7 @@ export function WebuiComposer({
         <WebuiQueuePanel
           items={queueItems}
           paused={sessionId ? queuePaused : false}
+          accountLabelFor={queueModelAccountLabel}
           onRemove={handleDeleteQueueItem}
           onSendNow={handleSendQueueItemNow}
         />
@@ -1006,7 +1161,17 @@ export function WebuiComposer({
           variant="output_error"
           text={streamRefusal}
           errorAt={Date.now()}
-          {...(retryPlan.kind === "resend" ? { onRetry: submission.retryRefusedTurn } : {})}
+          {...(retryPlan.kind === "resend"
+            ? {
+                onRetry: () => {
+                  if (modelSubmissionError !== undefined) {
+                    setInteractionError(modelSubmissionError);
+                    return;
+                  }
+                  void submission.retryRefusedTurn();
+                },
+              }
+            : {})}
         />
       ) : null}
       {commandOutput && !compactCommand ? (
@@ -1071,6 +1236,7 @@ export function WebuiComposer({
             <WebuiQueuePanel
               items={queueItems}
               paused={sessionId ? queuePaused : false}
+              accountLabelFor={queueModelAccountLabel}
               onRemove={handleDeleteQueueItem}
               onSendNow={handleSendQueueItemNow}
             />
@@ -1344,20 +1510,27 @@ export function WebuiComposer({
                 <div className="webui-composer-toolbar-actions flex items-center gap-[3.2px]">
                   <ContextUsageIndicator
                     usage={contextUsage}
-                    usageQuota={usageQuota}
-                    planModel={selectedModel}
+                    usageQuota={effectiveUsageQuota}
+                    planModel={selectedModelForDisplay}
+                    {...(selectedAccountLabel ? { planAccountLabel: selectedAccountLabel } : {})}
                   />
                   <WebuiModelPicker
                     models={enabledModels}
-                    selected={selectedModel}
-                    // The level rides the model name. It is resolved from the
-                    // SAME option list the panel's slider reads, so the two
-                    // cannot disagree about whether this model has a depth
-                    // scale — a chip claiming "max" beside a panel that says
-                    // nothing about a level is the contradiction this avoids.
-                    triggerLevel={
-                      selectedModel ? chipLevelLabel(thinkingOptions, selectedModel.thinking?.effort) : ""
-                    }
+                    selected={selectedModelForDisplay}
+                    sourceContext={{
+                      ...(activeAccountRef ? { activeAccountRef } : {}),
+                      ...(activeAccountLabel ? { activeAccountLabel } : {}),
+                      ...(directoryAccounts.length > 0
+                        ? {
+                            accounts: directoryAccounts.map((account) => ({
+                              accountRef: account.accountRef,
+                              displayName: account.displayName,
+                              ...(account.avatarUrl ? { avatarUrl: account.avatarUrl } : {}),
+                              status: account.status,
+                            })),
+                          }
+                        : {}),
+                    }}
                     onSelect={(model, draft) =>
                       void handleSelectModel(model, draft)
                     }

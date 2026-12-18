@@ -999,6 +999,10 @@ export interface InitializeTurnSystemOptions {
   readonly classifyQueuedItem?: (
     item: QueueItem,
   ) => QueueDispatchDisposition | Promise<QueueDispatchDisposition>;
+  /** Rejects a claimed legacy queue row whose accepted execution identity is unverifiable. */
+  readonly validateQueuedItem?: (
+    claim: QueueDispatchClaim,
+  ) => `policy:${string}` | undefined | Promise<`policy:${string}` | undefined>;
   /**
    * GOAL-05: a deferred autonomous item yields the FIFO head for the rest of
    * one drain pass when queued user work is waiting behind it. The item keeps
@@ -1019,6 +1023,11 @@ export interface InitializeTurnSystemOptions {
     readonly input: AgentHostUserInput;
     readonly provenance: AgentHostTurnProvenance;
   }) => Promise<AgentHostUserInput['model'] | undefined>;
+  /**
+   * Acceptance boundary: validates model source intent and binds the accepted
+   * account/provider execution route before queueing or starting the Turn.
+   */
+  readonly resolveAcceptedModel?: import('../model-system/acceptance.js').SubmissionModelResolver;
   readonly queueSubmissionRejections?: QueueSubmissionRejectionDelivery;
   /** Side message fallback diagnostics: verification fault port and the fallback log. */
   readonly sideMessages?: {

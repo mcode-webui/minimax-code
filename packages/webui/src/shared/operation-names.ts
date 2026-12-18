@@ -159,6 +159,8 @@ export const GET_ACCOUNT_STATUS_OPERATION_NAME = "getAccountStatus" as const;
 export const BEGIN_ACCOUNT_LOGIN_OPERATION_NAME = "beginAccountLogin" as const;
 export const GET_ACCOUNT_LOGIN_STATUS_OPERATION_NAME = "getAccountLoginStatus" as const;
 export const CANCEL_ACCOUNT_LOGIN_OPERATION_NAME = "cancelAccountLogin" as const;
+export const LIST_ACCOUNTS_OPERATION_NAME = "listAccounts" as const;
+export const SWITCH_ACCOUNT_OPERATION_NAME = "switchAccount" as const;
 export const RUN_COMMAND_OPERATION_NAME = "runCommand" as const;
 export const SIGN_OUT_OPERATION_NAME = "signOut" as const;
 export const ARCHIVE_SESSION_OPERATION_NAME = "archiveSession" as const;
@@ -447,6 +449,8 @@ import type {
   WebuiDiscoverUserModelsCandidateRequest,
   WebuiModelEntry,
   WebuiModelProviderView,
+  WebuiModelSelection,
+  WebuiModelSource,
   WebuiSaveUserModelProviderCandidateRequest,
   WebuiSkillEntry,
   WebuiTestUserModelCandidateRequest,
@@ -536,8 +540,15 @@ import type {
   WebuiUsageSummaryView,
 } from "./contracts/account-usage.js";
 import type {
+  WebuiAccountLoginRequest,
+  WebuiAccountLoginStatusRequest,
   WebuiAccountLoginView,
+  WebuiAccountSnapshot,
+  WebuiAccountTargetRequest,
+  WebuiCancelAccountLoginRequest,
   WebuiClaimSigninView,
+  WebuiSignOutRequest,
+  WebuiSignOutResult,
   WebuiSigninPanelView,
 } from "./contracts/account.js";
 import type {
@@ -956,14 +967,7 @@ export interface OperationSpec {
     response: readonly WebuiModelEntry[];
   };
   selectModel: {
-    request: {
-      readonly providerId: string;
-      readonly modelId: string;
-      readonly variant?: string;
-      readonly contextLimit?: number;
-      readonly thinking?: { readonly effort?: string } | null;
-      readonly sessionId?: string;
-    };
+    request: WebuiModelSelection & { readonly sessionId?: string };
     response: { readonly success?: boolean };
   };
   listSkills: {
@@ -993,27 +997,27 @@ export interface OperationSpec {
   };
   getSessionUsage: { request: { readonly id: string }; response: Record<string, unknown> };
   getUsageQuota: {
-    request: { readonly forceRefresh?: boolean };
+    request: WebuiAccountTargetRequest & { readonly forceRefresh?: boolean };
     response: WebuiUsageQuotaResult;
   };
   getCreditFallback: {
-    request: Record<string, never>;
+    request: WebuiAccountTargetRequest;
     response: WebuiCreditFallbackView;
   };
   setCreditFallback: {
-    request: { readonly enabled: boolean };
+    request: WebuiAccountTargetRequest & { readonly enabled: boolean };
     response: WebuiCreditFallbackView;
   };
   listResetCards: {
-    request: { readonly page?: number; readonly size?: number };
+    request: WebuiAccountTargetRequest & { readonly page?: number; readonly size?: number };
     response: WebuiResetCardListResult;
   };
   useResetCard: {
-    request: { readonly sourceType?: string; readonly outBizNo?: string };
+    request: WebuiAccountTargetRequest & { readonly sourceType?: string; readonly outBizNo?: string };
     response: WebuiResetCardUseResult;
   };
   queryResetCardFlows: {
-    request: {
+    request: WebuiAccountTargetRequest & {
       readonly page?: number;
       readonly size?: number;
       readonly createTimeMs?: number;
@@ -1021,24 +1025,35 @@ export interface OperationSpec {
     response: WebuiResetCardFlowsResult;
   };
   getAccountUsageSummary: {
-    request: Record<string, never>;
+    request: WebuiAccountTargetRequest;
     response: WebuiUsageSummaryView;
   };
   getAccountProfile: {
-    request: Record<string, never>;
+    request: WebuiAccountTargetRequest;
     response: WebuiAccountProfileView;
   };
-  getSigninPanel: { request: Record<string, never>; response: WebuiSigninPanelView };
-  claimSignin: { request: Record<string, never>; response: WebuiClaimSigninView };
+  getSigninPanel: { request: WebuiAccountTargetRequest; response: WebuiSigninPanelView };
+  claimSignin: { request: WebuiAccountTargetRequest; response: WebuiClaimSigninView };
   getAccountStatus: {
     request: { readonly sessionId?: string };
     response: Record<string, unknown>;
   };
-  beginAccountLogin: { request: Record<string, never>; response: WebuiAccountLoginView };
-  getAccountLoginStatus: { request: Record<string, never>; response: WebuiAccountLoginView };
-  cancelAccountLogin: { request: Record<string, never>; response: { readonly ok: true } };
+  beginAccountLogin: { request: WebuiAccountLoginRequest; response: WebuiAccountLoginView };
+  getAccountLoginStatus: {
+    request: WebuiAccountLoginStatusRequest;
+    response: WebuiAccountLoginView;
+  };
+  cancelAccountLogin: {
+    request: WebuiCancelAccountLoginRequest;
+    response: { readonly ok: true };
+  };
+  listAccounts: { request: Record<string, never>; response: WebuiAccountSnapshot };
+  switchAccount: {
+    request: { readonly accountRef: string; readonly expectedRevision: number };
+    response: WebuiAccountSnapshot;
+  };
   runCommand: { request: WebuiRunCommandRequest; response: WebuiRunCommandResult };
-  signOut: { request: Record<string, never>; response: { readonly success: true } };
+  signOut: { request: WebuiSignOutRequest; response: WebuiSignOutResult };
   archiveSession: {
     request: { readonly id: string; readonly archived?: boolean };
     response: { readonly success?: boolean };

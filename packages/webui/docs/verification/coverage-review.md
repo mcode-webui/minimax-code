@@ -12,7 +12,7 @@ It is not complete because:
 
 | Question | Count |
 | --- | --- |
-| Client UI modules classified | 188 |
+| Client UI modules classified | 186 |
 | Modules with a pending contract decision | 0 |
 | Floating layers inventoried | 54 |
 | Floating layers managed by the coordinator | 52 |
@@ -46,7 +46,7 @@ The following reviewable declarations are read from `scripts/lib/webui-browser-c
 | Surface | Defined scenario | Platform boundary | Execution evidence |
 | --- | --- | --- | --- |
 | Plugin catalogue | `packages/webui/test/browser/plugin-catalogue-layout.spec.mjs`: plugin loading uses the shared single-layer skeleton | Built Chromium fixture | Not recorded by this declaration |
-| Mini App launcher | `packages/webui/test/browser/miniapp-panel.spec.mjs`: the rail launcher refreshes on return and while open without reloading | Built Chromium fixture | Not recorded by this declaration |
+| Mini App apps page | `packages/webui/test/browser/miniapp-apps-page.spec.mjs`: the unified apps page switches between stack and grid while keeping the selected app | Built Chromium fixture | Not recorded by this declaration |
 | SSH connection settings and terminal | `packages/webui/test/browser/ssh-terminal.spec.mjs`: the connection state is readable in the light theme | Built Chromium fixture; native SSH is outside this scenario | Not recorded by this declaration |
 
 Passing runs, skipped platforms and native-runtime acceptance require the corresponding run's external receipt. This generated report does not infer them from source presence. Long-tail settings sections outside the enumerated scenarios remain unassessed.

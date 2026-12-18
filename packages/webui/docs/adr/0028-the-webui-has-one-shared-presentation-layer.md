@@ -179,8 +179,8 @@ and its confirmation, together with `Dropdown` gaining coordinator registration 
 atomically. During coexistence, `Dropdown` gains an explicit managed path for the complete migrated
 subtree while legacy instances keep their existing behavior until their own paths migrate; the
 compatibility path is removed once the inventory is complete, and no global single-listener
-behavior is claimed during that period. The model picker's internal ladder and the user menu follow
-with their existing semantics; the rest migrate by inventory. Until a path is migrated, coexistence
+behavior is claimed during that period. The model picker's source/folder Escape ladder and the user
+menu follow as managed routes; the rest migrate by inventory. Until a path is migrated, coexistence
 is a known limitation, and the one-dispatcher invariant is not enabled for a mixed path.
 
 ## Rendering integrity after extraction

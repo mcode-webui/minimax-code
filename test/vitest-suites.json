@@ -5,6 +5,13 @@
       "test/windows-contract.test.mjs"
     ],
     "capability": [
+      "packages/local-runtime-v2/src/service/content-safety/transport/checker.test.ts",
+      "packages/local-runtime-v2/src/service/cron/model-binding.test.ts",
+      "packages/local-runtime-v2/src/service/model-system/model-routing.test.ts",
+      "packages/local-runtime-v2/src/service/session-system/sessions/repo/drizzle/codec-model-source.test.ts",
+      "packages/local-runtime-v2/src/service/turn-system/agent-host/preparation/account-binding.test.ts",
+      "packages/local-runtime-v2/test/integration/cron-model-source.integration.test.ts",
+      "packages/local-runtime-v2/test/integration/managed-accounts-model-routing.integration.test.ts",
       "packages/local-runtime-v2/test/integration/compaction-openai-transport.integration.test.ts",
       "packages/local-runtime-v2/test/integration/cron-two-hosts-slot.integration.test.ts",
       "packages/local-runtime-v2/test/integration/cli-service-cron.integration.test.ts",
@@ -444,6 +451,8 @@
       "test/executable-resolution.test.ts"
     ],
     "webui": [
+      "packages/webui/test/integration/webui-multi-account-routing.test.ts",
+      "packages/webui/test/unit/webui-account-directory.test.ts",
       "test/structured-logger.test.ts",
       "packages/webui/test/unit/models-provider-intent.test.ts",
       "packages/webui/test/unit/models-catalogue-retention.test.ts",
@@ -811,7 +820,7 @@
       "packages/webui/test/unit/extension-owner.test.ts",
       "packages/webui/test/unit/extension-render.test.tsx",
       "packages/webui/test/unit/workspace-file-fallback.test.tsx",
-      "packages/webui/test/unit/miniapp-launchpad-ui.test.tsx",
+      "packages/webui/test/unit/miniapp-apps-page.test.tsx",
       "packages/webui/test/unit/miniapp-launchpad-operations.test.ts",
       "packages/webui/test/unit/miniapp-suggestion-card.test.tsx",
       "packages/webui/test/integration/desktop-miniapps.test.ts",
@@ -821,7 +830,6 @@
       "packages/webui/test/unit/suggestion-preferences-section.test.tsx",
       "packages/webui/test/unit/prompt-suggestion-owner.test.ts",
       "packages/webui/test/unit/prompt-suggestion-visibility.test.tsx",
-      "packages/webui/test/unit/miniapp-launchpad-route.test.tsx",
       "packages/webui/test/unit/miniapp-host-bridge.test.ts",
       "packages/webui/test/unit/miniapp-notifications-bridge.test.ts",
       "packages/webui/test/unit/miniapp-page-shell.test.ts",

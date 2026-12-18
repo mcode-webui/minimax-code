@@ -31,7 +31,6 @@ import {
   createWebuiMiniAppWorkflows,
   type WebuiMiniAppPortSlice,
 } from "../../src/client/features/miniapp/application/miniapp-workflows.js";
-import { MiniAppAppsList } from "../../src/client/features/miniapp/ui/MiniAppAppsList.public.js";
 import {
   webuiMiniAppConnectorPermissionProvider,
   webuiMiniAppPermissionLabel,
@@ -102,7 +101,7 @@ function render(element: ReactElement, workflows: ReturnType<typeof createWebuiM
   );
 }
 
-describe("the plugin catalogue's apps area", () => {
+describe("the Mini App business projections", () => {
   it("explains that notifications use the browser channel through the WebUI host", () => {
     const note = webuiMiniAppPermissionNote("device:notifications");
     expect(note).toContain("浏览器");
@@ -164,197 +163,10 @@ describe("the plugin catalogue's apps area", () => {
     await workflows.stop("dashboard");
     expect(workflows.getSnapshot().refusals.fourth).toBeUndefined();
   });
-
-  it("lists the runtime's state and offers the lifecycle actions", async () => {
-    const workflows = createWebuiMiniAppWorkflows({
-      port: port({
-        miniApps: [
-          summary("dashboard", "running"),
-          summary("failed-one", "failed", { errorCode: "RUNNER_START_FAILED" }),
-        ],
-      }),
-    });
-    await workflows.loadListing();
-    const markup = render(createElement(MiniAppAppsList, {}), workflows);
-    expect(markup).toContain("dashboard 应用");
-    expect(markup).toContain("运行中");
-    // The failure is said in words: the code names the failure for other
-    // programs, and the person needs what it means.
-    expect(markup).toContain("启动失败（进程启动失败）");
-    // The row's actions are a menu, and its popup is portal-rendered only while
-    // it is open: the rendered row carries the trigger and its name, the items
-    // are pinned against the component's own source. Enabling is the row's
-    // switch rather than a menu item.
-    expect(markup).toContain('aria-label="dashboard 应用的更多操作"');
-    expect(markup).toMatch(/role="switch"[^>]*aria-label="启用 dashboard 应用"/u);
-    const appsListSource = readFileSync(
-      new URL("../../src/client/features/miniapp/ui/MiniAppAppsList.public.tsx", import.meta.url),
-      "utf8",
-    );
-    for (const action of [
-      "data-testid={`miniapp-app-open-${row.pluginId}`}",
-      "data-testid={`miniapp-app-stop-${row.pluginId}`}",
-      "data-testid={`miniapp-app-permissions-${row.pluginId}`}",
-    ]) {
-      expect(appsListSource, `row menu lost ${action}`).toContain(action);
-    }
-    expect(appsListSource).toContain("卸载");
-  });
-
-  it("leaves the refusal another client owns to the toast, and keeps the row", async () => {
-    const workflows = createWebuiMiniAppWorkflows({
-      port: port({
-        miniApps: [summary("shared", "stopped")],
-        open: async () => {
-          throw Object.assign(
-            new Error("Mini App shared is already running in electron (pid 4242)"),
-            { code: "OWNED_ELSEWHERE" },
-          );
-        },
-      }),
-    });
-    await workflows.loadListing();
-    await workflows.open("shared");
-    const markup = render(createElement(MiniAppAppsList, {}), workflows);
-    // The refusal is an event, not a state: it is said once, through the shared
-    // toast, which is drawn over the page (ADR 0030). A server render never
-    // sees it, so the row carries no trace of it.
-    expect(markup).not.toContain("electron");
-    expect(markup).not.toContain("4242");
-    expect(markup).not.toContain("已在其他客户端运行");
-    // The row itself survives: the app is still listed, with the state it has.
-    expect(markup).toContain("shared 应用");
-    expect(markup).toContain('data-testid="miniapp-app-status-shared"');
-    expect(markup).toContain("已停止");
-  });
-
-  it("shows confirmed cross-client ownership before open and disables both launch actions", async () => {
-    const workflows = createWebuiMiniAppWorkflows({
-      port: port({
-        miniApps: [summary("shared", "stopped", { ownership: "other-client", ownerClient: "electron" })],
-      }),
-    });
-    await workflows.loadListing();
-
-    const apps = render(createElement(MiniAppAppsList, {}), workflows);
-    const picker = render(
-      createElement(MiniAppPicker, {
-        sessionId: "session-1",
-        onOpened: () => undefined,
-        onClose: () => undefined,
-      }),
-      workflows,
-    );
-
-    expect(apps).toContain("其他客户端运行中");
-    expect(apps).not.toContain("electron");
-    // Each attribute is asserted on its own: the row renders `data-testid`,
-    // `aria-label`, `disabled` and `title`, and a substring that spans two of
-    // them pins the attribute order instead of the state the test is about.
-    // The launch item is inside the row's menu, so its disabled state is pinned
-    // in the source: an owned-elsewhere row cannot be opened from here.
-    const appsListSource = readFileSync(
-      new URL("../../src/client/features/miniapp/ui/MiniAppAppsList.public.tsx", import.meta.url),
-      "utf8",
-    );
-    expect(appsListSource).toMatch(/disabled=\{\s*state\.opening === row\.pluginId \|\| row\.ownedElsewhere\s*\}/u);
-    expect(picker).toContain('data-testid="miniapp-picker-open-shared"');
-    expect(picker).toMatch(/data-testid="miniapp-picker-open-shared"[^>]*disabled=""/u);
-  });
-
-  it("offers to stop a Mini App another client is running", async () => {
-    const workflows = createWebuiMiniAppWorkflows({
-      port: port({
-        miniApps: [
-          summary("shared", "stopped", { ownership: "other-client", ownerClient: "electron" }),
-        ],
-      }),
-    });
-    await workflows.loadListing();
-
-    const picker = render(
-      createElement(MiniAppPicker, {
-        sessionId: "session-1",
-        onOpened: () => undefined,
-        onClose: () => undefined,
-      }),
-      workflows,
-    );
-
-    // The row identifies another client and still offers the action that ends the
-    // Mini App: the process serving it can be stopped from here too.
-    expect(picker).toContain("其他客户端运行中");
-    expect(picker).not.toContain("electron");
-    expect(picker).toContain('data-testid="miniapp-picker-stop-shared"');
-    expect(picker).not.toMatch(/data-testid="miniapp-picker-stop-shared"[^>]*disabled=""/u);
-  });
-
-  it("offers 启用 for a disabled Mini App instead of a start it cannot do", async () => {
-    const workflows = createWebuiMiniAppWorkflows({
-      port: port({
-        miniApps: [
-          { ...summary("disabled-one", "stopped"), enabled: false },
-          summary("enabled-one", "stopped"),
-        ],
-      }),
-    });
-    await workflows.loadListing();
-    const markup = render(createElement(MiniAppAppsList, {}), workflows);
-    // The disabled row is listed — that is what makes enabling it possible — and
-    // says so rather than showing a runtime state it does not have.
-    expect(markup).toContain("disabled-one 应用");
-    expect(markup).toContain("已停用");
-    expect(markup).toMatch(/role="switch"[^>]*aria-label="启用 disabled-one 应用"/u);
-    // The enabled row keeps its start action, which lives in the row's menu.
-    expect(markup).toContain("enabled-one 应用");
-    const appsListSource = readFileSync(
-      new URL("../../src/client/features/miniapp/ui/MiniAppAppsList.public.tsx", import.meta.url),
-      "utf8",
-    );
-    expect(appsListSource).toContain(': "打开"');
-  });
-
-  it("offers standalone viewing only when the WebUI deep link has a selected session", async () => {
-    const workflows = createWebuiMiniAppWorkflows({
-      port: port({
-        miniApps: [summary("dashboard", "stopped")],
-        standaloneUrl: ({ pluginId, sessionId }) =>
-          `http://127.0.0.1:4173/?plugin=${pluginId}&session=${sessionId}`,
-      }),
-    });
-    await workflows.open("dashboard");
-
-    const withoutSession = render(createElement(MiniAppAppsList, {}), workflows);
-    expect(withoutSession).not.toContain('aria-label="查看"');
-
-    const withSession = render(
-      createElement(MiniAppAppsList, { selectedSessionId: "session-1" }),
-      workflows,
-    );
-    // The standalone view is a row-menu item: it renders only after the page has
-    // opened the app and the client has a session to link to, and the popup is
-    // portal-rendered, so the source is what pins it.
-    const appsListSource = readFileSync(
-      new URL("../../src/client/features/miniapp/ui/MiniAppAppsList.public.tsx", import.meta.url),
-      "utf8",
-    );
-    expect(appsListSource).toContain('opened?.kind === "open" && standaloneHref !== undefined');
-    expect(appsListSource).toContain("在独立标签页中查看 Mini App");
-    expect(withSession).toContain("dashboard 应用");
-  });
-
-  it("says the capability is absent through the toast, and shows the empty state", () => {
-    const workflows = createWebuiMiniAppWorkflows({ port: { pluginManagement: async () => undefined } });
-    const markup = render(createElement(MiniAppAppsList, {}), workflows);
-    // The absent capability is an event, not a state: it is said once, through
-    // the shared toast (ADR 0030), so the list keeps its own empty state.
-    expect(markup).not.toContain("没有提供 Mini App 能力");
-    expect(markup).toContain("暂无已安装的 Mini App");
-    expect(markup).toContain('data-testid="miniapp-apps"');
-  });
 });
 
-describe("the launcher's picker", () => {
+
+describe("the picker in the conversation workspace", () => {
   it("keeps the running rows when a fourth start is refused, and says the capacity through the toast", async () => {
     const running = [summary("one", "running"), summary("two", "running"), summary("three", "running")];
     const workflows = createWebuiMiniAppWorkflows({
@@ -392,7 +204,7 @@ describe("the launcher's picker", () => {
     );
   });
 
-  it("routes the picker's create action to Launchpad instead of management", async () => {
+  it("routes the picker's create action to the unified apps page instead of management", async () => {
     const workflows = createWebuiMiniAppWorkflows({ port: port({ miniApps: [] }) });
     await workflows.loadListing();
     const markup = render(
@@ -1186,11 +998,11 @@ describe("the Mini App surfaces report their failures through the toast", () => 
     );
 
   it("raises the refusal, the absent capability and the capacity through the toast", () => {
-    const apps = source("MiniAppAppsList.public.tsx");
+    const apps = source("MiniAppAppsPage.public.tsx");
     expect(apps).toContain("useWebuiToastError(");
     expect(apps).toContain("miniapp-app-refusal-");
     expect(apps).toContain("state.unavailable");
-    // And the list draws neither of them in its own layout any more.
+    // And the page draws neither of them in its own layout any more.
     expect(apps).not.toContain("FeedbackError");
 
     const picker = source("MiniAppPicker.public.tsx");

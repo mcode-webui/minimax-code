@@ -5,6 +5,7 @@ import {
   requireRecord,
 } from "./operation-contract.js";
 import type { WebuiOperation, WebuiOperationValidation } from "./operation-contract.js";
+import { validateOptionalModelSelectionValue } from "./model-selection.js";
 import type {
   WebuiActiveTurnResult,
   WebuiCreateSessionRequest,
@@ -568,6 +569,11 @@ function validateCreateSessionRequestBody(
       code: WebuiErrorCode.invalidBody,
       message: "appMode must be coding or work",
     };
+  const model = validateOptionalModelSelectionValue(
+    CREATE_SESSION_OPERATION_NAME,
+    candidate.model,
+  );
+  if (!model.ok) return model;
   return {
     ok: true,
     body: {
@@ -581,6 +587,7 @@ function validateCreateSessionRequestBody(
       ...(candidate.appMode === undefined
         ? {}
         : { appMode: candidate.appMode }),
+      ...(model.body === undefined ? {} : { model: model.body }),
     },
   };
 }

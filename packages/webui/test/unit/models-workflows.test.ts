@@ -394,10 +394,58 @@ describe("the model-selection request is built by Models", () => {
       modelId: "m",
       variant: "thinking",
       contextLimit: 64000,
+      modelSource: { kind: "follow-active" },
     });
     expect(
       buildWebuiModelSelectionRequest(model, { variant: "", contextLimit: 128000 }),
-    ).toEqual({ providerId: "p", modelId: "m", variant: "", contextLimit: 128000 });
+    ).toEqual({
+      providerId: "p",
+      modelId: "m",
+      variant: "",
+      contextLimit: 128000,
+      modelSource: { kind: "follow-active" },
+    });
+  });
+
+  it("carries the row's source and fences only follow-active writes with the revision", () => {
+    const pinned: WebuiModelEntry = {
+      providerId: "minimax",
+      modelId: "m",
+      modelSource: { kind: "pinned", accountRef: "acct-b" },
+    };
+    const local: WebuiModelEntry = {
+      providerId: "custom_provider:acme",
+      modelId: "m",
+      modelSource: { kind: "provider-owned" },
+    };
+    expect(buildWebuiModelSelectionRequest(pinned, {}, "s1", { expectedAccountRevision: 7 }))
+      .toEqual({
+        providerId: "minimax",
+        modelId: "m",
+        sessionId: "s1",
+        modelSource: { kind: "pinned", accountRef: "acct-b" },
+      });
+    expect(buildWebuiModelSelectionRequest(local, {}, "s1", { expectedAccountRevision: 7 }))
+      .toEqual({
+        providerId: "custom_provider:acme",
+        modelId: "m",
+        sessionId: "s1",
+        modelSource: { kind: "provider-owned" },
+      });
+    expect(
+      buildWebuiModelSelectionRequest(
+        { providerId: "minimax", modelId: "m", modelSource: { kind: "follow-active" } },
+        {},
+        "s1",
+        { expectedAccountRevision: 7 },
+      ),
+    ).toEqual({
+      providerId: "minimax",
+      modelId: "m",
+      sessionId: "s1",
+      modelSource: { kind: "follow-active" },
+      expectedAccountRevision: 7,
+    });
   });
 
   it("keeps an empty variant, which is how thinking is turned off", () => {
@@ -419,5 +467,106 @@ describe("the model-selection request is built by Models", () => {
     // selects the entry the user actually chose.
     expect(webuiModelOptionValue(plain)).toBe("p/m/");
     expect(webuiModelFromOptionValue([model, plain], "p/m/")).toBe(plain);
+  });
+});
+
+describe("multi-account selection routing", () => {
+  it("refuses a pinned source without a session instead of writing the global default", async () => {
+    const selectModel = vi.fn(async () => ({ success: true }));
+    const w = createWebuiModelsWorkflows({
+      port: { selectModel, listModels: async () => [] },
+      refreshApiKeyStatus: noStatusRefresh,
+    });
+    await expect(
+      w.selectModel({
+        providerId: "minimax",
+        modelId: "X",
+        modelSource: { kind: "pinned", accountRef: "acct-b" },
+      }),
+    ).rejects.toThrow("会话");
+    expect(selectModel).not.toHaveBeenCalled();
+    w.dispose();
+  });
+
+  it("sends the full selection including source and revision on a session write", async () => {
+    const selectModel = vi.fn(async () => ({ success: true }));
+    const listModels = vi.fn(async () => [
+      { providerId: "minimax", modelId: "X", selected: true },
+    ]);
+    const w = createWebuiModelsWorkflows({
+      port: { selectModel, listModels },
+      refreshApiKeyStatus: noStatusRefresh,
+    });
+    await w.loadModels("s1");
+    await w.selectModel({
+      providerId: "minimax",
+      modelId: "X",
+      sessionId: "s1",
+      modelSource: { kind: "follow-active" },
+      expectedAccountRevision: 9,
+    });
+    expect(selectModel).toHaveBeenCalledWith({
+      providerId: "minimax",
+      modelId: "X",
+      sessionId: "s1",
+      modelSource: { kind: "follow-active" },
+      expectedAccountRevision: 9,
+    });
+    // Re-reads the shown catalogue so the tick follows the accepted selection.
+    expect(listModels).toHaveBeenLastCalledWith({ sessionId: "s1" });
+    w.dispose();
+  });
+
+  it("maps a stale-account refusal to copy and asks the account owner to refresh", async () => {
+    const refreshAccounts = vi.fn(async () => undefined);
+    const selectModel = vi.fn(async () => {
+      throw Object.assign(new Error("stale"), {
+        code: "runtime_rejected",
+        reasonCode: "ACTIVE_ACCOUNT_CHANGED",
+      });
+    });
+    const w = createWebuiModelsWorkflows({
+      port: { selectModel, listModels: async () => [] },
+      refreshApiKeyStatus: noStatusRefresh,
+      refreshAccounts,
+    });
+    await expect(
+      w.selectModel({
+        providerId: "minimax",
+        modelId: "X",
+        sessionId: "s1",
+        modelSource: { kind: "follow-active" },
+      }),
+    ).rejects.toThrow("当前账号已发生变化");
+    expect(refreshAccounts).toHaveBeenCalledTimes(1);
+    w.dispose();
+  });
+
+  it("re-reads the shown catalogue for the new account after an account change", async () => {
+    const { createWebuiIdentityEpochs } = await import("../../src/client/application/identity-epochs.js");
+    const identityEpochs = createWebuiIdentityEpochs();
+    const listModels = vi.fn(async () => [
+      {
+        providerId: "minimax",
+        modelId: "X",
+        selected: true,
+        modelSource: { kind: "follow-active" as const },
+        resolvedAccountRef: "acct-a",
+      },
+    ]);
+    const w = createWebuiModelsWorkflows({
+      port: { listModels },
+      refreshApiKeyStatus: noStatusRefresh,
+      identityEpochs,
+    });
+    await w.loadModels("s1");
+    expect(listModels).toHaveBeenCalledTimes(1);
+    identityEpochs.advance("credentials");
+    expect(w.getSnapshot().models.status).toBe("idle");
+    await w.refreshForAccountChange();
+    expect(listModels).toHaveBeenCalledTimes(2);
+    expect(listModels).toHaveBeenLastCalledWith({ sessionId: "s1" });
+    expect(w.getSnapshot().models.status).toBe("ready");
+    w.dispose();
   });
 });

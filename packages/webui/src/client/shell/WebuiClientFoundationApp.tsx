@@ -50,12 +50,13 @@ import {
 } from "../features/workspace/projection/workspace-panel-state.js";
 import {
   initialWebuiShellSurface,
-  isLaunchpadSurface,
+  isAppsSurface,
   isPluginManagementSurface,
   isRemoteSurface,
   isSchedulingSurface,
   isSpaceSurface,
   reduceWebuiShellSurface,
+  webuiAppsSurfaceMode,
   webuiPluginManagementArea,
   type WebuiPluginManagementArea,
   type WebuiShellSurfaceCommand,
@@ -112,7 +113,8 @@ import { WebuiMiniAppWorkflowsProvider } from "../features/miniapp/bindings/use-
 import { WebuiConnectorWorkflowsProvider } from "../features/connectors/bindings/use-connectors.public.js";
 import { WebuiConnectorAppDetailDialog } from "../features/connectors/ui/ConnectorAppDetailDialog.public.js";
 import { WebuiConnectorWriteHost } from "../features/connectors/ui/ConnectorWriteHost.public.js";
-import { MiniAppLaunchpadPage } from "../features/miniapp/ui/MiniAppLaunchpadPage.public.js";
+import { MiniAppAppsPage } from "../features/miniapp/ui/MiniAppAppsPage.public.js";
+import { webuiMiniAppWindowName } from "../features/miniapp/projection/miniapp-view.js";
 import {
   WebuiPluginWorkflowsProvider,
   WebuiSessionWorkflowsProvider,
@@ -327,9 +329,9 @@ export function WebuiClientFoundationApp(
   const pluginWorkflows = application.pluginWorkflows;
   const connectorWorkflows = application.connectorWorkflows;
   // The Mini App business's owner: the catalogue, the views and the bridge's host
-  // half. Provided at the root because two surfaces read it — the plugin
-  // catalogue's apps area and the workspace panel's launcher — and neither may
-  // construct a second owner.
+  // half. Provided at the root because two surfaces read it — the unified apps
+  // page and the workspace panel's picker — and neither may construct a second
+  // owner.
   const miniAppWorkflows = application.miniAppWorkflows;
   // The composer's view of what is installed and what the agent can run. It is a
   // separate read model from `pluginWorkflows` on purpose: the `@` menu and the
@@ -793,9 +795,14 @@ export function WebuiClientFoundationApp(
     () => dispatchShellSurface({ type: "open-space" }),
     [dispatchShellSurface],
   );
-  const launchpadOpen = isLaunchpadSurface(shellSurface);
-  const openLaunchpad = useCallback(
-    () => dispatchShellSurface({ type: "open-launchpad" }),
+  const appsOpen = isAppsSurface(shellSurface);
+  const appsMode = webuiAppsSurfaceMode(shellSurface);
+  const openApps = useCallback(
+    () => dispatchShellSurface({ type: "open-apps" }),
+    [dispatchShellSurface],
+  );
+  const openAppsForCreation = useCallback(
+    () => dispatchShellSurface({ type: "open-apps", mode: "grid" }),
     [dispatchShellSurface],
   );
   const openPluginManagement = useCallback((area: WebuiPluginManagementArea) => {
@@ -1441,9 +1448,34 @@ export function WebuiClientFoundationApp(
     [startNewTask],
   );
   const closeWorkspacePanel = useCallback(() => dispatchWorkspacePanel({ type: "close-panel" }), [dispatchWorkspacePanel]);
-  // "Manage Mini Apps" and the picker's "Create Mini App" both land on the
-  // Apps area, where the Launchpad (create, ideas, maintain) actually lives.
-  const manageMiniApps = useCallback(() => openPluginManagement("apps"), [openPluginManagement]);
+  // "Manage Mini Apps" opens the unified apps page; "Create Mini App" lands on
+  // its grid presentation, where the creation composer lives.
+  const manageMiniApps = openApps;
+  // Opening an app from the unified page frames it in the selected session's
+  // workspace panel, or opens the standalone tab when no session is selected.
+  const openMiniAppFromApps = useCallback((pluginId: string): void => {
+    if (selectedSessionId) {
+      workspacePanelOwner.dispatch(selectedSessionId, {
+        type: "open-tab",
+        kind: "miniapp",
+        sessionId: selectedSessionId,
+        pluginId,
+      });
+      workspacePanelOwner.dispatch(selectedSessionId, { type: "open-panel" });
+      dispatchShellSurface({ type: "show-conversation" });
+      return;
+    }
+    const href = miniAppWorkflows.standaloneUrl({ pluginId });
+    if (href) {
+      window.open(href, webuiMiniAppWindowName(pluginId));
+      return;
+    }
+    showToast({
+      tone: "error",
+      message: "无法打开应用：当前没有可用会话。",
+      testId: "miniapp-open-unavailable",
+    });
+  }, [dispatchShellSurface, miniAppWorkflows, selectedSessionId, showToast, workspacePanelOwner]);
 
   return (
     <>
@@ -1521,8 +1553,8 @@ export function WebuiClientFoundationApp(
               openRemote={openRemote}
               spaceOpen={spaceOpen}
               openSpace={openSpace}
-              launchpadOpen={launchpadOpen}
-              openLaunchpad={openLaunchpad}
+              appsOpen={appsOpen}
+              openApps={openApps}
               openDesign={() => {
                 const href = application.design.standaloneUrl({ sessionId: selectedSessionId, documentId: application.design.getSnapshot().documentId });
                 if (href) openDesignTab(href);
@@ -1625,9 +1657,13 @@ export function WebuiClientFoundationApp(
                   onClose={() => dispatchShellSurface({ type: "show-conversation" })}
                 />
               </WebuiZoneBoundary>
-              : launchpadOpen ? <WebuiZoneBoundary zone="plugins"><MiniAppLaunchpadPage embedded /></WebuiZoneBoundary>
+              : appsOpen ? <WebuiZoneBoundary zone="plugins"><MiniAppAppsPage
+                {...(selectedSessionId !== undefined ? { selectedSessionId } : {})}
+                initialMode={appsMode ?? "stack"}
+                onOpen={openMiniAppFromApps}
+              /></WebuiZoneBoundary>
               : pluginManagementArea ? <WebuiZoneBoundary zone="plugins"><PluginCatalogue
-                initialArea={pluginManagementArea === "apps" ? "miniapps" : pluginManagementArea}
+                initialArea={pluginManagementArea}
                 selectedSessionId={selectedSessionId}
                 pinnedAgentNames={pinnedAgentNames}
                 canPinAgents={sidebarRuntimeAvailable}
@@ -1868,7 +1904,7 @@ export function WebuiClientFoundationApp(
                 terminal={terminalOwner} onClose={closeWorkspacePanel}
                 onManageMiniApps={manageMiniApps}
                 extensionOwner={extensionOwner}
-                onLaunchpad={openLaunchpad}
+                onCreateMiniApp={openAppsForCreation}
                 onOpenDesignSession={(id) => { selectSession(id); dispatchShellSurface({ type: "show-conversation" }); }}
                 onMiniAppMountTarget={setMiniAppMountTarget}
                 onMiniAppToolbarTarget={setMiniAppToolbarTarget}

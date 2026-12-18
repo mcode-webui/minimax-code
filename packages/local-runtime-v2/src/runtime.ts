@@ -1401,6 +1401,13 @@ async function initializeOwnerRuntime(input: {
       promptFileReader: agentOwner.promptFileReader,
       ...(options.configSource ? { configSource: options.configSource } : {}),
       ...(options.nowMs ? { nowMs: options.nowMs } : {}),
+      ...(options.managedAccounts ? { managedAccounts: options.managedAccounts } : {}),
+      ...(options.authContextGetter
+        ? { authContextGetter: options.authContextGetter }
+        : {}),
+      ...(options.authContextInvalidator
+        ? { authContextInvalidator: options.authContextInvalidator }
+        : {}),
       recoverPersistedState: startupExecutionEnabled,
       greetingEnabled: options.runtimeOwnerKind === "electron" && startupExecutionEnabled,
       runtimeOwnerKind: options.runtimeOwnerKind,

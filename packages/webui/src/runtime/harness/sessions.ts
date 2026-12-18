@@ -5,6 +5,7 @@
 import type { WebuiHarnessPort } from "../port.js";
 import type { WebuiRuntimeHostHandle } from "./host-contract.js";
 import { requireCliService, requireHostSlot } from "./requirements.js";
+import { toRuntimeModelSelection } from "./session-model-input.js";
 import {
   toWebuiSessionDiff,
   toWebuiTurnDiff,
@@ -190,8 +191,12 @@ export function createSessionsAdapter(
     },
 
     async createSession(request) {
+      const { model, ...rest } = request;
+      const runtimeRequest = model
+        ? { ...rest, model: toRuntimeModelSelection(model) }
+        : rest;
       return toWebuiRecord(
-        await requireCliService(host).createSession(request, {}),
+        await requireCliService(host).createSession(runtimeRequest, {}),
       );
     },
 

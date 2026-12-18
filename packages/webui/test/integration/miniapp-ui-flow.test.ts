@@ -40,17 +40,16 @@ afterEach(async () => {
 });
 
 /**
- * Opens the management surface on the applications area.
+ * Opens the unified applications page in its grid presentation.
  *
- * The path is the person's own: the plugins button in the sidebar, then the
- * management button, then the applications tab of the management view.
+ * The path is the person's own: the single 应用 row in the sidebar, then the
+ * page's own grid mode switch.
  */
 async function openApplications(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "插件" }).first().click();
-  await page.getByTestId("plugin-manage-trigger").click();
-  await page
-    .locator('.webui-plugin-category-filter[aria-label="插件管理分类"] button', { hasText: "Mini App" })
-    .click();
+  await page.getByRole("button", { name: "应用", exact: true }).click();
+  await browserExpect(page.getByTestId("miniapp-apps-page")).toBeVisible();
+  const grid = page.getByTestId("miniapp-mode-grid");
+  if ((await grid.getAttribute("aria-pressed")) !== "true") await grid.click();
   await browserExpect(page.getByTestId(`miniapp-app-${PLUGIN}`)).toBeVisible();
 }
 
@@ -71,7 +70,7 @@ async function runRowAction(page: Page, plugin: string, name: string): Promise<v
 }
 
 describe("the Mini App management surface against the real host", () => {
-  it("full-access launcher loads installed icons through the real file route", async () => {
+  it("the full-access apps page loads installed icons through the real file route", async () => {
     const host = await bootRealHost({ fullAccess: true, serveBuiltClient: true });
     const client = await connect(host.url);
     await publishLocalPackage(host.dataDir, PLUGIN);
@@ -84,7 +83,8 @@ describe("the Mini App management surface against the real host", () => {
       await page.goto(`http://127.0.0.1:${host.tcpPort}/`);
       expect(await page.evaluate(() => (window as Window & { __WEBUI_CONFIG__?: { token: string } }).__WEBUI_CONFIG__?.token)).toBe("");
       await page.getByRole("button", { name: "应用", exact: true }).click();
-      const icon = page.getByTestId(`miniapp-launcher-icon-${PLUGIN}`);
+      await browserExpect(page.getByTestId("miniapp-apps-page")).toBeVisible();
+      const icon = page.getByTestId(`miniapp-app-icon-cover-${PLUGIN}`).locator("img");
       await browserExpect(icon).toBeVisible();
       await browserExpect.poll(() => icon.evaluate((image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0)).toBe(true);
       const source = new URL(await icon.getAttribute("src") ?? "", page.url());
@@ -99,7 +99,7 @@ describe("the Mini App management surface against the real host", () => {
   }, 60_000);
 
   for (const scenario of ["home", "return", "stop"] as const) {
-    it(`the rail launcher handles ${scenario} without reloading the main document`, async () => {
+    it(`the apps page handles ${scenario} without reloading the main document`, async () => {
       const host = await bootRealHost({ dev: true, serveBuiltClient: true });
       const client = await connect(host.url);
       await publishLocalPackage(host.dataDir, PLUGIN);
@@ -118,31 +118,42 @@ describe("the Mini App management surface against the real host", () => {
       try {
         const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
         await page.goto(`http://127.0.0.1:${host.tcpPort}/?token=miniapp-real-flow-token${hash}`);
+        await browserExpect(page.locator("#webui-root")).toBeVisible();
         await page.getByRole("button", { name: "应用", exact: true }).click();
-        const card = page.getByTestId(`miniapp-launcher-card-${PLUGIN}`);
-        await browserExpect(card).toHaveAttribute("data-status", "stopped");
-        await browserExpect(card.getByRole("button", { name: "打开", exact: false })).toBeVisible();
-        const popupPromise = page.waitForEvent("popup");
-        await card.getByRole("button", { name: "打开", exact: false }).click({ timeout: 5_000 });
-        const popup = await popupPromise;
-        await browserExpect(popup.frameLocator("iframe").getByText(PAGE_MARKER).first()).toBeVisible();
+        const status = page.getByTestId(`miniapp-app-status-${PLUGIN}`);
+        await browserExpect(status).toHaveAttribute("data-status", "stopped");
+        const open = page.getByTestId("miniapp-stack-open");
         if (scenario === "home") {
+          const popupPromise = page.waitForEvent("popup");
+          await open.click();
+          const popup = await popupPromise;
+          await browserExpect(popup.frameLocator("iframe").getByText(PAGE_MARKER).first()).toBeVisible();
           await browserExpect(popup.getByTestId("miniapp-standalone-session-ended")).toHaveCount(0);
           const sessions = await client.call("listSessions", { name: "main" });
           expect(sessions.kind, JSON.stringify(sessions)).toBe("response");
           expect(sessions.body).toMatchObject({ sessions: [] });
-        } else if (scenario === "return") {
-          await page.bringToFront();
-          await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-          await browserExpect(card).toHaveAttribute("data-status", "running", { timeout: 8_000 });
+          await popup.close();
         } else {
-          await page.getByRole("button", { name: "应用", exact: true }).click();
-          await page.getByRole("button", { name: "应用", exact: true }).click();
-          await browserExpect(card).toHaveAttribute("data-status", "running");
-          await card.hover();
-          await card.getByRole("button", { name: "关闭", exact: false }).click();
-          await browserExpect(card).toHaveAttribute("data-status", "stopped", { timeout: 8_000 });
-          await browserExpect(popup.getByTestId("miniapp-view-frame")).toHaveCount(0);
+          await open.click();
+          await browserExpect(page.getByTestId("miniapp-view-frame")).toBeVisible();
+          if (scenario === "return") {
+            await page.getByRole("button", { name: "应用", exact: true }).click();
+            await browserExpect(page.getByTestId(`miniapp-app-status-${PLUGIN}`)).toHaveAttribute(
+              "data-status",
+              "running",
+              { timeout: 8_000 },
+            );
+          } else {
+            await page.getByRole("button", { name: "应用", exact: true }).click();
+            const card = page.getByTestId(`miniapp-stack-card-${PLUGIN}`);
+            await card.getByRole("button", { name: /的更多操作/u }).click();
+            await page.getByRole("menuitem", { name: "停止" }).click();
+            await browserExpect(page.getByTestId(`miniapp-app-status-${PLUGIN}`)).toHaveAttribute(
+              "data-status",
+              "stopped",
+              { timeout: 8_000 },
+            );
+          }
         }
       } finally {
         await browser.close();
@@ -190,8 +201,10 @@ describe("the Mini App management surface against the real host", () => {
         "stopped",
       );
 
-      // 打开 — the Mini App starts, and the row says it is running.
+      // 打开 — the Mini App starts and opens in the session's workspace panel.
       await runRowAction(page, PLUGIN, "打开");
+      await browserExpect(page.getByTestId("miniapp-view-frame")).toBeVisible();
+      await openApplications(page);
       await browserExpect(page.getByTestId(`miniapp-app-status-${PLUGIN}`)).toHaveAttribute(
         "data-status",
         "running",
@@ -249,6 +262,14 @@ describe("the Mini App management surface against the real host", () => {
       action: "enablePlugin",
       input: { pluginName: PLUGIN, source: LOCAL_SOURCE },
     });
+    const created = await client.call("createSession", {
+      name: "main",
+      workspaceDir: host.dataDir,
+    });
+    const sessionId = (
+      created.body as { session?: { sessionId?: string } } | undefined
+    )?.session?.sessionId;
+    expect(typeof sessionId).toBe("string");
 
     const browser = await chromium.launch({ headless: true });
     try {
@@ -258,7 +279,9 @@ describe("the Mini App management surface against the real host", () => {
       });
       page.on("dialog", (dialog) => void dialog.accept());
 
-      await page.goto(`http://127.0.0.1:${host.tcpPort}/?token=miniapp-real-flow-token`);
+      await page.goto(
+        `http://127.0.0.1:${host.tcpPort}/?token=miniapp-real-flow-token#session=${sessionId}`,
+      );
       await browserExpect(page.locator("#webui-root")).toBeVisible();
       await openApplications(page);
 

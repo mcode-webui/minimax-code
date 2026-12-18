@@ -225,6 +225,8 @@ export interface WebuiApplicationDeps {
   readonly appModePreference?: {
     readonly read: () => "coding" | "work";
   };
+  /** Browser recency hints for the account directory (visibility/online + cross-tab nudge). */
+  readonly accountSync?: Parameters<typeof createWebuiAccountWorkflows>[0]["accountSync"];
   /** Seed for the composer store (SSR / tests). */
   readonly composer?: WebuiComposerStore;
   /**
@@ -605,9 +607,14 @@ export function createWebuiApplication(
    * application's one construction, a binding reads it instead of building a
    * second one.
    */
+  let accountConflictHandler: ((code: string) => void) | undefined;
+  const notifyAccountConflict = (code: string): void => {
+    accountConflictHandler?.(code);
+  };
   const turnCommandsFor = (sessionId: string | undefined): WebuiConversationTurnCommands => {
     return createWebuiConversationTurnCommands({
       store,
+      onAccountConflict: notifyAccountConflict,
       replaceHistory: (target, page) => transcriptHistory.acceptReplacement(target, page),
       sessionId,
       ...(deps.turnCapabilities ? { capabilities: turnCapabilities } : {}),
@@ -644,6 +651,8 @@ export function createWebuiApplication(
     void goals.owner(sessionId).refreshGoal();
   };
   const uiRequestListeners = new Set<(event: WebuiRuntimeEvent) => void>();
+  let accountsChangedRoute: ((payload: unknown) => void) | undefined;
+  let reloadAccountsOnReady: (() => void) | undefined;
   const sidebarChangedListeners = new Set<() => void>();
   const events = createWebuiEventCoordinator({
     store,
@@ -680,6 +689,10 @@ export function createWebuiApplication(
       // The application's own reconciliation first, then the surfaces that
       // subscribed: a reconnect is a possible observation gap, not a barrier.
       channelReady: () => {
+        // A reconnect is a possible observation gap for the account directory
+        // too: an `accounts.changed` event sent while the socket was down was
+        // never delivered, so re-read the authoritative snapshot.
+        reloadAccountsOnReady?.();
         // The handshake facts first: the manifest this client decides availability
         // from arrives with the version, and a service that restarted with a different
         // bridge must not keep the previous connection's answer. Reading it is what
@@ -719,6 +732,7 @@ export function createWebuiApplication(
       // MCP authorization facts: one session banner reads this list instead of
       // each surface subscribing to the process channel on its own.
       mcpAuthEvent: (event) => mcpAuthAttention.applyEvent(event),
+      accountsChanged: (payload) => accountsChangedRoute?.(payload),
       uiRequest: (event) => {
         for (const listener of [...uiRequestListeners]) listener(event);
       },
@@ -955,6 +969,7 @@ export function createWebuiApplication(
           ...(input.homeAgentName ? { homeAgentName: input.homeAgentName } : {}),
           ...(input.createSessionWorkspaceDir ? { createSessionWorkspaceDir: input.createSessionWorkspaceDir } : {}),
           ...(input.teamModeOff ? { teamModeOff: true } : {}),
+          ...(input.model ? { model: input.model } : {}),
         },
         onSessionCreated,
       ),
@@ -996,10 +1011,31 @@ export function createWebuiApplication(
   const accountWorkflows = createWebuiAccountWorkflows({
     port: slices.account,
     identityEpochs,
+    ...(deps.accountSync ? { accountSync: deps.accountSync } : {}),
   });
+  accountsChangedRoute = (payload) =>
+    accountWorkflows.applyAccountsChangedEvent(payload);
+  accountConflictHandler = (code) => {
+    if (
+      code === "ACTIVE_ACCOUNT_CHANGED" ||
+      code === "ACCOUNT_UNAVAILABLE" ||
+      code === "REAUTH_REQUIRED" ||
+      code === "AUTHORIZATION_CHANGED" ||
+      code === "IDENTITY_UNVERIFIED" ||
+      code === "MODEL_SOURCE_UNAVAILABLE"
+    ) {
+      if (accountWorkflows.canManageAccounts) void accountWorkflows.loadAccounts();
+    }
+  };
+  reloadAccountsOnReady = () => {
+    if (accountWorkflows.canManageAccounts) void accountWorkflows.loadAccounts();
+  };
   // The scheduled-task panel reads one list. Its owner is built here for the same reason the others
   // are: the business gets the slice it is allowed to use, not the composed transport.
-  const schedulingOwner = createWebuiSchedulingOwner({ port: slices.scheduling });
+  const schedulingOwner = createWebuiSchedulingOwner({
+    port: slices.scheduling,
+    onAccountConflict: notifyAccountConflict,
+  });
   // The 远程 page holds one fact: which of its two tabs is showing. Its tab bodies own their own
   // state, so the owner is the page's own and takes no port.
   const remoteOwner = createWebuiRemoteOwner();
@@ -1043,7 +1079,27 @@ export function createWebuiApplication(
   const modelsWorkflows = createWebuiModelsWorkflows({
     port: slices.models,
     refreshApiKeyStatus: () => accountWorkflows.loadApiKeyStatus(),
+    refreshAccounts: () => accountWorkflows.loadAccounts(),
     identityEpochs,
+  });
+  // The account directory and the model catalogue share one owner link: when
+  // the active account or directory revision moves, the shown catalogue is
+  // re-read so follow-active resolution and per-account availability follow.
+  let lastDirectoryActiveRef = accountWorkflows.getSnapshot().directory.snapshot?.activeRef;
+  let lastDirectoryRevision = accountWorkflows.getSnapshot().directory.snapshot?.revision;
+  const unsubscribeAccountDirectory = accountWorkflows.subscribe(() => {
+    const snapshot = accountWorkflows.getSnapshot().directory.snapshot;
+    if (!snapshot) return;
+    const hadSnapshot = lastDirectoryRevision !== undefined;
+    const activeChanged = snapshot.activeRef !== lastDirectoryActiveRef;
+    const revisionChanged = snapshot.revision !== lastDirectoryRevision;
+    lastDirectoryActiveRef = snapshot.activeRef;
+    lastDirectoryRevision = snapshot.revision;
+    // The first snapshot is the baseline, not a switch: the catalogue already
+    // in flight asked the same server-active account.
+    if (hadSnapshot && (activeChanged || revisionChanged)) {
+      void modelsWorkflows.refreshForAccountChange().catch(() => undefined);
+    }
   });
   const composerPluginCatalogue = createWebuiComposerPluginCatalogue({
     actions: createWebuiPluginActions(slices.plugins),
@@ -1104,6 +1160,7 @@ export function createWebuiApplication(
   const taskSessionWorkflows = createWebuiTaskSessionWorkflows({
     store,
     composer,
+    onAccountConflict: notifyAccountConflict,
     // Creation goes to the runtime through the turn capability the host wired; nothing else may
     // create, which is what makes the reservation single-flight.
     // Creating a session is the sessions capability's (`port-slices.ts`'s table), which is where the
@@ -1195,6 +1252,7 @@ export function createWebuiApplication(
       if (initialSessionId !== undefined) selectSession(initialSessionId);
       else void modelsWorkflows.loadModels(undefined);
       void settingsWorkflows.loadPromptSuggestionEnabled();
+      if (accountWorkflows.canManageAccounts) void accountWorkflows.loadAccounts();
       channel = deps.openEventChannel();
       detach = events.attach(channel);
       lifecycle = "started";
@@ -1331,6 +1389,7 @@ export function createWebuiApplication(
       shutDown("interaction owners", () => interactions.dispose());
       // The account owner runs the login and OAuth-status polls, so its end is
       // the application's end rather than a component unmount.
+      shutDown("account directory link", () => unsubscribeAccountDirectory());
       shutDown("account owner", () => accountWorkflows.dispose());
       shutDown("session owner", () => sessionWorkflows.dispose());
       // Every independent read owner below was built by this assembly, so this

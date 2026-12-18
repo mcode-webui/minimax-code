@@ -31,6 +31,7 @@ import type {
   ConversationSteerResult,
 } from "@mavis/conversation-contract";
 import { normalizeAbortSource } from "@mavis/agent-core/pi-turn-runner";
+import { LocalModelProviderError } from "../../service/model-system/contracts.js";
 import { isServerOwnedTurnId } from "@mavis/shared/turn-identity";
 
 import {
@@ -198,7 +199,7 @@ export class ConversationApplication {
       return mapV2TurnStreamResult(result);
     } catch (error) {
       await prepared.discardCreated();
-      throw error;
+      throw modelRouteApplicationError(error) ?? error;
     }
   }
 
@@ -1137,7 +1138,16 @@ function turnOwnedByOtherRuntimeError(): ApplicationError {
   );
 }
 
+function modelRouteApplicationError(error: unknown): ApplicationError | undefined {
+  if (error instanceof LocalModelProviderError) {
+    return new ApplicationError(error.status, error.code, error.message);
+  }
+  return undefined;
+}
+
 function enqueueApplicationError(error: unknown): unknown {
+  const routeError = modelRouteApplicationError(error);
+  if (routeError) return routeError;
   if (error instanceof QueueServiceError)
     return queueServiceApplicationError(error);
   if (error instanceof AttachmentRegistrationError) {

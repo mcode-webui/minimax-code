@@ -309,6 +309,12 @@ export interface WebuiDomainEventRoutes {
   /** A runtime-owned sidebar write (`sidebar.changed`), so the sidebar can refresh. */
   readonly sidebarChanged?: (scope: string) => void;
   /**
+   * The account directory revision moved. Only the partition and revision
+   * travel; the owner compares against its held snapshot and re-reads it when
+   * the event is newer (or when it holds no snapshot yet).
+   */
+  readonly accountsChanged?: (payload: unknown) => void;
+  /**
    * A Launchpad creation record was written. It carries no session id: the
    * Launchpad owner refreshes its list, and other surfaces keep their own state.
    */
@@ -400,6 +406,10 @@ export function createWebuiEventCoordinator(
     }
     if (event.type === "miniapp.launchpad.updated") {
       deps.routes.launchpadUpdated?.();
+      return;
+    }
+    if (event.type === "accounts.changed") {
+      deps.routes.accountsChanged?.(event.payload);
       return;
     }
     if (event.type === "workspace.git.changed") {

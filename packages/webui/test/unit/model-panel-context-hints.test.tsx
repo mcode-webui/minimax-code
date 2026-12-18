@@ -1,5 +1,5 @@
 /**
- * `WebuiModelPanel` — the context window row's per-option usage hint.
+ * `WebuiModelCatalogue` — the context window row's per-option usage hint.
  *
  * The catalog states, for a model whose windows are not billed equally, which
  * window is the heavier choice (`contextWindowOptionHints: { "1000000":
@@ -14,20 +14,24 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 
-import { WebuiModelPanel } from "../../src/client/features/models/ui/ModelPanel.js";
+import { WebuiModelCatalogue } from "../../src/client/features/models/ui/ModelCatalogue.js";
 import type { WebuiModelPickerEntry } from "../../src/client/features/models/contracts/model-view.js";
 
 const HINT = "较高用量";
 
 function renderPanel(model: WebuiModelPickerEntry | undefined): string {
   return renderToStaticMarkup(
-    createElement(WebuiModelPanel, {
-      model,
+    createElement(WebuiModelCatalogue, {
+      groups: [],
+      selected: model,
       draft: {},
-      onOpenList: () => undefined,
-      onEffortChange: () => undefined,
-      onResetEffort: () => undefined,
-      onContextLimitChange: () => undefined,
+      showContext: true,
+      onSelect: () => undefined,
+      onSettingChange: () => undefined,
+      folderProviderId: undefined,
+      onFolderProviderIdChange: () => undefined,
+      sourceOpen: false,
+      onSourceOpenChange: () => undefined,
     }),
   );
 }
@@ -60,7 +64,7 @@ describe("model panel — the context window's usage hint", () => {
 
     // The hint rides inside its option, as the class that styles it.
     expect(option(html, 1_000_000)).toContain(
-      '<span class="webui-model-panel-context-option-hint">较高用量</span>',
+      '<span class="webui-model-catalog-context-hint">较高用量</span>',
     );
     // The ordinary window keeps stating only its size.
     expect(option(html, 128_000)).not.toContain(HINT);

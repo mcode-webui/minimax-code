@@ -518,10 +518,14 @@
    * the effective result the split was supposed to preserve. */
   .webui-model-selector {
     position: relative;
-    width: fit-content;
-    max-width: min(244px, 36vw);
+    width: auto;
+    max-width: min(380px, 46vw);
     min-width: 0;
     flex: 0 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--spacing_6);
   }
   /* Slash palette rows use an icon, bold title, dim
      description pattern. The leading icon is the command glyph; the trailing
@@ -777,6 +781,17 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .webui-queue-model-label {
+    min-width: 0;
+    flex: 0 1 auto;
+    overflow: hidden;
+    color: var(--text_default_tertiary);
+    font-size: var(--size_12);
+    line-height: var(--line_height_16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .webui-send-stop-square {

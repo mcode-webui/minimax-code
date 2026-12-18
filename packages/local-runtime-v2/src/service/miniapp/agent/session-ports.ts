@@ -14,9 +14,14 @@ import type {
   SessionFrame,
   SessionRecord,
 } from '../../session-system/index.js';
-import type {
-  LocalConversationRuntimeConfig,
-  ModelProviderModelEntry,
+import {
+  isManagedProviderRoute,
+  modelSourcesEqual,
+  ModelRouteError,
+  type LocalConversationRuntimeConfig,
+  type ModelProviderModelEntry,
+  type ModelRouteCoordinator,
+  type ModelSource,
 } from '../../model-system/index.js';
 import type { AbortTurnResult, TurnService } from '../../turn-system/index.js';
 import {
@@ -66,6 +71,7 @@ type MiniAppUserSessionRecord = Pick<
   | 'effectiveModel'
   | 'effectiveModelVariant'
   | 'effectiveModelThinking'
+  | 'modelSource'
 >;
 
 export interface MiniAppAgentSessionPortsOptions {
@@ -128,6 +134,8 @@ export interface MiniAppAgentSessionPortsOptions {
   };
   /** The runtime's current model configuration; read per call so default changes apply. */
   readonly modelConfig: () => LocalConversationRuntimeConfig;
+  /** Trusted account routing; Mini App input never supplies an accountRef itself. */
+  readonly modelRouting?: ModelRouteCoordinator;
   readonly models: { list(): Promise<readonly ModelProviderModelEntry[]> };
   /** `AgentApplication.list`, declared structurally to keep the agent module out of this seam. */
   readonly agents: {
@@ -143,8 +151,9 @@ export interface MiniAppAgentSessionPortsOptions {
  * (as the composer does), so they are not read as the new model's.
  */
 type SessionModelSwitchFields = ReturnType<typeof sessionModelFields> & {
-  readonly effectiveModelContextWindow: null;
-  readonly effectiveModelMaxOutputTokens: null;
+  readonly effectiveModelContextWindow?: null;
+  readonly effectiveModelMaxOutputTokens?: null;
+  readonly modelSource?: ModelSource;
 };
 
 /** `injected: false` means the answer was saved but no continuation turn was started. */
@@ -204,7 +213,13 @@ export function createMiniAppAgentSessionPorts(
       createDir,
       model,
       contextWindow,
+      modelSource: inheritedSource,
     }) {
+      const modelSource = await resolveMiniAppModelSource(options, {
+        mode: 'create',
+        model,
+        ...(inheritedSource === undefined ? {} : { inheritedSource }),
+      });
       if (createDir) await mkdir(workspaceDir, { recursive: true });
       const session = await options.records.createInternalSession({
         agentName,
@@ -219,6 +234,7 @@ export function createMiniAppAgentSessionPorts(
         // Shown as the side-panel tab label; the gateway has no plugin display name.
         title: pluginId,
         ...sessionModelFields(model),
+        ...(modelSource === undefined ? {} : { modelSource }),
         ...(contextWindow === undefined ? {} : { effectiveModelContextWindow: contextWindow }),
       });
       return { sessionId: session.sessionId };
@@ -276,8 +292,15 @@ export function createMiniAppAgentSessionPorts(
     readSessionModel: (sessionId) => readSessionModel(options, sessionId),
     setSessionModel: (sessionId, model) =>
       beforeDispatch(options, { stage: 'set-session-model', sessionId }, async () => {
+        const record = await options.repository.get(sessionId);
+        const modelSource = await resolveMiniAppModelSource(options, {
+          mode: 'switch',
+          model,
+          ...(record === undefined ? {} : { existing: { modelSource: record.modelSource } }),
+        });
         await options.lifecycle.mutateSession(sessionId, {
           ...sessionModelFields(model),
+          ...(modelSource === undefined ? {} : { modelSource }),
           effectiveModelContextWindow: null,
           effectiveModelMaxOutputTokens: null,
         });
@@ -298,10 +321,17 @@ export function createMiniAppAgentSessionPorts(
           workspaceDir,
           isDefaultWorkspace: isDefaultWorkspace === true,
           model,
+          ...(session.modelSource === undefined ? {} : { modelSource: session.modelSource }),
         };
       }),
-    runTurn: (input) => turnSession.run(input),
-    answerQuestion: (input) => turnSession.answer(input),
+    runTurn: async (input) => {
+      await ensureMiniAppSessionModelSource(options, input.sessionId);
+      return turnSession.run(input);
+    },
+    answerQuestion: async (input) => {
+      await ensureMiniAppSessionModelSource(options, input.sessionId);
+      return turnSession.answer(input);
+    },
     observeSessions: (input) => observeAllSessions(options, input),
     observeSession: (input) => observeOneSession(options, input),
     replyPermission: (input) => replyMiniAppAgentPermission(options, input),
@@ -312,6 +342,172 @@ export function createMiniAppAgentSessionPorts(
         },
       }),
   };
+}
+
+/**
+ * Resolves the trusted model source written to a Mini App session. Mini App input carries
+ * provider/model/variant only, never an accountRef: the source comes from the trusted host chat
+ * session, the existing session binding, or the host's default active account policy.
+ *
+ * - New session: inherit a compatible host-chat source; a managed official model defaults to the
+ *   active account pinned to this session at creation; provider-owned models stay provider-owned.
+ * - Existing session switch/run: inherit the session's trusted source when compatible; an official
+ *   model on a session without a managed binding (or whose session was provider-owned) is rejected
+ *   so an untrusted Mini App cannot start spend on an arbitrary account.
+ */
+async function resolveMiniAppModelSource(
+  options: MiniAppAgentSessionPortsOptions,
+  input: {
+    readonly mode: 'create' | 'switch' | 'run';
+    readonly model: MiniAppAgentModelSelection;
+    readonly inheritedSource?: ModelSource;
+    readonly existing?: { readonly modelSource?: ModelSource };
+  },
+): Promise<ModelSource | undefined> {
+  const routing = options.modelRouting;
+  if (!routing) return undefined;
+  const config = options.modelConfig();
+  const managed = isManagedProviderRoute(config, input.model.providerId);
+  const managedHost = routing.hasManagedAccountsHost;
+  const providerId = input.model.providerId;
+  const modelId = input.model.modelId;
+
+  if (!managed) {
+    // Local/provider-owned models never consume an account credential; an inherited
+    // official source is cleared instead of being carried or rejected.
+    const resolved = await mapMiniAppSourceError(() =>
+      routing.resolveSelection({
+        providerId,
+        modelId,
+        modelSource: { kind: 'provider-owned' },
+      }),
+    );
+    return resolved.modelSource;
+  }
+
+  if (!managedHost) {
+    // Single-account hosts never had per-account sources; keep legacy sessions unchanged, while
+    // validating an explicit inherited/existing source through the single-account coordinator.
+    const source =
+      input.mode === 'create' ? input.inheritedSource : input.existing?.modelSource;
+    if (!source) return undefined;
+    const resolved = await mapMiniAppSourceError(() =>
+      routing.resolveSelection({ providerId, modelId, modelSource: source }),
+    );
+    return resolved.modelSource;
+  }
+
+  if (input.mode === 'create') {
+    if (input.inheritedSource) {
+      if (input.inheritedSource.kind === 'provider-owned') {
+        throw miniAppSourceMismatch(
+          'The host chat uses a provider-owned source that cannot be carried to an official model.',
+        );
+      }
+      const resolved = await mapMiniAppSourceError(() =>
+        routing.resolveSelection({
+          providerId,
+          modelId,
+          modelSource: input.inheritedSource,
+        }),
+      );
+      return pinManagedSource(resolved, managedHost);
+    }
+    const resolved = await mapMiniAppSourceError(() =>
+      routing.resolveSelection({
+        providerId,
+        modelId,
+        modelSource: { kind: 'follow-active' },
+      }),
+    );
+    return pinManagedSource(resolved, managedHost);
+  }
+
+  const existingSource = input.existing?.modelSource;
+  if (!existingSource) {
+    throw miniAppSourceMismatch(
+      'Mini App cannot use an official model without a trusted session account binding; choose the account in the main composer.',
+    );
+  }
+  if (existingSource.kind === 'provider-owned') {
+    throw miniAppSourceMismatch(
+      'Mini App cannot select an official account for a provider-owned session; choose the account in the main composer.',
+    );
+  }
+  const resolved = await mapMiniAppSourceError(() =>
+    routing.resolveSelection({
+      providerId,
+      modelId,
+      modelSource: existingSource,
+    }),
+  );
+  return pinManagedSource(resolved, managedHost);
+}
+
+function pinManagedSource(
+  resolved: Awaited<ReturnType<ModelRouteCoordinator['resolveSelection']>>,
+  managedHost: boolean,
+): ModelSource {
+  if (
+    managedHost &&
+    resolved.modelSource.kind === 'follow-active' &&
+    resolved.executionRoute.kind === 'managed'
+  ) {
+    return {
+      kind: 'pinned',
+      accountRef: resolved.executionRoute.principal.accountRef,
+    };
+  }
+  return resolved.modelSource;
+}
+
+function miniAppSourceMismatch(message: string): ModelRouteError {
+  return new ModelRouteError({
+    status: 409,
+    code: 'MODEL_SOURCE_UNAVAILABLE',
+    message,
+  });
+}
+
+async function mapMiniAppSourceError<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error instanceof ModelRouteError) throw error;
+    if (error instanceof Error) throw error;
+    throw miniAppSourceMismatch('Mini App model source is unavailable');
+  }
+}
+
+async function ensureMiniAppSessionModelSource(
+  options: MiniAppAgentSessionPortsOptions,
+  sessionId: string,
+): Promise<void> {
+  if (!options.modelRouting) return;
+  await beforeDispatch(
+    options,
+    { stage: 'resolve-session-model-source', sessionId },
+    async () => {
+      const session = await options.repository.get(sessionId);
+      if (!session) return;
+      const model =
+        modelSelectionFromRecord(session) ??
+        (await resolveDefaultSessionModel(options)).selection;
+      const modelSource = await resolveMiniAppModelSource(options, {
+        mode: 'run',
+        model,
+        ...(session.modelSource === undefined
+          ? {}
+          : { existing: { modelSource: session.modelSource } }),
+      });
+      if (
+        modelSource !== undefined &&
+        !modelSourcesEqual(session.modelSource, modelSource)
+      ) {
+        await options.lifecycle.mutateSession(sessionId, { modelSource });
+      }
+    },
+  );
 }
 
 /** The Mini App adapter over the neutral turn seam: only its own error type is added. */

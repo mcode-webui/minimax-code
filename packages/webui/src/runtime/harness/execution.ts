@@ -4,6 +4,7 @@
 // bodies are unchanged, only the module boundary moved.
 import type { WebuiHarnessPort } from "../port.js";
 import { mergeDesignEvents } from "../design/events.js";
+import { toRuntimeModelSelection } from "./session-model-input.js";
 import type { WebuiRuntimeHostHandle } from "./host-contract.js";
 import { requireCliService, requireHostSlot } from "./requirements.js";
 import {
@@ -44,18 +45,26 @@ export function createExecutionAdapter(
     },
 
     async sendMessage(request, signal) {
+      const { model, ...rest } = request;
+      const runtimeRequest = model
+        ? { ...rest, model: toRuntimeModelSelection(model) }
+        : rest;
       return toWebuiStreamResult(
         await requireCliService(host).sendMessage(
-          toRuntimeAttachmentRequest(request),
+          toRuntimeAttachmentRequest(runtimeRequest),
           signal ? { signal } : {},
         ),
       );
     },
 
     async enqueueMessage(request) {
+      const { model, ...rest } = request;
+      const runtimeRequest = model
+        ? { ...rest, model: toRuntimeModelSelection(model) }
+        : rest;
       return toWebuiEnqueueResult(
         await requireCliService(host).enqueueMessage(
-          toRuntimeAttachmentRequest(request),
+          toRuntimeAttachmentRequest(runtimeRequest),
           {},
         ),
       );
@@ -74,7 +83,12 @@ export function createExecutionAdapter(
       // the wire declares an open record — a union of interfaces cannot satisfy
       // an index signature however alike the two look.
       const source = toWebuiEventStream(requireCliService(host).watchEvents(signal));
-      return host.design ? mergeDesignEvents(source, host.design.events.watch(signal), signal) : source;
+      const withDesign = host.design
+        ? mergeDesignEvents(source, host.design.events.watch(signal), signal)
+        : source;
+      return host.watchAccountEvents
+        ? mergeDesignEvents(withDesign, host.watchAccountEvents(signal), signal)
+        : withDesign;
     },
 
     async abortSession(request) {

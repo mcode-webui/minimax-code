@@ -175,6 +175,88 @@ describe("the scheduled-task adapter", () => {
     });
   });
 
+  it("forwards and converts the parallel model source and write-time account revision", async () => {
+    const created: unknown[] = [];
+    const updated: unknown[] = [];
+    const port = adapterWith(
+      cliServiceStub({
+        listCronTasks: () => ({ items: [runtimeTask()], hasMore: false }),
+        createCronTask: async (command: unknown) => {
+          created.push(command);
+          return runtimeTask({
+            model: "minimax/M2",
+            modelSource: { kind: "pinned", accountRef: "ref-a" },
+          });
+        },
+        updateCronTask: async (command: unknown) => {
+          updated.push(command);
+          return runtimeTask({
+            model: "minimax/M2",
+            modelSource: { kind: "follow-active" },
+          });
+        },
+      }),
+    );
+
+    const task = await port.createCronTask({
+      name: "digest",
+      agentName: "agent-one",
+      schedule: { kind: "recurring", expression: "0 9 * * *" },
+      prompt: "Write it.",
+      sessionTarget: { mode: "new" },
+      model: "minimax/M2",
+      modelSource: { kind: "pinned", accountRef: "ref-a" },
+      expectedAccountRevision: 4,
+    });
+    expect(created).toEqual([
+      {
+        name: "digest",
+        agentName: "agent-one",
+        schedule: { kind: "recurring", expression: "0 9 * * *" },
+        prompt: "Write it.",
+        sessionTarget: { mode: "new" },
+        model: "minimax/M2",
+        modelSource: { kind: "pinned", accountRef: "ref-a" },
+        expectedAccountRevision: 4,
+      },
+    ]);
+    expect(task.modelSource).toEqual({ kind: "pinned", accountRef: "ref-a" });
+    expect(task.model).toBe("minimax/M2");
+
+    const edited = await port.updateCronTask({
+      cronId: "cron-1",
+      modelSource: { kind: "follow-active" },
+      expectedAccountRevision: 5,
+    });
+    expect(updated).toEqual([
+      {
+        cronId: "cron-1",
+        modelSource: { kind: "follow-active" },
+        expectedAccountRevision: 5,
+      },
+    ]);
+    expect(edited.modelSource).toEqual({ kind: "follow-active" });
+    // A legacy task has no source field and no invented default.
+    const legacy = await port.listCronTasks();
+    expect(legacy.items[0]).toBeTruthy();
+    expect("modelSource" in (legacy.items[0] ?? {})).toBe(false);
+  });
+
+  it("refuses a damaged stored model source instead of hiding it", async () => {
+    const port = adapterWith(
+      cliServiceStub({
+        listCronTasks: () => ({
+          items: [runtimeTask({ modelSource: { kind: "pinned" } })],
+          hasMore: false,
+        }),
+      }),
+    );
+    expect(await refusal(() => port.listCronTasks())).toEqual({
+      code: "capability_unavailable",
+      message: "a scheduled task field was not readable: modelSource",
+    });
+  });
+
   it("refuses a run row whose status the wire does not have, rather than guessing one", async () => {
     const port = adapterWith(cliServiceStub({
       listCronTaskRuns: () => ({

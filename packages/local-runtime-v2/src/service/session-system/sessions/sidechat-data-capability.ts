@@ -279,6 +279,9 @@ function initialModelSnapshot(source: SessionRecord, model: QueueEnqueueInput['m
       effectiveModelThinking: model.reasoning === false ? undefined : model.thinking,
       effectiveModelContextWindow: model.context_limit,
       effectiveModelMaxOutputTokens: model.max_output_tokens,
+      ...(model.accountModelSource ?? source.modelSource
+        ? { modelSource: model.accountModelSource ?? source.modelSource }
+        : {}),
     };
   }
   // 没有显式模型组的队列转发维持既有父会话继承语义。
@@ -288,6 +291,7 @@ function initialModelSnapshot(source: SessionRecord, model: QueueEnqueueInput['m
     effectiveModelThinking: source.effectiveModelThinking,
     effectiveModelContextWindow: source.effectiveModelContextWindow,
     effectiveModelMaxOutputTokens: source.effectiveModelMaxOutputTokens,
+    ...(source.modelSource ? { modelSource: source.modelSource } : {}),
   };
 }
 

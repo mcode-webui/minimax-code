@@ -1,4 +1,5 @@
 import type { AppDb } from '../../../../infra/db/client.js';
+import type { ExecutionRoute, ModelSource } from '../../../model-system/index.js';
 import type { InputSafetyDecision } from '../../../content-safety/index.js';
 
 export type QueueMessageSource =
@@ -90,6 +91,12 @@ export interface QueueModelOverride {
   /** Blocks legacy/session repair from replacing a queue-time frozen selection. */
   readonly frozen?: true;
   readonly modelSource?: QueueModelSelectionSource;
+  /** Accepted account source policy; absent for legacy rows and provider-owned defaults. */
+  readonly accountModelSource?: ModelSource;
+  /** Immutable accepted execution route (non-secret); restored on dispatch/recovery. */
+  readonly accountExecutionRoute?: ExecutionRoute;
+  /** Transient expected catalog revision checked at admission; never persisted after binding. */
+  readonly expectedAccountRevision?: number;
   readonly thinking?: {
     readonly effort?: string;
   };

@@ -18,6 +18,7 @@ import { WebuiInline } from "../../../ui/layout-primitives.js";
 import type { WebuiSessionListItem } from "../../../../shared/contracts/session.js";
 import type { WebuiVersionInfo } from "../../../../shared/contracts/version.js";
 import { buildWebuiModelSelectionRequest, webuiModelFromOptionValue } from "../../../features/models/contracts/model-selection.js";
+import { formatWebuiError } from "../../../contracts/value-readers.js";
 import { basenamePath } from "../../../projection/common/paths.js";
 import { groupWebuiWorktreeWorkspaces, selectWebuiPrimaryWorkspace, selectWebuiWorktreeWorkspaces, type WebuiWorktreeSourceSession, type WebuiWorktreeWorkspace } from "../../../features/sessions/projection/worktree-state.public.js";
 import { ToggleSwitch as Switch } from "../../../ui/ToggleSwitch.js";
@@ -230,7 +231,11 @@ export function SettingsModal({ open, onClose, initialTab, dataDir, version, ses
   const changeModel = async (value: string) => {
     const model = webuiModelFromOptionValue(models, value);
     if (!model || !modelsWorkflows) return;
-    await modelsWorkflows.selectModel(buildWebuiModelSelectionRequest(model, {}, sessionId));
+    try {
+      await modelsWorkflows.selectModel(buildWebuiModelSelectionRequest(model, {}, sessionId));
+    } catch (error) {
+      toast.error(formatWebuiError(error));
+    }
   };
   const handleDeleteAllArchived = async () => {
     if (!sessionWorkflows || !archived.length || !window.confirm("确定删除全部已归档任务吗？此操作无法撤销")) return;

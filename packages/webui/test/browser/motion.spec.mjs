@@ -17,7 +17,7 @@ import { expect } from "@playwright/test";
 
 import { configureFixture, openApp, test } from "./harness.mjs";
 
-const CHIP = "[data-webui-model-selector] button";
+const CHIP = '[data-testid="composer-model-trigger"]';
 const POPUP = ".webui-dropdown-popup";
 
 async function setPickerModels(page) {

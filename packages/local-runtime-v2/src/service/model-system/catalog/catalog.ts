@@ -8,6 +8,7 @@ import {
 import { modelCacheStatusFor, type ModelCacheData } from './model-cache.js';
 import type { LocalRuntimeConfig } from '../contracts.js';
 import { MANAGED_MINIMAX_PROVIDER_ID } from '../identity.js';
+import { legacyModelSourceForRoute } from '../model-source.js';
 
 export interface LocalRuntimeModelSelection {
   readonly providerId?: string;
@@ -45,6 +46,7 @@ export function listLocalRuntimeModels(
         providerSource: 'provider',
         providerKind: builtinProviderKind(config, providerId, provider),
         providerName: provider.name ?? providerId,
+        modelSource: legacyModelSourceForRoute(config, providerId, modelId),
         ...resolveApiFormat(config, providerId, provider),
         status: options?.cache
           ? modelCacheStatusFor(options.cache, providerId, modelId)

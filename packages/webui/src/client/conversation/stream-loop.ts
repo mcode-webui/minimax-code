@@ -36,9 +36,35 @@ import type {
   WebuiDeliveryDeps,
   WebuiDeliveryFailure,
   WebuiDeliveryFailureOrigin,
-  WebuiDeliverySignal,
   WebuiDeliverySink,
 } from "../../shared/contracts/delivery.js";
+
+function webuiDeliveryErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const record = error as { readonly reasonCode?: unknown; readonly code?: unknown };
+  if (typeof record.reasonCode === "string" && record.reasonCode) return record.reasonCode;
+  if (typeof record.code === "string" && record.code) return record.code;
+  return undefined;
+}
+
+function webuiDeliveryErrorReason(error: unknown): string {
+  switch (webuiDeliveryErrorCode(error)) {
+    case "ACTIVE_ACCOUNT_CHANGED":
+      return "当前账号已发生变化，请刷新来源后确认再试。";
+    case "ACCOUNT_UNAVAILABLE":
+      return "该账号已不可用或已被移除，请改选其他来源。";
+    case "REAUTH_REQUIRED":
+      return "该账号需要重新授权。";
+    case "AUTHORIZATION_CHANGED":
+      return "该账号的授权已变化，请重新授权。";
+    case "IDENTITY_UNVERIFIED":
+      return "暂时无法验证账号身份，请稍后重试；现有凭据未被清除。";
+    case "MODEL_SOURCE_UNAVAILABLE":
+      return "当前账号下没有该模型的来源，请改选其他来源的模型。";
+    default:
+      return error instanceof Error ? error.message : String(error);
+  }
+}
 import type { WebuiStreamFrame } from "../../shared/contracts/stream.js";
 
 /**
@@ -387,6 +413,7 @@ async function drive(
             {
               id: sessionId,
               content: message,
+              ...(args.model ? { model: args.model } : {}),
               ...(args.clientIntent ? { clientIntent: args.clientIntent } : {}),
               ...(args.attachments?.length ? { attachments: args.attachments } : {}),
             },
@@ -396,7 +423,9 @@ async function drive(
           // Mid-stream drop. The next iteration decides whether the cursor we
           // observed is enough to carry on; a drop with no cursor is not
           // recoverable and must not loop forever.
-          const reason = error instanceof Error ? error.message : String(error);
+          const failureCode = webuiDeliveryErrorCode(error);
+          if (failureCode) deps.onAccountConflict?.(failureCode);
+          const reason = webuiDeliveryErrorReason(error);
           if (!cursor) {
             end("transport", reason);
             return;

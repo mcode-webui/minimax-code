@@ -8,6 +8,7 @@ import type {
 } from '@mavis/conversation-contract';
 
 import type { SessionKind, SessionOrigin, SessionRecord } from '../repo/contract.js';
+import type { ModelSource, ModelSourceRequestFields } from '../../../model-system/index.js';
 import { isTaskSession } from '../repo/drizzle/normalization.js';
 import type {
   FrozenAgentExecutionDefinition,
@@ -24,6 +25,7 @@ import type {
 } from './lifecycle-contract.js';
 
 export type SessionAppMode = NonNullable<SessionRecord['appMode']>;
+export type RequestedModelSelection = ConversationModelSelection & ModelSourceRequestFields;
 
 export type { SessionMetadataUpdateFields } from './lifecycle-contract.js';
 
@@ -330,6 +332,7 @@ export function sessionCaptureCandidate(input: {
   readonly effectiveModelThinking?: ConversationModelThinkingSelection | null;
   readonly effectiveModelContextWindow?: number | null;
   readonly effectiveModelMaxOutputTokens?: number | null;
+  readonly modelSource?: ModelSource;
 }): SessionRecord {
   return {
     sessionId: input.sessionId,
@@ -359,6 +362,7 @@ export function sessionCaptureCandidate(input: {
     input.effectiveModelMaxOutputTokens === null
       ? {}
       : { effectiveModelMaxOutputTokens: input.effectiveModelMaxOutputTokens }),
+    ...(input.modelSource ? { modelSource: input.modelSource } : {}),
     createdAtMs: 0,
     updatedAtMs: 0,
   };
@@ -374,6 +378,7 @@ export interface CapturedTaskAgentBinding {
   readonly effectiveModelThinking?: ConversationModelThinkingSelection;
   readonly effectiveModelContextWindow?: number;
   readonly effectiveModelMaxOutputTokens?: number;
+  readonly modelSource?: ModelSource;
 }
 
 export interface SessionCreateInput {
@@ -401,7 +406,7 @@ export interface SessionCreateInput {
    */
   readonly projectWorkspaceDir?: string;
   readonly runLocation?: unknown;
-  readonly model?: ConversationModelSelection;
+  readonly model?: RequestedModelSelection;
   /** Caller Session recorded by session_create. Other creators leave it unset. */
   readonly createdBySessionId?: string;
   readonly effectiveModelContextWindow?: number;
@@ -431,6 +436,7 @@ export interface InternalSessionCreateInput {
   readonly effectiveModelThinking?: ConversationModelThinkingSelection | null;
   readonly effectiveModelContextWindow?: number | null;
   readonly effectiveModelMaxOutputTokens?: number | null;
+  readonly modelSource?: ModelSource;
   readonly advisor?: SessionRecord['advisor'];
   readonly taskModelSelection?: ConversationTaskModelSelection;
   /** Set only by the Task tool execution chain; other task-kind creators leave it unset. */
@@ -576,6 +582,7 @@ function metadataModelFields(
   | 'effectiveModelThinking'
   | 'effectiveModelContextWindow'
   | 'effectiveModelMaxOutputTokens'
+  | 'modelSource'
 > {
   const effectiveModel = modelKey(input.model?.providerId, input.model?.modelId);
   return {
@@ -595,6 +602,9 @@ function metadataModelFields(
       'effectiveModelMaxOutputTokens',
       taskCapture?.effectiveModelMaxOutputTokens ?? input.effectiveModelMaxOutputTokens,
     ),
+    ...(taskCapture?.modelSource ?? input.model?.modelSource
+      ? { modelSource: taskCapture?.modelSource ?? input.model?.modelSource }
+      : {}),
   };
 }
 
@@ -672,8 +682,14 @@ function internalModelFields(
   | 'effectiveModelThinking'
   | 'effectiveModelContextWindow'
   | 'effectiveModelMaxOutputTokens'
+  | 'modelSource'
 > {
-  if (forkedAgentDefinition) return modelFieldsFromDefinition(forkedAgentDefinition.definition);
+  if (forkedAgentDefinition) {
+    return {
+      ...modelFieldsFromDefinition(forkedAgentDefinition.definition),
+      ...(input.modelSource ? { modelSource: input.modelSource } : {}),
+    };
+  }
   return {
     ...whenPresent('effectiveModel', taskCapture?.effectiveModel ?? input.effectiveModel),
     ...internalVariantField(input, taskCapture),
@@ -689,6 +705,9 @@ function internalModelFields(
       'effectiveModelMaxOutputTokens',
       taskCapture?.effectiveModelMaxOutputTokens ?? input.effectiveModelMaxOutputTokens,
     ),
+    ...(taskCapture?.modelSource ?? input.modelSource
+      ? { modelSource: taskCapture?.modelSource ?? input.modelSource }
+      : {}),
   };
 }
 

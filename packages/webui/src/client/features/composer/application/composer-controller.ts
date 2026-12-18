@@ -2,6 +2,7 @@ import type { WebuiGoal } from "../../../../shared/contracts/goal.js";
 import type { WebuiComposerController, WebuiComposerControllerSnapshot, WebuiComposerSubmitOutcome } from "../contracts/composer-controller.js";
 import type { WebuiComposerStore } from "./composer-store.js";
 import type { WebuiComposerSubmitIntent } from "../contracts/composer-controller.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
 import type { WebuiComposerStagingState } from "../contracts/composer-state.js";
 import { WEBUI_COMPOSER_HOME_KEY } from "../contracts/composer-state.js";
 import type { WebuiRunCommandRequest, WebuiCommandWorkflows } from "./command-workflows.js";
@@ -40,6 +41,7 @@ export interface WebuiComposerControllerDeps {
     readonly homeAgentName?: string;
     readonly createSessionWorkspaceDir?: string;
     readonly teamModeOff?: boolean;
+    readonly model?: WebuiModelSelection;
   }, onSessionCreated: (sessionId: string, selected: boolean) => void) => Promise<{ readonly goal: WebuiGoal; readonly sessionId: string }>;
   readonly refreshPending: (sessionId: string) => Promise<{ readonly ok: boolean; readonly error?: string }>;
   readonly refreshGoal: (sessionId: string) => Promise<void>;
@@ -163,6 +165,7 @@ export function createWebuiComposerController(deps: WebuiComposerControllerDeps)
     readonly homeAgentName?: string;
     readonly createSessionWorkspaceDir?: string;
     readonly teamModeOff?: boolean;
+    readonly model?: WebuiModelSelection;
     readonly prepareCreatedSession?: WebuiComposerSubmitIntent["prepareCreatedSession"];
   }, captured: CapturedInput): WebuiSubmissionTicket | undefined => {
     // Intent and data only — no setter crosses this boundary. The draft is
@@ -180,6 +183,7 @@ export function createWebuiComposerController(deps: WebuiComposerControllerDeps)
         ? { createSessionWorkspaceDir: turn.createSessionWorkspaceDir }
         : {}),
       ...(turn.teamModeOff ? { teamModeOff: turn.teamModeOff } : {}),
+      ...(turn.model ? { model: turn.model } : {}),
       ...(turn.prepareCreatedSession ? { prepareCreatedSession: turn.prepareCreatedSession } : {}),
     });
     if (ticket && (ticket.admission.kind === "dispatching" || ticket.admission.kind === "queued")) {
@@ -261,6 +265,7 @@ export function createWebuiComposerController(deps: WebuiComposerControllerDeps)
             ...(input.homeAgentName ? { homeAgentName: input.homeAgentName } : {}),
             ...(input.createSessionWorkspaceDir ? { createSessionWorkspaceDir: input.createSessionWorkspaceDir } : {}),
             ...(input.teamModeOff ? { teamModeOff: true } : {}),
+            ...(input.model ? { model: input.model } : {}),
           }, (createdId, selected) => {
             createdSessionId = createdId;
             // The transfer and the composer's slot move are the use case's; the caller is left with
@@ -342,6 +347,7 @@ export function createWebuiComposerController(deps: WebuiComposerControllerDeps)
         ...(input.homeAgentName ? { homeAgentName: input.homeAgentName } : {}),
         ...(input.createSessionWorkspaceDir ? { createSessionWorkspaceDir: input.createSessionWorkspaceDir } : {}),
         ...(input.teamModeOff ? { teamModeOff: true } : {}),
+        ...(input.model ? { model: input.model } : {}),
         ...(input.prepareCreatedSession
           ? { prepareCreatedSession: input.prepareCreatedSession }
           : {}),

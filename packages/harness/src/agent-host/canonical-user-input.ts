@@ -13,7 +13,7 @@ import type {
 } from './preparation/contracts.js';
 import { isInputSafetyDecision, type InputSafetyDecision } from './runner/input-safety.js';
 import { parsePeerSessionOrigin } from './contracts.js';
-import { captureSemanticSnapshot } from './history/semantic-identity.js';
+import { captureSemanticSnapshot, detachJsonValue } from './history/semantic-identity.js';
 
 const USER_MESSAGE_ID_RE = /^msg-user-v1-[A-Za-z0-9_-]+$/u;
 
@@ -649,11 +649,28 @@ function snapshotInternalModelMetadata(value: Record<string, unknown>) {
   const maxOutputTokens = snapshotMaxOutputTokens(value.maxOutputTokens);
   const frozen = snapshotFrozenModel(value.frozen);
   const modelSource = snapshotModelSource(value.modelSource);
+  const accountBinding = snapshotModelAccountBinding(value.accountBinding);
   return {
     ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     ...(frozen === true ? { frozen: true as const } : {}),
     ...(modelSource === undefined ? {} : { modelSource }),
+    ...(accountBinding === undefined ? {} : { accountBinding }),
   };
+}
+
+function snapshotModelAccountBinding(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new AgentHostUserInputValidationError('invalid-model');
+  let detached: unknown;
+  try {
+    detached = detachJsonValue(value);
+  } catch {
+    throw new AgentHostUserInputValidationError('invalid-model');
+  }
+  if (!isRecord(detached)) {
+    throw new AgentHostUserInputValidationError('invalid-model');
+  }
+  return detached;
 }
 
 function snapshotMaxOutputTokens(value: unknown): number | undefined {

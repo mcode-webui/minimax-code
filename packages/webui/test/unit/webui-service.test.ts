@@ -700,8 +700,25 @@ class ScriptedHarnessPort implements WebuiHarnessPort {
     return { ok: true as const };
   }
 
-  async signOutAccount() {
-    return { status: "anonymous", generation: 0 };
+  async signOutAccount(request: {
+    readonly accountRef: string;
+    readonly expectedRevision: number;
+    readonly scope: "local" | "remote";
+  }) {
+    return {
+      success: true as const,
+      accountRef: request.accountRef,
+      scope: request.scope,
+      slotKind: "webui" as const,
+      revocation: request.scope === "remote" ? ("revoked" as const) : ("skipped" as const),
+      snapshot: { revision: request.expectedRevision, accounts: [] },
+    };
+  }
+  async listAccounts() {
+    return { revision: 0, accounts: [] };
+  }
+  async switchAccount() {
+    return { revision: 0, accounts: [] };
   }
 
   async getAccountStatus() {
@@ -4699,8 +4716,25 @@ describe("WebUI shutdown order (criterion 7)", () => {
       async cancelAccountLogin() {
         return { ok: true as const };
       },
-      async signOutAccount() {
-        return { status: "anonymous", generation: 0 };
+      async signOutAccount(request: {
+        readonly accountRef: string;
+        readonly expectedRevision: number;
+        readonly scope: "local" | "remote";
+      }) {
+        return {
+          success: true as const,
+          accountRef: request.accountRef,
+          scope: request.scope,
+          slotKind: "webui" as const,
+          revocation: request.scope === "remote" ? ("revoked" as const) : ("skipped" as const),
+          snapshot: { revision: request.expectedRevision, accounts: [] },
+        };
+      },
+      async listAccounts() {
+        return { revision: 0, accounts: [] };
+      },
+      async switchAccount() {
+        return { revision: 0, accounts: [] };
       },
       async close() {
         // The service awaits wsServer.close() and httpServer.close()
@@ -5120,8 +5154,25 @@ describe("WebUI shutdown order (criterion 7)", () => {
       async cancelAccountLogin() {
         return { ok: true as const };
       },
-      async signOutAccount() {
-        return { status: "anonymous", generation: 0 };
+      async signOutAccount(request: {
+        readonly accountRef: string;
+        readonly expectedRevision: number;
+        readonly scope: "local" | "remote";
+      }) {
+        return {
+          success: true as const,
+          accountRef: request.accountRef,
+          scope: request.scope,
+          slotKind: "webui" as const,
+          revocation: request.scope === "remote" ? ("revoked" as const) : ("skipped" as const),
+          snapshot: { revision: request.expectedRevision, accounts: [] },
+        };
+      },
+      async listAccounts() {
+        return { revision: 0, accounts: [] };
+      },
+      async switchAccount() {
+        return { revision: 0, accounts: [] };
       },
       async close() {
         await closeGate;

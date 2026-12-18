@@ -6,6 +6,27 @@
 // | --- | --- | --- | --- |
 // | `WebuiModelEntry` | One model available to the composer/settings. | Runtime `listModels` (`runtime/harness/models-plugins.ts`; CliService). | `client/features/settings/contracts/settings-port.ts`; `client/features/sessions/projection/action-requests.public.ts`; `client/features/composer/ui/WebuiComposer.tsx`; `client/features/settings/ui/SettingsModal.tsx`; `runtime/commands/runner.ts`. |
 // | `WebuiSkillEntry` | A slash-palette skill (name/displayName/description). | Runtime `listSkills` (`runtime/harness/models-plugins.ts`, maps the harness `SkillInfo` subset). | `client/features/composer/ui/slash-palette.ts` (structural read); `server/operation/queue.ts` (`listSkills` response). |
+// | `WebuiModelSource` | Which authorization pays for a model: follow the active account, one pinned account, or the provider's own credentials. | Shared contract (runtime/model wire, model catalogue rows). | `server/operation/*` validators; `runtime/harness/*` adapters; `shared/contracts/*` selection requests. |
+// | `WebuiModelSelection` | A complete model selection, including its payment source and the account-directory revision the caller saw. | Browser `client/platform/transport.ts` / model workflows. | `server/operation/session.ts`, `interaction.ts`, `queue.ts`; runtime model/session adapters. |
+export type WebuiModelSource =
+  | { readonly kind: "follow-active" }
+  | { readonly kind: "pinned"; readonly accountRef: string }
+  | { readonly kind: "provider-owned" };
+
+/** One complete model selection on the wire. The provider/model fields keep
+ *  their existing meaning; `modelSource` and `expectedAccountRevision` carry
+ *  the account-routing intent and the revision fence. */
+export interface WebuiModelSelection {
+  readonly providerId: string;
+  readonly modelId: string;
+  readonly variant?: string;
+  readonly reasoning?: boolean;
+  readonly contextLimit?: number;
+  readonly thinking?: { readonly effort?: string } | null;
+  readonly modelSource?: WebuiModelSource;
+  readonly expectedAccountRevision?: number;
+}
+
 export interface WebuiModelEntry {
   readonly providerId: string;
   readonly modelId: string;
@@ -19,6 +40,15 @@ export interface WebuiModelEntry {
    * figures belong beside a given model.
    */
   readonly providerSource?: "provider" | "minimax_api" | "custom_provider";
+  /** Where this row is paid for. Legacy rows without it keep the old
+   *  interpretation by channel (official follows active, local is provider-owned). */
+  readonly modelSource?: WebuiModelSource;
+  /** Display name of the account that resolves this row (server supplied). */
+  readonly accountLabel?: string;
+  /** The account actually serving a follow-active row, when known. */
+  readonly resolvedAccountRef?: string;
+  /** False when the row is known not to be callable for its resolved source. */
+  readonly available?: boolean;
   readonly displayName?: string;
   readonly selected?: boolean;
   readonly enabled?: boolean;

@@ -387,7 +387,7 @@ describe("the shell's Host navigation mapping", () => {
       webuiMiniAppHostNavigation({ surface: { kind: "scheduling" }, settingsOpen: false }),
     ).toEqual({ context: "schedule", view: "schedule", overlay: null });
     expect(
-      webuiMiniAppHostNavigation({ surface: { kind: "launchpad" }, settingsOpen: false }),
+      webuiMiniAppHostNavigation({ surface: { kind: "apps" }, settingsOpen: false }),
     ).toMatchObject({ view: "other", overlay: null });
     expect(
       webuiMiniAppHostNavigation({ surface: { kind: "remote" }, settingsOpen: false }),

@@ -1,4 +1,4 @@
-/* models — moved out of styles/shell.css; rules kept in their original relative order. */
+/* models — provider form plus the two-entry model picker. */
 @layer components {
 
   .webui-provider-form { display: contents; }
@@ -51,191 +51,668 @@
   .webui-provider-form-footer-leading { margin-inline-end: auto; }
   .webui-dialog-footer .webui-provider-form-footer-leading { display: flex; align-items: center; gap: var(--spacing_8); color: var(--text_default_secondary); font-size: var(--size_14); }
   @media (max-width: 720px) { .webui-provider-form-provider-grid { grid-template-columns: minmax(0, 1fr); } }
-  /* --------------------------------------------------------------- surfaces */
 
-  /* Match the navigation rail while keeping the main surface roomy. The rail's
-   * width is the shell skeleton's — it is declared in `client/styles/layout.css`
-   * beside the thresholds it answers to, because the markup used to carry a
-   * second copy of it and only one of the two could win. */
   .webui-rail {
     display: flex;
     flex-direction: column;
     background-color: var(--bg_default_scrim);
   }
-  .webui-model-selector-trigger {
-    width: fit-content;
+
+  /* ------------------------------------------------------ composer triggers */
+
+  .webui-model-selector {
+    display: flex;
     min-width: 0;
-    max-width: 100%;
+    align-items: center;
+    gap: var(--spacing_6);
+  }
+  .webui-model-trigger {
+    display: flex;
     flex: 0 1 auto;
-    gap: var(--spacing_4);
-    height: 36px;
-    max-width: min(244px, 100%);
-    padding: 0 var(--spacing_12);
-    border-radius: var(--radius_full);
-    background: transparent;
+    min-width: 0;
+    max-width: min(340px, 100%);
+    height: 34px;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    overflow: hidden;
+    border-radius: 11px;
+    background: var(--bg_grouped_secondary);
+    padding: 0 var(--spacing_8);
     color: var(--text_default_primary);
     font-size: var(--size_14);
     line-height: var(--line_height_20);
+    text-align: left;
   }
-  .webui-model-selector-trigger:hover:not(:disabled) {
-    background-color: var(--bg_interaction_tertiary_hover);
+  .webui-model-trigger:hover:not(:disabled),
+  .webui-model-model-select .webui-model-trigger[aria-expanded="true"] {
+    background: var(--bg_interaction_tertiary_hover);
   }
-  .webui-model-selector-trigger [data-ultra="true"] { color: #9b5cff; }
-
-  /*
-   * The trigger's narrow form.
-   *
-   * The trigger shows the model's name, and the name is the one variable-length
-   * thing in the composer's toolbar. The composer's row cannot wrap, so below
-   * the composer's threshold the trigger becomes a glyph and the name goes to
-   * the hover affordance (ADR 0025).
-   *
-   * The threshold is the composer's, so the query names the composer's
-   * container. Outside a composer the query simply does not match, and the
-   * trigger keeps its full form.
-   */
-  .webui-model-trigger-icon {
-    display: none;
+  .webui-model-trigger[aria-expanded="true"] {
+    background: var(--bg_interaction_tertiary_press);
+    box-shadow: inset 0 0 0 1px var(--border_accent);
+  }
+  .webui-model-trigger-text {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: var(--spacing_6);
+    overflow: hidden;
+  }
+  .webui-model-trigger-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .webui-model-trigger-provider {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text_default_tertiary);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .webui-model-trigger-chevron {
+    flex: none;
+    color: var(--icon_default_tertiary);
+  }
+  .webui-model-trigger-mark,
+  .webui-model-trigger-avatar {
+    display: inline-flex;
+    width: 20px;
+    height: 20px;
+    flex: 0 0 20px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .webui-model-trigger-avatar {
+    border-radius: var(--radius_full);
+  }
+  .webui-model-trigger-mark.webui-model-mark {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+  }
+  .webui-model-trigger-mark.webui-model-mark svg {
+    width: 13px;
+    height: 13px;
+  }
+  .webui-model-effort-trigger {
+    display: inline-flex;
+    min-width: 0;
+    height: 34px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    overflow: hidden;
+    border-radius: 11px;
+    background: var(--bg_grouped_secondary);
+    padding: 0 var(--spacing_8);
+    color: var(--text_label_accent_default);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .webui-model-effort-trigger:hover:not(:disabled) {
+    background: var(--bg_interaction_tertiary_hover);
+  }
+  .webui-model-effort-trigger[aria-expanded="true"] {
+    background: var(--bg_interaction_accent_press);
+    box-shadow: inset 0 0 0 1px var(--border_accent);
+  }
+  .webui-model-effort-trigger[data-ultra="true"] {
+    color: var(--purple_500);
+    background: color-mix(in srgb, var(--purple_500) 12%, var(--bg_default_primary));
+  }
+  .dark .webui-model-effort-trigger[data-ultra="true"] {
+    color: var(--purple_300);
+    background: color-mix(in srgb, var(--purple_500) 24%, var(--bg_default_primary));
+  }
+  .webui-model-effort-trigger:disabled {
+    cursor: default;
+    opacity: 0.48;
+  }
+  .webui-model-effort-trigger-icon {
+    flex: none;
   }
 
   @container webui-composer (max-width: 359px) {
-    .webui-model-selector-trigger {
-      width: 32px;
-      justify-content: center;
+    .webui-model-selector {
+      gap: var(--spacing_4);
+    }
+    .webui-model-trigger {
+      max-width: 100%;
+      padding: 0 6px;
+      gap: 5px;
+    }
+    .webui-model-trigger-text {
+      display: grid;
       gap: 0;
-      padding: 0;
+      line-height: 15px;
     }
-
-    .webui-model-selector-trigger .webui-model-trigger-label,
-    .webui-model-selector-trigger .webui-model-trigger-chevron,
-    .webui-model-selector-trigger [data-webui-model-chip-level="true"] {
-      display: none;
+    .webui-model-trigger-title {
+      font-size: 12px;
     }
-
-    .webui-model-selector-trigger .webui-model-trigger-icon {
-      display: inline-flex;
+    .webui-model-trigger-provider {
+      font-size: 11px;
+    }
+    .webui-model-effort-trigger {
+      height: 39px;
+      padding: 0 6px;
+      font-size: 12px;
+    }
+    .webui-model-trigger {
+      height: 39px;
     }
   }
-  /* ------------------------------------------------------------- the picker
-   *
-   * ONE popup with two states: the panel (the model in use and its thinking
-   * scale) and the list (the catalogue, grouped by provider). They are the same
-   * popup with its content swapped, so the two share one width, one radius and
-   * one dismissal — a picker that opened a second popup beside the first is a
-   * picker whose two dismissal listeners race for the same pointerdown.
-   *
-   * The panel is a card: one accent word, one model name, one rail. The level
-   * is the answer the panel gives, so it is the one thing in the accent blue,
-   * and it is centred because it is the answer and not a label for something
-   * beside it.
-   */
+
+  /* -------------------------------------------------------- shared popups */
+
   .webui-model-menu {
     display: flex;
-    width: min(350px, calc(100vw - 32px));
-    max-height: min(520px, calc(100dvh - 112px));
+    width: min(368px, calc(100vw - 24px));
+    max-height: min(600px, calc(100dvh - 120px));
     flex-direction: column;
-    padding: var(--spacing_12) var(--spacing_16);
-    border-radius: var(--radius_20);
     overflow: hidden;
+    border-radius: var(--radius_20);
+    padding: 0;
   }
-  .webui-model-menu:has([data-webui-model-list="true"]) {
-    padding: var(--spacing_12) var(--spacing_6);
+  .webui-model-menu--effort {
+    width: min(352px, calc(100vw - 24px));
   }
   .webui-model-popup {
     display: flex;
     min-height: 0;
     flex-direction: column;
   }
-  /* ---- the panel state ---- */
-  .webui-model-panel {
-    min-width: 0;
-  }
-  .webui-model-panel-head {
-    position: relative;
+
+  /* ------------------------------------------------------ model catalogue */
+
+  .webui-model-catalog {
     display: flex;
-    min-height: var(--spacing_24);
+    min-height: 0;
+    flex-direction: column;
+    color: var(--text_default_primary);
+  }
+  .webui-model-catalog-head {
+    display: flex;
+    flex: none;
     align-items: center;
-    justify-content: center;
+    gap: var(--spacing_6);
+    padding: 14px 14px 10px 16px;
   }
-  .webui-model-panel-level {
-    color: var(--text_default_accent);
+  .webui-model-catalog--provider .webui-model-catalog-head {
+    padding-left: 10px;
+  }
+  .webui-model-catalog-title {
+    min-width: 0;
+    overflow: hidden;
     font-size: var(--size_16);
+    font-weight: 600;
     line-height: var(--line_height_22);
-    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .webui-model-panel-level[data-ultra="true"] { color: #9b5cff; }
-  .webui-model-panel-reset {
-    position: absolute;
-    right: 0;
+  .webui-model-catalog-count {
+    flex: none;
+    color: var(--text_default_tertiary);
+    font-size: 12px;
+    font-weight: 400;
   }
-  /* The model name opens the list state. It is the one thing in the panel that
-   * leads somewhere else, so it is the one thing that reads as a control. */
-  .webui-model-panel-model {
+  .webui-model-catalog-head > .webui-model-catalog-close,
+  .webui-model-catalog-head > .webui-model-catalog-back {
+    flex: none;
+    color: var(--icon_default_secondary);
+  }
+  .webui-model-catalog-head > .webui-model-catalog-close {
+    margin-left: auto;
+  }
+  .webui-model-catalog-search {
+    display: flex;
+    min-height: 35px;
+    flex: none;
+    align-items: center;
+    gap: var(--spacing_8);
+    margin: 0 16px 7px;
+    border-radius: 10px;
+    background: var(--bg_interaction_secondary_default);
+    padding: 0 10px;
+    color: var(--icon_default_tertiary);
+  }
+  .webui-model-catalog-search:focus-within {
+    box-shadow: inset 0 0 0 1px var(--border_accent);
+  }
+  .webui-model-catalog-search-input {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text_default_primary);
+    font: inherit;
+    font-size: var(--size_14);
+    line-height: var(--line_height_20);
+  }
+  .webui-model-catalog-search-input::placeholder {
+    color: var(--text_default_tertiary);
+  }
+  .webui-model-catalog-scroll {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 9px 10px;
+    scrollbar-color: var(--border_default) transparent;
+    scrollbar-width: thin;
+  }
+  .webui-model-candidate-note {
+    margin: 0;
+    flex: none;
+    padding: 0 18px 7px;
+    color: var(--text_default_tertiary);
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .webui-model-catalog-section {
+    padding-bottom: 2px;
+  }
+  .webui-model-catalog-section + .webui-model-catalog-section {
+    margin-top: 5px;
+    border-top: 1px solid var(--border_light);
+    padding-top: 2px;
+  }
+  .webui-model-catalog-cap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing_8);
+    padding: 10px 11px 7px;
+    color: var(--text_default_tertiary);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .webui-model-catalog-cap > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .webui-model-catalog-row {
     display: flex;
     width: 100%;
+    min-height: 40px;
+    flex: none;
     align-items: center;
-    justify-content: center;
-    gap: var(--spacing_4);
-    padding: var(--spacing_4);
+    justify-content: flex-start;
+    gap: 10px;
+    border-radius: 11px;
+    background: transparent;
+    padding: 0 11px;
+    color: var(--text_default_primary);
+    font-size: var(--size_14);
+    line-height: var(--line_height_20);
+    text-align: left;
   }
-  .webui-model-panel-model-name {
+  .webui-model-catalog-row:hover:not(:disabled) {
+    background: var(--bg_interaction_tertiary_hover);
+  }
+  .webui-model-catalog-row.is-active {
+    background: var(--bg_interaction_accent_press);
+    color: var(--text_label_accent_default);
+    font-weight: 550;
+  }
+  .webui-model-catalog-row[data-webui-model-row-available="false"] {
+    opacity: 0.55;
+  }
+  .webui-model-catalog-row-name {
     min-width: 0;
+    flex: 1 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .webui-model-panel-model-chevron {
-    width: var(--spacing_16);
-    height: var(--spacing_16);
-    flex: 0 0 auto;
-    color: var(--icon_default_tertiary);
-  }
-  /* The context window, for the models that have windows to choose from. A row
-   * of sizes, because a size is a value the user picks rather than a setting
-   * they toggle. */
-  .webui-model-panel-context {
+  .webui-model-catalog-row-check {
     display: flex;
-    flex-wrap: wrap;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
     align-items: center;
-    gap: var(--spacing_8);
-    border-top: 1px solid var(--border_default);
-    padding-top: var(--spacing_8);
+    justify-content: center;
+    color: var(--icon_interaction_accent_accent);
   }
-  .webui-model-panel-context-label {
+  .webui-model-catalog-row-meta {
+    flex: 0 0 auto;
     color: var(--text_default_tertiary);
-    font-size: var(--size_12);
-    line-height: var(--line_height_16);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
+    white-space: nowrap;
   }
-  .webui-model-panel-context-option {
+  .webui-model-catalog-folder {
+    min-height: 44px;
+  }
+  .webui-model-catalog-folder .webui-model-catalog-row-name {
+    flex: 0 1 auto;
+  }
+  .webui-model-catalog-folder-end {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    color: var(--text_default_tertiary);
+    font-size: 12px;
+    font-weight: 400;
+    white-space: nowrap;
+  }
+  .webui-model-catalog-picked {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text_label_accent_default);
+    font-size: 12px;
+    font-weight: 400;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .webui-model-catalog-hint {
+    margin: 0;
+    padding: 26px 4px;
+    color: var(--text_default_tertiary);
+    font-size: 13px;
+    line-height: var(--line_height_18);
+    text-align: center;
+  }
+  .webui-model-catalog-default {
+    margin-bottom: 2px;
+  }
+
+  .webui-model-mark {
+    display: inline-grid;
+    width: 23px;
+    height: 23px;
+    flex: 0 0 23px;
+    place-items: center;
+    border-radius: 7px;
+    overflow: hidden;
+  }
+  .webui-model-mark--minimax,
+  .webui-model-mark--codex {
+    background: var(--text_default_primary);
+    color: var(--bg_default_primary);
+  }
+  .webui-model-mark--local {
+    background: var(--bg_status_positive);
+    color: var(--text_status_success);
+  }
+  .webui-model-mark--openrouter,
+  .webui-model-mark--siliconflow {
+    background: color-mix(in srgb, var(--purple_500) 14%, var(--bg_default_primary));
+    color: var(--purple_500);
+  }
+  .webui-model-mark--api {
+    border: 1px solid var(--border_default);
+    background: var(--bg_default_primary);
+    color: var(--text_default_primary);
+  }
+  .webui-model-mark--custom {
+    background: var(--bg_status_video_generation);
+    color: var(--text_status_video_generation);
+  }
+
+  .webui-model-account-avatar {
+    display: inline-flex;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: var(--radius_full);
+    background: var(--bg_interaction_accent_press);
+    color: var(--text_label_accent_default);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .webui-model-account-avatar > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .webui-model-account-avatar > span {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* MiniMax source control and chooser. */
+  .webui-model-source-trigger,
+  .webui-model-source-static {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 5px;
+    border-radius: 6px;
+    padding: 2px 4px;
+    color: var(--text_label_accent_default);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .webui-model-source-trigger:hover:not(:disabled) {
+    background: var(--bg_interaction_accent_press);
+  }
+  .webui-model-source-trigger .webui-model-account-avatar,
+  .webui-model-source-static .webui-model-account-avatar {
+    width: 19px;
+    height: 19px;
+    flex-basis: 19px;
+    font-size: 9px;
+  }
+  .webui-model-source-trigger > span:nth-child(2),
+  .webui-model-source-static > span:nth-child(2) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .webui-model-source-static {
+    color: var(--text_default_secondary);
+  }
+  .webui-model-source-chooser {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 2px 10px 14px;
+  }
+  .webui-model-source-caption {
+    padding: 12px 8px 5px;
+    color: var(--text_default_tertiary);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .webui-model-source-notice {
+    margin: 0;
+    flex: none;
+    padding: 0 18px 7px;
+    color: var(--text_label_danger_secondary_default);
+    font-size: 12px;
+    line-height: 17px;
+  }
+  .webui-model-source-chooser .webui-model-source-notice {
+    padding: 8px 8px 0;
+  }
+  .webui-model-source-trigger[data-webui-model-source-pending="true"] {
+    color: var(--text_default_secondary);
+  }
+  .webui-model-source-row {
+    display: flex;
+    width: 100%;
+    min-height: 50px;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    border-radius: 11px;
+    background: transparent;
+    padding: 0 11px;
+    color: var(--text_default_primary);
+    font-size: var(--size_14);
+    text-align: left;
+  }
+  .webui-model-source-row:hover:not(:disabled) {
+    background: var(--bg_interaction_tertiary_hover);
+  }
+  .webui-model-source-row.is-active {
+    background: var(--bg_interaction_accent_press);
+    color: var(--text_label_accent_default);
+  }
+  .webui-model-source-auto {
+    display: inline-grid;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    place-items: center;
+    border-radius: var(--radius_full);
+    background: color-mix(in srgb, var(--blue_400) 16%, var(--bg_default_primary));
+    color: var(--icon_interaction_accent_accent);
+  }
+  .webui-model-source-row-label {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .webui-model-source-current {
+    flex: none;
+    color: var(--text_default_tertiary);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .webui-model-source-note {
+    margin: 10px 10px 16px;
+    color: var(--text_default_tertiary);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  /* Context row anchored under the catalogue. */
+  .webui-model-catalog-context {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing_8);
+    margin: 0;
+    border-top: 1px solid var(--border_light);
+    padding: 12px 18px 15px;
+    font-size: 13px;
+  }
+  .webui-model-catalog-context-label {
+    color: var(--text_default_secondary);
+  }
+  .webui-model-catalog-context-options {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .webui-model-catalog-context-option {
     display: inline-flex;
     height: var(--spacing_24);
     align-items: center;
-    gap: var(--spacing_4);
-    padding: 0 var(--spacing_8);
-    font-size: var(--size_12);
-    line-height: var(--line_height_16);
+    gap: 4px;
+    border: 1px solid var(--border_default);
+    border-radius: 7px;
+    background: transparent;
+    padding: 0 8px;
+    color: var(--text_default_secondary);
+    font-size: 12px;
+    line-height: 16px;
     font-variant-numeric: tabular-nums;
   }
-  /* The catalog's word for the window that bills as the heavier choice. It is
-   * metadata about the size, not the size itself, so it is quieter than the
-   * number it rides with — and quieter in both themes, being a semantic role
-   * rather than a color. */
-  .webui-model-panel-context-option-hint {
+  .webui-model-catalog-context-option.is-active {
+    border-color: var(--border_accent);
+    background: var(--bg_interaction_accent_press);
+    color: var(--text_label_accent_default);
+  }
+  .webui-model-catalog-context-hint {
     color: var(--text_default_tertiary);
+    font-size: 11px;
     font-variant-numeric: normal;
   }
-  /* ---- the thinking scale ----
-   *
-   * A blue rail up to the thumb, a white thumb ON it, and the stops as small
-   * dots. The fill is the part of the scale that is behind the user, so it is
-   * the only coloured thing on the rail; a dot on the fill is a MARK on the
-   * blue, and a dot off it is a mark on the grey.
-   *
-   * The thumb is a circle ON a bar, so it is taller than the bar and casts a
-   * shadow: it is the thing the pointer holds, and it has to look like it.
-   * The stops sit inside the track by the thumb's radius, because a circle at
-   * the end of a bar hangs off it.
-   */
+
+  /* ------------------------------------------------------- effort panel */
+
+  .webui-model-effort-panel {
+    padding: 16px;
+  }
+  .webui-model-effort-head {
+    position: relative;
+    display: flex;
+    min-height: 24px;
+    align-items: center;
+    justify-content: center;
+  }
+  .webui-model-effort-bolt {
+    position: absolute;
+    left: 0;
+    color: var(--icon_default_tertiary);
+  }
+  .webui-model-effort-level {
+    color: var(--text_label_accent_default);
+    font-size: 19px;
+    font-weight: 500;
+    line-height: 24px;
+  }
+  .webui-model-effort-level[data-ultra="true"] {
+    color: var(--purple_500);
+  }
+  .dark .webui-model-effort-level[data-ultra="true"] {
+    color: var(--purple_300);
+  }
+  .webui-model-effort-reset {
+    position: absolute;
+    right: 0;
+    color: var(--icon_default_secondary);
+  }
+  .webui-model-effort-sublevel {
+    display: flex;
+    min-height: 21px;
+    align-items: center;
+    justify-content: center;
+    margin: 7px 0 0;
+    color: var(--text_default_secondary);
+    font-size: 15px;
+    line-height: 21px;
+  }
+  .webui-model-effort-model,
+  .webui-model-effort-warning {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .webui-model-effort-unavailable {
+    margin: 6px 0 0;
+    color: var(--text_label_danger_secondary_default);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+  }
+
+  /* The thinking scale: blue fill and dots by default; the model's true top
+   * stop turns the fill into the aurora gradient with a fading star field.
+   * All motion comes from the shared range contract. */
+  .webui-model-effort-slider {
+    margin-top: 13px;
+  }
   .webui-model-effort-rail {
     position: relative;
     height: var(--spacing_40);
@@ -248,40 +725,58 @@
   }
   .webui-model-effort-track {
     position: absolute;
-    top: 50%;
-    right: 0;
-    left: 0;
-    height: var(--spacing_32);
-    transform: translateY(-50%);
-    border-radius: 999px;
+    inset: 3px 1px;
+    overflow: hidden;
+    border-radius: 20px;
     background: var(--bg_grouped_tertiary);
+    box-shadow: inset 0 0 0 1px var(--opacity_black_1_8);
   }
   .webui-model-effort-fill {
     position: absolute;
-    top: 50%;
+    top: 0;
+    bottom: 0;
     left: 0;
-    height: var(--spacing_32);
-    transform: translateY(-50%);
-    border-radius: 999px;
-    background: var(--bg_interaction_accent_focus_blue);
     overflow: hidden;
+    border-radius: 20px;
+    background: var(--bg_interaction_accent_focus_blue);
   }
-  .webui-model-effort-ultra-fill { position: absolute; inset: 0; background: linear-gradient(90deg, #3f6ff4 0%, #7f5cf5 52%, #b36bff 100%); opacity: 0; }
-  .webui-model-effort-ultra-fill[data-ultra="true"] { opacity: 1; }
-  /* A rounded fill narrower than the track height paints as a flat sliver.
-   * Collapse it immediately at the minimum stop instead of animating through
-   * that rectangular intermediate shape. */
+  .webui-model-effort-slider[data-empty="true"] .webui-model-effort-fill {
+    background: transparent;
+  }
+  .webui-model-effort-ultra-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse 45% 270% at 51% 136%, #bf80ff87, transparent 85%),
+      linear-gradient(105deg, #1263f5 1%, #4848f4 20%, #8271ff 37%, #a461ff 61%, #9461fd 77%, #6747ff 97%);
+    opacity: 0;
+  }
+  .webui-model-effort-ultra-fill[data-ultra="true"] {
+    opacity: 1;
+  }
+  .webui-model-effort-star {
+    position: absolute;
+    border-radius: var(--radius_full);
+    background: #ffffff;
+    box-shadow: 0 0 4px #fff9;
+    transform: translate(-50%, -50%);
+    opacity: 0.75;
+  }
   .webui-model-effort-dot {
     position: absolute;
     top: 50%;
-    width: var(--spacing_8);
-    height: var(--spacing_8);
+    width: 6px;
+    height: 6px;
     transform: translate(-50%, -50%);
-    border-radius: 999px;
+    border-radius: var(--radius_full);
     background: var(--text_default_tertiary);
   }
   .webui-model-effort-dot[data-passed="true"] {
     background: var(--opacity_white_0_50);
+  }
+  .webui-model-effort-slider[data-ultra="true"] .webui-model-effort-dot {
+    opacity: 0.25;
   }
   .webui-model-effort-thumb {
     position: absolute;
@@ -289,35 +784,51 @@
     width: var(--spacing_40);
     height: var(--spacing_40);
     transform: translate(-50%, -50%);
-    border-radius: 999px;
+    border-radius: var(--radius_full);
     background: var(--bg_default_primary);
     box-shadow:
-      0 2px 10px rgb(0 0 0 / 18%),
-      0 0 0 1px rgb(0 0 0 / 5%);
+      0 1px 4px var(--opacity_black_1_10),
+      0 0 0 1px var(--opacity_black_1_8);
     cursor: grab;
   }
   .webui-model-effort-rail:active .webui-model-effort-thumb {
     cursor: grabbing;
   }
-  /* A model with no thinking at all still shows the control, so the panel's
-   * layout does not change shape from one model to the next — it just does
-   * nothing. */
+  .webui-model-effort-range {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+  .webui-model-effort-rail:has(.webui-model-effort-range:focus-visible) {
+    outline: 2px solid var(--border_accent);
+    outline-offset: 4px;
+    border-radius: 24px;
+  }
   .webui-model-effort-slider[data-disabled="true"] {
-    opacity: 0.4;
+    opacity: 0.55;
     pointer-events: none;
   }
-  /* ---- the field control ------------------------------------------------
-   * The same catalogue behind a field. It borrows the field family's shape —
-   * the border, the radius, the height and the padding a text input in the same
-   * column uses — so replacing a text input with it does not change the form's
-   * rhythm; what it adds is the chevron that says a list opens. */
+  .webui-model-effort-slider[data-disabled="true"] .webui-model-effort-fill {
+    display: none;
+  }
+  .webui-model-effort-slider[data-disabled="true"] .webui-model-effort-rail,
+  .webui-model-effort-slider[data-disabled="true"] .webui-model-effort-range {
+    cursor: default;
+  }
+
+  /* ------------------------------------------------------ form field */
+
   .webui-model-select {
     display: flex;
     width: 100%;
-    min-width: 0;
+    min-width: 102px;
   }
-  /* The dropdown's own wrapper is the trigger's box; it has to take the
-   * field's width, or the trigger sizes to its text. */
   .webui-model-select-field {
     width: 100%;
     min-width: 0;
@@ -371,97 +882,63 @@
     color: var(--icon_default_tertiary);
   }
 
-  /* ---- the list state ---- */
-  .webui-model-list {
-    min-height: 0;
-    flex: 1 1 auto;
+  @media (max-height: 760px) {
+    .webui-model-menu {
+      max-height: min(540px, calc(100dvh - 100px));
+    }
+    .webui-model-catalog-head {
+      padding-top: 10px;
+      padding-bottom: 7px;
+    }
+    .webui-model-catalog-row {
+      min-height: 35px;
+    }
+    .webui-model-catalog-folder {
+      min-height: 38px;
+    }
+    .webui-model-effort-panel {
+      padding: 10px 19px 13px;
+    }
+    .webui-model-effort-sublevel {
+      margin-top: 1px;
+    }
+    .webui-model-catalog-context {
+      padding-top: 9px;
+      padding-bottom: 11px;
+    }
   }
-  .webui-model-list-head {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    padding: 0 var(--spacing_8);
-  }
-  .webui-model-list-title {
-    color: var(--text_default_tertiary);
-    font-size: var(--size_16);
-    line-height: var(--line_height_22);
-  }
-  .webui-model-list-groups {
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-  .webui-model-list-groups::-webkit-scrollbar {
-    display: none;
-  }
-  .webui-model-list-group {
-    padding-bottom: var(--spacing_12);
-  }
-  .webui-model-list-group + .webui-model-list-group {
-    border-top: 1px solid var(--border_light);
-    padding-top: var(--spacing_12);
-  }
-  /* The group's name and, beside it, the identifier it answers to. The header
-   * is a label, not a heading: one muted 12px line, so the provider's models —
-   * the rows a pointer picks from — stay the largest and darkest thing in the
-   * list. Two lines made the label block as tall as a row while reading at the
-   * same weight as one; side by side it is a caption the rows sit under. */
-  .webui-model-list-group-header {
-    display: flex;
-    min-width: 0;
-    align-items: baseline;
-    gap: var(--spacing_6);
-    padding: 0 var(--spacing_12) var(--spacing_6);
-    text-align: left;
-  }
-  .webui-model-list-group-name {
-    flex: none;
-    color: var(--text_default_secondary);
-    font-size: var(--size_12);
-    line-height: var(--line_height_16);
-    font-weight: var(--weight_medium);
-  }
-  .webui-model-list-group-subtitle {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text_default_tertiary);
-    font-size: var(--size_12);
-    line-height: var(--line_height_16);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .webui-model-list-row {
-    width: 100%;
-    min-height: var(--spacing_40);
-    padding: 0 var(--spacing_12);
-    font-size: var(--size_16);
-    line-height: var(--line_height_22);
-    text-align: left;
-  }
-  .webui-model-list-row-name {
-    min-width: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .webui-model-list-row-check {
-    display: flex;
-    width: var(--spacing_16);
-    height: var(--spacing_16);
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    color: var(--icon_default_primary);
-  }
-  .webui-model-list-empty {
-    margin: 0;
-    padding: var(--spacing_16) var(--spacing_8);
-    color: var(--text_default_tertiary);
-    font-size: var(--size_14);
-    line-height: var(--line_height_20);
-    text-align: center;
+  @media (max-width: 760px) {
+    .webui-model-menu {
+      width: min(375px, calc(100vw - 24px));
+      max-height: min(560px, calc(100dvh - 140px));
+    }
+    .webui-model-menu--effort {
+      width: min(375px, calc(100vw - 24px));
+    }
+    .webui-model-trigger {
+      max-width: 100%;
+    }
+    .webui-model-catalog-row {
+      min-height: 37px;
+      font-size: 13px;
+    }
+    .webui-model-catalog-folder {
+      min-height: 40px;
+    }
+    .webui-model-catalog-head {
+      padding: 11px 12px 7px 12px;
+    }
+    .webui-model-catalog-title {
+      font-size: 15px;
+    }
+    .webui-model-catalog-context {
+      padding: 10px 16px;
+    }
+    .webui-model-catalog-context-option {
+      padding: 0 6px;
+    }
+    .webui-model-source-row {
+      min-height: 44px;
+    }
   }
 }

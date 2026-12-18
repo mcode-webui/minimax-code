@@ -325,6 +325,7 @@ export function createWebuiRemoteControl(
     // From here on the service watches its binding: the phone may pair again,
     // and this service may have started after the phone paired.
     startBindingWatcher();
+    startAccountChangeWatch();
     return proxy;
   };
 
@@ -370,6 +371,7 @@ export function createWebuiRemoteControl(
    * the phase is pairing — otherwise it would invalidate that poll.
    */
   let watchTimer: NodeJS.Timeout | undefined;
+  let accountWatchAbort: AbortController | undefined;
   let watching = false;
   const watchBinding = async (): Promise<void> => {
     if (watching || lifetime.signal.aborted) return;
@@ -429,6 +431,34 @@ export function createWebuiRemoteControl(
     watchTimer.unref?.();
   };
 
+  /**
+   * A WebUI account switch changes the identity this service signs with. The
+   * remote-control pairing belongs to the identity that established it, so the
+   * old local binding is dropped without a server unbind (which would authenticate
+   * as the new account) and the next pairing starts from the new identity.
+   */
+  const startAccountChangeWatch = (): void => {
+    if (accountWatchAbort || typeof host.watchAccountEvents !== "function") return;
+    const controller = new AbortController();
+    accountWatchAbort = controller;
+    void (async () => {
+      try {
+        for await (const event of host.watchAccountEvents!(controller.signal)) {
+          if (event.type !== "accounts.changed" || lifetime.signal.aborted) continue;
+          const previousUserId = credential.userId;
+          await credential.reset().catch(() => undefined);
+          if (lifetime.signal.aborted) return;
+          const nextUserId = credential.userId;
+          if (previousUserId === nextUserId || !proxy) continue;
+          await proxy.disconnect({ unbind: false }).catch(() => undefined);
+          proxy.clearLocalBindingForAccountSwitch();
+        }
+      } catch {
+        // The subscription ends with the controller/service lifetime.
+      }
+    })();
+  };
+
   const status = (): WebuiRemoteControlStatus =>
     toWebuiStatus(
       ensureProxy().getStatus(),
@@ -442,6 +472,8 @@ export function createWebuiRemoteControl(
       lifetime.abort();
       if (watchTimer) clearInterval(watchTimer);
       watchTimer = undefined;
+      accountWatchAbort?.abort();
+      accountWatchAbort = undefined;
       unsubscribeStatus?.();
       unsubscribeStatus = undefined;
       subscribers.clear();

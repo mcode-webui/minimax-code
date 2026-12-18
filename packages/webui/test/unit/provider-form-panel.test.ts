@@ -32,6 +32,7 @@ const accountOwner = readFileSync(
   "utf8",
 );
 const panel = read("models/ui/ProviderFormPanel.public.tsx");
+const accountPage = read("account/ui/AccountLoginPage.tsx");
 
 /** The slice from one marker to the next, so an assertion cannot be satisfied from elsewhere. */
 const between = (text: string, from: string, to: string): string =>
@@ -45,7 +46,10 @@ describe("the parent keeps the lifetime", () => {
     expect(effect).toContain("account?.loadApiKeyStatus()");
     expect(effect).toContain("models?.loadProviders()");
     expect(effect).toContain("settings?.loadModelSource()");
-    expect(effect).toContain("account?.loadCodexOAuthStatus()");
+    // Codex OAuth moved to the account page; the settings parent no longer
+    // owns its status or start/cancel flow.
+    expect(effect).not.toContain("CodexOAuth");
+    expect(accountPage).toContain("loadCodexOAuthStatus()");
     expect(parent).toContain("}, [sessionId]);");
     // and NOT in the panel: a panel-side preload would run per mount. The panel
     // may register its own toolbar action in an effect; what it must not do is
@@ -54,15 +58,19 @@ describe("the parent keeps the lifetime", () => {
     expect(panel).not.toContain("loadUsage()");
     expect(panel).not.toContain("loadApiKeyStatus()");
     expect(panel).not.toContain("loadModelSource()");
+    expect(parent).not.toContain("startCodexOAuth");
+    expect(parent).not.toContain("cancelCodexOAuth");
+    expect(parent).not.toContain("Codex OAuth");
   });
 
-  it("LC-3 keeps the quota clock in the parent and the OAuth poll in its owner", () => {
+  it("LC-3 keeps the quota clock in the settings parent and the OAuth poll in its owner", () => {
     expect(parent).toContain("setInterval(() => setQuotaClock(Date.now()), 1000)");
     expect(parent).toContain("clearInterval(timer)");
-    // The surface asks the owner for the poll instead of running its own timer,
-    // and releases it on unmount.
-    expect(parent).toContain("return account.acquireCodexOAuthPolling();");
-    expect(parent).not.toContain("setInterval(() => { void settings.loadCodexOAuthStatus(); }, 1000)");
+    // The account page asks the Account owner for the poll instead of running
+    // its own timer, and releases it on unmount.
+    expect(accountPage).toContain("return workflows.acquireCodexOAuthPolling();");
+    expect(accountPage).not.toContain("setInterval(");
+    expect(parent).not.toContain("acquireCodexOAuthPolling");
     // The timer itself lives in the Account owner, with its own cleanup.
     expect(accountOwner).toContain("setInterval(");
     expect(accountOwner).toContain("clearInterval(codexPollTimer)");
@@ -93,11 +101,13 @@ describe("the parent keeps the lifetime", () => {
     const branch = parent.slice(parent.indexOf('data-testid="settings-custom-models-panel"'));
     expect(branch).toContain("<ProviderFormPanel");
     expect(parent.match(/<ProviderFormPanel/gu) ?? []).toHaveLength(1);
-    // The OAuth surface is `settings`'. Those controls moved into the page
-    // toolbar, which sits above the custom-models section, so source order no
-    // longer says who owns them — ownership does.
+    // The approved refactor moved the Codex authorization surface from the
+    // settings page to the account page; settings keeps only its own tools.
     expect(panel).not.toContain("Codex OAuth");
-    expect(parent).toContain("Codex OAuth");
+    expect(parent).not.toContain("Codex OAuth");
+    expect(accountPage).toContain("startCodexOAuth");
+    expect(accountPage).toContain("cancelCodexOAuth");
+    expect(accountPage).toContain("refreshModels");
   });
 });
 

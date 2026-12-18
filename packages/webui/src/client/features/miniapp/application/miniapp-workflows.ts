@@ -14,8 +14,8 @@
 // Two rules the state exists to enforce:
 //
 //   * A refused start is a fact about a row, not a toast. The refusal is kept
-//     under the plugin id it was about, so the catalogue's apps area and the
-//     launcher's picker — two surfaces, one listing — both show it.
+//     under the plugin id it was about, so the unified apps page and the
+//     workspace picker — two surfaces, one listing — both show it.
 //   * A stopped runtime clears the view and says why, and nothing starts again
 //     on its own. Only `open` starts a Mini App: a person acts on the catalogue
 //     or on the picker, and the Agent acts through the runtime's `miniapp`
@@ -250,7 +250,7 @@ function refusalOf(error: unknown): WebuiMiniAppRefusal {
 }
 
 export interface WebuiMiniAppWorkflows {
-  readonly acquireListing: (kind: "launcher" | "catalogue") => () => void;
+  readonly acquireListing: (kind: "catalogue" | "live") => () => void;
   readonly acquirePresentation: (pluginId: string, standalone: boolean) => () => void;
   readonly setSuspended: (suspended: boolean) => void;
   readonly refreshInterested: () => void;
@@ -456,7 +456,7 @@ export interface WebuiMiniAppWorkflows {
   readonly awaitSelection: (sessionId: string, timeoutMs?: number) => Promise<boolean>;
   /** The view is gone: nothing shows it any more, so stop counting it as shown. */
   readonly releaseShown: (pluginId: string) => void;
-  /** Package lifecycle, for the catalogue's apps area. */
+  /** Package lifecycle, for the unified apps page. */
   readonly setPluginEnabled: (pluginId: string, enabled: boolean) => Promise<void>;
   readonly uninstall: (pluginId: string) => Promise<void>;
 }
@@ -496,7 +496,7 @@ export function createWebuiMiniAppWorkflows(deps: {
   const listeners = new Set<() => void>();
   let disposed = false;
   let suspended = false;
-  const listingInterests = new Map<symbol, "launcher" | "catalogue">();
+  const listingInterests = new Map<symbol, "catalogue" | "live">();
   const presentationInterests = new Map<string, { count: number; standalone: boolean }>();
   let observationTimer: ReturnType<typeof setTimeout> | undefined;
   let observing = false;
@@ -1464,7 +1464,7 @@ export function createWebuiMiniAppWorkflows(deps: {
     return presentation?.kind === "open" || waitingForDetachedLease ||
       (presentation === undefined && state.refusals[pluginId] === undefined);
   }) ||
-    [...listingInterests.values()].some((kind) => kind === "launcher");
+    [...listingInterests.values()].some((kind) => kind === "live");
   const scheduleObservation = (): void => {
     if (disposed || suspended || observing || observationTimer !== undefined || !needsClock()) return;
     observationTimer = setTimeout(() => {

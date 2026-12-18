@@ -79,9 +79,9 @@
       "disposition": "managed",
       "note": "the delete-goal confirmation uses WebuiDialog with shared scrim, fixed actions and a deferred dismissal policy while deletion is in flight"
     },
-    "features/miniapp/ui/MiniAppAppsList.public.tsx": {
+    "features/miniapp/ui/MiniAppAppsPage.public.tsx": {
       "disposition": "managed",
-      "note": "Mini App row action menus use the shared managed dropdown layer"
+      "note": "Mini App card action menus use the shared managed dropdown layer"
     },
     "features/models/ui/ModelPicker.public.tsx": {
       "disposition": "managed",

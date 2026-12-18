@@ -20,6 +20,7 @@ import type {
 } from "../../../../shared/contracts/cron.js";
 import type { SchedulingPort } from "../contracts/scheduling-port.js";
 import { collectWebuiPages } from "../../../conversation/pagination.js";
+import { formatWebuiError, readWebuiErrorCode } from "../../../contracts/value-readers.js";
 
 export type WebuiSchedulingStatus = "idle" | "loading" | "ready" | "error";
 
@@ -81,6 +82,8 @@ export interface CreateWebuiSchedulingOwnerOptions {
   readonly refreshMs?: number;
   readonly setIntervalFn?: (callback: () => void, ms: number) => unknown;
   readonly clearIntervalFn?: (handle: unknown) => void;
+  /** A routing conflict asks the account owner to refresh its snapshot. */
+  readonly onAccountConflict?: (code: string) => void;
 }
 
 const DEFAULT_REFRESH_MS = 60_000;
@@ -130,8 +133,14 @@ export function createWebuiSchedulingOwner(
   };
 
   /** Runs one mutation, then re-reads the list so the panel shows what the runtime stored. */
-  const failureMessage = (error: unknown): string =>
-    error instanceof Error && error.message ? error.message : WEBUI_SCHEDULING_FAILED;
+  const failureMessage = (error: unknown): string => {
+    const code = readWebuiErrorCode(error);
+    if (code) {
+      const formatted = formatWebuiError(error);
+      if (formatted && formatted !== "[object Object]") return formatted;
+    }
+    return error instanceof Error && error.message ? error.message : WEBUI_SCHEDULING_FAILED;
+  };
 
   const mutate = async (
     run:
@@ -149,6 +158,8 @@ export function createWebuiSchedulingOwner(
       if ("runId" in record) return { ok: true, run: answer as WebuiCronRun };
       return { ok: true, task: answer as WebuiCronTask };
     } catch (error) {
+      const code = readWebuiErrorCode(error);
+      if (code) options.onAccountConflict?.(code);
       return { ok: false, message: failureMessage(error) };
     }
   };

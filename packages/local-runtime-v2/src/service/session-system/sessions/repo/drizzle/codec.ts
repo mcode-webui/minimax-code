@@ -29,6 +29,7 @@ import {
 } from '../contract.js';
 import { normalizePersistedSessionKind, normalizeSessionType } from './normalization.js';
 import { readSessionMemoryPolicy, type SessionMemoryPolicy } from '../../memory-policy.js';
+import { readModelSource, type ModelSource } from '../../../../model-system/index.js';
 
 export const CURRENT_SESSION_COLUMNAR_VERSION = 3;
 
@@ -57,6 +58,7 @@ export interface SessionExtraData {
   readonly effectiveModelThinking?: ConversationModelThinkingSelection | null;
   readonly effectiveModelContextWindow?: number | null;
   readonly effectiveModelMaxOutputTokens?: number | null;
+  readonly modelSource?: ModelSource;
   readonly advisor?: SessionAdvisorSelection;
   readonly scratchpadPath?: string;
   readonly origin?: SessionOrigin;
@@ -214,6 +216,7 @@ export function sessionExtraDataFromRecord(record: SessionRecord): SessionExtraD
     effectiveModelThinking: record.effectiveModelThinking,
     effectiveModelContextWindow: record.effectiveModelContextWindow,
     effectiveModelMaxOutputTokens: record.effectiveModelMaxOutputTokens,
+    modelSource: record.modelSource,
     // `null` is the update clear sentinel; storage keeps only a present selection.
     advisor: record.advisor ?? undefined,
     scratchpadPath: record.scratchpadPath,
@@ -294,6 +297,10 @@ export function parseSessionExtraData(raw: string): SessionExtraData {
       'effectiveModelMaxOutputTokens',
       'extra_data_json',
     ),
+    modelSource:
+      record.modelSource === undefined || record.modelSource === null
+        ? undefined
+        : readModelSource(record.modelSource, 'extra_data_json.modelSource'),
     scratchpadPath: readOptionalString(record, 'scratchpadPath', 'extra_data_json'),
     origin: readOptionalEnum(record, 'origin', ['user', 'root-repair'], 'extra_data_json'),
     sessionDataVersion: readOptionalSafeInteger(record, 'sessionDataVersion', 'extra_data_json'),
@@ -467,6 +474,10 @@ function validateExtraData(data: SessionExtraData): void {
   );
   if (data.memoryPolicy) {
     readSessionMemoryPolicy(data.memoryPolicy, 'extra_data_json.memoryPolicy');
+  }
+  if (data.modelSource) {
+    const parsed = readModelSource(data.modelSource, 'extra_data_json.modelSource');
+    if (!parsed) throw new Error('extra_data_json.modelSource is invalid');
   }
   if (data.advisor) validateAdvisorSelection(data.advisor, 'extra_data_json.advisor');
 }

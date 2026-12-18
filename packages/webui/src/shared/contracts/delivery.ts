@@ -14,6 +14,7 @@
 // sink decides the consequence.
 
 import type { WebuiAttachmentInput } from "./messages.js";
+import type { WebuiModelSelection } from "./models.js";
 import type { WebuiStreamFrame } from "./stream.js";
 
 /**
@@ -106,6 +107,8 @@ export interface WebuiDeliveryTransports {
     request: {
       readonly id: string;
       readonly content: string;
+      /** Complete model selection, including its payment source. */
+      readonly model?: WebuiModelSelection;
       readonly clientIntent?: string;
       readonly attachments?: readonly WebuiAttachmentInput[];
     },
@@ -140,6 +143,8 @@ export interface WebuiDeliveryArgs {
   readonly sessionId: string;
   /** Omitted when attaching to a turn the server started on its own. */
   readonly message?: string;
+  /** The complete model selection accepted for this submission, when there is one. */
+  readonly model?: WebuiModelSelection;
   readonly clientIntent?: string;
   readonly attachments?: readonly WebuiAttachmentInput[];
   /** The turn being attached to, so the attempt starts out identified. */
@@ -154,4 +159,6 @@ export interface WebuiDeliveryDeps extends WebuiDeliveryTransports {
    * does not have to inject a recogniser it will never be asked about.
    */
   readonly classify?: (frame: WebuiStreamFrame) => WebuiDeliverySignal;
+  /** Called when a send/enqueue refusal says the active account or source moved. */
+  readonly onAccountConflict?: (code: string) => void;
 }

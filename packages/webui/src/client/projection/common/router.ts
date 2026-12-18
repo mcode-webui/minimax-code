@@ -1,4 +1,4 @@
-export type WebuiRoute = "archon" | "launchpad" | "miniapp" | "design" | "404";
+export type WebuiRoute = "archon" | "miniapp" | "design" | "404";
 
 export function route(pathname: string): WebuiRoute {
   if (pathname === "/archon" || pathname === "/") return "archon";
@@ -7,9 +7,6 @@ export function route(pathname: string): WebuiRoute {
   // bundle (`server/http/router.ts`), so the tab is an ordinary client.
   if (pathname === "/miniapp") return "miniapp";
   if (pathname === "/design") return "design";
-  // Desktop's Launchpad page: the creation surface has a document of its own,
-  // mapped to this same client bundle.
-  if (pathname === "/launchpad") return "launchpad";
   return "404";
 }
 

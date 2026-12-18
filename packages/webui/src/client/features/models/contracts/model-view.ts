@@ -5,6 +5,9 @@
 // here so the projection layer can compose a selection request without importing the
 // React component.
 
+import type { WebuiModelSource, WebuiModelSelection } from "../../../../shared/contracts/models.js";
+import { webuiModelSourceOf } from "./model-source.js";
+
 export interface WebuiModelPickerEntry {
   readonly providerId: string;
   /** Human-facing provider label; the picker groups rows by it. */
@@ -49,22 +52,50 @@ export interface WebuiModelPickerDraft {
  */
 export interface WebuiModelProviderGroup {
   /**
-   * Stable identity for the group: the provider id.
+   * Stable identity for the group: the provider id for a legacy provider group,
+   * or the source descriptor (`follow-active`, `official:<accountRef>`,
+   * `local:<providerId>`) once catalogue rows carry their payment source.
    *
-   * This is what React keys on — NOT `label`, because two providers are free to
-   * share a display name and keying on it would make the second one a
-   * duplicate-key render.
+   * This is what React keys on — NOT `label`, because two providers or two
+   * accounts are free to share a display name and keying on it would make the
+   * second one a duplicate-key render.
    */
   readonly id: string;
   readonly label: string;
+  /**
+   * Which source family the group belongs to. Absent on the legacy provider
+   * grouping, where every row is grouped only by its provider.
+   */
+  readonly kind?: "follow-active" | "official" | "local";
+  /** The pinned account a group belongs to, when `kind` is `official`. */
+  readonly accountRef?: string;
+  /** A caption under the group label; falls back to the id for legacy groups. */
+  readonly subtitle?: string;
   readonly models: readonly WebuiModelPickerEntry[];
 }
 
-export interface WebuiModelSelectionRequest {
-  readonly providerId: string;
-  readonly modelId: string;
-  readonly variant?: string;
-  readonly contextLimit?: number;
-  readonly thinking?: { readonly effort?: string } | null;
+export interface WebuiModelSelectionRequest extends WebuiModelSelection {
   readonly sessionId?: string;
+}
+
+export type WebuiWireModelSelection = WebuiModelSelection;
+
+/**
+ * The row as the active account should render it.
+ *
+ * A follow-active row resolves to whoever is active now, so its captured
+ * account label must not outlive an account switch. A pinned row keeps its
+ * accepted account even while the active account changes.
+ */
+export function webuiModelForActiveAccountDisplay<T extends WebuiModelPickerEntry>(
+  model: T,
+  activeAccountRef?: string,
+  activeAccountLabel?: string,
+): T {
+  if (webuiModelSourceOf(model).kind !== "follow-active") return model;
+  return {
+    ...model,
+    accountLabel: activeAccountLabel,
+    resolvedAccountRef: activeAccountRef,
+  };
 }

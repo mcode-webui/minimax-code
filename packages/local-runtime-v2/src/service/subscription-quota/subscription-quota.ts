@@ -9,6 +9,7 @@ import {
   text,
 } from './projection.js';
 import { SubscriptionQuotaTransport } from './transport.js';
+import { readScopedAuth } from '../model-system/turn-auth-context.js';
 import type {
   SubscriptionMembership,
   SubscriptionPlanReader,
@@ -85,7 +86,7 @@ export class SubscriptionQuotaClient implements SubscriptionQuotaReader, Subscri
   }
 
   private currentState(): AccountState | undefined {
-    const auth = this.options.authContextGetter();
+    const auth = readScopedAuth(this.options.authContextGetter);
     const accessToken = auth?.accessToken?.trim();
     if (!accessToken || auth?.authState === 'logged_out' || auth?.authState === 'pending') {
       this.state = undefined;

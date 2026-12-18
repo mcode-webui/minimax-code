@@ -26,6 +26,8 @@ export function createAccountAdapter(
   | "beginAccountLogin"
   | "getAccountLoginStatus"
   | "cancelAccountLogin"
+  | "listAccounts"
+  | "switchAccount"
   | "signOutAccount"
   | "getAccountStatus"
   | "getSessionUsage"
@@ -39,12 +41,12 @@ export function createAccountAdapter(
       return getUsageQuota.call(host, request ?? {});
     },
 
-    async getCreditFallback() {
+    async getCreditFallback(request) {
       const getCreditFallback = requireHostSlot(
         host.getCreditFallback,
         "the account billing client",
       );
-      return getCreditFallback.call(host);
+      return getCreditFallback.call(host, request);
     },
 
     async setCreditFallback(request) {
@@ -79,63 +81,73 @@ export function createAccountAdapter(
       return queryResetCardFlows.call(host, request);
     },
 
-    async getAccountUsageSummary() {
+    async getAccountUsageSummary(request) {
       const getAccountUsageSummary = requireHostSlot(
         host.getAccountUsageSummary,
         "the account usage client",
       );
-      return getAccountUsageSummary.call(host);
+      return getAccountUsageSummary.call(host, request);
     },
 
-    async getAccountProfile() {
+    async getAccountProfile(request) {
       const getAccountProfile = requireHostSlot(
         host.getAccountProfile,
         "the account usage client",
       );
-      return getAccountProfile.call(host);
+      return getAccountProfile.call(host, request);
     },
 
-    async getSigninPanel() {
+    async getSigninPanel(request) {
       const getSigninPanel = requireHostSlot(
         host.getSigninPanel,
         "the daily check-in client",
       );
-      return getSigninPanel.call(host);
+      return getSigninPanel.call(host, request);
     },
 
-    async claimSignin() {
+    async claimSignin(request) {
       const claimSignin = requireHostSlot(
         host.claimSignin,
         "the daily check-in client",
       );
-      return claimSignin.call(host);
+      return claimSignin.call(host, request);
     },
 
-    async beginAccountLogin() {
+    async beginAccountLogin(request) {
       const beginAccountLogin = requireHostSlot(host.beginAccountLogin, "account login");
-      return beginAccountLogin.call(host);
+      return beginAccountLogin.call(host, request);
     },
 
-    async getAccountLoginStatus() {
+    async getAccountLoginStatus(request) {
       const getAccountLoginStatus = requireHostSlot(
         host.getAccountLoginStatus,
         "account login",
       );
-      return getAccountLoginStatus.call(host);
+      return getAccountLoginStatus.call(host, request);
     },
 
-    async cancelAccountLogin() {
+    async cancelAccountLogin(request) {
       const cancelAccountLogin = requireHostSlot(
         host.cancelAccountLogin,
         "account login",
       );
-      await cancelAccountLogin.call(host);
+      await cancelAccountLogin.call(host, request);
       return { ok: true as const };
     },
 
-    async signOutAccount() {
+    async listAccounts() {
+      const listAccounts = requireHostSlot(host.listAccounts, "account listing");
+      return listAccounts.call(host);
+    },
+
+    async switchAccount(request) {
+      const switchAccount = requireHostSlot(host.switchAccount, "account switching");
+      return switchAccount.call(host, request);
+    },
+
+    async signOutAccount(request) {
       const signOutAccount = requireHostSlot(host.signOutAccount, "account sign-out");
-      return signOutAccount.call(host);
+      return signOutAccount.call(host, request);
     },
 
     async getAccountStatus(request) {

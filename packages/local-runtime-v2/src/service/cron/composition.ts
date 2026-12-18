@@ -11,6 +11,7 @@ import {
   type CronDefinitionRepository,
   type CronMetricTask,
   type CronMetrics,
+  type CronModelBindingPort,
   type CronModelSelectionPort,
   type CronService,
   type CronSessionCreationPort,
@@ -39,6 +40,7 @@ export interface CronCompositionOptions {
   readonly executionLogger?: CronExecutionLogger;
   readonly metrics?: CronMetrics;
   readonly modelSelection?: CronModelSelectionPort;
+  readonly modelBinding?: CronModelBindingPort;
   readonly recovery?: CronClaimRecoveryOptions;
 }
 
@@ -104,6 +106,7 @@ export function composeCronService(options: CronCompositionOptions): CronComposi
     nowMs,
     logger: options.executionLogger ?? NOOP_EXECUTION_LOGGER,
     metrics,
+    ...(options.modelBinding ? { modelBinding: options.modelBinding } : {}),
     ...(options.recovery?.claimOwnerId === undefined
       ? {}
       : { claimOwnerId: options.recovery.claimOwnerId }),
@@ -146,6 +149,7 @@ export function composeCronService(options: CronCompositionOptions): CronComposi
     nowMs,
     metrics,
     modelSelection: options.modelSelection ?? SOURCE_QUALIFIED_MODEL_SELECTION,
+    ...(options.modelBinding ? { modelBinding: options.modelBinding } : {}),
   });
   return {
     service,

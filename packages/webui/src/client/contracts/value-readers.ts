@@ -79,8 +79,35 @@ export function numberAmongKeys(
  * places; this is the single convergence point so messages stay consistent
  * and unknown errors still produce something readable.
  */
+export function readWebuiErrorCode(value: unknown): string | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const record = value as { readonly reasonCode?: unknown; readonly code?: unknown };
+  if (typeof record.reasonCode === "string" && record.reasonCode) return record.reasonCode;
+  if (typeof record.code === "string" && record.code) return record.code;
+  return undefined;
+}
+
+/**
+ * Map the structured account/model routing refusals to actionable copy while
+ * leaving every other error's own message intact.
+ */
 export function formatWebuiError(value: unknown): string {
-  return value instanceof Error ? value.message : String(value);
+  switch (readWebuiErrorCode(value)) {
+    case "ACTIVE_ACCOUNT_CHANGED":
+      return "当前账号已发生变化，请刷新来源后确认再试。";
+    case "ACCOUNT_UNAVAILABLE":
+      return "该账号已不可用或已被移除，请改选其他来源。";
+    case "IDENTITY_UNVERIFIED":
+      return "暂时无法验证账号身份，请稍后重试；现有凭据未被清除。";
+    case "REAUTH_REQUIRED":
+      return "该账号需要重新授权。";
+    case "AUTHORIZATION_CHANGED":
+      return "该账号的授权已变化，请重新授权。";
+    case "MODEL_SOURCE_UNAVAILABLE":
+      return "当前账号下没有该模型的来源，请改选其他来源的模型。";
+    default:
+      return value instanceof Error ? value.message : String(value);
+  }
 }
 
 /**

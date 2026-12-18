@@ -162,7 +162,7 @@ export async function initializeTurnSystem(
       item.requestedTurnId !== undefined &&
       completions.cancellationReason(item.sessionId, item.requestedTurnId) !== undefined,
     ...queueSelectionOverrides(options),
-    ...(options.classifyQueuedItem ? { classifyQueuedItem: options.classifyQueuedItem } : {}),
+    ...(options.validateQueuedItem ? { validateQueuedItem: options.validateQueuedItem } : {}),
     recoverState: recovery.recoverState,
   });
   subagentSiblingWake.bind(
@@ -506,6 +506,9 @@ function turnSubmissionOptions(options: InitializeTurnSystemOptions) {
     ...(options.onQueueWakeFailure ? { onQueueWakeFailure: options.onQueueWakeFailure } : {}),
     ...(options.resolveChannelInputModel
       ? { resolveChannelInputModel: options.resolveChannelInputModel }
+      : {}),
+    ...(options.resolveAcceptedModel
+      ? { resolveAcceptedModel: options.resolveAcceptedModel }
       : {}),
     ...(options.queueSubmissionRejections
       ? { queueSubmissionRejections: options.queueSubmissionRejections }

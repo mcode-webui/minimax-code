@@ -1,19 +1,18 @@
-// The thinking scale as a slider.
+// The model's thinking scale, drawn as the composer's effort rail.
 //
-// The scale's SHAPE is the model's own (see `effort-scale.ts`); this is the
-// control that draws it and moves it.
-//
-// The commit happens when the drag ENDS, not on every stop it crosses: a
-// change of level is a `selectModel` round trip, so a drag across four stops
-// would otherwise fire four of them, and four answers arriving in the order
-// the runtime felt like answering them would leave the slider showing a level
-// the user did not choose. The drag moves the thumb; the release commits it.
+// The scale is the model's own (`effortScaleFor`); this control only draws and
+// moves it. Pointer drag previews locally and commits once when the gesture
+// ends, while the native range input underneath carries keyboard and assistive
+// technology semantics. The visual treatment for the top depth stop comes from
+// the shared range motion contract — no feature-local animation timing lives
+// here.
 
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
+  type ChangeEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
 } from "react";
@@ -21,6 +20,7 @@ import {
 import {
   effortStopIndex,
   effortStopRatio,
+  isUltraEffort,
   type WebuiEffortScale,
 } from "../projection/effort-scale.js";
 import { WebuiMotion } from "../../../ui/page.js";
@@ -47,6 +47,30 @@ export interface WebuiModelEffortSliderProps {
  */
 const TRAVEL = "calc(var(--spacing_20) + (100% - var(--spacing_40)) *";
 
+// Fixed star field inside the Ultra gradient. Positions are percentages so the
+// constellation scales with the rail instead of depending on its pixel width.
+const ULTRA_STARS: readonly { readonly left: number; readonly top: number; readonly size: number }[] = [
+  { left: 7, top: 60, size: 2 },
+  { left: 8, top: 34, size: 2 },
+  { left: 12, top: 38, size: 3 },
+  { left: 17, top: 52, size: 2 },
+  { left: 28, top: 55, size: 2 },
+  { left: 34, top: 28, size: 1.5 },
+  { left: 41, top: 50, size: 3.2 },
+  { left: 46, top: 31, size: 3 },
+  { left: 48, top: 53, size: 2 },
+  { left: 49, top: 26, size: 1.6 },
+  { left: 51, top: 42, size: 2 },
+  { left: 56, top: 63, size: 2.6 },
+  { left: 59, top: 41, size: 2.3 },
+  { left: 64, top: 70, size: 2 },
+  { left: 71, top: 60, size: 4 },
+  { left: 78, top: 30, size: 1.5 },
+  { left: 83, top: 50, size: 2.8 },
+  { left: 88, top: 39, size: 2.7 },
+  { left: 94, top: 51, size: 2 },
+];
+
 export function WebuiModelEffortSlider({
   scale,
   value,
@@ -55,6 +79,7 @@ export function WebuiModelEffortSlider({
   onPreviewChange,
 }: WebuiModelEffortSliderProps): ReactElement {
   const railRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const draggingRef = useRef(false);
   const [preview, setPreview] = useState<string | undefined>(undefined);
 
@@ -65,10 +90,17 @@ export function WebuiModelEffortSlider({
   }, [onPreviewChange, preview, value]);
 
   const total = scale.stops.length;
-  const index = effortStopIndex(scale, preview ?? value);
+  const activeValue = preview ?? value;
+  const index = effortStopIndex(scale, activeValue);
   const ratio = effortStopRatio(Math.max(index, 0), total);
+  const ultra = isUltraEffort(scale, activeValue, binary);
   const position = `${TRAVEL} ${ratio})`;
   const fillWidth = ratio === 0 ? "0px" : position;
+  const ariaValueText = scale.disabled
+    ? "不支持思考"
+    : ultra
+      ? `${scale.stops[index]?.label ?? activeValue}，使用额度消耗更快`
+      : scale.stops[index]?.label ?? activeValue;
 
   /** The stop under a pointer, as the nearest one. */
   const stopAt = useCallback(
@@ -82,9 +114,9 @@ export function WebuiModelEffortSlider({
       const inset = 20;
       const travel = rect.width - inset * 2;
       if (travel <= 0) return undefined;
-      const ratio = (clientX - rect.left - inset) / travel;
+      const pointerRatio = (clientX - rect.left - inset) / travel;
       const last = total - 1;
-      const at = Math.min(last, Math.max(0, Math.round(ratio * last)));
+      const at = Math.min(last, Math.max(0, Math.round(pointerRatio * last)));
       return scale.stops[at]?.value;
     },
     [scale, total],
@@ -94,6 +126,7 @@ export function WebuiModelEffortSlider({
     if (scale.disabled) return;
     draggingRef.current = true;
     event.currentTarget.setPointerCapture(event.pointerId);
+    inputRef.current?.focus({ preventScroll: true });
     const stop = stopAt(event.clientX);
     if (stop !== undefined) {
       setPreview(stop);
@@ -143,15 +176,28 @@ export function WebuiModelEffortSlider({
     onPreviewChange?.(undefined);
   };
 
+  const handleRangeChange = (event: ChangeEvent<HTMLInputElement>): void => {
+    if (scale.disabled) return;
+    const at = Number(event.currentTarget.value);
+    const stop = scale.stops[at];
+    if (!stop || stop.value === value) return;
+    setPreview(stop.value);
+    onPreviewChange?.(stop.value);
+    onCommit(stop.value);
+  };
+
   return (
     <div
       className="webui-model-effort-slider"
       data-webui-model-effort-slider="true"
-      data-ultra={ratio === 1 ? "true" : "false"}
+      data-ultra={ultra ? "true" : "false"}
       data-disabled={scale.disabled ? "true" : "false"}
       data-binary={binary ? "true" : "false"}
     >
-      <WebuiMotion as="div" kind="range" motionRole="track"
+      <WebuiMotion
+        as="div"
+        kind="range"
+        motionRole="track"
         ref={railRef}
         className="webui-model-effort-rail"
         onPointerDown={handlePointerDown}
@@ -160,27 +206,63 @@ export function WebuiModelEffortSlider({
         onPointerCancel={handlePointerCancel}
       >
         <div className="webui-model-effort-track" />
-        <WebuiMotion as="div" kind="range"
+        <WebuiMotion
+          as="div"
+          kind="range"
           className="webui-model-effort-fill"
           data-empty={ratio === 0 ? "true" : "false"}
           style={{ width: fillWidth }}
         >
-          <WebuiMotion as="span" kind="range"
+          <WebuiMotion
+            as="span"
+            kind="range"
             className="webui-model-effort-ultra-fill"
-            data-ultra={ratio === 1 ? "true" : "false"}
-          />
+            data-ultra={ultra ? "true" : "false"}
+            aria-hidden="true"
+          >
+            {ULTRA_STARS.map((star, starIndex) => (
+              <span
+                key={`${star.left}-${star.top}-${starIndex}`}
+                className="webui-model-effort-star"
+                style={{
+                  left: `${star.left}%`,
+                  top: `${star.top}%`,
+                  width: `${star.size}px`,
+                  height: `${star.size}px`,
+                }}
+              />
+            ))}
+          </WebuiMotion>
         </WebuiMotion>
         {scale.stops.map((stop, at) => (
-          <WebuiMotion as="span" kind="range"
+          <WebuiMotion
+            as="span"
+            kind="range"
             key={stop.value}
             className="webui-model-effort-dot"
             data-passed={at <= index ? "true" : "false"}
             style={{ left: `${TRAVEL} ${effortStopRatio(at, total)})` }}
           />
         ))}
-        <WebuiMotion as="span" kind="range" motionRole="thumb"
+        <WebuiMotion
+          as="span"
+          kind="range"
+          motionRole="thumb"
           className="webui-model-effort-thumb"
           style={{ left: position }}
+        />
+        <input
+          ref={inputRef}
+          className="webui-model-effort-range"
+          type="range"
+          min={0}
+          max={Math.max(0, total - 1)}
+          step={1}
+          value={Math.max(0, index)}
+          disabled={scale.disabled}
+          aria-label="思考程度"
+          aria-valuetext={ariaValueText}
+          onChange={handleRangeChange}
         />
       </WebuiMotion>
     </div>

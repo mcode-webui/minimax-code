@@ -52,7 +52,7 @@ describe("the popover's placement keeps its listeners and its cleanup", () => {
 
 describe("the indicator reads and writes nothing it does not own", () => {
   it("takes its inputs as props", () => {
-    expect(source).toContain("function ContextUsageIndicator({ usage, usageQuota, planModel }");
+    expect(source).toContain("function ContextUsageIndicator({ usage, usageQuota, planModel, planAccountLabel }");
   });
 
   it("calls no write command", () => {

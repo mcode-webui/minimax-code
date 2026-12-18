@@ -109,14 +109,15 @@ describe("the two cross-surface jumps stay in the menu", () => {
   });
 });
 
-describe("the menu has no switch-account row of its own", () => {
-  it("leaves account switching to the signed-in login page", () => {
-    // The bottom-left menu opens the login page and nothing else. Switching
-    // accounts is the page's own action once it reports an account, so the
-    // menu carries no row for it and asks for no switch mode.
-    expect(shell).not.toContain('data-testid="user-menu-switch-account"');
-    expect(shell).not.toContain("切换账号");
-    expect(shell).not.toContain("switch");
+describe("the menu carries the directory's quick account switcher", () => {
+  it("switches through the directory owner, not by signing the current account out", () => {
+    // The menu lists the accounts the snapshot holds and asks the account
+    // owner to switch with the revision it already read; it never signs the
+    // current account out to switch.
+    expect(shell).toContain('data-testid="user-menu-account-switch"');
+    expect(shell).toContain("switchToAccount(entry.accountRef)");
+    expect(shell).not.toContain("signOutAccount");
+    expect(shell).not.toContain("切换账号会先退出");
   });
 
   it("keeps the account-and-login row on the page's sign-in mode", () => {

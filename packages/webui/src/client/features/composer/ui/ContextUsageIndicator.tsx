@@ -28,11 +28,13 @@ import { WebuiButton } from "../../../ui/button.js";
 import { WebuiDisclosure, WebuiMotionSlot, WebuiTooltip } from "../../../ui/page.js";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
-export function ContextUsageIndicator({ usage, usageQuota, planModel }: {
+export function ContextUsageIndicator({ usage, usageQuota, planModel, planAccountLabel }: {
   readonly usage?: Record<string, unknown>;
   readonly usageQuota?: WebuiUsageQuotaResult;
   /** The selected model, for deciding whether the plan figures describe it. */
   readonly planModel?: WebuiModelEntry;
+  /** The account whose plan the model resolves to, when known. */
+  readonly planAccountLabel?: string;
 }): ReactElement | null {
   const { dom, storage } = useWebuiBrowserCapabilities();
   const [enabled, setEnabled] = useState(() => storage.getItem("webui-context-window-usage") !== "false");
@@ -126,7 +128,9 @@ export function ContextUsageIndicator({ usage, usageQuota, planModel }: {
   // sell — the same numbers, under the wrong heading, for the wrong bill.
   const quotaResult = usageQuota?.signedIn && isTokenPlanModel(planModel) ? usageQuota : undefined;
   const quota = quotaResult?.quota;
-  const planLabel = quotaResult?.tokenPlanTier ?? (quotaResult?.hasTokenPlan ? "Token Plan" : "未订阅 Token Plan");
+  const planLabel =
+    (quotaResult?.tokenPlanTier ?? (quotaResult?.hasTokenPlan ? "Token Plan" : "未订阅 Token Plan")) +
+    (planAccountLabel ? ` · ${planAccountLabel}` : "");
   const quotaRows = quota ? [
     { label: "5 小时限额", window: quota.fiveHour },
     { label: "周限额", window: quota.weekly },

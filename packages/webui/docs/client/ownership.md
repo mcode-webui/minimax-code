@@ -34,9 +34,9 @@ directory it happens to sit in:
 
 The dependency rules and the role checks that enforce them are in `../architecture/boundaries.md`.
 
-Mini App readers declare catalogue or presentation interest to `miniapp-workflows.ts`.
+Mini App readers declare catalogue, live-listing or presentation interest to `miniapp-workflows.ts`.
 The owner uses one catalogue result per observation across listing readers and waiting views;
-launcher interest requests periodic
+live-listing interest requests periodic
 freshness, while catalogue-only interest refreshes on acquisition and browser return. The provider
 binds visibility/focus facts once. Presentation interest waits for detached leases, reconciles open
 views, and ends automatic work on a stopped/refused state. Reader release fences automatic work;

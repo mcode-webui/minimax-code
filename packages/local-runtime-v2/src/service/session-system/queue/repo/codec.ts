@@ -1,5 +1,6 @@
 import type { queueItems } from '../../../../infra/db/schema/queue.js';
 import { isInputSafetyDecision } from '../../../content-safety/index.js';
+import { isValidModelSource, readExecutionRoute } from '../../../model-system/index.js';
 import { QueueDataCorruptionError } from './contract.js';
 import { isUserMessageId } from '../../shared/user-message-id.js';
 import type {
@@ -218,8 +219,32 @@ function validModelParameters(value: Record<string, unknown>): boolean {
     isModelContext(value.max_output_tokens) &&
     isFrozenModel(value.frozen) &&
     isQueueModelSource(value.modelSource) &&
+    validAccountModelSource(value.accountModelSource) &&
+    validExecutionRoute(value.accountExecutionRoute) &&
+    validExpectedRevision(value.expectedAccountRevision) &&
     isParameterSnapshot(value.parameterSnapshot) &&
     optionalRecord(value.thinking, isModelThinking)
+  );
+}
+
+function validAccountModelSource(value: unknown): boolean {
+  return value === undefined || isValidModelSource(value);
+}
+
+function validExecutionRoute(value: unknown): boolean {
+  if (value === undefined) return true;
+  try {
+    readExecutionRoute(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function validExpectedRevision(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
   );
 }
 function validModelReasoning(value: unknown): boolean {

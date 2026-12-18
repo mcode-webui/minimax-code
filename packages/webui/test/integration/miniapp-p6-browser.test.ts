@@ -47,11 +47,10 @@ async function createSession(client: Client, workspaceDir: string): Promise<stri
 }
 
 async function openApplications(page: Page, pluginId: string): Promise<void> {
-  await page.getByRole("button", { name: "插件" }).first().click();
-  await page.getByTestId("plugin-manage-trigger").click();
-  await page
-    .locator('.webui-plugin-category-filter[aria-label="插件管理分类"] button', { hasText: "Mini App" })
-    .click();
+  await page.getByRole("button", { name: "应用", exact: true }).click();
+  await browserExpect(page.getByTestId("miniapp-apps-page")).toBeVisible();
+  const grid = page.getByTestId("miniapp-mode-grid");
+  if ((await grid.getAttribute("aria-pressed")) !== "true") await grid.click();
   await browserExpect(page.getByTestId(`miniapp-app-${pluginId}`)).toBeVisible();
 }
 
@@ -90,12 +89,7 @@ async function openInlineMiniApp(page: Page, pluginId: string): Promise<void> {
 }
 
 async function openPermissionsPanel(page: Page, pluginId: string): Promise<void> {
-  await page.getByRole("button", { name: "插件" }).first().click();
-  await page.getByTestId("plugin-manage-trigger").click();
-  await page
-    .locator('.webui-plugin-category-filter[aria-label="插件管理分类"] button', { hasText: "Mini App" })
-    .click();
-  await browserExpect(page.getByTestId(`miniapp-app-${pluginId}`)).toBeVisible();
+  await openApplications(page, pluginId);
   await runRowAction(page, pluginId, "权限");
   await browserExpect(page.getByTestId("miniapp-permissions")).toBeVisible();
 }
@@ -253,6 +247,8 @@ describe("P6 permissions in a real host and Chromium", () => {
       // The standalone tab's frame carries the declared device grants and is
       // rebuilt when another client revokes one of them.
       await runRowAction(page1, pluginId, "打开");
+      await browserExpect(page1.getByTestId("miniapp-view-frame")).toBeVisible();
+      await openApplications(page1, pluginId);
       await browserExpect(page1.getByTestId(`miniapp-app-status-${pluginId}`)).toHaveAttribute(
         "data-status",
         "running",
@@ -340,12 +336,9 @@ window.miniapp.window.update({ mode: "window", clickThrough: true, alwaysOnTop: 
         "stopped",
       );
       await runRowAction(page1, pluginId, "打开");
-      await browserExpect(page1.getByTestId(`miniapp-app-status-${pluginId}`)).toHaveAttribute(
-        "data-status",
-        "running",
-      );
+      await browserExpect(page1.getByTestId("miniapp-view-frame")).toBeVisible();
       const popupPromise = context.waitForEvent("page");
-      await runRowAction(page1, pluginId, "查看");
+      await page1.getByTestId("miniapp-open-standalone").click();
       const popup = await popupPromise;
       await popup.waitForLoadState("domcontentloaded");
       const frame = popup.getByTestId("miniapp-view-frame");
@@ -376,13 +369,22 @@ window.miniapp.window.update({ mode: "window", clickThrough: true, alwaysOnTop: 
       expect(box!.x + box!.width).toBeLessThanOrEqual(1440);
       expect(box!.y + box!.height).toBeLessThanOrEqual(900);
       await popup.close();
-
-      // Stopping and uninstalling an ordinary presentation still work.
-      await runRowAction(page1, pluginId, "停止");
+      // The pet's floating frame stays above the page (its own rule), so the
+      // row menu is reached by keyboard while it is on screen.
+      await openApplications(page1, pluginId);
+      const rowMenu = page1.getByTestId(`miniapp-app-${pluginId}`).locator('button[aria-haspopup="menu"]');
+      await rowMenu.focus();
+      await page1.keyboard.press("Enter");
+      const stopItem = page1.getByRole("menuitem", { name: "停止" });
+      await stopItem.focus();
+      await page1.keyboard.press("Enter");
       await browserExpect(page1.getByTestId(`miniapp-app-status-${pluginId}`)).toHaveAttribute(
         "data-status",
         "stopped",
       );
+      await browserExpect(page1.getByTestId("miniapp-view-frame")).toHaveCount(0);
+
+      // With the floating frame gone, the row menu is reachable by pointer.
       await runRowAction(page1, pluginId, "卸载");
       await browserExpect(page1.getByTestId(`miniapp-app-${pluginId}`)).toHaveCount(0);
       await context.close();

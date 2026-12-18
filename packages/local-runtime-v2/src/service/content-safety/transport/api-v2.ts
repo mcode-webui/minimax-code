@@ -17,6 +17,10 @@ import {
   type ManagedBackendRoutingContext,
 } from '@mavis/agent-tools/desktop';
 import { resolveSafetyApiBase } from './api-base.js';
+import {
+  isUsableScopedAuth,
+  resolveScopedAuth,
+} from '../../model-system/turn-auth-context.js';
 
 type LocalRuntimeAuthContext = { accessToken?: string };
 
@@ -52,9 +56,15 @@ export async function callLocalSafetyCheckV2(input: {
   signal?: AbortSignal;
   certReloadRetryBaseMs?: number;
 }): Promise<LocalSafetyCheckV2Result> {
+  const scoped = resolveScopedAuth(input.authContext);
+  if (scoped.bounded && !isUsableScopedAuth(scoped.auth)) {
+    throw new SafetyCheckV2Error('auth');
+  }
   const buildEnv = (input.buildEnv ?? getRuntimeBuildEnv)();
   const region = (input.region ?? getRuntimeRegion)();
-  const token = input.authContext?.accessToken?.trim() || process.env.MAVIS_ACCESS_TOKEN?.trim();
+  const token =
+    (scoped.bounded ? scoped.auth?.accessToken?.trim() : input.authContext?.accessToken?.trim()) ||
+    (scoped.bounded ? undefined : process.env.MAVIS_ACCESS_TOKEN?.trim());
   const url = `${resolveSafetyApiBase(region, buildEnv, input.testBaseURL)}/mavis/api/v2/content?require_auth=true`;
   const reportFailure = createSafetyFailureReporter(url, 'v2', input.request.scene);
   try {

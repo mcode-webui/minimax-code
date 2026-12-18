@@ -80,8 +80,6 @@ export type WebuiSettingsPortSlice = Pick<
   | "setPromptSuggestionEnabled"
   | "getMiniAppSuggestionEnabled"
   | "setMiniAppSuggestionEnabled"
-  | "getMiniMaxApiKeyStatus"
-  | "getCodexOAuthStatus"
   | "getMiniMaxModelSource"
   | "setMiniMaxModelSource"
   | "startCodexOAuthLogin"

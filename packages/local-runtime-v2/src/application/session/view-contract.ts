@@ -40,6 +40,7 @@ export interface ModelInfoView {
   contextLimit?: number;
   variant?: string;
   thinking?: ModelThinkingInput;
+  modelSource?: import("../../service/model-system/index.js").ModelSource;
 }
 export type RunLocationView = NonNullable<SessionRecord["runLocation"]>;
 export interface SessionMemoryPolicyView {

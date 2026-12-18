@@ -63,8 +63,9 @@ still controls only the system browser.
 - The surface is `client/features/composer/ui/WebuiComposer.tsx`, with the editor staging, menus,
   submission controls, permission control, project row and queue panel beside it in the same `ui/`
   directory. The model picker it renders lives in the models business
-  (`client/features/models/ui/ModelPicker.public.tsx`), and it owns the thinking level: there is no
-  thinking control in the composer's own toolbar to disagree with it.
+  (`client/features/models/ui/ModelPicker.public.tsx`): it owns both the model entry (`ModelCatalogue`)
+  and the effort entry (`ModelEffortPanel`), which is the only thinking control. The composer toolbar
+  holds no separate thinking control to disagree with it.
 - The surface keeps the input: the draft and its caret, the menus, the toolbar and the rows it
   draws. Four flows that are not rendering are bindings beside it, so a change to one does not
   travel through the others:

@@ -168,8 +168,42 @@ export const webuiOperationResultCodecs: WebuiOperationResultCodecs = {
     throw malformed("cancelAccountLogin", "the body does not carry `ok: true`");
   },
   signOut: (body) => {
-    if (isRecord(body) && body.success === true) return { success: true };
-    throw malformed("signOut", "the body does not carry `success: true`");
+    if (!isRecord(body) || body.success !== true) {
+      throw malformed("signOut", "the body does not carry `success: true`");
+    }
+    const accountRef = body.accountRef;
+    const scope = body.scope;
+    const slotKind = body.slotKind;
+    const revocation = body.revocation;
+    if (
+      typeof accountRef !== "string" ||
+      (scope !== "local" && scope !== "remote") ||
+      (slotKind !== "webui" && slotKind !== "shared") ||
+      (revocation !== "revoked" && revocation !== "failed" && revocation !== "skipped") ||
+      !isRecord(body.snapshot)
+    ) {
+      throw malformed("signOut", "the body does not carry a complete sign-out result");
+    }
+    return {
+      success: true,
+      accountRef,
+      scope,
+      slotKind,
+      revocation,
+      snapshot: body.snapshot as unknown as import("./contracts/account.js").WebuiAccountSnapshot,
+    };
+  },
+  listAccounts: (body) => {
+    if (!isRecord(body) || !Array.isArray(body.accounts)) {
+      throw malformed("listAccounts", "the body does not carry an accounts list");
+    }
+    return body as unknown as import("./contracts/account.js").WebuiAccountSnapshot;
+  },
+  switchAccount: (body) => {
+    if (!isRecord(body) || !Array.isArray(body.accounts)) {
+      throw malformed("switchAccount", "the body does not carry an accounts list");
+    }
+    return body as unknown as import("./contracts/account.js").WebuiAccountSnapshot;
   },
   archiveSession: (body) => {
     if (body === undefined) return {};

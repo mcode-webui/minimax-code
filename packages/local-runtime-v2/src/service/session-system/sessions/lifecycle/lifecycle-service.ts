@@ -130,7 +130,8 @@ export class SessionLifecycleService
       Object.hasOwn(fields, 'effectiveModelVariant') ||
       Object.hasOwn(fields, 'effectiveModelThinking') ||
       Object.hasOwn(fields, 'effectiveModelContextWindow') ||
-      Object.hasOwn(fields, 'effectiveModelMaxOutputTokens')
+      Object.hasOwn(fields, 'effectiveModelMaxOutputTokens') ||
+      Object.hasOwn(fields, 'modelSource')
     ) {
       this.options.facts.handle({ kind: 'model-updated', session });
     }

@@ -211,10 +211,18 @@ import type {
   WebuiUsageSummaryView,
 } from "../shared/contracts/account-usage.js";
 import type {
+  WebuiAccountLoginRequest,
+  WebuiAccountLoginStatusRequest,
   WebuiAccountLoginView,
+  WebuiAccountSnapshot,
+  WebuiAccountTargetRequest,
+  WebuiCancelAccountLoginRequest,
   WebuiClaimSigninView,
+  WebuiSignOutRequest,
+  WebuiSignOutResult,
   WebuiSigninPanelView,
 } from "../shared/contracts/account.js";
+import type { WebuiModelSource } from "../shared/contracts/models.js";
 import type {
   WebuiAgentMemoryView,
   WebuiGlobalInstructionsView,
@@ -559,9 +567,12 @@ export interface WebuiHarnessPort {
     readonly providerId: string;
     readonly modelId: string;
     readonly variant?: string;
+    readonly reasoning?: boolean;
     readonly contextLimit?: number;
     readonly thinking?: { readonly effort?: string } | null;
     readonly sessionId?: string;
+    readonly modelSource?: WebuiModelSource;
+    readonly expectedAccountRevision?: number;
   }): Promise<{ readonly success?: boolean }>;
   getSessionUsage(request: {
     readonly id: string;
@@ -629,9 +640,9 @@ export interface WebuiHarnessPort {
    * (so the method is unconditionally present on the port the service
    * binds to, even though the live `CliService` does not own it).
    */
-  getUsageQuota(request?: {
-    readonly forceRefresh?: boolean;
-  }): Promise<WebuiUsageQuotaResult>;
+  getUsageQuota(
+    request?: WebuiAccountTargetRequest & { readonly forceRefresh?: boolean },
+  ): Promise<WebuiUsageQuotaResult>;
   /**
    * The account-billing surface of the usage-and-model page: whether chat
    * usage may fall back to credits, and the reset cards the account can
@@ -639,19 +650,19 @@ export interface WebuiHarnessPort {
    * supplies the client (so the method is unconditionally present on the port
    * the service binds to, even though the live `CliService` does not own it).
    */
-  getCreditFallback(): Promise<WebuiCreditFallbackView>;
-  setCreditFallback(request: {
+  getCreditFallback(request?: WebuiAccountTargetRequest): Promise<WebuiCreditFallbackView>;
+  setCreditFallback(request: WebuiAccountTargetRequest & {
     readonly enabled: boolean;
   }): Promise<WebuiCreditFallbackView>;
-  listResetCards(request?: {
+  listResetCards(request?: WebuiAccountTargetRequest & {
     readonly page?: number;
     readonly size?: number;
   }): Promise<WebuiResetCardListResult>;
-  useResetCard(request: {
+  useResetCard(request: WebuiAccountTargetRequest & {
     readonly sourceType?: string;
     readonly outBizNo?: string;
   }): Promise<WebuiResetCardUseResult>;
-  queryResetCardFlows(request?: {
+  queryResetCardFlows(request?: WebuiAccountTargetRequest & {
     readonly page?: number;
     readonly size?: number;
     readonly createTimeMs?: number;
@@ -661,8 +672,8 @@ export interface WebuiHarnessPort {
    * account's public profile. Same seam as the account-billing surface above —
    * the assembly supplies the client.
    */
-  getAccountUsageSummary(): Promise<WebuiUsageSummaryView>;
-  getAccountProfile(): Promise<WebuiAccountProfileView>;
+  getAccountUsageSummary(request?: WebuiAccountTargetRequest): Promise<WebuiUsageSummaryView>;
+  getAccountProfile(request?: WebuiAccountTargetRequest): Promise<WebuiAccountProfileView>;
   /**
    * Auth invalidation is owned by the auth context reader, not the
    * harness. The assembly supplies the invalidator alongside the host,
@@ -685,20 +696,26 @@ export interface WebuiHarnessPort {
     readonly customInstructions?: string;
   }): Promise<Record<string, unknown>>;
   /** Daily check-in panel status (cloud check-in API; see `check-in.ts`); supplied by the assembly alongside the host. */
-  getSigninPanel(): Promise<WebuiSigninPanelView>;
-  claimSignin(): Promise<WebuiClaimSigninView>;
+  getSigninPanel(request?: WebuiAccountTargetRequest): Promise<WebuiSigninPanelView>;
+  claimSignin(request?: WebuiAccountTargetRequest): Promise<WebuiClaimSigninView>;
   /**
    * Account login over the device-authorization flow, and the sign-out that
    * actually removes the credential. See `account-login.ts` for why the
    * session lives server-side; supplied by the assembly alongside the host.
    */
-  beginAccountLogin(): Promise<WebuiAccountLoginView>;
-  getAccountLoginStatus(): Promise<WebuiAccountLoginView>;
-  cancelAccountLogin(): Promise<{ readonly ok: true }>;
-  signOutAccount(): Promise<{
-    readonly status: string;
-    readonly generation: number;
-  }>;
+  beginAccountLogin(request?: WebuiAccountLoginRequest): Promise<WebuiAccountLoginView>;
+  getAccountLoginStatus(
+    request?: WebuiAccountLoginStatusRequest,
+  ): Promise<WebuiAccountLoginView>;
+  cancelAccountLogin(
+    request?: WebuiCancelAccountLoginRequest,
+  ): Promise<{ readonly ok: true }>;
+  listAccounts(): Promise<WebuiAccountSnapshot>;
+  switchAccount(request: {
+    readonly accountRef: string;
+    readonly expectedRevision: number;
+  }): Promise<WebuiAccountSnapshot>;
+  signOutAccount(request: WebuiSignOutRequest): Promise<WebuiSignOutResult>;
   /**
    * Profile-wide `AGENTS.md`, the file Turn assembly already reads through
    * `GlobalInstructions.readForPrompt`. Read-only on the v2 `instructions`

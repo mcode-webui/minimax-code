@@ -624,3 +624,87 @@ describe("an accepted attempt leases its session", () => {
     expect(deliveries.count()).toBe(0);
   });
 });
+
+describe("model selection routing on turn commands", () => {
+  it("carries the complete model selection on send and enqueue requests", async () => {
+    const model = {
+      providerId: "minimax",
+      modelId: "X",
+      variant: "",
+      modelSource: { kind: "pinned" as const, accountRef: "acct-b" },
+    };
+    const store = createWebuiSessionStore();
+    const sendMessage = vi.fn(async (_request: unknown) => openStream());
+    const commands = createWebuiConversationTurnCommands({
+      store,
+      sessionId: "s1",
+      capabilities: { send: sendMessage as never },
+    });
+    void commands.send({ message: "hello", model });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sendMessage.mock.calls[0]?.[0]).toMatchObject({
+      id: "s1",
+      content: "hello",
+      model,
+    });
+
+    const queueStore = createWebuiSessionStore();
+    queueStore.createSessionWriter({ kind: "session", sessionId: "s2" }).setSending(true);
+    const enqueueMessage = vi.fn(async () => undefined);
+    const queued = createWebuiConversationTurnCommands({
+      store: queueStore,
+      sessionId: "s2",
+      capabilities: { enqueue: enqueueMessage as never },
+    });
+    const ticket = queued.send({ message: "later", model });
+    await ticket?.completion;
+    expect(enqueueMessage).toHaveBeenCalledWith({
+      id: "s2",
+      content: "later",
+      model,
+    });
+    store.dispose();
+    queueStore.dispose();
+  });
+
+  it("tells the account owner when a send or enqueue refusal names a moved account", async () => {
+    const stale = Object.assign(new Error("stale"), {
+      code: "runtime_rejected",
+      reasonCode: "ACTIVE_ACCOUNT_CHANGED",
+    });
+    const onAccountConflict = vi.fn();
+    const store = createWebuiSessionStore();
+    const commands = createWebuiConversationTurnCommands({
+      store,
+      sessionId: "s1",
+      onAccountConflict,
+      capabilities: {
+        send: (async () => {
+          throw stale;
+        }) as never,
+      },
+    });
+    const ticket = commands.send({ message: "hello" });
+    await ticket?.completion;
+    expect(onAccountConflict).toHaveBeenCalledWith("ACTIVE_ACCOUNT_CHANGED");
+    store.dispose();
+
+    const queueStore = createWebuiSessionStore();
+    queueStore.createSessionWriter({ kind: "session", sessionId: "s2" }).setSending(true);
+    const queueConflict = vi.fn();
+    const queued = createWebuiConversationTurnCommands({
+      store: queueStore,
+      sessionId: "s2",
+      onAccountConflict: queueConflict,
+      capabilities: {
+        enqueue: (async () => {
+          throw stale;
+        }) as never,
+      },
+    });
+    const queuedTicket = queued.send({ message: "later" });
+    await queuedTicket?.completion;
+    expect(queueConflict).toHaveBeenCalledWith("ACTIVE_ACCOUNT_CHANGED");
+    queueStore.dispose();
+  });
+});

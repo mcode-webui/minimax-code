@@ -843,6 +843,11 @@ export interface ModelThinkingConfigView {
   defaultValue?: string;
 }
 
+export type ModelInfoSourceView =
+  | { readonly kind: 'follow-active' }
+  | { readonly kind: 'pinned'; readonly accountRef: string }
+  | { readonly kind: 'provider-owned' };
+
 export interface ModelInfoView {
   providerId?: string;
   modelId?: string;
@@ -853,6 +858,10 @@ export interface ModelInfoView {
   thinkingConfig?: ModelThinkingConfigView;
   reasoning?: boolean;
   thinking?: ModelThinkingInput;
+  /** Accepted payment source when the runtime projects one (for example queued input). */
+  modelSource?: ModelInfoSourceView;
+  /** Account that actually serves the accepted route; never the authorization revision. */
+  resolvedAccountRef?: string;
 }
 
 export interface SessionAdvisorView {

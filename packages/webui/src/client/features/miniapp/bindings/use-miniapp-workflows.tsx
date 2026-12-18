@@ -47,7 +47,10 @@ export function WebuiMiniAppWorkflowsProvider({
   );
 }
 
-export function useWebuiMiniAppListingInterest(kind: "launcher" | "catalogue", active = true): void {
+export function useWebuiMiniAppListingInterest(
+  kind: "catalogue" | "live",
+  active = true,
+): void {
   const workflows = useWebuiMiniAppWorkflows();
   useEffect(() => active ? workflows?.acquireListing(kind) : undefined, [active, kind, workflows]);
 }

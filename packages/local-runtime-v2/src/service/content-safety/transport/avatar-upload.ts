@@ -5,11 +5,19 @@ import { SafetyCheckV2Error } from '@mavis/shared/safety-check-v2';
 import type { SafetyApiInput } from '../contracts.js';
 import { resolveSafetyApiBase } from './api-base.js';
 import { validatePrivateUploadInstruction } from './private-upload.js';
+import {
+  isUsableScopedAuth,
+  resolveScopedAuth,
+} from '../../model-system/turn-auth-context.js';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
 /** 私有 CONTENT_SAFETY 对象仅用于审核；Agent 持久化仍使用原始本地头像。 */
 export async function uploadAvatarForSafety(input: SafetyApiInput) {
+  const scoped = resolveScopedAuth(input.authContext);
+  if (scoped.bounded && !isUsableScopedAuth(scoped.auth)) {
+    throw new SafetyCheckV2Error('auth');
+  }
   const { bytes, mime } = decodeAvatar(input.content);
   const buildEnv = (input.buildEnv ?? getRuntimeBuildEnv)();
   const base = resolveSafetyApiBase(
@@ -17,7 +25,9 @@ export async function uploadAvatarForSafety(input: SafetyApiInput) {
     buildEnv,
     input.testBaseURL,
   );
-  const token = input.authContext?.accessToken?.trim() || process.env.MAVIS_ACCESS_TOKEN?.trim();
+  const token =
+    (scoped.bounded ? scoped.auth?.accessToken?.trim() : input.authContext?.accessToken?.trim()) ||
+    (scoped.bounded ? undefined : process.env.MAVIS_ACCESS_TOKEN?.trim());
   const response = await input.fetchImpl(
     `${base}/minimax-cloud/api/v1/uploads/prepare?require_auth=true`,
     {

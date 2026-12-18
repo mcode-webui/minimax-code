@@ -7,6 +7,7 @@ import type {
   CronExecutionMetricResult,
   CronMetrics,
   CronMetricTask,
+  CronModelBindingPort,
   CronRun,
   CronRunRepository,
   CronSessionCreationPort,
@@ -56,6 +57,7 @@ export interface CronExecutorDependencies {
   readonly nowMs: () => number;
   readonly logger: CronExecutionLogger;
   readonly metrics: CronMetrics;
+  readonly modelBinding?: CronModelBindingPort;
   /**
    * ADR 0027 R4: the runtime-owner identity a claim is recorded under. Absent on a host that has no
    * identity, which leaves the column null and the run unattributed.
@@ -510,9 +512,33 @@ export class CronExecutor {
       }
       agentName = executionInput.agentName;
 
+      let executionModelSource = executionInput.modelSource;
+      if (this.deps.modelBinding) {
+        try {
+          executionModelSource = await this.deps.modelBinding.bindExecution({
+            ...(executionInput.model === undefined ? {} : { model: executionInput.model }),
+            ...(executionInput.modelSource === undefined
+              ? {}
+              : { modelSource: executionInput.modelSource }),
+          });
+        } catch (error) {
+          const failure = executionModelFailure(error);
+          outcome = settlePrepared(
+            settleReady,
+            this.finishFailed(claimed, failure.code, failure.message, ''),
+          );
+          return outcome;
+        }
+      }
+
       let sessionId: string;
       try {
-        sessionId = await this.createExecutionSession(claimed, executionInput);
+        sessionId = await this.createExecutionSession(claimed, {
+          ...executionInput,
+          ...(executionModelSource === undefined
+            ? {}
+            : { modelSource: executionModelSource }),
+        });
       } catch (error) {
         const failure = targetSessionFailure(error);
         outcome = settlePrepared(
@@ -567,6 +593,9 @@ export class CronExecutor {
       sessionTarget: executionInput.sessionTarget,
       project: executionInput.project,
       model: executionInput.model,
+      ...(executionInput.modelSource === undefined
+        ? {}
+        : { modelSource: executionInput.modelSource }),
     });
     const sessionId = requireSessionId(created.sessionId);
     const pendingFixedTarget =
@@ -743,6 +772,36 @@ function currentExecutionInput(
     sessionTarget: definition.sessionTarget,
     ...(definition.project === undefined ? {} : { project: definition.project }),
     ...(definition.model === undefined ? {} : { model: definition.model }),
+    ...(definition.modelSource === undefined ? {} : { modelSource: definition.modelSource }),
+  };
+}
+
+const EXECUTION_MODEL_FAILURE_CODES = new Set([
+  'MODEL_SOURCE_UNAVAILABLE',
+  'ACCOUNT_UNAVAILABLE',
+  'REAUTH_REQUIRED',
+  'IDENTITY_UNVERIFIED',
+  'AUTHORIZATION_CHANGED',
+  'VALIDATION_ERROR',
+]);
+
+function executionModelFailure(error: unknown): { readonly code: string; readonly message: string } {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? (error as { readonly code?: unknown }).code
+      : undefined;
+  if (typeof code === 'string' && EXECUTION_MODEL_FAILURE_CODES.has(code)) {
+    return {
+      code,
+      message: error instanceof Error ? error.message : 'Scheduled task model source is unavailable',
+    };
+  }
+  return {
+    code: 'MODEL_SOURCE_UNAVAILABLE',
+    message:
+      error instanceof Error
+        ? error.message
+        : 'Scheduled task model source could not be verified',
   };
 }
 

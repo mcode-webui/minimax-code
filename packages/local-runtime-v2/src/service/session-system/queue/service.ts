@@ -15,6 +15,7 @@ import type {
   QueueSessionRef,
   QueueUpdateInput,
 } from './repo/contract.js';
+import type { ModelSource } from '../../model-system/index.js';
 import { QueueDataCorruptionError, QueueEnqueueAdmissionError } from './repo/contract.js';
 import { isFutureQueueExpiry } from './policy.js';
 
@@ -27,6 +28,7 @@ export interface QueueSessionRecord extends QueueSessionRef {
   readonly effectiveModelVariant?: string | null;
   readonly effectiveModelThinking?: { readonly effort?: string } | null;
   readonly effectiveModelContextWindow?: number | null;
+  readonly modelSource?: ModelSource;
 }
 
 export interface QueueSessionReader {

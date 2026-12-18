@@ -146,25 +146,157 @@ test("the account login page completes its shared surface exit on Escape", async
   await expect(login).toHaveCount(0);
 });
 
-test("切换账号 on the signed-in page signs the current account out before the new sign-in", async ({ page }) => {
+test("the account page lists accounts with avatar, name and status, and switches without signing out", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setAccounts(
+      {
+        accounts: [
+          { accountRef: "acct-a", displayName: "账号 A", status: "ready" },
+          { accountRef: "acct-b", displayName: "账号 B", status: "ready" },
+        ],
+        activeRef: "acct-a",
+      },
+      { revision: 5 },
+    );
+  });
   await openApp(page, "#session=A");
-  await page.evaluate(() =>
-    window.__fixture.setAccountLoginState({ state: "authenticated" }),
-  );
+  await openFromUserMenu(page, "user-menu-account-login");
+
+  const rows = page.locator('[data-testid="account-directory-row"]');
+  await expect(rows).toHaveCount(2);
+  const rowA = page.locator('[data-testid="account-directory-row"][data-account-ref="acct-a"]');
+  const rowB = page.locator('[data-testid="account-directory-row"][data-account-ref="acct-b"]');
+  await expect(rowA).toContainText("账号 A");
+  await expect(rowA).toHaveAttribute("data-account-active", "true");
+  await expect(rowA).toContainText("当前");
+  await expect(rowB).toContainText("账号 B");
+  await expect(rowB).toHaveAttribute("data-account-active", "false");
+  await expect(rowB).toContainText("可用");
 
   const signOutCount = () =>
     page.evaluate(() => window.__fixture.requests.filter((r) => r.operation === "signOut").length);
-  const before = await signOutCount();
+  const signOutsBefore = await signOutCount();
+  await rowB.locator('[data-testid="account-directory-switch"]').click();
 
+  await expect.poll(() => page.evaluate(() =>
+    window.__fixture.requests.find((r) => r.operation === "switchAccount")?.body,
+  )).toEqual({ accountRef: "acct-b", expectedRevision: 5 });
+  await expect(rowB).toHaveAttribute("data-account-active", "true");
+  await expect(rowA).toHaveAttribute("data-account-active", "false");
+  // Switching is a directory pointer change, never a sign-out; the session and
+  // page stay open, and the profile switches to B's directory name.
+  expect(await signOutCount()).toBe(signOutsBefore);
+  await expect(loginPage(page)).toBeVisible();
+  await expect(page.locator('[data-testid="sidebar-user-menu-trigger"]')).toContainText("账号 B");
+});
+
+test("another tab receives the switch through the shared account directory", async ({ page, context }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setAccounts(
+      {
+        accounts: [
+          { accountRef: "acct-a", displayName: "账号 A", status: "ready" },
+          { accountRef: "acct-b", displayName: "账号 B", status: "ready" },
+        ],
+        activeRef: "acct-a",
+      },
+      { revision: 5 },
+    );
+  });
+  const page2 = await context.newPage();
+  // The fixture setup is per page; seed the second page's copy from the same
+  // shared snapshot so it boots with account A active.
+  await configureFixture(page2, () => {
+    window.__fixture.setAccounts(
+      {
+        accounts: [
+          { accountRef: "acct-a", displayName: "账号 A", status: "ready" },
+          { accountRef: "acct-b", displayName: "账号 B", status: "ready" },
+        ],
+        activeRef: "acct-a",
+      },
+      { revision: 5, emit: false },
+    );
+  });
+  await openApp(page, "#session=A");
+  await openApp(page2, "#session=A");
+  await page2.locator('[data-testid="sidebar-user-menu-trigger"]').click();
+  await page2.locator('[data-testid="user-menu-account-login"]').click();
+  await expect(
+    page2.locator('[data-testid="account-directory-row"][data-account-ref="acct-a"]'),
+  ).toHaveAttribute("data-account-active", "true");
+
+  await page.locator('[data-testid="sidebar-user-menu-trigger"]').click();
+  await page.locator('[data-testid="user-menu-account-login"]').click();
+  await page.locator(
+    '[data-testid="account-directory-row"][data-account-ref="acct-b"] [data-testid="account-directory-switch"]',
+  ).click();
+
+  await expect(
+    page2.locator('[data-testid="account-directory-row"][data-account-ref="acct-b"]'),
+  ).toHaveAttribute("data-account-active", "true", { timeout: 6_000 });
+  await expect(page2.locator('[data-testid="sidebar-user-menu-trigger"]')).toContainText("账号 B");
+});
+
+test("signing out targets the chosen account and leaves no automatic successor", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setAccounts(
+      {
+        accounts: [
+          { accountRef: "acct-a", displayName: "账号 A", status: "ready" },
+          { accountRef: "acct-b", displayName: "账号 B", status: "ready" },
+        ],
+        activeRef: "acct-a",
+      },
+      { revision: 5 },
+    );
+  });
+  await openApp(page, "#session=A");
   await openFromUserMenu(page, "user-menu-account-login");
-  await expect(loginPage(page)).toHaveAttribute("data-webui-account-login-phase", "authenticated", { timeout: 6_000 });
+  await page.getByTestId("account-directory-manage").click();
+  const dialog = page.getByTestId("account-manage-dialog");
+  const rowA = dialog.locator('[data-testid="account-directory-row"][data-account-ref="acct-a"]');
+  await rowA.locator('[data-testid="account-directory-signout"]').click();
+  await dialog.locator('[data-testid="account-signout-local"]').click();
 
-  // The switch is a real sign-out — the operation that removes the
-  // credential — and it is followed by a fresh device flow, so the page moves
-  // on from the account it just left instead of sitting on it.
-  await page.locator('[data-testid="account-login-switch"]').click();
-  await expect.poll(signOutCount, { timeout: 6_000 }).toBe(before + 1);
+  await expect.poll(() => page.evaluate(() =>
+    window.__fixture.requests.find((r) => r.operation === "signOut")?.body,
+  )).toMatchObject({ accountRef: "acct-a", expectedRevision: 5, scope: "local" });
+  await expect(page.locator('[data-testid="account-directory-row"]')).toHaveCount(1);
+  const rowB = page.locator('[data-testid="account-directory-row"][data-account-ref="acct-b"]');
+  await expect(rowB).toHaveAttribute("data-account-active", "false");
+});
+
+test("re-authorizing an existing account names its intent and target", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setAccounts(
+      {
+        accounts: [
+          { accountRef: "acct-a", displayName: "账号 A", status: "ready" },
+          { accountRef: "acct-b", displayName: "账号 B", status: "ready" },
+        ],
+        activeRef: "acct-a",
+      },
+      { revision: 5 },
+    );
+  });
+  await openApp(page, "#session=A");
+  await openFromUserMenu(page, "user-menu-account-login");
+  await page.context().route("https://example.invalid/**", (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "Synthetic authorization page" }),
+  );
+  await page.getByTestId("account-directory-manage").click();
+  const dialog = page.getByTestId("account-manage-dialog");
+  const rowB = dialog.locator('[data-testid="account-directory-row"][data-account-ref="acct-b"]');
+  await rowB.locator('[data-testid="account-directory-reauth"]').click();
   await expect(loginPage(page)).toHaveAttribute("data-webui-account-login-phase", "awaiting", { timeout: 6_000 });
+  await expect.poll(() => page.evaluate(() =>
+    window.__fixture.requests.find((r) => r.operation === "beginAccountLogin")?.body,
+  )).toEqual({ intent: "reauth", accountRef: "acct-b" });
+  await page.locator('[data-testid="account-login-cancel"]').click();
+  await expect.poll(() => page.evaluate(() =>
+    window.__fixture.requests.find((r) => r.operation === "cancelAccountLogin")?.body,
+  )).toMatchObject({ attemptId: expect.any(String) });
 });
 
 test("the signed-out usage block carries a 登录 button into the same page", async ({ page }) => {

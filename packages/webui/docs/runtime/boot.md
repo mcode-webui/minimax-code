@@ -19,9 +19,13 @@ reduced to passing capability flags into the host.
    A complete explicit environment pair wins, otherwise it resolves the live OAuth namespace. A
    fresh install with no account scope defaults to `cn/prod`, so the login page reaches the
    production account service instead of the old `en/dev` placeholder endpoint.
-3. **Create the one OAuth core, its lease and its refresh timer** (`auth-session.ts`). It reads the
-   shared `mcode login` credential, so a browser session never signs in again. A failure here aborts
-   the boot before any host exists.
+3. **Start the account directory** through `auth-session.ts`. The directory can register an existing
+   `mcode login` as a shared slot. Each added WebUI account has a separate OAuth namespace in
+   `webui/accounts/` under the data directory. The private registry tracks the active account by
+   reference. Selecting another account changes the identity for account operations and future
+   requests that follow it. The CLI slot and pinned model selections keep their identities.
+   The host receives `managedAccounts` to resolve and renew a specific authorization for a Turn.
+   The browser receives an account snapshot and revision notifications. Tokens stay on the host.
 4. **Adopt the browser provider** (`browser-provider.ts`) and register the disposers with
    `lifecycle.ts`.
 5. **Prepare the mcode-tools integration** (`mcode-tools.ts`) when the beta switch or an explicit
@@ -36,8 +40,9 @@ reduced to passing capability flags into the host.
 7. **Wrap the host's close** (`lifecycle.registerHostClose`) and start the auth watch.
 8. **Install the mcode-tools command path**; a failure here closes the host before throwing.
 9. **Enrich the host handle** with the credential-backed slots the loose handle does not carry:
-   `getUsageQuota`, `getSigninPanel`, `claimSignin`, the account-login methods and `signOutAccount`
-   (a real revoke-and-remove, not just a projection invalidation). Because consumers rebuild the port
+   `getUsageQuota`, `getSigninPanel`, `claimSignin`, the account methods and `signOutAccount`.
+   Local detachment preserves a shared CLI login. Explicit remote revocation can end it.
+   Because consumers rebuild the port
    from `host` (`createHarnessPortFromHost(assembled.host)`), these must live on the handle itself,
    not only on the derived port.
 10. **Derive the harness port** and return `{harnessPort, host, forwardedOptions, mcodeTools,

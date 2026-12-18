@@ -811,6 +811,10 @@ export interface LocalRuntimeApplication {
        *  reflects the choice on the `contextLimit` field. */
       contextLimit?: number;
       sessionId?: string;
+      /** Source intent; pinned sources require a session and never write global defaults. */
+      modelSource?: import("../../service/model-system/index.js").ModelSource;
+      /** Expected account catalog revision for stale-write protection. */
+      expectedAccountRevision?: number;
     }): Promise<boolean>;
     getAdvisor(input?: { sessionId?: string }): Promise<AdvisorSelectionView>;
     selectAdvisor(input: SelectAdvisorInput): Promise<AdvisorSelectionView>;

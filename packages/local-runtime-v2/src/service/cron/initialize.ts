@@ -9,6 +9,7 @@ import {
 import type {
   CronMetrics,
   CronMetricsClient,
+  CronModelBindingPort,
   CronModelSelectionPort,
   CronService,
   CronSessionPorts,
@@ -21,6 +22,7 @@ export interface InitializeCronServiceOptions {
   readonly nowMs?: () => number;
   readonly metrics?: CronMetricsClient;
   readonly modelSelection?: CronModelSelectionPort;
+  readonly modelBinding?: CronModelBindingPort;
   readonly recovery?: CronClaimRecoveryOptions;
   readonly recoverPendingRuns?: boolean;
 }
@@ -47,6 +49,7 @@ export function initializeCronService(
     ...(options.sessionPorts ? { sessionPorts: options.sessionPorts } : {}),
     ...(options.nowMs ? { nowMs: options.nowMs } : {}),
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
+    ...(options.modelBinding ? { modelBinding: options.modelBinding } : {}),
     ...(options.recovery ? { recovery: options.recovery } : {}),
     metrics,
   });

@@ -138,6 +138,8 @@ export {
   beginAccountLoginOperation,
   getAccountLoginStatusOperation,
   cancelAccountLoginOperation,
+  listAccountsOperation,
+  switchAccountOperation,
   getUsageQuotaOperation,
   getAccountStatusOperation,
   getCreditFallbackOperation,
@@ -503,6 +505,9 @@ export function createOperationRegistry(
   registerOperation(registry, entry("setPromptSuggestionEnabled"));
   registerOperation(registry, entry("getMiniAppSuggestionEnabled"));
   registerOperation(registry, entry("setMiniAppSuggestionEnabled"));
+  // Appended: the multi-account directory and switch operations.
+  registerOperation(registry, entry("listAccounts"));
+  registerOperation(registry, entry("switchAccount"));
   return registry;
 }
 

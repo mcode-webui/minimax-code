@@ -16,11 +16,16 @@ import {
   WEBUI_SCHEDULING_UNAVAILABLE,
 } from "../../src/client/features/scheduling/application/scheduling-owner.js";
 import {
+  resolveWebuiCronDraftModelSource,
+  webuiCronModelAfterSourcePick,
+  webuiCronModelKey,
+  webuiCronModelSourcePresentation,
   webuiCronRunRows,
   webuiCronUpdateRequest,
   WEBUI_CRON_EMPTY_DRAFT,
   webuiCronDraftFromTask,
   webuiCronScheduleFromDraft,
+  type WebuiCronSourceContext,
 } from "../../src/client/features/scheduling/projection/scheduling-panel.js";
 import { SchedulingEditorView } from "../../src/client/features/scheduling/ui/scheduling-editor.js";
 import {
@@ -139,10 +144,14 @@ describe("the panel's rows", () => {
 });
 
 describe("the rendered panel", () => {
-  const render = (snapshot: Parameters<typeof SchedulingPanelView>[0]["snapshot"]) =>
+  const render = (
+    snapshot: Parameters<typeof SchedulingPanelView>[0]["snapshot"],
+    sourceContext?: WebuiCronSourceContext,
+  ) =>
     renderToStaticMarkup(
       createElement(SchedulingPanelView, {
         snapshot,
+        ...(sourceContext === undefined ? {} : { sourceContext }),
         nowMs: 0,
         onClose: () => undefined,
         onRefresh: () => undefined,
@@ -349,11 +358,15 @@ describe("the rendered editor", () => {
   // rendered as a component rather than called as a plain function: a hook outside a
   // render is an invalid hook call. The file is a `.ts` and the package has no JSX
   // transform for one.
-  const render = (draft: Parameters<typeof SchedulingEditorView>[0]["draft"]) =>
+  const render = (
+    draft: Parameters<typeof SchedulingEditorView>[0]["draft"],
+    sourceContext?: WebuiCronSourceContext,
+  ) =>
     renderToStaticMarkup(
       createElement(SchedulingEditorView, {
         mode: "create",
         draft,
+        ...(sourceContext === undefined ? {} : { sourceContext }),
         busy: false,
         onChange: () => undefined,
         onCancel: () => undefined,
@@ -634,5 +647,315 @@ describe("what an edit puts on the wire", () => {
 
     expect(built.ok && built.request.model).toBe("minimax/m2");
     expect(built.ok && built.request.project).toBe("/work/other");
+  });
+});
+
+
+describe("scheduled-task model sources", () => {
+  const sourceContext: WebuiCronSourceContext = {
+    multiAccount: true,
+    activeAccountRef: "acct-a",
+    expectedAccountRevision: 5,
+    accounts: [
+      { accountRef: "acct-a", displayName: "账号 A" },
+      { accountRef: "acct-b", displayName: "账号 B" },
+    ],
+    models: [
+      {
+        providerId: "minimax",
+        providerName: "MiniMax",
+        modelId: "M3",
+        displayName: "M3 官方",
+        modelSource: { kind: "pinned", accountRef: "acct-a" },
+        accountLabel: "账号 A",
+      },
+      {
+        providerId: "minimax",
+        providerName: "MiniMax",
+        modelId: "M3",
+        displayName: "M3 官方",
+        modelSource: { kind: "pinned", accountRef: "acct-b" },
+        accountLabel: "账号 B",
+      },
+      {
+        providerId: "minimax_api",
+        providerName: "自有 API Key",
+        providerSource: "minimax_api",
+        modelId: "M3",
+        displayName: "M3 本地",
+        modelSource: { kind: "provider-owned" },
+      },
+    ],
+  };
+
+  it("decodes plain and versioned cron model strings", () => {
+    expect(webuiCronModelKey("minimax/M3")).toBe("minimax/M3");
+    expect(
+      webuiCronModelKey(JSON.stringify({ version: 1, providerID: "minimax", modelID: "M3", variant: "high" })),
+    ).toBe("minimax/M3");
+    expect(webuiCronModelKey(null)).toBeUndefined();
+    expect(webuiCronModelKey("  ")).toBeUndefined();
+  });
+
+  it("keeps encoded model parameters when only the source is confirmed, and replaces them for another model", () => {
+    const encoded = JSON.stringify({
+      version: 1,
+      providerID: "minimax",
+      modelID: "M3",
+      variant: "high",
+      thinking: { effort: "high" },
+      contextLimit: 128_000,
+    });
+    expect(webuiCronModelAfterSourcePick(encoded, "minimax/M3")).toBe(encoded);
+    expect(webuiCronModelAfterSourcePick(encoded, "minimax_api/M3")).toBe("minimax_api/M3");
+    expect(webuiCronModelAfterSourcePick("minimax/M3", "minimax/M3")).toBe("minimax/M3");
+  });
+
+  it("shows a pinned account, a local provider, a follow policy and an unconfirmed legacy task", () => {
+    expect(
+      webuiCronModelSourcePresentation(
+        { ...task(), model: "minimax/M3", modelSource: { kind: "pinned", accountRef: "acct-b" } },
+        sourceContext,
+      ),
+    ).toMatchObject({
+      modelLabel: "M3 官方",
+      sourceLabel: "固定账号 · 账号 B",
+      kind: "pinned",
+      fixed: true,
+      unconfirmed: false,
+    });
+    expect(
+      webuiCronModelSourcePresentation(
+        { ...task(), model: "minimax_api/M3", modelSource: { kind: "provider-owned" } },
+        sourceContext,
+      ),
+    ).toMatchObject({
+      modelLabel: "M3 本地",
+      sourceLabel: "本地配置 · 自有 API Key",
+      kind: "provider-owned",
+      fixed: true,
+      unconfirmed: false,
+    });
+    // A legacy local model is provider-owned by its route, so it needs no
+    // account confirmation.
+    expect(
+      webuiCronModelSourcePresentation({ ...task(), model: "minimax_api/M3" }, sourceContext),
+    ).toMatchObject({
+      sourceLabel: "本地配置 · 自有 API Key",
+      kind: "provider-owned",
+      fixed: true,
+      unconfirmed: false,
+    });
+    // A legacy official model in managed-account mode has no confirmed payer:
+    // it is labelled and warned, not silently treated as follow-active.
+    expect(
+      webuiCronModelSourcePresentation({ ...task(), model: "minimax/M3" }, sourceContext),
+    ).toMatchObject({
+      modelLabel: "M3 官方",
+      sourceLabel: "来源未确认",
+      kind: "unconfirmed",
+      fixed: false,
+      unconfirmed: true,
+    });
+    expect(
+      webuiCronModelSourcePresentation({ ...task(), model: "minimax/M3" }, sourceContext).warning,
+    ).toContain("请编辑任务选择固定账号后再运行");
+    expect(
+      webuiCronModelSourcePresentation(
+        { ...task(), model: "minimax/M3", modelSource: { kind: "follow-active" } },
+        sourceContext,
+      ),
+    ).toMatchObject({
+      sourceLabel: "跟随当前账号（未固定）",
+      kind: "follow-active",
+      fixed: false,
+      unconfirmed: true,
+    });
+    // On a host without managed accounts the historical single-account reading
+    // stays untouched.
+    expect(
+      webuiCronModelSourcePresentation(
+        { ...task(), model: "minimax/M3", modelSource: { kind: "follow-active" } },
+        { multiAccount: false },
+      ),
+    ).toMatchObject({ kind: "follow-active", fixed: true, unconfirmed: false });
+    expect(
+      webuiCronModelSourcePresentation({ ...task(), model: "minimax/M3" }, undefined),
+    ).toMatchObject({ kind: "legacy", fixed: true, unconfirmed: false });
+  });
+
+  it("resolves the write source for fixed, local, legacy and unconfirmed drafts", () => {
+    expect(
+      resolveWebuiCronDraftModelSource(
+        { model: "minimax/M3", modelSource: { kind: "pinned", accountRef: "acct-b" } },
+        sourceContext,
+      ),
+    ).toEqual({
+      ok: true,
+      modelSource: { kind: "pinned", accountRef: "acct-b" },
+      expectedAccountRevision: 5,
+    });
+    expect(
+      resolveWebuiCronDraftModelSource({ model: "minimax_api/M3" }, sourceContext),
+    ).toEqual({ ok: true, modelSource: { kind: "provider-owned" } });
+    expect(resolveWebuiCronDraftModelSource({ model: "" }, sourceContext)).toEqual({
+      ok: true,
+      expectedAccountRevision: 5,
+    });
+    expect(
+      resolveWebuiCronDraftModelSource({ model: "minimax/M3" }, sourceContext),
+    ).toMatchObject({ ok: false });
+    expect(
+      resolveWebuiCronDraftModelSource(
+        { model: "minimax/M3", modelSource: { kind: "follow-active" } },
+        sourceContext,
+      ),
+    ).toMatchObject({ ok: false });
+    // The single-account/legacy host keeps the string-only request body.
+    expect(resolveWebuiCronDraftModelSource({ model: "minimax/M3" }, undefined)).toEqual({ ok: true });
+  });
+
+  it("writes the source and expected revision on update, and refuses unconfirmed official edits", () => {
+    const existing = { ...task(), model: "minimax/M3" };
+    expect(webuiCronDraftFromTask(existing).modelSource).toBeUndefined();
+    expect(
+      webuiCronDraftFromTask({
+        ...existing,
+        modelSource: { kind: "pinned", accountRef: "acct-a" },
+      }).modelSource,
+    ).toEqual({ kind: "pinned", accountRef: "acct-a" });
+    const initial = webuiCronDraftFromTask(existing);
+    const built = webuiCronUpdateRequest(
+      { ...initial, modelSource: { kind: "pinned", accountRef: "acct-b" } },
+      initial,
+      existing,
+      0,
+      sourceContext,
+    );
+    expect(built.ok && built.request).toMatchObject({
+      model: "minimax/M3",
+      modelSource: { kind: "pinned", accountRef: "acct-b" },
+      expectedAccountRevision: 5,
+    });
+    expect(
+      webuiCronUpdateRequest(initial, initial, existing, 0, sourceContext),
+    ).toEqual({ ok: false, message: "官方模型来源未确认，请重新选择模型以固定执行账号。" });
+  });
+
+  it("renders unconfirmed warnings and fixed account captions in the panel and editor", () => {
+    const unconfirmedTask = { ...task(), model: "minimax/M3" };
+    const legacyMarkup = renderToStaticMarkup(
+      createElement(SchedulingPanelView, {
+        snapshot: { status: "ready", tasks: [unconfirmedTask], loadedAtMs: 1 },
+        sourceContext,
+        nowMs: 0,
+        onClose: () => undefined,
+        onRefresh: () => undefined,
+        onCreate: () => undefined,
+        onCreateTemplate: () => undefined,
+        onSelectTask: () => undefined,
+        onEdit: () => undefined,
+        onToggle: () => undefined,
+        onDelete: () => undefined,
+        onRequestDelete: () => undefined,
+        onCancelDelete: () => undefined,
+        onRunNow: () => undefined,
+        onToggleRuns: () => undefined,
+        onOpenSession: () => undefined,
+      }),
+    );
+    expect(legacyMarkup).toContain('data-webui-scheduling-row-source="unconfirmed"');
+    expect(legacyMarkup).toContain('data-webui-scheduling-model-source="unconfirmed"');
+    expect(legacyMarkup).toContain('data-webui-scheduling-source-warning="true"');
+    expect(legacyMarkup).toMatch(/data-webui-scheduling-run="cron-1"[^>]*disabled/u);
+
+    const pinnedMarkup = renderToStaticMarkup(
+      createElement(SchedulingPanelView, {
+        snapshot: {
+          status: "ready",
+          tasks: [{ ...unconfirmedTask, modelSource: { kind: "pinned", accountRef: "acct-b" } }],
+          loadedAtMs: 1,
+        },
+        sourceContext,
+        nowMs: 0,
+        onClose: () => undefined,
+        onRefresh: () => undefined,
+        onCreate: () => undefined,
+        onCreateTemplate: () => undefined,
+        onSelectTask: () => undefined,
+        onEdit: () => undefined,
+        onToggle: () => undefined,
+        onDelete: () => undefined,
+        onRequestDelete: () => undefined,
+        onCancelDelete: () => undefined,
+        onRunNow: () => undefined,
+        onToggleRuns: () => undefined,
+        onOpenSession: () => undefined,
+      }),
+    );
+    expect(pinnedMarkup).toContain("固定账号 · 账号 B");
+    expect(pinnedMarkup).toContain('data-webui-scheduling-model-source="pinned"');
+    expect(pinnedMarkup).not.toContain('data-webui-scheduling-source-warning="true"');
+    expect(pinnedMarkup).not.toMatch(/data-webui-scheduling-run="cron-1"[^>]*disabled/u);
+
+    const editorWithWarning = renderToStaticMarkup(
+      createElement(SchedulingEditorView, {
+        mode: "edit",
+        draft: { ...WEBUI_CRON_EMPTY_DRAFT, model: "minimax/M3" },
+        sourceContext,
+        busy: false,
+        onChange: () => undefined,
+        onCancel: () => undefined,
+        onSubmit: () => undefined,
+      }),
+    );
+    expect(editorWithWarning).toContain('data-webui-scheduling-model-source="unconfirmed"');
+    expect(editorWithWarning).toContain("官方模型来源未确认");
+    expect(editorWithWarning).toContain("请编辑任务选择固定账号后再运行");
+
+    const editorFixed = renderToStaticMarkup(
+      createElement(SchedulingEditorView, {
+        mode: "edit",
+        draft: {
+          ...WEBUI_CRON_EMPTY_DRAFT,
+          model: "minimax/M3",
+          modelSource: { kind: "pinned", accountRef: "acct-b" },
+        },
+        sourceContext,
+        busy: false,
+        onChange: () => undefined,
+        onCancel: () => undefined,
+        onSubmit: () => undefined,
+      }),
+    );
+    expect(editorFixed).toContain("执行来源：固定账号 · 账号 B");
+    expect(editorFixed).not.toContain("官方模型来源未确认");
+  });
+
+  it("maps a stale routing refusal and notifies the account owner", async () => {
+    const conflicts: string[] = [];
+    const owner = createWebuiSchedulingOwner({
+      port: {
+        createCronTask: async () => {
+          throw { code: "runtime_rejected", reasonCode: "ACTIVE_ACCOUNT_CHANGED", message: "stale" };
+        },
+      },
+      onAccountConflict: (code) => conflicts.push(code),
+    });
+    const result = await owner.createTask({
+      name: "digest",
+      agentName: "agent-one",
+      prompt: "Write it.",
+      schedule: { kind: "recurring", expression: "0 9 * * *" },
+      sessionTarget: { mode: "new" },
+      model: "minimax/M3",
+      modelSource: { kind: "pinned", accountRef: "acct-b" },
+      expectedAccountRevision: 5,
+    });
+    expect(result).toEqual({
+      ok: false,
+      message: "当前账号已发生变化，请刷新来源后确认再试。",
+    });
+    expect(conflicts).toEqual(["ACTIVE_ACCOUNT_CHANGED"]);
   });
 });

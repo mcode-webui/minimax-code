@@ -262,8 +262,6 @@ const SETTINGS_KEYS = [
   "setPromptSuggestionEnabled",
   "getMiniAppSuggestionEnabled",
   "setMiniAppSuggestionEnabled",
-  "getMiniMaxApiKeyStatus",
-  "getCodexOAuthStatus",
   "getMiniMaxModelSource",
   "setMiniMaxModelSource",
   "startCodexOAuthLogin",
@@ -271,6 +269,8 @@ const SETTINGS_KEYS = [
 ] as const satisfies readonly (keyof SettingsPort)[];
 
 const ACCOUNT_KEYS = [
+  "listAccounts",
+  "switchAccount",
   "getUsageQuota",
   "getCreditFallback",
   "setCreditFallback",
@@ -285,6 +285,8 @@ const ACCOUNT_KEYS = [
   "getAccountLoginStatus",
   "cancelAccountLogin",
   "getAccountStatus",
+  "getMiniMaxApiKeyStatus",
+  "getCodexOAuthStatus",
   "signOut",
 ] as const satisfies readonly (keyof AccountPort)[];
 

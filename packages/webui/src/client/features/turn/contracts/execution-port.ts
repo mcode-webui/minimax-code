@@ -19,6 +19,7 @@ import type {
   WebuiActiveTurnResult,
 } from "../../../../shared/contracts/session.js";
 import type { WebuiStreamFrame } from "../../../../shared/contracts/stream.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
 
 /**
  * The client's half of an accepted delivery.
@@ -36,6 +37,7 @@ export type WebuiClientMessageSender = (
   request: {
     readonly id: string;
     readonly content: string;
+    readonly model?: WebuiModelSelection;
     readonly clientIntent?: string;
     readonly attachments?: readonly WebuiAttachmentInput[];
   },

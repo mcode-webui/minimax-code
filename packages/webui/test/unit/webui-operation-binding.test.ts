@@ -44,10 +44,10 @@ function deterministicPort(): WebuiHarnessPort {
 describe("WebUI operation bindings", () => {
   it("covers every operation exactly once as a binding or a dedicated handler", () => {
     const bindingNames = Object.keys(WEBUI_OPERATION_BINDINGS);
-    expect(bindingNames).toHaveLength(155);
+    expect(bindingNames).toHaveLength(157);
     expect(DEDICATED_OPERATION_NAMES).toHaveLength(23);
     const all = new Set<string>([...bindingNames, ...DEDICATED_OPERATION_NAMES]);
-    expect(all.size).toBe(178);
+    expect(all.size).toBe(180);
     for (const dedicated of DEDICATED_OPERATION_NAMES)
       expect(bindingNames).not.toContain(dedicated);
   });
@@ -83,7 +83,7 @@ describe("WebUI operation bindings", () => {
 
   it("calls a no-argument method with no arguments", async () => {
     const port = deterministicPort();
-    const entry = executeBinding(WEBUI_OPERATION_BINDINGS.getSigninPanel, port);
+    const entry = executeBinding(WEBUI_OPERATION_BINDINGS.listAccounts, port);
     await entry.handle({ requestId: "r1" }, {});
     const calls = (port as unknown as { __calls: Array<{ args: unknown[] }> }).__calls;
     assert.deepEqual(calls[0]?.args, []);
@@ -91,7 +91,7 @@ describe("WebUI operation bindings", () => {
 
   it("materialises every binding into a registry entry keyed by operation name", () => {
     const entries = createBindingEntries(deterministicPort());
-    expect(entries.size).toBe(155);
+    expect(entries.size).toBe(157);
     expect(entries.has("archiveSession")).toBe(true);
     expect(entries.has("sendMessage")).toBe(false);
     for (const entry of entries.values())

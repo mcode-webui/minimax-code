@@ -1,13 +1,12 @@
 import type { ChangeEvent, ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 import { WebuiProjectList } from "./SessionRail.js";
 import { RailRow } from "./RailRow.js";
-import { WebuiIconBrand, WebuiIconContextExport, WebuiIconLaunchpad, WebuiIconNewTask, WebuiIconPlugins, WebuiIconRemote, WebuiIconSchedule, WebuiIconSessionImport, WebuiIconSpace } from "../../../shell/icons.js";
+import { WebuiIconApps, WebuiIconBrand, WebuiIconContextExport, WebuiIconNewTask, WebuiIconPlugins, WebuiIconRemote, WebuiIconSchedule, WebuiIconSessionImport, WebuiIconSpace } from "../../../shell/icons.js";
 import { IconSearch } from "@tabler/icons-react";
 import { WebuiFileInput, WebuiSearchField } from "../../../ui/field.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiStack } from "../../../ui/layout-primitives.js";
 import { WebuiPage } from "../../../ui/page.js";
-import { MiniAppLauncher } from "../../miniapp/ui/MiniAppPicker.public.js";
 
 type ProjectListProps = ComponentProps<typeof WebuiProjectList>;
 
@@ -24,8 +23,8 @@ export function SessionRailRegion(props: {
   readonly remoteOpen: boolean;
   /** The 资料空间 page is the surface. */
   readonly spaceOpen: boolean;
-  /** The Launchpad page is the surface. */
-  readonly launchpadOpen: boolean;
+  /** The unified apps page is the surface. */
+  readonly appsOpen: boolean;
   readonly startNewTask: () => void;
   readonly importInputRef: RefObject<HTMLInputElement>;
   readonly openImportPicker: () => void;
@@ -40,7 +39,7 @@ export function SessionRailRegion(props: {
   readonly openScheduling: () => void;
   readonly openRemote: () => void;
   readonly openSpace: () => void;
-  readonly openLaunchpad: () => void;
+  readonly openApps: () => void;
   readonly openDesign?: () => void;
   readonly selectedSessionId?: string;
   readonly projectList: ProjectListProps;
@@ -135,8 +134,7 @@ export function SessionRailRegion(props: {
                 <RailRow label="插件" icon={<WebuiIconPlugins />} active={props.pluginManagementOpen} onSelect={props.openPlugins} />
                 <RailRow label="资料空间" icon={<WebuiIconSpace />} active={props.spaceOpen} onSelect={props.openSpace} />
                 <RailRow label="定时任务" icon={<WebuiIconSchedule />} active={props.schedulingOpen} onSelect={props.openScheduling} />
-                <MiniAppLauncher sessionId={props.selectedSessionId} />
-                <RailRow label="Launchpad" icon={<WebuiIconLaunchpad />} active={props.launchpadOpen} onSelect={props.openLaunchpad} />
+                <RailRow label="应用" icon={<WebuiIconApps />} active={props.appsOpen} onSelect={props.openApps} />
                 <RailRow label="远程" icon={<WebuiIconRemote />} active={props.remoteOpen} onSelect={props.openRemote} />
               </div>
             </WebuiStack>

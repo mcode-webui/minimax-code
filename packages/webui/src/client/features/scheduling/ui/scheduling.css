@@ -105,6 +105,25 @@
     line-height: var(--line_height_18);
   }
 
+  .webui-scheduling-task-source {
+    overflow: hidden;
+    color: var(--text_default_tertiary);
+    font-size: var(--size_12);
+    line-height: var(--line_height_18);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .webui-scheduling-task-source.is-warning,
+  .webui-scheduling-source-warning {
+    color: var(--text_label_danger_secondary_default);
+  }
+
+  .webui-scheduling-source-warning {
+    font-size: var(--size_12);
+    line-height: var(--line_height_18);
+  }
+
   .webui-scheduling-task-dot {
     width: 7px;
     height: 7px;

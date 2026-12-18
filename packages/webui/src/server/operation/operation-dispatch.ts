@@ -207,6 +207,13 @@ export async function dispatchWebuiFrame(
       const miniAppPreparationFailed = parsed.operation === OPEN_MINI_APP_OPERATION_NAME &&
         code === "MINIAPP_PREPARATION_FAILED";
       let reasonCode: string | undefined;
+      const rawReasonCode = (error as { reasonCode?: unknown }).reasonCode;
+      if (
+        typeof rawReasonCode === "string" &&
+        /^[A-Z][A-Z0-9_]{0,63}$/u.test(rawReasonCode)
+      ) {
+        reasonCode = rawReasonCode;
+      }
       if (miniAppPreparationFailed) {
         const reason = (error as { reasonCode?: unknown }).reasonCode ??
           (error instanceof Error ? stableCodeOf(error.cause) : undefined);

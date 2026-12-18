@@ -20,7 +20,8 @@ import {
 import { formatWebuiError } from "../../../contracts/value-readers.js";
 import { readWorkspaceDirField } from "../../../projection/common/paths.js";
 import type { WebuiAttachmentInput } from "../../../../shared/contracts/messages.js";
-import type { WebuiDeliveryTransports } from "../../../../shared/contracts/delivery.js";
+import type { WebuiDeliveryDeps } from "../../../../shared/contracts/delivery.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
 import type { WebuiClientMessageEnqueuer } from "../../composer/contracts/command-port.js";
 import type { WebuiTaskSessionSubmitter } from "../contracts/submission.js";
 import type {
@@ -109,8 +110,10 @@ export function submitWebuiTurn(
     /** Decided by the owner from observed state, before any work. */
     readonly admission: WebuiSubmissionAdmission;
     readonly sending: boolean;
-    readonly deps: WebuiDeliveryTransports;
+    readonly deps: WebuiDeliveryDeps;
     readonly handlers: WebuiComposerSubmitHandlers;
+    /** The complete model selection the submission accepted, source included. */
+    readonly model?: WebuiModelSelection;
     readonly enqueueMessage?: WebuiClientMessageEnqueuer;
     readonly submitTask?: WebuiTaskSessionSubmitter;
     readonly createSessionWorkspaceDir?: string;
@@ -200,6 +203,7 @@ export function submitWebuiTurn(
         name: args.homeAgentName?.trim() || "main",
         ...(workspaceDir === undefined ? {} : { workspaceDir }),
         ...(args.teamModeOff === undefined ? {} : { teamModeOff: args.teamModeOff }),
+        ...(args.model ? { model: args.model } : {}),
       });
       if (outcome.kind === "unsupported") {
         handlers.onNeedsSession?.(args.intent.kind === "command" ? "" : args.intent.message);
@@ -234,6 +238,7 @@ export function submitWebuiTurn(
       await queueWebuiTurn({
         sessionId,
         message,
+        ...(args.model ? { model: args.model } : {}),
         ...(clientIntent ? { clientIntent } : {}),
         ...(attachments.length ? { attachments } : {}),
         enqueueMessage: args.enqueueMessage,
@@ -257,6 +262,7 @@ export function submitWebuiTurn(
         {
           sessionId,
           message,
+          ...(args.model ? { model: args.model } : {}),
           ...(clientIntent ? { clientIntent } : {}),
           ...(attachments.length ? { attachments } : {}),
         },

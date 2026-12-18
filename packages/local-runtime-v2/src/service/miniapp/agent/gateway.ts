@@ -1065,6 +1065,7 @@ async function bindNewSession(
     const model = request.model ?? context.model;
     // The default's limit belongs to the default selection only, not to a model the call chose.
     const contextWindow = request.model ? undefined : context.contextWindow;
+    const inheritedSource = context.modelSource;
     const created = await bound.createSession({
       pluginId,
       agentName,
@@ -1072,6 +1073,7 @@ async function bindNewSession(
       createDir,
       model,
       ...(contextWindow === undefined ? {} : { contextWindow }),
+      ...(inheritedSource === undefined ? {} : { modelSource: inheritedSource }),
     });
     return { sessionId: created.sessionId, agentName, model };
   } catch (error) {
@@ -1158,6 +1160,8 @@ interface CreationContext {
   readonly model: MiniAppAgentModelSelection;
   /** The runtime default's context window; present only when `model` is that default. */
   readonly contextWindow?: number;
+  /** Trusted model source inherited from the host chat session, never from Mini App input. */
+  readonly modelSource?: import('../../model-system/index.js').ModelSource;
 }
 
 /**
@@ -1198,7 +1202,12 @@ async function hostCreationContext(
 ): Promise<CreationContext> {
   const { host, agentName } = target;
   const { pluginId, hostSessionId } = caller;
-  const model = host.model ? { selection: host.model } : await bound.defaultSessionModel();
+  const model = host.model
+    ? {
+        selection: host.model,
+        ...(host.modelSource === undefined ? {} : { modelSource: host.modelSource }),
+      }
+    : await bound.defaultSessionModel();
   const projectDir = host.isDefaultWorkspace ? '' : host.workspaceDir;
   if (!projectDir) return pluginWorkspace(state, pluginId, agentName, model);
   if (await isDirectory(projectDir)) {
@@ -1219,12 +1228,16 @@ async function hostCreationContext(
 interface SnapshotModel {
   readonly selection: MiniAppAgentModelSelection;
   readonly contextWindow?: number;
+  readonly modelSource?: import('../../model-system/index.js').ModelSource;
 }
 
-function creationModel(model: SnapshotModel): Pick<CreationContext, 'model' | 'contextWindow'> {
+function creationModel(
+  model: SnapshotModel,
+): Pick<CreationContext, 'model' | 'contextWindow' | 'modelSource'> {
   return {
     model: model.selection,
     ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
+    ...(model.modelSource === undefined ? {} : { modelSource: model.modelSource }),
   };
 }
 

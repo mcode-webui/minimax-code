@@ -22,6 +22,7 @@
 
 import type { WebuiComposerSubmitIntent } from "../contracts/composer-controller.js";
 import type { WebuiModelSelectionRequest } from "../../models/contracts/model-view.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
 import type { WebuiSlashCommandFields } from "../contracts/slash-command.js";
 import type { WebuiAttachmentInput } from "../../../../shared/contracts/messages.js";
 
@@ -40,6 +41,8 @@ export interface BuildWebuiComposerSubmitIntentInput {
   readonly homeAgentName?: string;
   readonly createSessionWorkspaceDir?: string;
   readonly teamModeOff: boolean;
+  /** The complete model selection this submission carries, source included. */
+  readonly model?: WebuiModelSelection;
   /** A model picked while the composer had no session yet. */
   readonly pendingHomeModelSelection?: WebuiModelSelectionRequest;
   /** Applies a model to the session a submission created; rejects on failure. */
@@ -65,6 +68,7 @@ export function buildWebuiComposerSubmitIntent({
   prepareModelSelection,
   reportError,
   onSessionCreated,
+  model,
 }: BuildWebuiComposerSubmitIntentInput): WebuiComposerSubmitIntent {
   return {
     draft,
@@ -78,6 +82,7 @@ export function buildWebuiComposerSubmitIntent({
     ...(homeAgentName ? { homeAgentName } : {}),
     ...(createSessionWorkspaceDir ? { createSessionWorkspaceDir } : {}),
     ...(teamModeOff ? { teamModeOff: true } : {}),
+    ...(model ? { model } : {}),
     ...(pendingHomeModelSelection && prepareModelSelection
       ? {
           prepareCreatedSession: async (createdSessionId: string) => {

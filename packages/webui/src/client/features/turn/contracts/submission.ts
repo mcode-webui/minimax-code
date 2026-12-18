@@ -24,6 +24,7 @@
  * the case rather than three optional fields that may or may not agree.
  */
 import type { WebuiAttachmentInput } from "../../../../shared/contracts/messages.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
 
 export type WebuiSubmissionIntent =
   /** The user pressed send: dispatch a turn, queue it if one is already running. */
@@ -128,6 +129,7 @@ export interface WebuiTaskSessionSubmitter {
     readonly name?: string;
     readonly workspaceDir?: string;
     readonly teamModeOff?: boolean;
+    readonly model?: WebuiModelSelection;
     readonly inputRevision?: number;
   }) => Promise<
     | {

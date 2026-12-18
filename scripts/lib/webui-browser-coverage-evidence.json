@@ -8,9 +8,9 @@
       "execution": "Not recorded by this declaration"
     },
     {
-      "surface": "Mini App launcher",
-      "spec": "packages/webui/test/browser/miniapp-panel.spec.mjs",
-      "scenario": "the rail launcher refreshes on return and while open without reloading",
+      "surface": "Mini App apps page",
+      "spec": "packages/webui/test/browser/miniapp-apps-page.spec.mjs",
+      "scenario": "the unified apps page switches between stack and grid while keeping the selected app",
       "platform": "Built Chromium fixture",
       "execution": "Not recorded by this declaration"
     },

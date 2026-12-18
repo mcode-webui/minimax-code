@@ -106,6 +106,7 @@ const CHANNEL_PROJECT_INDEX_NAMES = new Set([
 ]);
 const CRON_EXECUTION_FIELD_COLUMNS = new Set(['manual_request_id']);
 const CRON_SESSION_TARGET_MODE_COLUMNS = new Set(['session_target_mode']);
+const CRON_MODEL_SOURCE_COLUMNS = new Set(['model_source']);
 const CRON_EXECUTION_FIELD_INDEX_NAMES = new Set(['idx_v2_cron_runs_manual_request']);
 const MEMORY_EXECUTION_INDEX_NAMES = new Set([
   'idx_memory_execution_tasks_started',
@@ -1078,6 +1079,13 @@ function cronSessionTargetModeApplied(db: BetterSqlite3Instance): boolean {
   );
 }
 
+function cronModelSourceApplied(db: BetterSqlite3Instance): boolean {
+  return (
+    migrationApplied(db, 79) ||
+    tableHasColumn(db, 'local_runtime_v2_cron_definitions', 'model_source')
+  );
+}
+
 function miniAppCreationStatusObservedApplied(db: BetterSqlite3Instance): boolean {
   return (
     migrationApplied(db, 73) ||
@@ -1119,6 +1127,11 @@ function expectedTableColumnsForDatabase(
   if (table === 'local_runtime_v2_cron_definitions' && !cronSessionTargetModeApplied(db)) {
     expectedColumns = expectedColumns.filter(
       (column) => !CRON_SESSION_TARGET_MODE_COLUMNS.has(column),
+    );
+  }
+  if (table === 'local_runtime_v2_cron_definitions' && !cronModelSourceApplied(db)) {
+    expectedColumns = expectedColumns.filter(
+      (column) => !CRON_MODEL_SOURCE_COLUMNS.has(column),
     );
   }
   if (table === 'local_runtime_miniapp_creations' && !miniAppCreationStatusObservedApplied(db)) {

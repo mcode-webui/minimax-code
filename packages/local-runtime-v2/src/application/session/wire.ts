@@ -115,6 +115,7 @@ function toSessionModelInfoView(
   if (!model) return undefined;
   return {
     ...model,
+    ...(session.modelSource ? { modelSource: session.modelSource } : {}),
     ...(session.effectiveModelContextWindow != null
       ? { contextLimit: session.effectiveModelContextWindow }
       : {}),

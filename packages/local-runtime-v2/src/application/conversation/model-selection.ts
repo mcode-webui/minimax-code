@@ -3,6 +3,10 @@ import {
   normalizeModelSelection,
   type UserModelSelection,
 } from '../../service/turn-system/index.js';
+import {
+  attachAccountRequest,
+  readWireAccountRequest,
+} from '../../service/model-system/account-binding.js';
 import { ApplicationError } from './errors.js';
 
 // Every wire field must explicitly be a user choice or a server-owned budget.
@@ -23,8 +27,9 @@ export function toUserModelSelection(input: ModelSelectionInput): UserModelSelec
       .filter(([, selected]) => selected)
       .map(([key]) => [key, input[key as keyof ModelSelectionInput] ?? undefined]),
   );
+  let normalized: UserModelSelection;
   try {
-    return normalizeModelSelection(choices);
+    normalized = normalizeModelSelection(choices);
   } catch (error) {
     throw new ApplicationError(
       400,
@@ -32,4 +37,8 @@ export function toUserModelSelection(input: ModelSelectionInput): UserModelSelec
       error instanceof Error ? error.message : 'Invalid model selection',
     );
   }
+  const accountRequest = readWireAccountRequest(input);
+  return accountRequest
+    ? attachAccountRequest(normalized, accountRequest)
+    : normalized;
 }

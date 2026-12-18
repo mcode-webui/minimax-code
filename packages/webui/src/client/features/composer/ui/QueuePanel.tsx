@@ -1,6 +1,10 @@
 import type { ReactElement } from "react";
 
-import type { WebuiQueueItem } from "../../../../shared/contracts/queue.js";
+import type {
+  WebuiQueueItem,
+  WebuiQueueModelInfo,
+} from "../../../../shared/contracts/queue.js";
+import { webuiModelChannelLabel } from "../../models/contracts/model-source.js";
 import { FeedbackLiveRegion } from "../../../ui/feedback.js";
 import { WebuiIconButton } from "../../../ui/button.js";
 import { WebuiStack } from "../../../ui/layout-primitives.js";
@@ -27,11 +31,14 @@ export function WebuiQueuePanel({
   paused,
   onRemove,
   onSendNow,
+  accountLabelFor,
 }: {
   readonly items: readonly WebuiQueueItem[];
   readonly paused?: boolean;
   readonly onRemove?: (item: WebuiQueueItem) => void;
   readonly onSendNow?: (item: WebuiQueueItem) => void;
+  /** Resolve a pinned account's display name when the projection carried only its ref. */
+  readonly accountLabelFor?: (accountRef: string) => string | undefined;
 }): ReactElement | null {
   // Paused with nothing queued still gets the notice: the user hit stop and
   // the answer they need is that the rest is held, not gone. With no items and
@@ -55,7 +62,9 @@ export function WebuiQueuePanel({
           data-webui-queue="true"
           data-webui-queue-count={items.length}
         >
-          {items.map((item) => (
+          {items.map((item) => {
+            const model = queueModelLabel(item.modelInfo, accountLabelFor);
+            return (
             <li key={item.itemId} data-webui-queue-item={item.itemId} className="webui-goal-banner webui-queue-item">
               <div className="webui-goal-banner-row">
                 <div className="webui-goal-banner-leading">
@@ -75,6 +84,16 @@ export function WebuiQueuePanel({
                     <span className="webui-goal-objective" title={item.content || item.itemId}>
                       {item.content || item.itemId}
                     </span>
+                    {model ? (
+                      <span
+                        className="webui-queue-model-label"
+                        data-webui-queue-model="true"
+                        data-webui-queue-model-source={model.sourceKind}
+                        title={model.label}
+                      >
+                        {model.label}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
                 <div className="webui-goal-banner-actions-slot webui-queue-actions">
@@ -106,9 +125,66 @@ export function WebuiQueuePanel({
                 </div>
               </div>
             </li>
-          ))}
+            );
+          })}
         </WebuiStack>
       ) : null}
     </WebuiStack>
   );
+}
+
+/**
+ * The model and paying source of one queued message.
+ *
+ * Older runtimes omit `modelInfo` entirely, and a still older projection may
+ * carry only provider/model without a source: the label then stays at the model
+ * name rather than guessing a paying account. The projected source is shown for
+ * official accounts and local providers alike so a queued message can be told
+ * apart from the session's current model after the avatar changes.
+ */
+function queueModelLabel(
+  info: WebuiQueueModelInfo | undefined,
+  accountLabelFor?: (accountRef: string) => string | undefined,
+): { readonly label: string; readonly sourceKind: string } | undefined {
+  if (!info) return undefined;
+  const named = typeof info.displayName === "string" ? info.displayName.trim() : "";
+  const providerId = typeof info.providerId === "string" ? info.providerId.trim() : "";
+  const modelId = typeof info.modelId === "string" ? info.modelId.trim() : "";
+  const base =
+    named ||
+    (providerId || modelId
+      ? providerId && modelId
+        ? `${providerId}/${modelId}`
+        : modelId || providerId
+      : "");
+  if (!base) return undefined;
+  const source = info.modelSource;
+  if (!source) {
+    const resolved = typeof info.resolvedAccountRef === "string" ? info.resolvedAccountRef.trim() : "";
+    if (resolved) {
+      const label = accountLabelFor?.(resolved) ?? resolved;
+      return { label: `${base} · ${label}`, sourceKind: "resolved" };
+    }
+    return { label: base, sourceKind: "unknown" };
+  }
+  if (source.kind === "pinned") {
+    const label =
+      (typeof info.accountLabel === "string" && info.accountLabel.trim()) ||
+      accountLabelFor?.(source.accountRef) ||
+      (typeof info.resolvedAccountRef === "string" && info.resolvedAccountRef.trim()) ||
+      source.accountRef;
+    return { label: `${base} · ${label}`, sourceKind: "pinned" };
+  }
+  if (source.kind === "provider-owned") {
+    const channel = webuiModelChannelLabel(info);
+    return {
+      label: channel && channel !== "本地配置" ? `${base} · ${channel}` : base,
+      sourceKind: "provider-owned",
+    };
+  }
+  const resolved = typeof info.resolvedAccountRef === "string" ? info.resolvedAccountRef.trim() : "";
+  const label =
+    (typeof info.accountLabel === "string" && info.accountLabel.trim()) ||
+    (resolved ? accountLabelFor?.(resolved) ?? resolved : "");
+  return { label: label ? `${base} · ${label}` : `${base} · 跟随当前账号`, sourceKind: "follow-active" };
 }

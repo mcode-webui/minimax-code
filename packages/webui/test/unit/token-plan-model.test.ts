@@ -196,7 +196,7 @@ describe("context panel — what the plan section is bound to", () => {
     // The whole list would make the gate depend on which model happens to be in
     // the catalogue rather than which one is in front of the user. The call site
     // belongs to the composer, so this read is the composer's.
-    expect(readFileSync(composerPath, "utf8")).toContain("planModel={selectedModel}");
+    expect(readFileSync(composerPath, "utf8")).toContain("planModel={selectedModelForDisplay}");
   });
 });
 

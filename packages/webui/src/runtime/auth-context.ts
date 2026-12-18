@@ -1,25 +1,10 @@
 // The WebUI's own account credential.
 //
-// The WebUI owns what it serves. The lease comes from the one OAuth core the
-// WebUI's auth session owns (`runtime/auth-session.ts`), and the account
-// identity comes from the WebUI's own account identity request
-// (`runtime/usage-quota.ts`) against `/v1/api/user/info`.
-//
-// It used to read the terminal client's private projection
-// (`<dataDir>/cli-auth/**`) as the credential of record: the access token, the
-// login epoch and the account identity all came from files only `mcode login`
-// wrote. That made the WebUI a reader of another client's store. The credential
-// it served was the terminal client's, the identity it showed was the terminal
-// client's, and nothing the WebUI did could be signed out of it. Nothing
-// outside this process writes the credential now.
-//
-// What stayed is the shared login state. ADR 0006 has the WebUI read and write
-// `~/.minimax`, and the OAuth namespace inside it
-// (`auth/<buildEnv>/<region>/mcode-public/`) is where `mcode login` lands a
-// login — so a terminal sign-in still signs the browser in, and the browser's
-// own sign-in still signs the terminal in. That is the shared directory ADR
-// 0006 asks for. The private projection the terminal client kept beside it
-// (`cli-auth/`) is what this file no longer reads.
+// This reader exposes the active identity for account-scoped operations.
+// The directory verifies identity against the same lease it publishes.
+// A terminal login uses the shared OAuth namespace. Additional WebUI logins
+// have separate slots, so selecting an avatar leaves the CLI login intact.
+// Managed model requests acquire their own binding through managedAccounts.
 //
 // The scope resolver is the other half of that decision. The runtime's
 // `MAVIS_REGION` / `MAVIS_BUILD_ENV` and the credential the harness reads must

@@ -23,7 +23,6 @@ import { WebuiBrowserCapabilitiesProvider } from "./bindings/browser-capabilitie
 import { captureNativeDirectoryLaunchGrant, pickNativeWorkspaceDirectory } from "./platform/native-directory-picker.js";
 import { createWebuiBrowserDom } from "./platform/browser-dom.js";
 import { MiniAppStandalone } from "./features/miniapp/ui/MiniAppStandalone.public.js";
-import { MiniAppLaunchpadPage } from "./features/miniapp/ui/MiniAppLaunchpadPage.public.js";
 import { WebuiMiniAppWorkflowsProvider } from "./features/miniapp/bindings/use-miniapp-workflows.js";
 import {
   createWebuiBrowserStorage,
@@ -40,6 +39,7 @@ import { createWebuiComposerStore } from "./features/composer/application/compos
 import { createWebuiPortSlices } from "./application/port-slices.js";
 import { createWebuiOpenEventChannel } from "./bindings/event-channel-adapter.js";
 import { WebuiApplicationProvider } from "./bindings/application-context.js";
+import { createWebuiBrowserAccountSync } from "./platform/account-sync.js";
 import { WebuiPortSlicesProvider } from "./bindings/port-slices-context.js";
 // The overlay coordinator is provided once per client document, here at the
 // composition root, so every surface in either shell registers with the same
@@ -152,6 +152,10 @@ const config = (
   globalThis as unknown as { __WEBUI_CONFIG__?: WebuiRuntimeConfig }
 ).__WEBUI_CONFIG__;
 
+// One browser recency source per document: visibility/online re-reads and the
+// cross-tab revision nudge share the same BroadcastChannel.
+const accountSync = createWebuiBrowserAccountSync();
+
 /**
  * The composition root.
  *
@@ -173,7 +177,6 @@ function WebuiClientRoot({
   initialSessionId,
   standalone,
   design,
-  launchpad,
 }: {
   readonly transport: ReturnType<typeof createWebuiTransport>;
   readonly dataDir?: string;
@@ -190,7 +193,6 @@ function WebuiClientRoot({
    */
   readonly standalone?: WebuiMiniAppDeepLink;
   readonly design?: GetDesignStateRequest;
-  readonly launchpad?: boolean;
 }): JSX.Element {
   const slices = React.useMemo(
     () => createWebuiPortSlices(transport),
@@ -225,6 +227,7 @@ function WebuiClientRoot({
         // creation, where the runtime resolves it; the host owns the storage and
         // the application may not read it itself.
         appModePreference: { read: readWebuiAppMode },
+        accountSync,
         browserAutoOpen: { read: readWebuiBrowserAutoOpen },
         // The port slices this root cut above. The assembly builds every
         // business owner from them, so the shell composes screens instead of
@@ -288,10 +291,6 @@ function WebuiClientRoot({
                 sessionId={standalone.sessionId}
               />
             </WebuiMiniAppWorkflowsProvider>
-          ) : launchpad ? (
-            <WebuiMiniAppWorkflowsProvider workflows={application.miniAppWorkflows}>
-              <MiniAppLaunchpadPage />
-            </WebuiMiniAppWorkflowsProvider>
           ) : (
           <WebuiClientFoundationApp
           teamModeLabel={teamModeCopy().label}
@@ -350,7 +349,6 @@ const browserCapabilities = {
 // the query and selects nothing: the page shows one Mini App and no conversation.
 const currentRoute = route(location.pathname);
 const standalone = currentRoute === "miniapp" ? miniAppDeepLink(location.search) : undefined;
-const launchpad = currentRoute === "launchpad";
 // Pass the transport ONCE here so the React effect dependency
 // identity is stable across renders. Each method is still optional
 // on `WebuiTransport`, so the panel branches continue to gate on
@@ -363,8 +361,7 @@ const app = <WebuiClientRoot
   transport={transport}
   dataDir={runtimeConfig.dataDir}
   storage={browserCapabilities.storage}
-  {...(standalone ? { standalone } : launchpad ? {} : { initialSessionId: sessionId })}
-  {...(launchpad ? { launchpad: true } : {})}
+  {...(standalone ? { standalone } : { initialSessionId: sessionId })}
   {...(currentRoute === "design" ? { design: { sessionId: new URLSearchParams(location.search).get("session") ?? undefined, documentId: new URLSearchParams(location.search).get("document") ?? undefined } } : {})}
 />;
 /**

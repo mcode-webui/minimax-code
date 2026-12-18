@@ -330,7 +330,9 @@ test("Agent add and edit forms show the model picker above the system prompt", a
   await page.getByRole("button", { name: "First Agent" }).click();
   await expect(dialog.getByLabel("模型")).toContainText("Stub Model");
   await dialog.getByLabel("模型").click();
+  await page.locator('[data-webui-model-folder="fixture"]').click();
   await expect(page.locator('[data-webui-model-list-row="fixture/stub-model/"]')).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   const editOrder = await dialog.locator(".webui-agent-form").evaluate((form) =>
     [...form.querySelectorAll("label")].map((label) => label.textContent.trim()),
@@ -730,6 +732,7 @@ test("Agent add form is centered, fields are aligned and backdrop dismissal work
   await reopened.getByLabel("系统提示词").fill("Use only the local test workspace.");
   // The 模型 field is the catalogue's own list: open it and pick the row.
   await reopened.getByLabel("模型").click();
+  await page.locator('[data-webui-model-folder="fixture"]').click();
   await page.locator('[data-webui-model-list-row="fixture/stub-model/"]').click();
   await expect(reopened.getByLabel("模型")).toContainText("Stub Model");
   await reopened.getByRole("button", { name: "保存" }).click();

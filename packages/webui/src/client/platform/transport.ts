@@ -119,6 +119,7 @@ import {
   GET_WORKSPACE_REVIEW_FILE_CONTENT_OPERATION_NAME,
   GET_WORKSPACE_REVIEW_SUMMARY_OPERATION_NAME,
   IS_GOAL_ENABLED_OPERATION_NAME,
+  LIST_ACCOUNTS_OPERATION_NAME,
   LIST_MODELS_OPERATION_NAME,
   LIST_PENDING_PERMISSIONS_OPERATION_NAME,
   LIST_PROVIDER_PRESETS_OPERATION_NAME,
@@ -187,6 +188,7 @@ import {
   SET_PERMISSION_MODE_OPERATION_NAME,
   SET_USER_PROFILE_OPERATION_NAME,
   SIGN_OUT_OPERATION_NAME,
+  SWITCH_ACCOUNT_OPERATION_NAME,
   START_CODEX_OAUTH_LOGIN_OPERATION_NAME,
   TEST_USER_MODEL_CANDIDATE_OPERATION_NAME,
   TEST_USER_MODEL_OPERATION_NAME,
@@ -617,17 +619,20 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     selectModel: (body) => request(SELECT_MODEL_OPERATION_NAME, body),
     getSessionUsage: (body) => request(GET_SESSION_USAGE_OPERATION_NAME, body),
     getUsageQuota: (body) => request(GET_USAGE_QUOTA_OPERATION_NAME, body ?? {}),
-    getCreditFallback: () => request(GET_CREDIT_FALLBACK_OPERATION_NAME, {}),
+    getCreditFallback: (body) => request(GET_CREDIT_FALLBACK_OPERATION_NAME, body ?? {}),
     setCreditFallback: (body) => request(SET_CREDIT_FALLBACK_OPERATION_NAME, body),
     listResetCards: (body) => request(LIST_RESET_CARDS_OPERATION_NAME, body ?? {}),
     useResetCard: (body) => request(USE_RESET_CARD_OPERATION_NAME, body ?? {}),
     queryResetCardFlows: (body) =>
       request(QUERY_RESET_CARD_FLOWS_OPERATION_NAME, body ?? {}),
-    getAccountUsageSummary: () => request(GET_ACCOUNT_USAGE_SUMMARY_OPERATION_NAME, {}),
-    getAccountProfile: () => request(GET_ACCOUNT_PROFILE_OPERATION_NAME, {}),
-    getSigninPanel: () => request(GET_SIGNIN_PANEL_OPERATION_NAME, {}),
-    claimSignin: () => request(CLAIM_SIGNIN_OPERATION_NAME, {}),
+    getAccountUsageSummary: (body) =>
+      request(GET_ACCOUNT_USAGE_SUMMARY_OPERATION_NAME, body ?? {}),
+    getAccountProfile: (body) => request(GET_ACCOUNT_PROFILE_OPERATION_NAME, body ?? {}),
+    getSigninPanel: (body) => request(GET_SIGNIN_PANEL_OPERATION_NAME, body ?? {}),
+    claimSignin: (body) => request(CLAIM_SIGNIN_OPERATION_NAME, body ?? {}),
     getAccountStatus: (body) => request(GET_ACCOUNT_STATUS_OPERATION_NAME, body ?? {}),
+    listAccounts: () => request(LIST_ACCOUNTS_OPERATION_NAME, {}),
+    switchAccount: (body) => request(SWITCH_ACCOUNT_OPERATION_NAME, body),
     listUserModelProviders: () => request(LIST_USER_MODEL_PROVIDERS_OPERATION_NAME, undefined),
     createUserModelProvider: (body) => request(CREATE_USER_MODEL_PROVIDER_OPERATION_NAME, body),
     updateUserModelProvider: (body) => request(UPDATE_USER_MODEL_PROVIDER_OPERATION_NAME, body),
@@ -650,10 +655,23 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     startCodexOAuthLogin: (body) => request(START_CODEX_OAUTH_LOGIN_OPERATION_NAME, body ?? {}),
     cancelCodexOAuthLogin: (body) => request(CANCEL_CODEX_OAUTH_LOGIN_OPERATION_NAME, body),
     refreshModels: () => request(REFRESH_MODELS_OPERATION_NAME, undefined),
-    signOut: () => request(SIGN_OUT_OPERATION_NAME, {}),
-    beginAccountLogin: () => request(BEGIN_ACCOUNT_LOGIN_OPERATION_NAME, {}),
-    getAccountLoginStatus: () => request(GET_ACCOUNT_LOGIN_STATUS_OPERATION_NAME, {}),
-    cancelAccountLogin: () => request(CANCEL_ACCOUNT_LOGIN_OPERATION_NAME, {}),
+    signOut: (body) => {
+      // A sign-out must name its target and scope; an older un-targeted call
+      // cannot be mapped to "whatever is active now" and is refused here.
+      if (!body || typeof body.accountRef !== "string" || !body.accountRef) {
+        return Promise.reject(new Error("signOut requires an explicit accountRef, expectedRevision and scope"));
+      }
+      return request(SIGN_OUT_OPERATION_NAME, body);
+    },
+    beginAccountLogin: (body) => request(BEGIN_ACCOUNT_LOGIN_OPERATION_NAME, body ?? {}),
+    getAccountLoginStatus: (body) =>
+      request(GET_ACCOUNT_LOGIN_STATUS_OPERATION_NAME, body ?? {}),
+    cancelAccountLogin: (body) => {
+      if (!body?.attemptId) {
+        return Promise.reject(new Error("cancelAccountLogin requires an attemptId"));
+      }
+      return request(CANCEL_ACCOUNT_LOGIN_OPERATION_NAME, body);
+    },
     runCommand: (body) => request(RUN_COMMAND_OPERATION_NAME, body),
   } satisfies Required<WebuiTransport>;
 }

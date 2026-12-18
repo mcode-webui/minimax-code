@@ -175,6 +175,8 @@ describe("deriveWebuiAccountLoginPagePhase", () => {
     expect(
       deriveWebuiAccountLoginPagePhase({
         state: "pending",
+        attemptId: "a1",
+        intent: "add",
         prompt: {
           userCode: "X",
           verificationUri: "https://x.invalid",
@@ -188,6 +190,8 @@ describe("deriveWebuiAccountLoginPagePhase", () => {
     expect(
       deriveWebuiAccountLoginPagePhase({
         state: "pending",
+        attemptId: "a1",
+        intent: "add",
         prompt: {
           userCode: "X",
           verificationUri: "https://x.invalid",
@@ -199,6 +203,6 @@ describe("deriveWebuiAccountLoginPagePhase", () => {
   });
 
   it("keeps a prompt-less pending answer honest: opening, not guessing", () => {
-    expect(deriveWebuiAccountLoginPagePhase({ state: "pending" })).toEqual({ kind: "opening" });
+    expect(deriveWebuiAccountLoginPagePhase({ state: "pending", attemptId: "a1", intent: "add" })).toEqual({ kind: "opening" });
   });
 });

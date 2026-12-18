@@ -1,6 +1,7 @@
 import { decodeCronModel } from '@mavis/shared/cron-model';
 import { createCronSessionPurpose, formatCronRunTitle } from '@mavis/shared/cron-purpose';
 
+import { modelSourcesEqual, type ModelSource } from '../model-system/index.js';
 import type { SessionLifecycleService, SessionSystemOwner } from '../session-system/index.js';
 import type { TurnService } from '../turn-system/index.js';
 import { createHostCronSessionCreation } from './adapters/session-creation.adapter.js';
@@ -51,11 +52,16 @@ export function createRuntimeCronSessionPorts(
     },
     resolveAgentWriteTarget: agentSessionPorts.resolveWriteTarget,
     createSession: async (request) => {
+      const model = request.model?.trim();
       const session = await sessions.sessions.records.createInternalSession({
         agentName: request.agentName,
         workspaceDir: request.workspaceDir,
         isDefaultWorkspace: request.isDefaultWorkspace,
-        ...(request.model?.trim() ? sessionModelFields(request.model) : {}),
+        ...(model
+          ? sessionModelFields(model, request.modelSource)
+          : request.modelSource
+            ? { modelSource: request.modelSource }
+            : {}),
         sessionType: 'branch',
         sessionKind: 'cron',
         originCronId: request.cronId,
@@ -81,15 +87,27 @@ export function createRuntimeCronSessionPorts(
       async create(request) {
         const result = await sessionCreation.create(request);
         const model = request.model?.trim();
+        const source = request.modelSource;
         if (
           request.sessionTarget.mode === 'sessionId' &&
           request.sessionTarget.sessionId &&
-          model
+          (model || source)
         ) {
           const session = await sessions.sessions.repository.get(result.sessionId);
-          const decoded = decodeCronModel(model);
-          if (decoded.selection || session?.effectiveModel !== decoded.modelKey) {
-            await lifecycle.mutateSession(result.sessionId, sessionModelFields(model));
+          if (session) {
+            if (model) {
+              const decoded = decodeCronModel(model);
+              const sourceChanged =
+                source !== undefined && !modelSourcesEqual(session.modelSource, source);
+              if (decoded.selection || session.effectiveModel !== decoded.modelKey || sourceChanged) {
+                await lifecycle.mutateSession(
+                  result.sessionId,
+                  sessionModelFields(model, source),
+                );
+              }
+            } else if (source && !modelSourcesEqual(session.modelSource, source)) {
+              await lifecycle.mutateSession(result.sessionId, { modelSource: source });
+            }
           }
         }
         return result;
@@ -102,7 +120,7 @@ export function createRuntimeCronSessionPorts(
 }
 
 /** New configurations replace all parameters; legacy keys keep the previous same-model policy. */
-function sessionModelFields(model: string) {
+function sessionModelFields(model: string, modelSource?: ModelSource) {
   const { modelKey, selection } = decodeCronModel(model);
   return {
     effectiveModel: modelKey,
@@ -110,5 +128,6 @@ function sessionModelFields(model: string) {
     effectiveModelThinking: selection?.thinking ?? null,
     effectiveModelContextWindow: selection?.contextLimit ?? null,
     effectiveModelMaxOutputTokens: null,
+    ...(modelSource === undefined ? {} : { modelSource }),
   };
 }

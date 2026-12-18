@@ -17,6 +17,7 @@ import type {
   WebuiGoalCreateRequest,
   WebuiGoalPatchRequest,
 } from "../../../../shared/contracts/goal.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
 import type { WebuiTaskSessionSubmitter } from "../../turn/contracts/submission.js";
 import { readWorkspaceDirField } from "../../../projection/common/paths.js";
 
@@ -43,6 +44,8 @@ export interface WebuiGoalSubmitArgs {
   readonly createSessionWorkspaceDir?: string;
   readonly homeAgentName?: string;
   readonly teamModeOff?: boolean;
+  /** The home draft's complete model selection, including its payment source. */
+  readonly model?: WebuiModelSelection;
   /**
    * Commit a goal this submission *created* onto its session owner. A patch went
    * through the owner already, so it does not need this.
@@ -70,6 +73,7 @@ export async function submitWebuiGoal(
       name: args.homeAgentName?.trim() || "main",
       ...(workspaceDir === undefined ? {} : { workspaceDir }),
       ...(args.teamModeOff === undefined ? {} : { teamModeOff: args.teamModeOff }),
+      ...(args.model === undefined ? {} : { model: args.model }),
     });
     // A goal submission refuses rather than creating a second session, and a
     // creation already in flight is the one refusal that is not a failure.

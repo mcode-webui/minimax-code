@@ -12,11 +12,14 @@
 // | `WebuiStreamResult` | The stream envelope shared by send and resume. | Runtime `sendMessage`/`resumeSession`; `server/operation/handlers/stream.ts`. | `runtime/port.ts`; `runtime/harness/host-contract.ts`; `shared/operation-names.ts`. |
 // | `WebuiSendMessageResult` | Alias of `WebuiStreamResult` for `sendMessage`. | Same producers as `WebuiStreamResult`. | `runtime/port.ts`; `runtime/harness/host-contract.ts`; `server/operation/operation-contract.ts`. |
 import type { WebuiAttachmentInput } from "./messages.js";
+import type { WebuiModelSelection } from "./models.js";
 
 /** Deliberately small WebUI-owned shape; the browser does not import the harness contract. */
 export interface WebuiSendMessageRequest {
   readonly id: string;
   readonly content?: string;
+  /** Optional complete model selection for a draft/first send, including its source. */
+  readonly model?: WebuiModelSelection;
   readonly turnId?: string;
   readonly clientIntent?: string;
   readonly attachments?: readonly WebuiAttachmentInput[];

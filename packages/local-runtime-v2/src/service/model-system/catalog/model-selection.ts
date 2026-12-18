@@ -13,6 +13,7 @@ import type {
   ConversationModelThinkingSelection,
   ConversationModelSelection,
 } from '@mavis/conversation-contract';
+import type { ModelSourceRequestFields } from '../model-source.js';
 import {
   DEFAULT_MODEL_PRESETS,
   deliveredDefaultModelId,
@@ -179,8 +180,8 @@ function resolveCreateThinking(
 /** Resolves explicit create input before any Session record is written. */
 export function resolveRequestedSessionModel(
   config: LocalRuntimeConfig,
-  input: ConversationModelSelection,
-): ConversationModelSelection {
+  input: ConversationModelSelection & ModelSourceRequestFields,
+): ConversationModelSelection & ModelSourceRequestFields {
   const fallback = parseSourceQualifiedModelKey(config.defaultModel);
   const requestedProviderId = input.providerId?.trim() || fallback?.providerId;
   const requestedModelId = input.modelId?.trim() || fallback?.modelId;
@@ -224,6 +225,7 @@ export function resolveRequestedSessionModel(
     variant,
     contextLimit: resolved?.context_limit,
     thinking: resolved?.thinking,
+    ...(input.modelSource !== undefined ? { modelSource: input.modelSource } : {}),
   };
 }
 

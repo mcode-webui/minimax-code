@@ -107,6 +107,12 @@ export interface AgentHostUserInput extends AgentHostQueuedUserInput {
     readonly maxOutputTokens?: number;
     readonly frozen?: true;
     readonly modelSource?: 'agent' | 'runtime-default';
+    /**
+     * Host-owned accepted execution identity. The kernel snapshots it as opaque
+     * detached metadata and never interprets or authorizes from it; only the
+     * owning host attaches and verifies it before execution.
+     */
+    readonly accountBinding?: unknown;
   };
 }
 

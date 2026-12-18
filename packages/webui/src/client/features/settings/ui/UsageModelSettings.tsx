@@ -62,8 +62,9 @@ const NO_PROVIDER_COMMANDS: WebuiProviderFormCommands = {
 };
 
 export function UsageModelSettings({ sessionId }: Props): ReactElement {
-  // The models/providers/api-key/model-source/codex answers come from the
-  // settings owner and the usage quota from the account owner.
+  // The models/providers/model-source answers come from the settings owner;
+  // the API key status and usage quota come from the account owner. Codex
+  // OAuth is owned by the account page, not this panel.
   // This panel submits commands and reads snapshots; every uncommitted form
   // field below stays local, and the one-second quota clock stays local too.
   //
@@ -102,8 +103,6 @@ export function UsageModelSettings({ sessionId }: Props): ReactElement {
   const toast = useWebuiToast();
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
   const [providerActionError, setProviderActionError] = useState<string>();
-  const [oauthError, setOauthError] = useState<string>();
-  const [oauthLoginId, setOauthLoginId] = useState<string>();
   const [providerPendingDelete, setProviderPendingDelete] = useState<WebuiModelProviderView>();
   const [addProviderAction, setAddProviderAction] = useState<() => void>();
   const registerAddProviderAction = useCallback((action?: () => void) => {
@@ -121,7 +120,6 @@ export function UsageModelSettings({ sessionId }: Props): ReactElement {
   const providerLoading = modelsState.providers.status === "idle" || modelsState.providers.status === "loading";
   const providerError = providerActionError ?? (modelsState.providers.status === "error" ? modelsState.providers.error : undefined);
   const presets = modelsState.presets.value ?? [];
-  const oauth = accountState.codexOAuth.value;
   const activeSource = settingsState.modelSource.value;
   const sourceLoaded = settingsState.modelSource.status === "ready";
 
@@ -130,7 +128,7 @@ export function UsageModelSettings({ sessionId }: Props): ReactElement {
   const loadProviders = () => { setProviderActionError(undefined); void models?.loadProviders(); };
   useEffect(() => {
     void account?.loadUsage(); void account?.loadApiKeyStatus(); void models?.loadProviders();
-    void settings?.loadModelSource(); void account?.loadCodexOAuthStatus();
+    void settings?.loadModelSource();
     void account?.loadCreditFallback();
   // Owner objects are stable; the initial loads are keyed on the session as before.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -139,13 +137,6 @@ export function UsageModelSettings({ sessionId }: Props): ReactElement {
     const timer = setInterval(() => setQuotaClock(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  // The poll is the owner's, not this component's: the surface acquires an
-  // interest while a Codex login is pending and releases it on unmount, so a
-  // hidden or remounted surface cannot leave a second timer behind.
-  useEffect(() => {
-    if (!oauthLoginId || !account) return;
-    return account.acquireCodexOAuthPolling();
-  }, [account, oauthLoginId]);
 
   const chooseSource = async (source: "token_plan" | "minimax_api_key") => {
     setSourceTab(source === "token_plan" ? "token-plan" : "minimax-api");
@@ -173,27 +164,6 @@ export function UsageModelSettings({ sessionId }: Props): ReactElement {
     try { await models.upsertApiKey({ apiKey: apiKey.trim(), saveAndUse: true }); void settings?.loadModelSource(); }
     catch (error) { toast.error(error instanceof Error ? error.message : String(error)); }
     finally { setSavingKey(false); }
-  };
-  const beginCodexLogin = async () => {
-    if (!settings?.canStartCodexOAuth) return;
-    const popup = typeof window !== "undefined" ? window.open("about:blank", "_blank") : null;
-    setOauthError(undefined);
-    try {
-      const result = recordOf(await settings.startCodexOAuth({}));
-      const loginId = textOf(result.loginId);
-      const authUrl = textOf(result.authUrl);
-      if (loginId) setOauthLoginId(loginId);
-      if (authUrl && popup) popup.location.replace(authUrl);
-      else if (popup) popup.close();
-    } catch (error) {
-      popup?.close();
-      setOauthError(error instanceof Error ? error.message : String(error));
-    }
-  };
-  const cancelCodexLogin = async () => {
-    if (!oauthLoginId || !settings) return;
-    try { await settings.cancelCodexOAuth(oauthLoginId); setOauthLoginId(undefined); }
-    catch (error) { setOauthError(error instanceof Error ? error.message : String(error)); }
   };
   const quotaView = quota?.signedIn ? quota : undefined;
   const quotaData = quotaView && "quota" in quotaView ? quotaView.quota : undefined;
@@ -234,8 +204,7 @@ export function UsageModelSettings({ sessionId }: Props): ReactElement {
     (apiLoading && account?.canReadApiKeyStatus !== false) ||
     (providerLoading && models?.canManageProviders !== false) ||
     ((settingsState.modelSource.status === "idle" || settingsState.modelSource.status === "loading") && settings?.canReadModelSource !== false) ||
-    creditLoading ||
-    accountState.codexOAuth.status === "loading";
+    creditLoading;
 
 
   return <SettingsPage testId="settings-usage-model" loading={pageLoading}>
@@ -301,13 +270,6 @@ export function UsageModelSettings({ sessionId }: Props): ReactElement {
       </WebuiInline>
       {sourceTab === "custom" ? <WebuiInline gap="small" className="ml-auto">
         <WebuiButton variant="secondary" size="compact" skeletonOnPageLoading disabled={!models?.canManageProviders || !addProviderAction} onClick={() => addProviderAction?.()}>添加模型</WebuiButton>
-        {oauth?.state === "connected" ? <>
-          <span className="self-center text-[13px] text-text_default_secondary">Codex OAuth 已连接</span>
-          <WebuiButton variant="secondary" size="compact" skeletonOnPageLoading disabled={!models?.canManageProviders} onClick={() => void models?.refreshModels?.()}>获取模型列表</WebuiButton>
-        </> : <>
-          <WebuiButton variant="secondary" size="compact" skeletonOnPageLoading disabled={!settings?.canStartCodexOAuth || Boolean(oauthLoginId)} onClick={() => void beginCodexLogin()}>{oauthLoginId ? "正在连接 Codex OAuth" : "连接 Codex OAuth"}</WebuiButton>
-          {oauthLoginId ? <WebuiButton variant="secondary" size="compact" skeletonOnPageLoading disabled={!settings?.canStartCodexOAuth} onClick={() => void cancelCodexLogin()}>取消</WebuiButton> : null}
-        </>}
       </WebuiInline> : null}
     </WebuiInline>
 
@@ -346,7 +308,6 @@ export function UsageModelSettings({ sessionId }: Props): ReactElement {
         providerPendingDelete={providerPendingDelete}
         setProviderPendingDelete={setProviderPendingDelete}
       />
-      {oauthError ? <SettingsErrorNotice message={oauthError} /> : null}
     </WebuiStack> : null}
     </div>
   </SettingsPage>;

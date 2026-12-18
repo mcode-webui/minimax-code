@@ -153,3 +153,21 @@ export function effortStopRatio(index: number, total: number): number {
   if (total <= 1) return 0.5;
   return index / (total - 1);
 }
+
+/**
+ * Whether the selected stop is the model's true highest level.
+ *
+ * A binary switch is a two-state control, not a scale: its "on" end stays the
+ * ordinary blue even though it is the last stop. A depth scale's top stop is
+ * the Ultra treatment — wherever the model itself declared that stop, rather
+ * than a level this client invents.
+ */
+export function isUltraEffort(
+  scale: WebuiEffortScale,
+  value: string,
+  binary: boolean,
+): boolean {
+  if (scale.disabled || binary || scale.stops.length <= 1) return false;
+  const index = effortStopIndex(scale, value);
+  return index >= 0 && index === scale.stops.length - 1;
+}

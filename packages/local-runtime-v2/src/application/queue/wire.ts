@@ -1,4 +1,10 @@
 import { toUserModelSelection } from "../conversation/model-selection.js";
+import { readWireAccountRequest } from "../../service/model-system/account-binding.js";
+import {
+  readExpectedAccountRevision,
+  readModelSource,
+} from "../../service/model-system/model-source.js";
+import { ModelRouteError } from "../../service/model-system/model-routing.js";
 import type { UserModelSelection } from "../../service/turn-system/index.js";
 import { basename } from "node:path";
 
@@ -73,12 +79,35 @@ export function toQueueModelOverride(
     contextLimit: "context_limit",
     thinking: "thinking",
   } satisfies Record<keyof UserModelSelection, keyof QueueModelOverride>;
-  const override: QueueModelOverride = Object.fromEntries(
+  const base: QueueModelOverride = Object.fromEntries(
     Object.entries(selection).map(([key, value]) => [
       fields[key as keyof UserModelSelection],
       value,
     ]),
   );
+  const accountRequest = readWireAccountRequest(input);
+  let override: QueueModelOverride = base;
+  try {
+    override = {
+      ...base,
+      ...(accountRequest?.modelSource !== undefined
+        ? { accountModelSource: readModelSource(accountRequest.modelSource) }
+        : {}),
+      ...(accountRequest?.expectedAccountRevision !== undefined
+        ? {
+            expectedAccountRevision: readExpectedAccountRevision(
+              accountRequest.expectedAccountRevision,
+            ),
+          }
+        : {}),
+    };
+  } catch (error) {
+    throw new ModelRouteError({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      message: error instanceof Error ? error.message : 'Invalid model source',
+    });
+  }
   return Object.keys(override).length > 0 ? override : undefined;
 }
 
@@ -164,6 +193,12 @@ function toAttachmentView(attachment: QueueMessageAttachment): AttachmentView {
 }
 
 function toModelInfoView(model: QueueModelOverride): ModelInfoView {
+  const resolvedAccountRef =
+    model.accountExecutionRoute?.kind === "managed"
+      ? model.accountExecutionRoute.principal.accountRef
+      : model.accountModelSource?.kind === "pinned"
+        ? model.accountModelSource.accountRef
+        : undefined;
   return {
     ...(model.provider_id ? { providerId: model.provider_id } : {}),
     ...(model.model_id ? { modelId: model.model_id } : {}),
@@ -173,6 +208,10 @@ function toModelInfoView(model: QueueModelOverride): ModelInfoView {
       ? { contextLimit: model.context_limit }
       : {}),
     ...(model.thinking !== undefined ? { thinking: model.thinking } : {}),
+    ...(model.accountModelSource
+      ? { modelSource: model.accountModelSource }
+      : {}),
+    ...(resolvedAccountRef ? { resolvedAccountRef } : {}),
   };
 }
 

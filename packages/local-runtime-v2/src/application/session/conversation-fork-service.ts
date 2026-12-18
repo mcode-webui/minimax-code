@@ -260,6 +260,7 @@ export class ForkService {
       ...(source.effectiveModelVariant !== undefined
         ? { effectiveModelVariant: source.effectiveModelVariant }
         : {}),
+      ...(source.modelSource ? { modelSource: source.modelSource } : {}),
       effectiveModelThinking: source.effectiveModelThinking,
       effectiveModelContextWindow: source.effectiveModelContextWindow,
       effectiveModelMaxOutputTokens: source.effectiveModelMaxOutputTokens,

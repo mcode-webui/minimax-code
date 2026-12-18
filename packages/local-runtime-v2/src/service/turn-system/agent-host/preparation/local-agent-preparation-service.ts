@@ -4,9 +4,15 @@ import type { IAgentConfig } from '@mavis/protocol';
 
 import {
   readAdvisorSelection,
+  ModelRouteError,
+  readAccountBinding,
+  type AcceptedAccountBinding,
+  type BoundAuth,
+  type BoundAuthScope,
   type LocalModelResolverLike,
   type LocalModelResolveInput,
   type LocalResolvedModelConfig,
+  type ModelRouteCoordinator,
 } from '../../../model-system/index.js';
 import {
   ADVISOR_TOOL_NAME,
@@ -42,6 +48,7 @@ export interface LocalAgentPreparationServiceOptions {
   readonly configBuilder: LocalAgentConfigBuilder;
   readonly modelResolver: LocalModelResolverLike;
   readonly logger?: LocalAgentPreparationLogger;
+  readonly modelRouting?: ModelRouteCoordinator;
 }
 
 interface LocalAgentPreparationLogger {
@@ -165,8 +172,98 @@ export class LocalAgentPreparationService
     return this.options.configBuilder.previewSystemPrompt(input);
   }
 
-  resolveModel(input: LocalModelResolveInput) {
-    return this.options.modelResolver.resolveModel(input);
+  async resolveModel(input: LocalModelResolveInput) {
+    if (input.authBinding || !this.options.modelRouting) {
+      return this.options.modelResolver.resolveModel(input);
+    }
+    const providerId = input.agentConfig.model?.provider?.trim() ?? '';
+    const modelId = input.agentConfig.model?.model_id?.trim() ?? '';
+    if (!providerId || !modelId) {
+      return this.options.modelResolver.resolveModel(input);
+    }
+    const account = await this.options.modelRouting.authForExecution({
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      providerId,
+      modelId,
+    });
+    const bound = account.bound;
+    if (!bound) {
+      this.options.modelRouting.verifyAcceptedRoute({
+        route: account.executionRoute,
+        providerId,
+        modelId,
+      });
+      return this.options.modelResolver.resolveModel(input);
+    }
+    return this.options.modelResolver.resolveModel({
+      ...input,
+      authBinding: {
+        authContextGetter: bound.authContextGetter,
+        authContextInvalidator: bound.authContextInvalidator,
+      },
+    });
+  }
+
+  private resolveModelWithBinding(
+    input: LocalModelResolveInput,
+    bound: BoundAuth | undefined,
+  ) {
+    if (!bound) return this.resolveModel(input);
+    return this.options.modelResolver.resolveModel({
+      ...input,
+      authBinding: {
+        authContextGetter: bound.authContextGetter,
+        authContextInvalidator: bound.authContextInvalidator,
+      },
+    });
+  }
+
+  private async beginTurnAccountBinding(input: {
+    readonly sessionId: string;
+    readonly turnId: string;
+    readonly agentConfig: IAgentConfig;
+    readonly explicit?: AcceptedAccountBinding;
+  }): Promise<{ readonly bound?: BoundAuth; readonly registered: boolean }> {
+    const routing = this.options.modelRouting;
+    if (!routing) return { registered: false };
+    const providerId = input.agentConfig.model?.provider?.trim() ?? '';
+    const modelId = input.agentConfig.model?.model_id?.trim() ?? '';
+    if (!providerId || !modelId) return { registered: false };
+    if (input.explicit) {
+      routing.verifyAcceptedRoute({
+        route: input.explicit.executionRoute,
+        providerId,
+        modelId,
+      });
+    }
+    const account = await routing.authForExecution({
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      providerId,
+      modelId,
+      ...(input.explicit ? { route: input.explicit.executionRoute } : {}),
+    });
+    if (!account.bound) return { registered: false };
+    const bound = account.bound;
+    const scope: BoundAuthScope = {
+      authContextGetter: bound.authContextGetter,
+      authContextInvalidator: bound.authContextInvalidator,
+      accountRef: bound.binding.accountRef,
+      authorizationRevision: bound.binding.authorizationRevision,
+    };
+    const releaseActive = routing.registerActiveRoute(input.sessionId, account.executionRoute);
+    routing.registerTurnScope(
+      input.turnId,
+      {
+        route: account.executionRoute,
+        modelSource: account.modelSource,
+        bound,
+        scope,
+      },
+      releaseActive,
+    );
+    return { bound, registered: true };
   }
 
   async credential(model: ResolvedModelConfig): Promise<ModelCredential> {
@@ -195,13 +292,27 @@ export class LocalAgentPreparationService
     const builtAgentConfig = built.agentConfig;
     const agentConfig = Object.freeze({ ...builtAgentConfig });
     const advisor = this.bindAdvisor(input, agentConfig);
-    const { llm, credential } = splitModelCredential(
-      await this.resolveModel({
-        sessionId: input.session.sessionId,
-        turnId: input.turnId,
-        agentConfig: builtAgentConfig,
-      }),
-    );
+    const binding = await this.beginTurnAccountBinding({
+      sessionId: input.session.sessionId,
+      turnId: input.turnId,
+      agentConfig: builtAgentConfig,
+      ...(input.model?.accountBinding ? { explicit: input.model.accountBinding } : {}),
+    });
+    let resolved;
+    try {
+      resolved = await this.resolveModelWithBinding(
+        {
+          sessionId: input.session.sessionId,
+          turnId: input.turnId,
+          agentConfig: builtAgentConfig,
+        },
+        binding.bound,
+      );
+    } catch (error) {
+      if (binding.registered) this.options.modelRouting?.releaseTurnScope(input.turnId);
+      throw error;
+    }
+    const { llm, credential } = splitModelCredential(resolved);
     this.credentials.set(llm, credential);
     return {
       agentConfig,
@@ -300,6 +411,16 @@ function toModelOverride(
     | undefined,
 ): LocalAgentModelOverride | undefined {
   if (!model) return undefined;
+  let accountBinding: AcceptedAccountBinding | undefined;
+  try {
+    accountBinding = readAccountBinding(model);
+  } catch (error) {
+    throw new ModelRouteError({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      message: error instanceof Error ? error.message : 'Invalid account binding',
+    });
+  }
   const providerId = model.providerId?.trim();
   const modelId = model.modelId?.trim();
   const variant = model.variant === '' ? '' : model.variant?.trim() || undefined;
@@ -312,12 +433,14 @@ function toModelOverride(
     maxOutputTokens?: number;
     frozen?: true;
     modelSource?: 'agent' | 'runtime-default';
+    accountBinding?: AcceptedAccountBinding;
     parameterSnapshot?: LocalAgentModelOverride['parameterSnapshot'];
     thinking?: { effort?: string };
   } = preparedModelParameters(model);
   if (providerId) override.provider_id = providerId;
   if (modelId) override.model_id = modelId;
   if (variant !== undefined) override.variant = variant;
+  if (accountBinding) override.accountBinding = accountBinding;
   return Object.keys(override).length > 0 ? override : undefined;
 }
 

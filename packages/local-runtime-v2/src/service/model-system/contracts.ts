@@ -279,10 +279,20 @@ export interface LocalModelResolverOptions {
   readonly implicitCustomProviderThinking?: boolean;
 }
 
+export interface LocalModelAuthBinding {
+  readonly authContextGetter: () => LocalRuntimeAuthContext | undefined;
+  readonly authContextInvalidator: (
+    rejectedAccessToken?: string,
+    loginEpoch?: string,
+  ) => void | Promise<void>;
+}
+
 export interface LocalModelResolveInput {
   readonly sessionId: string;
   readonly turnId: string;
   readonly agentConfig: IAgentConfig;
+  /** Account-scoped credential projection for a single accepted execution route. */
+  readonly authBinding?: LocalModelAuthBinding;
 }
 
 export interface LocalResolvedModelConfig extends LLMModelConfig {
@@ -365,6 +375,25 @@ export interface ModelProviderModelEntry {
   modelId: string;
   modelConfigId: string;
   displayName: string;
+  /** Cross-end unified source policy for this catalog row. */
+  modelSource: import('./model-source.js').ModelSource;
+  /** Display name of the account the row belongs to or currently resolves to. */
+  accountLabel?: string;
+  /** Account resolved for a follow-active or pinned managed row. */
+  resolvedAccountRef?: string;
+  /**
+   * False when the row is known not callable for its resolved source. For
+   * managed official rows a ready account leaves this unset: there is no
+   * per-account entitlement API, so `availability: 'candidate'` is the honest
+   * state rather than asserting a confirmed permission.
+   */
+  available?: boolean;
+  /**
+   * `available` for provider-owned rows, `candidate` for managed official rows
+   * whose account is ready (catalog candidate; entitlement is decided by the
+   * upstream), `unavailable` when the account is not ready or snapshot failed.
+   */
+  availability?: 'available' | 'candidate' | 'unavailable';
   configurationSource?: 'manual' | 'discovered';
   enabled: boolean;
   selected: boolean;

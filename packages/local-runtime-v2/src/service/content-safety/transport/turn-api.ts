@@ -1,6 +1,10 @@
 import { SAFETY_CHECK_V2_SCENE, SafetyCheckV2Error } from '@mavis/shared/safety-check-v2';
 import { callSafetyApi, SAFETY_SCENE, type SafetyCheckResult } from './api.js';
 import { callLocalSafetyCheckV2, type LocalSafetyCheckV2Result } from './api-v2.js';
+import {
+  isUsableScopedAuth,
+  resolveScopedAuth,
+} from '../../model-system/turn-auth-context.js';
 
 /** V2 reviews input and every output stream; config retains its V1 contract. */
 export async function callTurnSafetyApi(
@@ -19,9 +23,20 @@ export async function callTurnSafetyApi(
 
 async function reviewV2(input: Parameters<typeof callSafetyApi>[0]): Promise<SafetyCheckResult> {
   if (!input.content.trim()) return { pass: true };
+  const scoped = resolveScopedAuth(input.authContext);
+  if (scoped.bounded && !isUsableScopedAuth(scoped.auth)) {
+    return {
+      pass: false,
+      reason: 'Bound account authorization is unavailable',
+      errorKind: 'auth_error',
+    };
+  }
+  const effectiveInput = scoped.bounded
+    ? { ...input, ...(scoped.auth ? { authContext: scoped.auth } : { authContext: undefined }) }
+    : input;
   try {
     const result = await callLocalSafetyCheckV2({
-      ...input,
+      ...effectiveInput,
       request: {
         content_text: input.content,
         scene: v2Scene(input.scene),

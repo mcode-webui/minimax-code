@@ -1,6 +1,7 @@
 import type { AgentShellPreference, ResolvedAgentShell } from '../../../agent-shell/index.js';
 import type { AppDb } from '../../../../infra/db/client.js';
 import type { ConversationModelThinkingSelection } from '@mavis/conversation-contract';
+import type { ModelSource } from '../../../model-system/index.js';
 import type {
   SessionAgentDefinition,
   FrozenAgentExecutionDefinition,
@@ -176,6 +177,8 @@ export interface SessionRecord {
   readonly effectiveModelThinking?: ConversationModelThinkingSelection | null;
   readonly effectiveModelContextWindow?: number | null;
   readonly effectiveModelMaxOutputTokens?: number | null;
+  /** Accepted model source policy stored with the effective model selection. */
+  readonly modelSource?: ModelSource;
   /** `null` clears the selection on update; a persisted read returns it as absent. */
   readonly advisor?: SessionAdvisorSelection | null;
   readonly scratchpadPath?: string;
@@ -236,6 +239,7 @@ export interface SessionCreateInput {
   readonly effectiveModelThinking?: ConversationModelThinkingSelection | null;
   readonly effectiveModelContextWindow?: number | null;
   readonly effectiveModelMaxOutputTokens?: number | null;
+  readonly modelSource?: ModelSource;
   readonly advisor?: SessionAdvisorSelection | null;
   readonly memoryPolicy?: SessionMemoryPolicy;
   readonly origin?: SessionOrigin;
@@ -592,4 +596,5 @@ export type SessionModelSnapshot = Pick<
   | 'effectiveModelThinking'
   | 'effectiveModelContextWindow'
   | 'effectiveModelMaxOutputTokens'
+  | 'modelSource'
 > & { readonly bunnyModelPlan?: SessionRecord['bunnyModelPlan'] | null };

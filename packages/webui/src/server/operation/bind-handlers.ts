@@ -177,6 +177,8 @@ import {
   beginAccountLoginOperation,
   getAccountLoginStatusOperation,
   cancelAccountLoginOperation,
+  listAccountsOperation,
+  switchAccountOperation,
   getUsageQuotaOperation,
   getAccountStatusOperation,
   getCreditFallbackOperation,
@@ -1029,7 +1031,7 @@ export const WEBUI_OPERATION_BINDINGS = {
   }),
   getCreditFallback: bind("account")("getCreditFallback")("getCreditFallback")({
     operation: getCreditFallbackOperation,
-    args: () => [],
+    args: (body) => [body],
     result: identity,
   }),
   setCreditFallback: bind("account")("setCreditFallback")("setCreditFallback")({
@@ -1054,22 +1056,22 @@ export const WEBUI_OPERATION_BINDINGS = {
   }),
   getAccountUsageSummary: bind("account")("getAccountUsageSummary")("getAccountUsageSummary")({
     operation: getAccountUsageSummaryOperation,
-    args: () => [],
+    args: (body) => [body],
     result: identity,
   }),
   getAccountProfile: bind("account")("getAccountProfile")("getAccountProfile")({
     operation: getAccountProfileOperation,
-    args: () => [],
+    args: (body) => [body],
     result: identity,
   }),
   getSigninPanel: bind("account")("getSigninPanel")("getSigninPanel")({
     operation: getSigninPanelOperation,
-    args: () => [],
+    args: (body) => [body],
     result: identity,
   }),
   claimSignin: bind("account")("claimSignin")("claimSignin")({
     operation: claimSigninOperation,
-    args: () => [],
+    args: (body) => [body],
     result: identity,
   }),
   getAccountStatus: bind("account")("getAccountStatus")("getAccountStatus")({
@@ -1079,19 +1081,29 @@ export const WEBUI_OPERATION_BINDINGS = {
   }),
   beginAccountLogin: bind("account")("beginAccountLogin")("beginAccountLogin")({
     operation: beginAccountLoginOperation,
-    args: () => [],
+    args: (body) => [body],
     result: identity,
   }),
   getAccountLoginStatus: bind("account")("getAccountLoginStatus")(
     "getAccountLoginStatus",
   )({
     operation: getAccountLoginStatusOperation,
-    args: () => [],
+    args: (body) => [body],
     result: identity,
   }),
   cancelAccountLogin: bind("account")("cancelAccountLogin")("cancelAccountLogin")({
     operation: cancelAccountLoginOperation,
+    args: (body) => [body],
+    result: identity,
+  }),
+  listAccounts: bind("account")("listAccounts")("listAccounts")({
+    operation: listAccountsOperation,
     args: () => [],
+    result: identity,
+  }),
+  switchAccount: bind("account")("switchAccount")("switchAccount")({
+    operation: switchAccountOperation,
+    args: (body) => [body],
     result: identity,
   }),
 

@@ -10,6 +10,7 @@ import type {
   QueueOrderResult as ReorderQueueResp,
   QueueSnapshotResult as ListQueueMessagesResp,
 } from "./contract.js";
+import { LocalModelProviderError } from "../../service/model-system/contracts.js";
 import {
   QueueServiceError,
   type CommittedQueueCapability,
@@ -204,6 +205,9 @@ export class QueueApplication {
       return { item: toQueuedMessageItemView(result) };
     } catch (error) {
       await registered?.discardCreated();
+      if (error instanceof LocalModelProviderError) {
+        throw new AppError(error.status, error.code, error.message);
+      }
       throw error;
     }
   }

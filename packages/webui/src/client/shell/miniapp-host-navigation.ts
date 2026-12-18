@@ -41,9 +41,9 @@ export function webuiMiniAppHostNavigation(
       view = "other";
       scope = "remote";
       break;
-    case "launchpad":
+    case "apps":
       view = "other";
-      scope = "launchpad";
+      scope = "apps";
       break;
     case "space":
       view = "other";

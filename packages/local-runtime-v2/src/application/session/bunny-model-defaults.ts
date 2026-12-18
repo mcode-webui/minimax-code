@@ -10,6 +10,7 @@ import {
   modelConfigForRef,
   normalizeModelThinkingEffortOptions,
   parseSourceQualifiedModelKey,
+  legacyModelSourceForRoute,
   resolveLegacyMinimaxModel,
   resolveRequestedSessionModel,
   type LocalRuntimeConfig,
@@ -411,6 +412,7 @@ export function bunnyPresetFields(
     effectiveModelThinking: selected.thinking ?? null,
     effectiveModelContextWindow: selected.contextLimit ?? null,
     effectiveModelMaxOutputTokens: null,
+    modelSource: legacyModelSourceForRoute(config, model.providerId, model.modelId),
     bunnyModelPlan: { id: preset.id, task: preset.task },
   };
 }
@@ -443,6 +445,7 @@ export function modelSnapshot(session: SessionRecord) {
     effectiveModelThinking: session.effectiveModelThinking ?? null,
     effectiveModelContextWindow: session.effectiveModelContextWindow ?? null,
     effectiveModelMaxOutputTokens: session.effectiveModelMaxOutputTokens ?? null,
+    modelSource: session.modelSource,
   };
 }
 
@@ -506,12 +509,16 @@ function followsRecommendation(session: SessionRecord): boolean {
   return !session.effectiveModel;
 }
 
-function mainModelFields(selection: NonNullable<ReturnType<typeof mainConversationDefault>>) {
+function mainModelFields(
+  config: LocalRuntimeConfig,
+  selection: NonNullable<ReturnType<typeof mainConversationDefault>>,
+) {
   return {
     effectiveModel: formatModelKey(selection.providerId, selection.modelId),
     effectiveModelVariant: selection.variant ?? null,
     effectiveModelThinking: selection.thinking ?? null,
     effectiveModelContextWindow: selection.contextLimit ?? null,
+    modelSource: legacyModelSourceForRoute(config, selection.providerId, selection.modelId),
   };
 }
 
@@ -538,7 +545,7 @@ export async function withBunnyMainEffort(
     return await records.mutateSession(
       session.sessionId,
       {
-        ...mainModelFields(selection),
+        ...mainModelFields(config, selection),
         ...(remote?.defaultModelPresetPending ? { bunnyModelPlan: { automatic: true } } : {}),
       },
       modelSnapshot(session),

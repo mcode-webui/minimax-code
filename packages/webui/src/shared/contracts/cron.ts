@@ -52,6 +52,9 @@ export interface WebuiCronTask {
   readonly sessionTarget: WebuiCronSessionTarget;
   readonly project?: string | null;
   readonly model?: string | null;
+  /** Where an official model's calls are paid for. Absent on legacy tasks whose
+   *  official source was never confirmed; such tasks must not be auto-charged. */
+  readonly modelSource?: import("./models.js").WebuiModelSource;
   /** The next slot the shared scheduler job is armed for; absent once the task is finished. */
   readonly nextRunAtMs?: number;
   readonly createdAtMs: number;
@@ -102,10 +105,16 @@ export interface WebuiCronTaskCreateRequest {
   readonly sessionTarget: WebuiCronSessionTarget;
   readonly project?: string | null;
   readonly model?: string | null;
+  /** Payment source intent for the model; stored alongside the model string. */
+  readonly modelSource?: import("./models.js").WebuiModelSource;
+  /** The account-directory revision the submitter saw (write-time guard). */
+  readonly expectedAccountRevision?: number;
 }
 
 export interface WebuiCronTaskUpdateRequest {
   readonly cronId: string;
+  readonly modelSource?: import("./models.js").WebuiModelSource;
+  readonly expectedAccountRevision?: number;
   readonly name?: string;
   readonly schedule?: WebuiCronSchedule;
   readonly prompt?: string;

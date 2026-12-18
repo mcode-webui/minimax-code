@@ -85,6 +85,19 @@ path to run a request; it does not have a private execution path.
 The rule behind the table: one system owns a table, every other system reads it through that system's
 published repository. `module-map.md` names the directories; `boundaries.md` states the edge rule.
 
+### Model selection and execution identity
+
+The Session stores its model and source policy together. A managed model can follow the active
+account or pin a local account reference. Provider-owned models use their existing credentials.
+The host supplies account resolution through `ManagedAccountsPort`. A pinned selection requires a
+host that can verify that reference.
+
+At submission, the model service resolves the source into an execution route. The queue carries
+the route and the selected model through dispatch. Preparation opens the bound authorization so
+a credential refresh can use a newer token for the same login. A changed authorization requires
+a new decision. A scheduled managed job records its account at configuration time and resolves
+that account on each run. Queue and session storage contain no OAuth tokens.
+
 ## 6. Process lifecycle
 
 1. `createLocalRuntimeHostV2` (the facade) opens the data directory, runs the V2 layout migration and

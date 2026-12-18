@@ -14,6 +14,8 @@
 import type { CliService } from "@mavis/local-runtime-v2/cli-service";
 import type { WebuiDesignService } from "../design/design-service.js";
 import type { NativeDesignExecution } from "@mavis/local-runtime-v2/process-local";
+import type { WebuiRuntimeModelSelection } from "./session-model-input.js";
+export type { WebuiRuntimeModelSelection } from "./session-model-input.js";
 import type { MiniAppVisibleSurface } from "@mavis/shared/miniapp-surface";
 /**
  * The request one host member takes, as the host itself declares it.
@@ -238,7 +240,12 @@ export interface WebuiRuntimeCliService {
   ): Promise<HostResult<"forkSession">>;
   /** Converted: the runtime answers with an interface, the wire with a record. */
   createSession(
-    request: WebuiHostRequest<"createSession">,
+    request: Omit<
+      import("../../shared/contracts/session.js").WebuiCreateSessionRequest,
+      "model"
+    > & {
+      readonly model?: WebuiRuntimeModelSelection;
+    },
     context?: Record<string, never>,
   ): Promise<HostResult<"createSession">>;
   getSession(
@@ -426,15 +433,17 @@ export interface WebuiRuntimeCliService {
    * where the wire declares open records, and the source is wrapped rather than
    * drained so a session stream stays streaming. */
   sendMessage(
-    request: Omit<WebuiSendMessageRequest, "attachments"> & {
+    request: Omit<WebuiSendMessageRequest, "attachments" | "model"> & {
       readonly attachments?: WebuiRuntimeAttachment[];
+      readonly model?: WebuiRuntimeModelSelection;
     },
     context?: { readonly signal?: AbortSignal },
   ): Promise<HostResult<"sendMessage">>;
   /** Converted: a closed contract; see `editSessionMessage`. */
   enqueueMessage(
-    request: Omit<WebuiEnqueueMessageRequest, "attachments"> & {
+    request: Omit<WebuiEnqueueMessageRequest, "attachments" | "model"> & {
       readonly attachments?: WebuiRuntimeAttachment[];
+      readonly model?: WebuiRuntimeModelSelection;
     },
     context?: { readonly signal?: AbortSignal },
   ): Promise<HostResult<"enqueueMessage">>;
@@ -592,8 +601,12 @@ export interface WebuiRuntimeCliService {
     readonly providerId: string;
     readonly modelId: string;
     readonly variant?: string;
+    readonly reasoning?: boolean;
     readonly contextLimit?: number;
+    readonly thinking?: { readonly effort?: string } | null;
     readonly sessionId?: string;
+    readonly modelSource?: import("../../shared/contracts/models.js").WebuiModelSource;
+    readonly expectedAccountRevision?: number;
   }): Promise<boolean>;
   /** Converted: see `listProviderPresets`. */
   getSessionUsage(request: {
@@ -954,8 +967,7 @@ export interface WebuiRuntimeHostHandle {
    * The browser never receives this token — it may be running on another
    * machine, and the WebUI's own transport is a local loopback socket — so a
    * surface that talks to the cloud directly cannot sign from the client. The
-   * assembly hands the lease down instead: the same one OAuth core the quota
-   * and check-in clients sign with, so there is one credential and one lease.
+   * assembly obtains the active identity and lease together from the directory.
    *
    * `undefined` means nobody is signed in. `realUserID` is the account the
    * server cross-checks the token against, so a credential without it is
@@ -974,31 +986,33 @@ export interface WebuiRuntimeHostHandle {
    */
   readonly getUsageQuota?: (request?: {
     readonly forceRefresh?: boolean;
+    readonly accountRef?: string;
+    readonly expectedRevision?: number;
   }) => Promise<import("../../shared/contracts/usage-quota.js").WebuiUsageQuotaResult>;
   /**
    * The account-billing surface of the usage-and-model page: the credit
    * fallback switch and the reset cards. Backed by `usage-quota.ts`, not the
    * harness — the assembly supplies the client alongside the host.
    */
-  readonly getCreditFallback?: () => Promise<
+  readonly getCreditFallback?: (request?: import("../../shared/contracts/account.js").WebuiAccountTargetRequest) => Promise<
     import("../../shared/contracts/account-billing.js").WebuiCreditFallbackView
   >;
-  readonly setCreditFallback?: (request: {
+  readonly setCreditFallback?: (request: import("../../shared/contracts/account.js").WebuiAccountTargetRequest & {
     readonly enabled: boolean;
   }) => Promise<import("../../shared/contracts/account-billing.js").WebuiCreditFallbackView>;
-  readonly listResetCards?: (request?: {
+  readonly listResetCards?: (request?: import("../../shared/contracts/account.js").WebuiAccountTargetRequest & {
     readonly page?: number;
     readonly size?: number;
   }) => Promise<
     import("../../shared/contracts/account-billing.js").WebuiResetCardListResult
   >;
-  readonly useResetCard?: (request: {
+  readonly useResetCard?: (request: import("../../shared/contracts/account.js").WebuiAccountTargetRequest & {
     readonly sourceType?: string;
     readonly outBizNo?: string;
   }) => Promise<
     import("../../shared/contracts/account-billing.js").WebuiResetCardUseResult
   >;
-  readonly queryResetCardFlows?: (request?: {
+  readonly queryResetCardFlows?: (request?: import("../../shared/contracts/account.js").WebuiAccountTargetRequest & {
     readonly page?: number;
     readonly size?: number;
     readonly createTimeMs?: number;
@@ -1009,31 +1023,48 @@ export interface WebuiRuntimeHostHandle {
    * The account page's calendar and profile. Backed by `usage-quota.ts`
    * (cloud), supplied by the assembly alongside the host.
    */
-  readonly getAccountUsageSummary?: () => Promise<
+  readonly getAccountUsageSummary?: (request?: import("../../shared/contracts/account.js").WebuiAccountTargetRequest) => Promise<
     import("../../shared/contracts/account-usage.js").WebuiUsageSummaryView
   >;
-  readonly getAccountProfile?: () => Promise<
+  readonly getAccountProfile?: (request?: import("../../shared/contracts/account.js").WebuiAccountTargetRequest) => Promise<
     import("../../shared/contracts/account-usage.js").WebuiAccountProfileView
   >;
   /**
    * Daily check-in status/claim. Backed by `check-in.ts` (cloud), supplied
    * by the assembly alongside the host.
    */
-  readonly getSigninPanel?: () => Promise<import("../../shared/contracts/account.js").WebuiSigninPanelView>;
-  readonly claimSignin?: () => Promise<import("../../shared/contracts/account.js").WebuiClaimSigninView>;
+  readonly getSigninPanel?: (request?: import("../../shared/contracts/account.js").WebuiAccountTargetRequest) => Promise<import("../../shared/contracts/account.js").WebuiSigninPanelView>;
+  readonly claimSignin?: (request?: import("../../shared/contracts/account.js").WebuiAccountTargetRequest) => Promise<import("../../shared/contracts/account.js").WebuiClaimSigninView>;
   /**
    * Account login (device authorization) and real sign-out. Supplied by the
    * assembly from its `MCodeOAuthCore` — the same credential store the quota
    * lease reads — so a login completed in the browser is the same credential
    * the terminal client uses, and a sign-out actually removes it.
    */
-  readonly beginAccountLogin?: () => Promise<import("../../shared/contracts/account.js").WebuiAccountLoginView>;
-  readonly getAccountLoginStatus?: () => Promise<import("../../shared/contracts/account.js").WebuiAccountLoginView>;
-  readonly cancelAccountLogin?: () => Promise<void>;
-  readonly signOutAccount?: () => Promise<{
-    readonly status: string;
-    readonly generation: number;
-  }>;
+  readonly beginAccountLogin?: (
+    request?: import("../../shared/contracts/account.js").WebuiAccountLoginRequest,
+  ) => Promise<import("../../shared/contracts/account.js").WebuiAccountLoginView>;
+  readonly getAccountLoginStatus?: (
+    request?: import("../../shared/contracts/account.js").WebuiAccountLoginStatusRequest,
+  ) => Promise<import("../../shared/contracts/account.js").WebuiAccountLoginView>;
+  readonly cancelAccountLogin?: (
+    request?: import("../../shared/contracts/account.js").WebuiCancelAccountLoginRequest,
+  ) => Promise<void>;
+  readonly listAccounts?: () => Promise<import("../../shared/contracts/account.js").WebuiAccountSnapshot>;
+  readonly switchAccount?: (request: {
+    readonly accountRef: string;
+    readonly expectedRevision: number;
+  }) => Promise<import("../../shared/contracts/account.js").WebuiAccountSnapshot>;
+  readonly signOutAccount?: (
+    request: import("../../shared/contracts/account.js").WebuiSignOutRequest,
+  ) => Promise<import("../../shared/contracts/account.js").WebuiSignOutResult>;
+  /**
+   * WebUI-owned account snapshot events merged into the watchEvents stream.
+   * The V2 host has no account directory of its own.
+   */
+  readonly watchAccountEvents?: (
+    signal?: AbortSignal,
+  ) => AsyncIterable<import("../../shared/contracts/stream.js").WebuiRuntimeEvent>;
   /**
    * Source of every harness command the WebUI maps to operations. Owned by
    * the runtime host; the WebUI only needs the structural shape to forward.

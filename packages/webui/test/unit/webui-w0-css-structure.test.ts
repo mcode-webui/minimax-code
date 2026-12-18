@@ -499,6 +499,7 @@ describe("W0 · stylesheet composition", () => {
       "../features/transcript/ui/transcript.css",
       "../features/sessions/ui/sessions.css",
       "../features/workspace/ui/workspace.css",
+      "../features/miniapp/ui/miniapp-apps.css",
       "../features/design/ui/design.css",
       "../features/scheduling/ui/scheduling.css",
       "../features/space/ui/space.css",
@@ -1100,12 +1101,9 @@ describe("W0 · stacking order", () => {
       // fill, positioned inside the control, so it only has to sit under the
       // labels that share that box.
       // 140 is `.webui-miniapp-window-frame`, the Mini App drawn as a floating
-      // window: above the workspace panel's expanded tier (70) and below the
-      // launcher (150), because a floating page is a window over the whole app
-      // rather than a layer inside the panel that holds its tab.
-      // 150 is `.webui-miniapp-launcher-popover`, the 应用 launcher's popover:
-      // above the window frame it can open over (140), and still under the
-      // notice host (160), which has to stay readable over everything.
+      // window: above the workspace panel's expanded tier (70), because a
+      // floating page is a window over the whole app rather than a layer inside
+      // the panel that holds its tab.
       // 155 is the shared loading overlay: above the surfaces whose actions
       // it reports on, below the toast host, and transparent to pointer input.
       // 160 is `.webui-toast-host` (ADR 0030): the notice crosses a modal, so
@@ -1122,7 +1120,7 @@ describe("W0 · stacking order", () => {
       // value is local to that panel's stacking context and it sits above the
       // panel's content — the same local band the resize handle's 5 uses.
       0, 1, 2, 3, 5, 6, 20, 40, 45, 50, 60, 61, 70, 80, 90, 100, 111, 120, 121, 130,
-      140, 150, 155, 160,
+      140, 155, 160,
     ]);
   });
 });

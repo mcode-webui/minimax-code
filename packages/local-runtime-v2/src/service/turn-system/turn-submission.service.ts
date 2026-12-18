@@ -48,6 +48,7 @@ interface TurnSubmissionServiceOptions {
     readonly input: SubmitTurnSubmission['input'];
     readonly provenance: SubmitTurnSubmission['provenance'];
   }) => Promise<SubmitTurnSubmission['input']['model'] | undefined>;
+  readonly resolveAcceptedModel?: import('../model-system/acceptance.js').SubmissionModelResolver;
   readonly queueSubmissionRejections?: QueueSubmissionRejectionDelivery;
   /**
    * Durable QA capture for the queued path.
@@ -159,13 +160,29 @@ async function resolveChannelInputModel<
   return model === undefined ? input : { ...input, input: { ...input.input, model } };
 }
 
+async function resolveAcceptedSubmission(
+  options: TurnSubmissionServiceOptions,
+  input: SubmitTurnSubmission,
+): Promise<SubmitTurnSubmission> {
+  if (!options.resolveAcceptedModel) return input;
+  const nextInput = await options.resolveAcceptedModel({
+    sessionId: input.sessionId,
+    input: input.input,
+    provenance: input.provenance,
+  });
+  return nextInput === input.input ? input : { ...input, input: nextInput };
+}
+
 async function resolveImmediateInput(
   options: TurnSubmissionServiceOptions,
   input: SubmitTurnSubmission,
   userMessageId: ReturnType<typeof createUserMessageId>,
 ): Promise<SubmitTurnSubmission> {
   try {
-    return await resolveChannelInputModel(options, input);
+    return await resolveChannelInputModel(
+      options,
+      await resolveAcceptedSubmission(options, input),
+    );
   } catch (error) {
     await recordModelSubmissionRejection(options, input, userMessageId, error);
     throw error;
@@ -220,9 +237,15 @@ async function submitQueued(
   let completion = options.completions.register(requestedTurnId, input.sessionId);
   let committed;
   try {
+    const acceptedInput = await resolveAcceptedSubmission(options, input);
     const session = await options.queue.requireMutableSession(input.sessionId);
     committed = await options.queue.enqueue(
-      toQueueInput(input, { requestedTurnId, userMessageId, agentName: session.agentName, source }),
+      toQueueInput(acceptedInput, {
+        requestedTurnId,
+        userMessageId,
+        agentName: session.agentName,
+        source,
+      }),
     );
   } catch (error) {
     options.completions.discard(requestedTurnId);

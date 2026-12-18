@@ -1,6 +1,9 @@
 import type { NativeDesignToolAdapter, NativeDesignExecution } from './design-host-contract.js';
 export type { NativeDesignToolAdapter, NativeDesignExecution } from './design-host-contract.js';
 import type { PromptSuggestionRemotePolicy, RunawayGuardOverride } from '@mavis/config';
+import type { ManagedAccountsPort } from '../service/model-system/managed-accounts-contract.js';
+export type { BoundAuth, ManagedAccountStatus, ManagedAccountsErrorCode, ManagedAccountsPort, ManagedAccountsSnapshot, ManagedAccountSummary, ManagedSource, PrincipalBinding } from '../service/model-system/managed-accounts-contract.js';
+export { MANAGED_ACCOUNTS_ERROR_CODES, ManagedAccountsPortError, SINGLE_ACCOUNT_AUTHORIZATION_REVISION, SINGLE_ACCOUNT_HOST_REF } from '../service/model-system/managed-accounts-contract.js';
 import type {
   CreateLocalRuntimeHostOptions as V1CreateLocalRuntimeHostOptions,
   CreatedLocalRuntimeHost as V1CreatedLocalRuntimeHost,
@@ -73,6 +76,12 @@ interface LocalRuntimeProductHostOptions extends V1LocalRuntimeProductHostOption
   promptMode?: 'tui' | 'coding' | 'work';
   /** Launch-scoped main-Agent prompt overrides; held in process memory and never persisted. */
   systemPromptOverrides?: LocalRuntimeSystemPromptOverrides;
+  /**
+   * Host-owned multi-account catalog and credential binding. Absent hosts are
+   * single-account command-line hosts: follow-active keeps the global login,
+   * and any pinned source is refused rather than silently mapped to it.
+   */
+  readonly managedAccounts?: ManagedAccountsPort;
 }
 
 /** Runtime V2 host options after process-local compatibility wiring. */
@@ -118,6 +127,12 @@ interface CreateLocalRuntimeHostOptions extends V1CreateLocalRuntimeHostOptions 
   promptMode?: 'tui' | 'coding' | 'work';
   /** Launch-scoped main-Agent prompt overrides; held in process memory and never persisted. */
   systemPromptOverrides?: LocalRuntimeSystemPromptOverrides;
+  /**
+   * Host-owned multi-account catalog and credential binding. Absent hosts are
+   * single-account command-line hosts: follow-active keeps the global login,
+   * and any pinned source is refused rather than silently mapped to it.
+   */
+  readonly managedAccounts?: ManagedAccountsPort;
 }
 
 /** Runtime V2 owner host with its process-local application facade. */

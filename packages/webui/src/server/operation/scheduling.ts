@@ -31,6 +31,7 @@ import {
   UPDATE_CRON_TASK_OPERATION_NAME,
 } from "../../shared/operation-names.js";
 import type { WebuiOperation } from "./operation-contract.js";
+import { validateModelSourceFields } from "./model-selection.js";
 
 const MAX_LIST_LIMIT = 200;
 
@@ -193,6 +194,8 @@ export const createCronTaskOperation: WebuiOperation<WebuiCronTaskCreateRequest,
     if (value.enabled !== undefined && typeof value.enabled !== "boolean") {
       return invalid("enabled必须是布尔值。");
     }
+    const sourceFields = validateModelSourceFields(CREATE_CRON_TASK_OPERATION_NAME, value);
+    if (!sourceFields.ok) return sourceFields;
     return {
       ok: true,
       body: {
@@ -204,6 +207,7 @@ export const createCronTaskOperation: WebuiOperation<WebuiCronTaskCreateRequest,
         ...(value.enabled === undefined ? {} : { enabled: value.enabled as boolean }),
         ...(project === undefined ? {} : { project: project as string | null }),
         ...(model === undefined ? {} : { model: model as string | null }),
+        ...sourceFields.body,
       },
     };
   },
@@ -253,6 +257,14 @@ export const updateCronTaskOperation: WebuiOperation<WebuiCronTaskUpdateRequest,
       return invalid(model.error);
     }
     if (model !== undefined) patch.model = model;
+    const sourceFields = validateModelSourceFields(UPDATE_CRON_TASK_OPERATION_NAME, value);
+    if (!sourceFields.ok) return sourceFields;
+    if (sourceFields.body.modelSource !== undefined) {
+      patch.modelSource = sourceFields.body.modelSource;
+    }
+    if (sourceFields.body.expectedAccountRevision !== undefined) {
+      patch.expectedAccountRevision = sourceFields.body.expectedAccountRevision;
+    }
     // A patch that changes nothing is a mistake, not a no-op: the panel sends one field at a time
     // and an empty body means it built the command wrong.
     if (Object.keys(patch).length === 1) return invalid("updateCronTask没有要修改的字段。");

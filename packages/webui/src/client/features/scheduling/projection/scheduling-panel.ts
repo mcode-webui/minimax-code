@@ -11,12 +11,20 @@
 //   * **An unknown schedule is shown as it is.** A cron expression this module cannot humanize is
 //     printed verbatim rather than guessed at, because a wrong "every day at 09:00" is worse than
 //     the expression the person actually typed.
+import { decodeCronModel } from "@mavis/shared/cron-model";
 import type {
   WebuiCronRun,
   WebuiCronSchedule,
   WebuiCronTask,
   WebuiCronTaskUpdateRequest,
 } from "../../../../shared/contracts/cron.js";
+import type { WebuiModelSource } from "../../../../shared/contracts/models.js";
+import {
+  parseWebuiModelSource,
+  webuiModelChannelLabel,
+  webuiModelSourceOf,
+  type WebuiModelSourceFields,
+} from "../../models/contracts/model-source.js";
 
 export const WEBUI_SCHEDULING_EMPTY_TEXT = "还没有任何定时任务。";
 export const WEBUI_SCHEDULING_LOADING_TEXT = "正在读取定时任务…";
@@ -153,6 +161,13 @@ export interface WebuiCronDraft {
   /** The expression the custom preset stores verbatim. */
   readonly expression: string;
   readonly model: string;
+  /**
+   * Where an official model's calls are paid for, when the draft carries an
+   * explicit source. A draft opened from a legacy task with no confirmed source
+   * leaves it absent; the editor asks for a concrete account before saving in
+   * multi-account mode.
+   */
+  readonly modelSource?: WebuiModelSource;
   readonly project: string;
   /** A fresh session per run, or a fixed one the person names. */
   readonly sessionId: string;
@@ -198,6 +213,308 @@ export const WEBUI_CRON_EMPTY_DRAFT: WebuiCronDraft = {
   project: "",
   sessionId: "",
 };
+
+
+/** One account the scheduler can pin a task to, as the directory names it. */
+export interface WebuiCronSourceAccount {
+  readonly accountRef: string;
+  readonly displayName?: string;
+}
+
+/** The catalogue row fields the source projection reads. */
+export interface WebuiCronCatalogueRow extends WebuiModelSourceFields {
+  readonly modelId?: unknown;
+  readonly displayName?: unknown;
+}
+
+/**
+ * The multi-account facts the panel and editor need to show a task's source and
+ * refuse an unconfirmed official task. Absent on a host that predates managed
+ * accounts, which keeps the historical single-account behaviour.
+ */
+export interface WebuiCronSourceContext {
+  readonly multiAccount: boolean;
+  readonly activeAccountRef?: string;
+  readonly expectedAccountRevision?: number;
+  readonly accounts?: readonly WebuiCronSourceAccount[];
+  readonly models?: readonly WebuiCronCatalogueRow[];
+}
+
+export interface WebuiCronSourcePresentation {
+  /** The model name the card shows, or "使用默认模型". */
+  readonly modelLabel: string;
+  /** The source caption, absent when the host has no explicit source to show. */
+  readonly sourceLabel?: string;
+  readonly kind: "legacy" | "pinned" | "provider-owned" | "follow-active" | "unconfirmed";
+  /** Whether the task is bound to a concrete source rather than a follow policy. */
+  readonly fixed: boolean;
+  /** An official task whose source is absent/follow-active in managed mode. */
+  readonly unconfirmed: boolean;
+  /** The action the person can take to restore a confirmed source. */
+  readonly warning?: string;
+  readonly accountRef?: string;
+}
+
+export type WebuiCronDraftModelSourceResolution =
+  | {
+      readonly ok: true;
+      readonly modelSource?: WebuiModelSource;
+      readonly expectedAccountRevision?: number;
+    }
+  | { readonly ok: false; readonly message: string };
+
+/** Decode a stored cron model string (plain `provider/model` or the JSON form). */
+export function webuiCronModelKey(model?: string | null): string | undefined {
+  if (typeof model !== "string") return undefined;
+  const trimmed = model.trim();
+  if (!trimmed) return undefined;
+  try {
+    return decodeCronModel(trimmed).modelKey;
+  } catch {
+    return trimmed;
+  }
+}
+
+function modelKeyParts(modelKey: string | undefined): {
+  readonly providerId?: string;
+  readonly modelId?: string;
+} {
+  if (!modelKey) return {};
+  const separator = modelKey.indexOf("/");
+  if (separator <= 0) return { modelId: modelKey };
+  return {
+    providerId: modelKey.slice(0, separator),
+    modelId: modelKey.slice(separator + 1),
+  };
+}
+
+function findCronCatalogueRow(
+  models: readonly WebuiCronCatalogueRow[] | undefined,
+  modelKey: string | undefined,
+  preferred: WebuiModelSource | undefined,
+): WebuiCronCatalogueRow | undefined {
+  if (!models || models.length === 0 || !modelKey) return undefined;
+  const { providerId, modelId } = modelKeyParts(modelKey);
+  const candidates = models.filter((row) => {
+    if (typeof row.providerId !== "string" || typeof row.modelId !== "string") return false;
+    if (providerId !== undefined) return row.providerId === providerId && row.modelId === modelId;
+    return row.modelId === modelKey || `${row.providerId}/${row.modelId}` === modelKey;
+  });
+  if (preferred !== undefined) {
+    const exact = candidates.find((row) => {
+      const source = webuiModelSourceOf(row);
+      if (source.kind !== preferred.kind) return false;
+      if (source.kind !== "pinned" || preferred.kind !== "pinned") return true;
+      return source.accountRef === preferred.accountRef;
+    });
+    if (exact) return exact;
+  }
+  return candidates[0];
+}
+
+function localModelSourceLabel(
+  row: WebuiCronCatalogueRow | undefined,
+  providerId: string | undefined,
+): string {
+  const channel = row
+    ? webuiModelChannelLabel(row)
+    : providerId === "minimax_api"
+      ? "自有 API Key"
+      : providerId?.startsWith("custom_provider:")
+        ? "自定义供应商"
+        : undefined;
+  return channel && channel !== "本地配置" ? `本地配置 · ${channel}` : "本地配置";
+}
+
+function isProviderOwnedCronModel(
+  row: WebuiCronCatalogueRow | undefined,
+  providerId: string | undefined,
+): boolean {
+  if (row) return webuiModelSourceOf(row).kind === "provider-owned";
+  if (!providerId) return false;
+  return webuiModelSourceOf({ providerId }).kind === "provider-owned";
+}
+
+function accountLabelFor(
+  accountRef: string,
+  context: WebuiCronSourceContext | undefined,
+): string {
+  const match = context?.accounts?.find((account) => account.accountRef === accountRef);
+  const label = match?.displayName?.trim();
+  return label || accountRef;
+}
+
+/** How one task's model and payment source read in the panel and editor. */
+export function webuiCronModelSourcePresentation(
+  task: { readonly model?: string | null; readonly modelSource?: unknown },
+  context?: WebuiCronSourceContext,
+): WebuiCronSourcePresentation {
+  const rawModel = typeof task.model === "string" ? task.model.trim() : "";
+  const modelKey = webuiCronModelKey(rawModel);
+  const parsedSource = parseWebuiModelSource(task.modelSource);
+  const invalidSource = task.modelSource !== undefined && parsedSource === undefined;
+  const row = findCronCatalogueRow(context?.models, modelKey, parsedSource);
+  const modelLabel = rawModel
+    ? (typeof row?.displayName === "string" && row.displayName.trim()) ||
+      modelKey ||
+      rawModel
+    : "使用默认模型";
+  const multiAccount = context?.multiAccount === true;
+  const providerId = modelKeyParts(modelKey).providerId;
+  if (invalidSource) {
+    return {
+      modelLabel,
+      sourceLabel: "来源无效",
+      kind: "unconfirmed",
+      fixed: false,
+      unconfirmed: true,
+      warning: "模型来源记录无效，请编辑任务重新选择模型来源。",
+    };
+  }
+  if (parsedSource?.kind === "pinned") {
+    const label = accountLabelFor(parsedSource.accountRef, context);
+    return {
+      modelLabel,
+      sourceLabel: `固定账号 · ${label}`,
+      kind: "pinned",
+      fixed: true,
+      unconfirmed: false,
+      accountRef: parsedSource.accountRef,
+    };
+  }
+  if (parsedSource?.kind === "provider-owned") {
+    return {
+      modelLabel,
+      sourceLabel: localModelSourceLabel(row, providerId),
+      kind: "provider-owned",
+      fixed: true,
+      unconfirmed: false,
+    };
+  }
+  if (parsedSource?.kind === "follow-active") {
+    if (multiAccount) {
+      return {
+        modelLabel,
+        sourceLabel: "跟随当前账号（未固定）",
+        kind: "follow-active",
+        fixed: false,
+        unconfirmed: true,
+        warning: "该任务仍跟随当前账号，尚未固定执行账号；请编辑任务选择固定账号。",
+      };
+    }
+    return {
+      modelLabel,
+      sourceLabel: "跟随当前账号",
+      kind: "follow-active",
+      fixed: true,
+      unconfirmed: false,
+    };
+  }
+  if (isProviderOwnedCronModel(row, providerId)) {
+    return {
+      modelLabel,
+      sourceLabel: localModelSourceLabel(row, providerId),
+      kind: "provider-owned",
+      fixed: true,
+      unconfirmed: false,
+    };
+  }
+  if (multiAccount) {
+    return {
+      modelLabel,
+      sourceLabel: "来源未确认",
+      kind: "unconfirmed",
+      fixed: false,
+      unconfirmed: true,
+      warning: "官方模型来源未确认，未绑定执行账号；请编辑任务选择固定账号后再运行。",
+    };
+  }
+  return {
+    modelLabel,
+    kind: "legacy",
+    fixed: true,
+    unconfirmed: false,
+  };
+}
+
+/**
+ * The model string after picking a catalogue row. A richer encoded task model
+ * that names the same provider/model keeps its variant/thinking/contextLimit
+ * when the person is only pinning or changing its source; a different model
+ * replaces the string with the row's plain `providerId/modelId`.
+ */
+export function webuiCronModelAfterSourcePick(currentModel: string, pickedValue: string): string {
+  const currentKey = webuiCronModelKey(currentModel);
+  const pickedKey = webuiCronModelKey(pickedValue);
+  return currentModel.trim().startsWith("{") &&
+    currentKey !== undefined &&
+    pickedKey !== undefined &&
+    currentKey === pickedKey
+    ? currentModel
+    : pickedValue;
+}
+
+/**
+ * Resolve the source fields a create/update write must carry.
+ *
+ * On a host without managed accounts the historical string-only contract is
+ * kept unchanged. In multi-account mode the write must fix a concrete source:
+ * a pinned account for an official model, or provider-owned for a local
+ * provider; the follow-active policy and absent legacy official sources are
+ * refused so a background task can never drift to another account.
+ */
+export function resolveWebuiCronDraftModelSource(
+  draft: Pick<WebuiCronDraft, "model" | "modelSource">,
+  context?: WebuiCronSourceContext,
+): WebuiCronDraftModelSourceResolution {
+  const model = draft.model.trim();
+  const explicit = parseWebuiModelSource(draft.modelSource);
+  if (draft.modelSource !== undefined && explicit === undefined) {
+    return { ok: false, message: "模型来源无效，请重新选择模型。" };
+  }
+  if (context?.multiAccount !== true) {
+    return {
+      ok: true,
+      ...(explicit === undefined ? {} : { modelSource: explicit }),
+    };
+  }
+  const expected =
+    context.expectedAccountRevision === undefined
+      ? {}
+      : { expectedAccountRevision: context.expectedAccountRevision };
+  if (explicit?.kind === "follow-active") {
+    return { ok: false, message: "定时任务需要固定执行账号，请选择具体账号分组的模型。" };
+  }
+  if (explicit?.kind === "pinned") {
+    const accountRef = explicit.accountRef.trim();
+    if (!accountRef) {
+      return { ok: false, message: "固定账号引用无效，请重新选择模型。" };
+    }
+    return {
+      ok: true,
+      modelSource: { kind: "pinned", accountRef },
+      ...expected,
+    };
+  }
+  if (explicit?.kind === "provider-owned") {
+    return { ok: true, modelSource: explicit };
+  }
+  if (!model) {
+    // "Default model" stays available in managed-account mode: the server
+    // resolves the default route at write time and fixes an official model to
+    // the active account (or records provider-owned for a local default). The
+    // expected account revision rides the write so a stale tab cannot bind a
+    // different active account than the one the person saw.
+    return { ok: true, ...expected };
+  }
+  const modelKey = webuiCronModelKey(model);
+  const row = findCronCatalogueRow(context.models, modelKey, undefined);
+  const providerId = modelKeyParts(modelKey).providerId;
+  if (isProviderOwnedCronModel(row, providerId)) {
+    return { ok: true, modelSource: { kind: "provider-owned" } };
+  }
+  return { ok: false, message: "官方模型来源未确认，请重新选择模型以固定执行账号。" };
+}
 
 export type WebuiCronScheduleFromDraft =
   | { readonly ok: true; readonly schedule: WebuiCronSchedule }
@@ -299,6 +616,7 @@ export function webuiCronDraftFromTask(task: WebuiCronTask): WebuiCronDraft {
     agentName: task.agentName,
     prompt: task.prompt,
     model: task.model ?? "",
+    ...(task.modelSource === undefined ? {} : { modelSource: task.modelSource }),
     project: task.project ?? "",
     sessionId: task.sessionTarget.mode === "sessionId" ? (task.sessionTarget.sessionId ?? "") : "",
   };
@@ -405,6 +723,7 @@ export function webuiCronUpdateRequest(
   initial: WebuiCronDraft,
   task: WebuiCronTask,
   nowMs: number,
+  sourceContext?: WebuiCronSourceContext,
 ): { readonly ok: true; readonly request: WebuiCronTaskUpdateRequest }
   | { readonly ok: false; readonly message: string } {
   if (draft.name.trim() === "") return { ok: false, message: "名称不能为空。" };
@@ -414,6 +733,8 @@ export function webuiCronUpdateRequest(
   if (converted !== undefined && !converted.ok) {
     return { ok: false, message: converted.message };
   }
+  const source = resolveWebuiCronDraftModelSource(draft, sourceContext);
+  if (!source.ok) return { ok: false, message: source.message };
   const model = draft.model.trim();
   const project = draft.project.trim();
   return {
@@ -427,6 +748,10 @@ export function webuiCronUpdateRequest(
         ? { mode: "sessionId" as const, sessionId: draft.sessionId.trim() }
         : { mode: "new" as const },
       model: model === "" ? null : model,
+      ...(source.modelSource === undefined ? {} : { modelSource: source.modelSource }),
+      ...(source.expectedAccountRevision === undefined
+        ? {}
+        : { expectedAccountRevision: source.expectedAccountRevision }),
       project: project === "" ? null : project,
     },
   };

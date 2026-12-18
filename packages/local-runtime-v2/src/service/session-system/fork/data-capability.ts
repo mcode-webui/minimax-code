@@ -74,6 +74,7 @@ export function createSessionForkDataCapability(input: {
           ...(session.effectiveModelVariant !== undefined
             ? { effectiveModelVariant: session.effectiveModelVariant }
             : {}),
+          ...(session.modelSource ? { modelSource: session.modelSource } : {}),
           effectiveModelThinking: session.effectiveModelThinking,
           effectiveModelContextWindow: session.effectiveModelContextWindow,
           effectiveModelMaxOutputTokens: session.effectiveModelMaxOutputTokens,
@@ -147,6 +148,7 @@ type ForkSessionInput = {
   readonly effectiveModelThinking?: SessionRecord['effectiveModelThinking'];
   readonly effectiveModelContextWindow?: SessionRecord['effectiveModelContextWindow'];
   readonly effectiveModelMaxOutputTokens?: SessionRecord['effectiveModelMaxOutputTokens'];
+  readonly modelSource?: SessionRecord['modelSource'];
   readonly advisor?: SessionRecord['advisor'];
   readonly parentSessionId?: string;
   readonly visibility?: 'hidden' | 'visible';

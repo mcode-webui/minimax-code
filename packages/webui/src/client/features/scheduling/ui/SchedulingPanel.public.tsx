@@ -28,16 +28,20 @@ import {
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 
 import type { WebuiCronRun, WebuiCronTask } from "../../../../shared/contracts/cron.js";
+import { useWebuiAccountWorkflows, useWebuiAccountWorkflowsState } from "../../account/bindings/use-account-workflows.public.js";
+import { useWebuiModelsWorkflowsState } from "../../../bindings/use-query-state.js";
 import type {
   WebuiSchedulingOwner,
   WebuiSchedulingSnapshot,
 } from "../application/scheduling-owner.js";
 import {
+  webuiCronModelSourcePresentation,
   webuiCronRunRows,
   WEBUI_SCHEDULING_EMPTY_TEXT,
   WEBUI_SCHEDULING_LOADING_TEXT,
   WEBUI_SCHEDULING_OTHER_HOST_HINT,
   webuiSchedulingRows,
+  type WebuiCronSourceContext,
 } from "../projection/scheduling-panel.js";
 import { PanelFrame } from "../../../ui/content-page.js";
 import { SchedulingEditor } from "./scheduling-editor.js";
@@ -51,6 +55,8 @@ import type { WebuiCronDraft } from "../projection/scheduling-panel.js";
 
 export interface SchedulingPanelViewProps {
   readonly snapshot: WebuiSchedulingSnapshot;
+  /** Multi-account facts; absent on a legacy/single-account surface. */
+  readonly sourceContext?: WebuiCronSourceContext;
   readonly nowMs: number;
   readonly onClose: () => void;
   readonly onRefresh: () => void;
@@ -92,6 +98,9 @@ export function SchedulingPanelView(props: SchedulingPanelViewProps): ReactEleme
   }, [query, rows]);
   const selectedRow = rows.find((row) => row.cronId === props.selectedTaskId) ?? rows[0];
   const selectedTask = selectedRow ? tasksById.get(selectedRow.cronId) : undefined;
+  const selectedSource = selectedTask
+    ? webuiCronModelSourcePresentation(selectedTask, props.sourceContext)
+    : undefined;
   const hasLoadedBefore = props.snapshot.loadedAtMs !== undefined;
   const initialLoading = props.snapshot.status === "loading" && !hasLoadedBefore;
   // "No task exists yet" is only true of a *successful* empty read: a failed one is not empty, and
@@ -186,6 +195,12 @@ export function SchedulingPanelView(props: SchedulingPanelViewProps): ReactEleme
           <WebuiStack as="ul" gap="micro" className="webui-scheduling-task-list">
             {matchingRows.map((row) => {
               const task = tasksById.get(row.cronId);
+              const taskSource = task
+                ? webuiCronModelSourcePresentation(task, props.sourceContext)
+                : undefined;
+              const showSourceLine =
+                taskSource !== undefined &&
+                (props.sourceContext?.multiAccount === true || taskSource.sourceLabel !== undefined);
               return task ? (
                 <li key={row.cronId} data-webui-scheduling-task={row.cronId}>
                   <WebuiButton variant="selectable-row" size="regular" type="button"
@@ -195,6 +210,14 @@ export function SchedulingPanelView(props: SchedulingPanelViewProps): ReactEleme
                     <span className="webui-scheduling-task-option-copy">
                       <span className="webui-scheduling-task-name">{row.name}</span>
                       <span className="webui-scheduling-task-time">{row.nextRunLabel}</span>
+                      {showSourceLine && taskSource ? (
+                        <span
+                          className={`webui-scheduling-task-source${taskSource.unconfirmed ? " is-warning" : ""}`}
+                          data-webui-scheduling-row-source={taskSource.kind}
+                        >
+                          {taskSource.sourceLabel}
+                        </span>
+                      ) : null}
                     </span>
                     <span className={`webui-scheduling-task-dot${row.enabled ? " is-enabled" : ""}`} aria-hidden="true" />
                   </WebuiButton>
@@ -243,7 +266,7 @@ export function SchedulingPanelView(props: SchedulingPanelViewProps): ReactEleme
               <WebuiInline gap="small" className="webui-scheduling-detail-actions">
                 <WebuiButton variant="secondary" size="compact" data-webui-scheduling-edit={selectedTask.cronId} onClick={() => props.onEdit(selectedTask)}>编辑任务</WebuiButton>
                 <WebuiButton variant="secondary" size="compact" data-webui-scheduling-toggle={selectedTask.cronId} onClick={() => props.onToggle(selectedTask)}>{selectedTask.enabled ? "停用" : "启用"}</WebuiButton>
-                <WebuiButton variant="secondary" size="compact" data-webui-scheduling-run={selectedTask.cronId} onClick={() => props.onRunNow(selectedTask)}>立即执行</WebuiButton>
+                <WebuiButton variant="secondary" size="compact" data-webui-scheduling-run={selectedTask.cronId} disabled={selectedSource?.unconfirmed === true} onClick={() => props.onRunNow(selectedTask)}>立即执行</WebuiButton>
                 <WebuiButton variant="secondary" size="compact" data-webui-scheduling-history={selectedTask.cronId}
                   aria-expanded={props.expandedRuns === selectedTask.cronId}
                   aria-controls={`webui-scheduling-runs-${encodeURIComponent(selectedTask.cronId)}`}
@@ -265,7 +288,15 @@ export function SchedulingPanelView(props: SchedulingPanelViewProps): ReactEleme
                 <WebuiCard className="webui-scheduling-info-card">
                   <span className="webui-scheduling-card-label">执行 Agent</span>
                   <strong>{selectedTask.agentName}</strong>
-                  <span className="webui-scheduling-card-note">{selectedTask.model ?? "使用默认模型"}</span>
+                  <span className="webui-scheduling-card-note" data-webui-scheduling-model-source={selectedSource?.kind ?? "legacy"}>
+                    {selectedSource?.modelLabel ?? selectedTask.model ?? "使用默认模型"}
+                    {selectedSource?.sourceLabel === undefined ? "" : ` · ${selectedSource.sourceLabel}`}
+                  </span>
+                  {selectedSource?.warning ? (
+                    <span className="webui-scheduling-source-warning" data-webui-scheduling-source-warning="true">
+                      {selectedSource.warning}
+                    </span>
+                  ) : null}
                 </WebuiCard>
               </div>
               <WebuiCard className="webui-scheduling-prompt-card">
@@ -310,6 +341,31 @@ export function SchedulingPanel(props: {
   /** Opens the session a run produced; the shell owns navigation. */
   readonly onOpenSession: (sessionId: string) => void;
 }): ReactElement {
+  const accountWorkflows = useWebuiAccountWorkflows();
+  const accountState = useWebuiAccountWorkflowsState();
+  const catalogue = useWebuiModelsWorkflowsState().models;
+  const directorySnapshot = accountState.directory.snapshot;
+  const accounts = useMemo(
+    () =>
+      (directorySnapshot?.accounts ?? []).map((account) => ({
+        accountRef: account.accountRef,
+        ...(account.displayName ? { displayName: account.displayName } : {}),
+      })),
+    [directorySnapshot],
+  );
+  const models = useMemo(() => catalogue.value ?? [], [catalogue.value]);
+  const sourceContext = useMemo<WebuiCronSourceContext>(
+    () => ({
+      multiAccount:
+        accountWorkflows?.canManageAccounts === true &&
+        (accounts.length > 0 || models.some((model) => model.modelSource !== undefined)),
+      ...(directorySnapshot?.activeRef ? { activeAccountRef: directorySnapshot.activeRef } : {}),
+      ...(directorySnapshot ? { expectedAccountRevision: directorySnapshot.revision } : {}),
+      ...(accounts.length > 0 ? { accounts } : {}),
+      ...(models.length > 0 ? { models } : {}),
+    }),
+    [accountWorkflows?.canManageAccounts, accounts, directorySnapshot, models],
+  );
   const snapshot = useSyncExternalStore(
     props.owner.subscribe,
     props.owner.getSnapshot,
@@ -334,6 +390,7 @@ export function SchedulingPanel(props: {
   return (
     <SchedulingPanelView
       snapshot={snapshot}
+      sourceContext={sourceContext}
       nowMs={props.nowMs}
       onClose={props.onClose}
       onRefresh={() => void props.owner.load()}
@@ -387,6 +444,7 @@ export function SchedulingPanel(props: {
           owner={props.owner}
           {...(editing.task ? { task: editing.task } : {})}
           {...(editing.seed ? { seed: editing.seed } : {})}
+          sourceContext={sourceContext}
           open={editing.open}
           nowMs={() => props.nowMs}
           onDone={() => setEditing((current) => current ? { ...current, open: false } : undefined)}

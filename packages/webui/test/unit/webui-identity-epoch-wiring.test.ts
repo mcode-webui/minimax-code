@@ -104,7 +104,7 @@ describe("account commands move the credential generation", () => {
   it("advances when a sign-in completes", async () => {
     vi.useFakeTimers();
     const { identityEpochs, workflows } = buildAccount({
-      beginAccountLogin: async () => ({ state: "pending" }),
+      beginAccountLogin: async () => ({ state: "pending", attemptId: "attempt-1", intent: "add" }),
       getAccountLoginStatus: async () => ({ state: "authenticated" }),
     });
     try {

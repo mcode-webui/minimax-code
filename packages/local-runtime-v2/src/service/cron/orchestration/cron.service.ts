@@ -5,6 +5,7 @@ import type {
   CronManualTriggerMetricContext,
   CronMetricTask,
   CronMetrics,
+  CronModelBindingPort,
   CronModelSelectionPort,
   CronMutationMetricContext,
   CronPage,
@@ -49,6 +50,7 @@ export interface CronServiceDependencies {
   readonly nowMs: () => number;
   readonly metrics: CronMetrics;
   readonly modelSelection: CronModelSelectionPort;
+  readonly modelBinding?: CronModelBindingPort;
 }
 
 /**
@@ -89,6 +91,15 @@ class SchedulerBackedCronService implements CronService {
   ): Promise<CronDefinitionView> {
     const nowMs = this.deps.nowMs();
     const model = resolveDefinitionModel(command.model, this.deps.modelSelection);
+    const modelSource = await this.deps.modelBinding?.bindWrite({
+      mode: 'create',
+      model,
+      modelProvided: command.model !== undefined,
+      ...(command.modelSource !== undefined ? { modelSource: command.modelSource } : {}),
+      ...(command.expectedAccountRevision !== undefined
+        ? { expectedAccountRevision: command.expectedAccountRevision }
+        : {}),
+    });
     const created = this.deps.lifecycle.create({
       agentName: command.agentName,
       name: command.name,
@@ -98,6 +109,7 @@ class SchedulerBackedCronService implements CronService {
       sessionTarget: command.sessionTarget,
       project: command.project,
       model,
+      ...(modelSource === undefined ? {} : { modelSource }),
       nowMs,
     });
     if (created.sessionTarget.mode === 'sessionId' && created.sessionTarget.sessionId) {
@@ -114,6 +126,31 @@ class SchedulerBackedCronService implements CronService {
   ): Promise<CronDefinitionView> {
     const nowMs = this.deps.nowMs();
     const model = resolveDefinitionModel(command.model, this.deps.modelSelection);
+    const current = this.deps.definitions.get(command.cronId);
+    const boundSource = current
+      ? await this.deps.modelBinding?.bindWrite({
+          mode: 'update',
+          model,
+          modelProvided: command.model !== undefined,
+          ...(command.modelSource !== undefined ? { modelSource: command.modelSource } : {}),
+          ...(command.expectedAccountRevision !== undefined
+            ? { expectedAccountRevision: command.expectedAccountRevision }
+            : {}),
+          current: {
+            ...(current.model === undefined ? {} : { model: current.model }),
+            ...(current.modelSource === undefined ? {} : { modelSource: current.modelSource }),
+          },
+        })
+      : undefined;
+    const sourceChanged =
+      current !== undefined &&
+      boundSource !== undefined &&
+      !modelSourceEquals(boundSource, current.modelSource);
+    const sourceCleared =
+      current !== undefined &&
+      boundSource === undefined &&
+      current.modelSource !== undefined &&
+      (command.model !== undefined || command.modelSource !== undefined);
     const updated = this.deps.lifecycle.update({
       cronId: command.cronId,
       ...(command.name === undefined ? {} : { name: command.name }),
@@ -122,6 +159,9 @@ class SchedulerBackedCronService implements CronService {
       ...(command.sessionTarget === undefined ? {} : { sessionTarget: command.sessionTarget }),
       ...(command.enabled === undefined ? {} : { active: command.enabled }),
       ...(command.model === undefined ? {} : { model }),
+      ...(sourceChanged || sourceCleared
+        ? { modelSource: sourceChanged ? (boundSource ?? null) : null }
+        : {}),
       ...(command.project === undefined ? {} : { project: command.project }),
       nowMs,
     });
@@ -247,6 +287,9 @@ class SchedulerBackedCronService implements CronService {
       sessionTarget: definition.sessionTarget,
       project: definition.project,
       model: definition.model,
+      ...(definition.modelSource === undefined
+        ? {}
+        : { modelSource: definition.modelSource }),
       createdAtMs: definition.createdAtMs,
       updatedAtMs: definition.updatedAtMs,
       ...(job.nextRunAtMs === undefined ? {} : { nextRunAtMs: job.nextRunAtMs }),
@@ -294,6 +337,17 @@ class SchedulerBackedCronService implements CronService {
       typeof operation === 'function' ? settleBestEffort(operation) : operation,
     );
   }
+}
+
+function modelSourceEquals(
+  left: CronDefinitionRecord['modelSource'],
+  right: CronDefinitionRecord['modelSource'],
+): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  if (left.kind !== right.kind) return false;
+  return left.kind !== 'pinned' || right.kind !== 'pinned'
+    ? true
+    : left.accountRef === right.accountRef;
 }
 
 function resolveDefinitionModel(

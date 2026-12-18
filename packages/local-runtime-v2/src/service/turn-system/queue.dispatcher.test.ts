@@ -1705,3 +1705,29 @@ function deferredValue<T>() {
 }
 
 async function noop(): Promise<void> {}
+
+
+describe("QueueDispatcher queued model identity validation", () => {
+  it("rejects a claimed row whose accepted identity cannot be verified", async () => {
+    const queue = dispatchQueue([]);
+    const execute = vi.fn<QueueTurnExecutor["execute"]>(async () => ({
+      accepted: false,
+      reason: "invalid-input",
+    }));
+    const dispatcher = createQueueDispatcher({
+      queue,
+      recoverState: noop,
+      executor: { execute },
+      validateQueuedItem: async () => "policy:model-source-unconfirmed",
+    });
+    await dispatcher.dispatch("session-1");
+    expect(queue.reject).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      claimId: "claim-1",
+      reason: "policy:model-source-unconfirmed",
+    });
+    expect(queue.release).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+    await dispatcher.close();
+  });
+});

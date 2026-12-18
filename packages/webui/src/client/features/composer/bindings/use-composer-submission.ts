@@ -23,6 +23,7 @@ import type {
 import type { WebuiSlashCommandFields } from "../contracts/slash-command.js";
 import type { WebuiRecordedTurn } from "../contracts/composer-turn.js";
 import type { WebuiModelSelectionRequest } from "../../models/contracts/model-view.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
 import type { WebuiAttachmentInput } from "../../../../shared/contracts/messages.js";
 import { buildWebuiComposerSubmitIntent } from "../projection/submit-intent.js";
 
@@ -43,6 +44,8 @@ export interface UseComposerSubmissionOptions {
   readonly homeAgentName?: string;
   readonly createSessionWorkspaceDir?: string;
   readonly teamModeOff: boolean;
+  /** The complete model selection this submission carries, source included. */
+  readonly modelSelection?: WebuiModelSelection;
   /** A model picked on home, applied to whichever session the submit creates. */
   readonly pendingHomeModelSelection: RefObject<WebuiModelSelectionRequest | undefined>;
   /** Applies a model to a created session; rejects on failure. */
@@ -85,6 +88,7 @@ export function useComposerSubmission({
   teamModeOff,
   pendingHomeModelSelection,
   prepareModelSelection,
+  modelSelection,
   refusal,
   recordedTurn,
   isAttachedTo,
@@ -119,6 +123,7 @@ export function useComposerSubmission({
       ...(homeAgentName ? { homeAgentName } : {}),
       ...(createSessionWorkspaceDir ? { createSessionWorkspaceDir } : {}),
       teamModeOff,
+      ...(modelSelection ? { model: modelSelection } : {}),
       ...(pendingHomeSelection ? { pendingHomeModelSelection: pendingHomeSelection } : {}),
       ...(prepareModelSelection ? { prepareModelSelection } : {}),
       reportError,
@@ -140,6 +145,7 @@ export function useComposerSubmission({
         ...(homeAgentName ? { homeAgentName } : {}),
         ...(createSessionWorkspaceDir ? { createSessionWorkspaceDir } : {}),
         teamModeOff,
+        ...(modelSelection ? { model: modelSelection } : {}),
         onSessionCreated: onCreated,
       }),
       refusal,

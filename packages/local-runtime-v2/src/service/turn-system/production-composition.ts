@@ -49,6 +49,10 @@ import {
 } from '../session-system/index.js';
 import { isPeekSession } from '../session-system/index.js';
 import {
+  runWithBoundAuth,
+  type ModelRouteCoordinator,
+} from '../model-system/index.js';
+import {
   createDesktopSafetyCheck,
   createLocalHarness,
   createLocalMachineCompute,
@@ -290,6 +294,8 @@ export interface CreateLocalAgentHostOptions<
   readonly product: ProductionAgentProductCapabilities<TAgent>;
   readonly db: AppDb;
   readonly preparation: ProductionAgentPreparation;
+  /** Account binding coordinator; scopes each turn's derived official calls to its binding. */
+  readonly modelRouting?: ModelRouteCoordinator;
   /** Plugin Hook config of the one desktop harness; omitted, Hooks run without Host wiring. */
   readonly pluginHooks?: HarnessDependencies['pluginHooks'];
   readonly sessions: SessionSystemOwner;
@@ -695,9 +701,37 @@ export async function createLocalAgentHost<
   );
   return {
     ...composition,
+    ...(options.modelRouting
+      ? { host: withTurnAccountScope(composition.host, options.modelRouting) }
+      : {}),
     // Bound by the Runtime composition so a committed context reset reaches it.
     ...(ptc.store.store ? { ptcSessionStore: ptc.store.store } : {}),
     lifecycle: ptc.store.bindLifecycle(composition.lifecycle),
+  };
+}
+
+function withTurnAccountScope(
+  host: LocalAgentHostComposition['host'],
+  routing: ModelRouteCoordinator,
+): LocalAgentHostComposition['host'] {
+  const runWithScope = <T>(
+    input: { readonly lease?: { readonly turnId?: string } },
+    action: () => Promise<T>,
+  ) => {
+    const turnId = input.lease?.turnId;
+    const scope = turnId ? routing.turnScope(turnId) : undefined;
+    return runWithBoundAuth(scope, async () => {
+      try {
+        return await action();
+      } finally {
+        if (turnId) routing.releaseTurnScope(turnId);
+      }
+    });
+  };
+  return {
+    ...host,
+    run: (input) => runWithScope(input, () => host.run(input)),
+    compact: (input) => runWithScope(input, () => host.compact(input)),
   };
 }
 

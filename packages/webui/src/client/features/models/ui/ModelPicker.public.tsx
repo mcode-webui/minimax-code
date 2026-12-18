@@ -1,57 +1,59 @@
-/**
- * Composer-side model picker: ONE popup with TWO states.
- *
- *   ┌─ panel ──────────────┐      ┌─ list ─────────────────┐
- *   │            高    ↺    │      │ 选择模型                │
- *   │      GPT-6 Luna  ›    │  →   │ ── OpenAI ──            │
- *   │  ●━━━●━━━◉━━━○━━━○     │  ←   │   GPT-6.1 Sol            │
- *   └───────────────────────┘      │   GPT-6 Luna        ✓    │
- *                                  └─────────────────────────┘
- *
- * The two states are the same popup with its content swapped, not a popup
- * beside a popup. That is the fix for the picker feeling broken: the cascade
- * had two popups, each with the shared skeleton's own dismissal listener, so a
- * pointerdown on a model row was claimed by the fly-out first — it retracted a
- * layer, the DOM was rebuilt, and the click landed on whatever had taken the
- * row's place. The user saw a control that did nothing, and the only thing
- * that brought it back was a reload.
- *
- * One popup means one dismissal, one Escape ladder and one place the list can
- * be: the state that swaps content cannot be reordered under the pointer,
- * because the content is a snapshot taken when the popup opened.
- *
- * The chip names the model and its level. The panel owns the level: it is the
- * one place a thinking level is set, and it is set by a slider whose stops are
- * the model's own.
- */
+// The composer's model entry and its two independent popups.
+//
+// The model chip opens the catalogue; the thinking-level button opens the
+// effort panel. They share one selection contract and one set of drafts, but
+// neither is a state inside the other popup: the model name is one entry, the
+// thinking level another.
+
 import {
   useCallback,
-  useEffect,
   useId,
-  useMemo,
-  useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
 } from "react";
+import { IconBolt, IconChevronDown } from "@tabler/icons-react";
 
-import { WebuiIconChevronDown, WebuiIconModel } from "../../../shell/icons.js";
-import { WebuiDropdown } from "../../../ui/Dropdown.js";
 import { WebuiButton } from "../../../ui/button.js";
-import { WebuiMotionSlot } from "../../../ui/page.js";
-import { WebuiInline } from "../../../ui/layout-primitives.js";
+import {
+  WebuiDropdown,
+  type WebuiDropdownTriggerProps,
+} from "../../../ui/Dropdown.js";
 import type {
   WebuiModelPickerDraft,
   WebuiModelPickerEntry,
   WebuiModelProviderGroup,
 } from "../contracts/model-view.js";
-import { resolveModelDraftSelection } from "../projection/model-draft.js";
-import { effortResetOption } from "../projection/effort-scale.js";
-import { groupModelsByProvider } from "../projection/model-picker-rows.js";
-import { WebuiModelListPanel } from "./ModelListPanel.js";
-import { WebuiModelPanel } from "./ModelPanel.js";
+import {
+  hasInvalidWebuiModelSource,
+  webuiModelAccountLabel,
+  webuiModelChannelLabel,
+  webuiModelResolvedAccountRef,
+  webuiModelSourceOf,
+} from "../contracts/model-source.js";
+import { webuiModelChipLabel } from "../contracts/model-selection.js";
+import {
+  preserveWebuiModelDraftForSourceSwitch,
+  resolveModelDraftSelection,
+} from "../projection/model-draft.js";
+import {
+  currentEffortValue,
+  effortResetOption,
+  effortScaleFor,
+  isBinaryEffort,
+  isUltraEffort,
+} from "../projection/effort-scale.js";
+import {
+  groupModelsForPicker,
+  type WebuiModelPickerAccount,
+} from "../projection/model-picker-rows.js";
+import { effortLabel } from "../projection/thinking-control.public.js";
+import {
+  WebuiModelAccountAvatar,
+  WebuiModelCatalogue,
+  WebuiModelProviderMark,
+} from "./ModelCatalogue.js";
+import { WebuiModelEffortPanel } from "./ModelEffortPanel.js";
 
-// Re-export so existing importers keep their import path stable.
 export type {
   WebuiModelPickerDraft,
   WebuiModelPickerEntry,
@@ -69,95 +71,102 @@ export interface ModelPickerProps {
     model: WebuiModelPickerEntry,
     draft: WebuiModelPickerDraft,
   ) => void;
+  readonly sourceContext?: {
+    readonly activeAccountRef?: string;
+    readonly activeAccountLabel?: string;
+    readonly accounts?: readonly WebuiModelPickerAccount[];
+  };
   readonly triggerLabel?: string;
-  /**
-   * The thinking level the chip names beside the model, or `undefined`.
-   *
-   * Passed in rather than derived here because "which shape is this model's
-   * thinking" is a fact about the model CONTRACT, and it is already resolved
-   * once for the composer's chip — deriving it a second time here would give
-   * two places to disagree about whether this model has a depth scale, and the
-   * disagreement would show as a chip claiming a level the panel says nothing
-   * about.
-   */
-  readonly triggerLevel?: string;
 }
 
-/** Which of the popup's two states is on screen. */
-type PickerView = "panel" | "list";
+type OpenMenu = "models" | "effort" | undefined;
 
 export function WebuiModelPicker({
   models,
   selected,
   onSelect,
   onSettingChange,
+  sourceContext,
   triggerLabel,
-  triggerLevel,
 }: ModelPickerProps): ReactElement {
-  const [open, setOpen] = useState(false);
-  const [view, setView] = useState<PickerView>("panel");
-  const [isViewTransitioning, setIsViewTransitioning] = useState(false);
-  /**
-   * The catalogue as it was when the popup opened.
-   *
-   * A snapshot, not a live projection: the catalogue is re-read in the
-   * background, and a list that re-orders while it is open moves the row a
-   * pointer was on. The snapshot is taken when the popup opens and released
-   * when it closes.
-   */
+  const [menu, setMenu] = useState<OpenMenu>(undefined);
   const [groups, setGroups] = useState<readonly WebuiModelProviderGroup[]>([]);
-  /** The settings being edited, when they differ from the model's own. */
   const [draft, setDraft] = useState<WebuiModelPickerDraft>({});
-  const triggerId = useId();
-  const escapeRef = useRef(false);
+  const [folderProviderId, setFolderProviderId] = useState<string | undefined>(undefined);
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const modelTriggerId = useId();
+  const effortTriggerId = useId();
 
   const close = useCallback(() => {
-    setOpen(false);
-    // The dropdown keeps this popup mounted while its exit animation runs.
-    // Preserve the current view during that window; resetting to the panel
-    // here makes an outside dismissal flash the first-level content before
-    // the popup disappears. `handleOpen` starts the next visit at the panel.
-    setIsViewTransitioning(false);
+    setMenu(undefined);
     setDraft({});
   }, []);
 
-  const handleOpen = useCallback(() => {
-    setGroups(groupModelsByProvider(models));
-    setView("panel");
-    setIsViewTransitioning(false);
-    setOpen(true);
-  }, [models]);
+  const accountLabelFor = useCallback(
+    (accountRef: string): string | undefined =>
+      sourceContext?.accounts?.find((account) => account.accountRef === accountRef)
+        ?.displayName?.trim(),
+    [sourceContext?.accounts],
+  );
 
-  /**
-   * One dismissal, two answers.
-   *
-   * A press outside ends the visit; an Escape walks back one step, from the
-   * list to the panel and from the panel to nothing. The ladder is inside ONE
-   * popup, so there is no second listener that could answer the same key
-   * first.
-   */
-  const handleDismiss = useCallback(() => {
-    // The Escape is consumed here, whatever this dismissal answers: a mark
-    // left behind would make the NEXT press outside look like an Escape, and
-    // the list would step back to the panel instead of closing.
-    const wasEscape = escapeRef.current;
-    escapeRef.current = false;
-    if (wasEscape && view === "list") {
-      setView("panel");
-      setIsViewTransitioning(true);
-      return;
-    }
-    close();
-  }, [close, view]);
+  const handleModelOpen = useCallback(() => {
+    setGroups(
+      groupModelsForPicker(models, {
+        ...(sourceContext?.activeAccountRef
+          ? { activeAccountRef: sourceContext.activeAccountRef }
+          : {}),
+        ...(sourceContext?.activeAccountLabel
+          ? { activeAccountLabel: sourceContext.activeAccountLabel }
+          : {}),
+        ...(sourceContext?.accounts ? { accounts: sourceContext.accounts } : {}),
+        ...(selected ? { selected } : {}),
+        includeFollowActiveAction: false,
+      }),
+    );
+    setFolderProviderId(undefined);
+    setSourceOpen(false);
+    setMenu("models");
+  }, [models, selected, sourceContext]);
 
-  /**
-   * Commit a level.
-   *
-   * ONE write: the model in use is re-selected with the new level, which is
-   * the same `selectModel` the model list uses. The old cascade fired that
-   * write twice — once as a settings change and once as a selection — and two
-   * answers to one press is how a panel ends up showing a level nobody chose.
-   */
+  const handleEffortOpen = useCallback(() => {
+    setMenu("effort");
+  }, []);
+
+  const handleSelectModel = useCallback(
+    (model: WebuiModelPickerEntry) => {
+      const resolution = resolveModelDraftSelection({
+        model,
+        draft: {},
+        change: { kind: "select" },
+      });
+      setDraft(resolution.draft);
+      onSelect(model, resolution.draft);
+      // The design opens the thinking control right after a model that has
+      // one; models without a thinking scale end at the model choice.
+      if (effortScaleFor(model).disabled) close();
+      else setMenu("effort");
+    },
+    [close, onSelect],
+  );
+
+  const handleCatalogueSettingChange = useCallback(
+    (model: WebuiModelPickerEntry, change: WebuiModelPickerDraft) => {
+      const nextDraft = { ...draft, ...change };
+      setDraft(nextDraft);
+      onSettingChange(model, nextDraft);
+      close();
+    },
+    [close, draft, onSettingChange],
+  );
+
+  const handleSourceSelect = useCallback(
+    (model: WebuiModelPickerEntry) => {
+      onSelect(model, preserveWebuiModelDraftForSourceSwitch(selected, draft));
+      close();
+    },
+    [close, draft, onSelect, selected],
+  );
+
   const handleEffortChange = useCallback(
     (option: string) => {
       if (!selected) return;
@@ -172,15 +181,6 @@ export function WebuiModelPicker({
     [draft, onSettingChange, selected],
   );
 
-  /**
-   * Put the level back where it rests by default.
-   *
-   * The default is a position, not the absence of one: a depth scale returns
-   * to "the engine decides", and a switch returns to the position the runtime
-   * itself declares. Committing "default" to a switch would move nothing —
-   * the switch's state is the variant, and the default stop is not one of its
-   * two.
-   */
   const handleResetEffort = useCallback(() => {
     if (!selected) return;
     const resolution = resolveModelDraftSelection({
@@ -192,187 +192,227 @@ export function WebuiModelPicker({
     onSettingChange(selected, resolution.draft);
   }, [draft, onSettingChange, selected]);
 
-  /**
-   * Commit a context window.
-   *
-   * A window is a commitment rather than a level: it ends the visit, the same
-   * way it did in the fly-out, so a user who picks a window is not left
-   * wondering whether it took.
-   */
-  const handleContextLimitChange = useCallback(
-    (contextLimit: number) => {
-      if (!selected) return;
-      const resolution = resolveModelDraftSelection({
-        model: selected,
-        draft,
-        change: { kind: "context", value: contextLimit },
-      });
-      setDraft(resolution.draft);
-      onSettingChange(selected, resolution.draft);
-      close();
-    },
-    [close, draft, onSettingChange, selected],
+  const selectedSource = selected ? webuiModelSourceOf(selected) : undefined;
+  const accountByRef = new Map(
+    (sourceContext?.accounts ?? []).map((account) => [account.accountRef, account] as const),
   );
-
-  /** Choose a model from the list. */
-  const handleSelectModel = useCallback(
-    (model: WebuiModelPickerEntry) => {
-      const resolution = resolveModelDraftSelection({
-        model,
-        draft: {},
-        change: { kind: "select" },
-      });
-      setDraft(resolution.draft);
-      onSelect(model, resolution.draft);
-      close();
-    },
-    [close, onSelect],
-  );
-
+  const activeAccountRef = sourceContext?.activeAccountRef;
+  const activeAccountLabel =
+    sourceContext?.activeAccountLabel?.trim() ||
+    accountLabelFor(activeAccountRef ?? "") ||
+    undefined;
+  const multiAccount =
+    (sourceContext?.accounts?.length ?? 0) > 1 ||
+    selectedSource?.kind === "pinned";
+  const officialAccountRef =
+    selectedSource?.kind === "pinned"
+      ? selectedSource.accountRef
+      : selected && selectedSource?.kind === "follow-active"
+        ? (webuiModelResolvedAccountRef(selected) ?? activeAccountRef)
+        : undefined;
+  const officialAccount = officialAccountRef
+    ? accountByRef.get(officialAccountRef)
+    : undefined;
+  const officialAccountName =
+    (selected && selectedSource?.kind === "pinned"
+      ? webuiModelAccountLabel(selected) ??
+        (officialAccountRef ? accountLabelFor(officialAccountRef) : undefined) ??
+        officialAccountRef
+      : activeAccountLabel ??
+        (selected ? webuiModelAccountLabel(selected) : undefined) ??
+        (officialAccountRef ? accountLabelFor(officialAccountRef) : undefined)) ||
+    officialAccountRef;
+  const providerOwnedCaption =
+    selected
+      ? selected.providerName?.trim() ||
+        webuiModelChannelLabel(selected) ||
+        selected.providerId
+      : undefined;
+  const providerCaption =
+    selectedSource?.kind === "provider-owned"
+      ? providerOwnedCaption
+      : selectedSource
+        ? multiAccount
+          ? `${selectedSource.kind === "pinned" ? "固定" : "跟随"} · ${officialAccountName ?? "当前账号"}`
+          : officialAccountName
+        : undefined;
   const triggerText =
-    selected?.displayName ??
-    (selected ? `${selected.providerId}/${selected.modelId}` : undefined) ??
+    (selected ? webuiModelChipLabel(selected, accountLabelFor) : undefined) ??
     triggerLabel ??
     "Model";
+  const modelTitle = selected?.displayName ?? selected?.modelId ?? triggerText;
+  const modelTriggerLabel = `选择模型：${modelTitle}${providerCaption ? ` ${providerCaption}` : ""}`;
+  const unavailableMessage = selected
+    ? hasInvalidWebuiModelSource(selected)
+      ? "模型来源无效，请重新选择模型"
+      : selected.available === false
+        ? "当前账号不可用，请改选其他来源的模型"
+        : undefined
+    : undefined;
 
-  const popup = useMemo(() => {
-    if (view === "list") {
-      return (
-        <WebuiModelListPanel
-          groups={groups}
-          selected={selected}
-          animate={isViewTransitioning}
-          onSelect={handleSelectModel}
+  const scale = effortScaleFor(selected);
+  const binary = isBinaryEffort(selected);
+  const currentLevel = currentEffortValue(selected, draft);
+  const ultra = isUltraEffort(scale, currentLevel, binary);
+  const effortText = scale.disabled ? "无思考" : effortLabel(currentLevel);
+
+  const modelTrigger = (triggerProps: WebuiDropdownTriggerProps): ReactElement => (
+    <WebuiButton
+      variant="plain"
+      size="regular"
+      {...triggerProps}
+      id={modelTriggerId}
+      data-testid="composer-model-trigger"
+      data-webui-model-trigger="model"
+      className="webui-model-trigger"
+      aria-label={modelTriggerLabel}
+      title={selected ? triggerText : undefined}
+    >
+      {selectedSource?.kind === "provider-owned" ? (
+        <WebuiModelProviderMark
+          providerId={selected?.providerId ?? ""}
+          label={providerCaption ?? providerOwnedCaption ?? ""}
+          className="webui-model-trigger-mark"
         />
-      );
-    }
-    return (
-      <WebuiModelPanel
-        model={selected}
-        draft={draft}
-          animate={isViewTransitioning}
-        onOpenList={() => {
-          setView("list");
-          setIsViewTransitioning(true);
-        }}
-        onEffortChange={handleEffortChange}
-        onResetEffort={handleResetEffort}
-        onContextLimitChange={handleContextLimitChange}
+      ) : selectedSource ? (
+        <WebuiModelAccountAvatar
+          accountRef={officialAccountRef}
+          label={officialAccountName}
+          {...(officialAccount?.avatarUrl ? { avatarUrl: officialAccount.avatarUrl } : {})}
+          className="webui-model-trigger-avatar"
+        />
+      ) : (
+        <WebuiModelProviderMark
+          providerId="minimax"
+          label="MiniMax"
+          className="webui-model-trigger-mark"
+        />
+      )}
+      <span className="webui-model-trigger-text">
+        <span className="webui-model-trigger-title">{modelTitle}</span>
+        {providerCaption ? (
+          <span className="webui-model-trigger-provider">{providerCaption}</span>
+        ) : null}
+      </span>
+      <IconChevronDown
+        aria-hidden="true"
+        size={13}
+        stroke={1.8}
+        className="webui-model-trigger-chevron"
       />
-    );
-  }, [
-    draft,
-    groups,
-    handleContextLimitChange,
-    handleEffortChange,
-    handleResetEffort,
-    handleSelectModel,
-    selected,
-    view,
-  ]);
+    </WebuiButton>
+  );
+
+  const effortTrigger = (triggerProps: WebuiDropdownTriggerProps): ReactElement => (
+    <WebuiButton
+      variant="plain"
+      size="regular"
+      {...triggerProps}
+      id={effortTriggerId}
+      data-testid="composer-effort-trigger"
+      data-webui-model-effort-trigger="true"
+      data-ultra={ultra ? "true" : "false"}
+      data-disabled={scale.disabled ? "true" : "false"}
+      data-binary={binary ? "true" : "false"}
+      className="webui-model-effort-trigger"
+      aria-label={`思考程度：${effortText}`}
+      title={scale.disabled ? "该模型不支持思考程度" : `思考程度：${effortText}`}
+      disabled={scale.disabled || selected === undefined}
+    >
+      <IconBolt
+        aria-hidden="true"
+        size={14}
+        stroke={1.9}
+        className="webui-model-effort-trigger-icon"
+      />
+      <span className="webui-model-effort-trigger-label">{effortText}</span>
+    </WebuiButton>
+  );
 
   return (
     <div className="webui-model-selector" data-webui-model-selector="true">
       <WebuiDropdown
-        open={open}
-        onOpen={handleOpen}
-        onClose={handleDismiss}
-        // Managed (ADR 0028 § Overlay coordination). The popup keeps its ladder of
-        // its own, and the ladder is driven by the event rather than by a route of
-        // its own: a dismissal aimed at this layer arrives as `request-close`, and
-        // the layer reads the event to decide whether that press was the Escape key
-        // (walk back one step) or a press outside (end the visit).
+        open={menu === "models"}
+        onOpen={handleModelOpen}
+        onClose={close}
         managed
-        managedLayerId="model-picker"
+        managedLayerId="model-picker-models"
         onManagedRoute={(route, event) => {
           if (route !== "request-close") return;
-          if (event?.kind === "escape" && view === "list") {
-            // One step back: the list returns to the panel without closing.
-            setView("panel");
-            setIsViewTransitioning(true);
+          if (event?.kind === "escape" && sourceOpen) {
+            setSourceOpen(false);
             return;
           }
-          // The panel is the last step, and a press outside skips the ladder.
-          escapeRef.current = false;
+          if (event?.kind === "escape" && folderProviderId !== undefined) {
+            setFolderProviderId(undefined);
+            return;
+          }
           close();
         }}
         role="dialog"
-        // The panel is named by the control that opens it, which is the same
-        // one the skeleton's trigger props name — `id` below is this id, so
-        // there is one id and not two that could disagree.
-        labelledBy={triggerId}
-        // Above the trigger, centred on it, twelve pixels of air: where
-        // the panel has always opened. `flip` opens it downwards when there is
-        // no room above, so a trigger near the top of the window still shows
-        // its panel.
+        labelledBy={modelTriggerId}
         side="top"
-        align="center"
+        align="end"
         offset={12}
-        placementKey={view}
+        placementKey={`models-${folderProviderId ?? "root"}-${sourceOpen ? "source" : "root"}`}
         collision="flip"
-        className="webui-model-menu"
+        className="webui-model-menu webui-model-menu--models"
         popupDataAttributes={{
           "data-webui-model-menu": "true",
-          "data-webui-model-view": view,
-          "data-webui-model-transitioning": isViewTransitioning
-            ? "true"
-            : "false",
+          "data-webui-model-menu-kind": "models",
         }}
-        trigger={(triggerProps) => {
-          // The popup is measured against this button by default, and every
-          // trigger prop is spread onto it: they are all DOM attributes, or
-          // the ref the skeleton focuses when Escape closes the menu.
-          const buttonProps = triggerProps;
-          return (
-            <WebuiButton
-              variant="plain"
-              size="regular"
-              {...buttonProps}
-              id={triggerId}
-              className="webui-model-selector-trigger"
-              aria-label="Model"
-              // The trigger's narrow form is a glyph, so the model it stands
-              // for has to stay reachable: the hover affordance carries the
-              // name the visible label would have carried (ADR 0025).
-              title={selected ? triggerText : undefined}
-            >
-              <span className="webui-model-trigger-icon">
-                <WebuiIconModel />
-              </span>
-              <WebuiInline as="span" gap="compact" align="baseline" className="min-w-0">
-                <span className="webui-model-trigger-label min-w-0 truncate whitespace-nowrap">
-                  {triggerText}
-                </span>
-                {/*
-                  The level, named where the model is named. A depth scale has a
-                  POSITION to state and a colour cannot state one, so the word
-                  rides the model name in the muted colour instead of a second
-                  copy of it sitting two controls away. The name truncates and
-                  this does not: a long provider-prefixed name losing its tail is
-                  fine, a level word half-clipped is not.
-                */}
-                {triggerLevel ? (
-                  <WebuiMotionSlot kind="feedback">
-                  <span
-                    className="shrink-0 text-icon_default_tertiary"
-                    data-ultra={triggerLevel === "Ultra" ? "true" : "false"}
-                    data-webui-model-chip-level="true"
-                  >
-                    {triggerLevel}
-                  </span>
-                  </WebuiMotionSlot>
-                ) : null}
-              </WebuiInline>
-              <WebuiIconChevronDown className="webui-model-trigger-chevron flex-shrink-0 text-icon_default_tertiary" />
-            </WebuiButton>
-          );
-        }}
+        trigger={modelTrigger}
       >
-        <div
-          className="webui-model-popup"
-          data-webui-model-popup="true"
-        >
-          {popup}
+        <div className="webui-model-popup" data-webui-model-popup="true">
+          <WebuiModelCatalogue
+            groups={groups}
+            selected={selected}
+            draft={draft}
+            {...(sourceContext ? { sourceContext } : {})}
+            onSelect={handleSelectModel}
+            applySourceChoice
+            onSourceSelect={handleSourceSelect}
+            onSettingChange={handleCatalogueSettingChange}
+            showContext
+            folderProviderId={folderProviderId}
+            onFolderProviderIdChange={setFolderProviderId}
+            sourceOpen={sourceOpen}
+            onSourceOpenChange={setSourceOpen}
+            onClose={close}
+          />
+        </div>
+      </WebuiDropdown>
+      <WebuiDropdown
+        open={menu === "effort"}
+        onOpen={handleEffortOpen}
+        onClose={close}
+        managed
+        managedLayerId="model-picker-effort"
+        onManagedRoute={(route) => {
+          if (route === "request-close") close();
+        }}
+        role="dialog"
+        labelledBy={effortTriggerId}
+        side="top"
+        align="end"
+        offset={12}
+        placementKey="effort"
+        collision="flip"
+        className="webui-model-menu webui-model-menu--effort"
+        popupDataAttributes={{
+          "data-webui-model-menu": "true",
+          "data-webui-model-menu-kind": "effort",
+        }}
+        trigger={effortTrigger}
+      >
+        <div className="webui-model-popup" data-webui-model-popup="true">
+          <WebuiModelEffortPanel
+            model={selected}
+            draft={draft}
+            {...(unavailableMessage ? { unavailableMessage } : {})}
+            onEffortChange={handleEffortChange}
+            onResetEffort={handleResetEffort}
+          />
         </div>
       </WebuiDropdown>
     </div>

@@ -7,6 +7,7 @@ import type {
 } from "../../shared/contracts/stream.js";
 import type { WebuiAttachmentInput } from "../../shared/contracts/messages.js";
 import { validateSessionIdBody } from "./common.js";
+import { validateOptionalModelSelectionValue } from "./model-selection.js";
 import { SEND_MESSAGE_OPERATION_NAME, ENQUEUE_MESSAGE_OPERATION_NAME, RESUME_SESSION_OPERATION_NAME } from "../../shared/operation-names.js";
 
 const MAX_WEBUI_ATTACHMENT_COUNT = 10;
@@ -77,6 +78,11 @@ function validateSendMessageRequestBody(
     };
   if (candidate.attachments !== undefined && !isAttachmentBatch(candidate.attachments))
     return { ok: false, code: WebuiErrorCode.invalidBody, message: "attachments must be an array" };
+  const model = validateOptionalModelSelectionValue(
+    SEND_MESSAGE_OPERATION_NAME,
+    candidate.model,
+  );
+  if (!model.ok) return model;
   return {
     ok: true,
     body: {
@@ -84,6 +90,7 @@ function validateSendMessageRequestBody(
       ...(candidate.content === undefined
         ? {}
         : { content: candidate.content as string }),
+      ...(model.body === undefined ? {} : { model: model.body }),
       ...(candidate.turnId === undefined
         ? {}
         : { turnId: candidate.turnId as string }),
@@ -122,17 +129,11 @@ function validateEnqueueMessageRequestBody(
       code: WebuiErrorCode.invalidBody,
       message: "enqueueMessage body requires non-empty id and content",
     };
-  if (
-    candidate.model !== undefined &&
-    (candidate.model === null ||
-      typeof candidate.model !== "object" ||
-      Array.isArray(candidate.model))
-  )
-    return {
-      ok: false,
-      code: WebuiErrorCode.invalidBody,
-      message: "model must be an object",
-    };
+  const model = validateOptionalModelSelectionValue(
+    ENQUEUE_MESSAGE_OPERATION_NAME,
+    candidate.model,
+  );
+  if (!model.ok) return model;
   if (attachments !== undefined && !isAttachmentBatch(attachments))
     return { ok: false, code: WebuiErrorCode.invalidBody, message: "attachments must be an array" };
   for (const key of ["clientRequestId", "clientIntent"] as const) {
@@ -148,9 +149,7 @@ function validateEnqueueMessageRequestBody(
     body: {
       id,
       content,
-      ...(candidate.model === undefined
-        ? {}
-        : { model: candidate.model as Record<string, unknown> }),
+      ...(model.body === undefined ? {} : { model: model.body }),
       ...(candidate.clientRequestId === undefined
         ? {}
         : { clientRequestId: candidate.clientRequestId as string }),

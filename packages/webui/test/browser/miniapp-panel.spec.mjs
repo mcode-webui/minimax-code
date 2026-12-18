@@ -23,303 +23,6 @@ import { expect } from "@playwright/test";
 
 import { configureFixture, openApp, openLauncherTile, test } from "./harness.mjs";
 
-for (const theme of ["light", "dark"]) {
-  test(`the full-access launcher loads local application icons in ${theme} theme`, async ({ page }) => {
-    await page.addInitScript((value) => localStorage.setItem("webui-theme", value), theme);
-    await configureFixture(page, () => {
-      window.__WEBUI_CONFIG__.token = "";
-      window.__fixture.setResponse("listMiniApps", { miniApps: [{
-        pluginId: "demo.miniapp", displayName: "图标测试应用",
-        iconUrl: "/mavis/api/file/preview?path=%2Fplugins%2Fdemo%2Ficon.svg",
-        runtime: { kind: "process", status: "stopped" },
-      }] });
-    });
-    await page.route("**/workspace-file?*", (route) => route.fulfill({
-      status: 200, contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="24" fill="#168a62"/><circle cx="50" cy="50" r="24" fill="white"/></svg>',
-    }));
-    await openApp(page, "");
-    await page.getByRole("button", { name: "应用", exact: true }).click();
-    const icon = page.getByTestId("miniapp-launcher-icon-demo.miniapp");
-    await expect(icon).toBeVisible();
-    await expect(icon).toHaveAttribute("src", "/workspace-file?dir=%2Fplugins%2Fdemo&path=icon.svg");
-    await expect.poll(() => icon.evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
-    await page.screenshot({ path: test.info().outputPath(`full-access-icons-${theme}.png`) });
-  });
-}
-
-test("the rail launcher refreshes on return and while open without reloading", async ({ page }) => {
-  await configureFixture(page, () => {
-    window.__fixture.setResponse("listMiniApps", { miniApps: [{
-      pluginId: "demo.miniapp", displayName: "演示应用",
-      runtime: { kind: "process", status: "stopped" },
-    }] });
-  });
-  await openApp(page);
-  await page.getByRole("button", { name: "应用", exact: true }).click();
-  const card = page.getByTestId("miniapp-launcher-card-demo.miniapp");
-  await expect(card).toHaveAttribute("data-status", "stopped");
-  await page.evaluate(() => {
-    window.__fixture.setResponse("listMiniApps", { miniApps: [{
-      pluginId: "demo.miniapp", displayName: "演示应用",
-      runtime: { kind: "process", status: "running" },
-    }] });
-    window.dispatchEvent(new Event("focus"));
-  });
-  await expect(card).toHaveAttribute("data-status", "running", { timeout: 1_000 });
-  await page.screenshot({ path: test.info().outputPath("launcher-running.png") });
-  await page.evaluate(() => window.__fixture.setResponse("listMiniApps", { miniApps: [{
-    pluginId: "demo.miniapp", displayName: "演示应用",
-    runtime: { kind: "process", status: "stopped" },
-  }] }));
-  await expect(card).toHaveAttribute("data-status", "stopped");
-});
-
-test("the rail close control reports pending and a refused stop", async ({ page }) => {
-  await page.addInitScript(() => window.localStorage.setItem("webui-theme", "dark"));
-  await configureFixture(page, () => {
-    window.__fixture.setResponse("listMiniApps", { miniApps: [{
-      pluginId: "demo.miniapp", displayName: "演示应用",
-      runtime: { kind: "process", status: "running" },
-    }] });
-    window.__fixture.delayNext("stopMiniApp", {});
-  });
-  await openApp(page);
-  await page.getByRole("button", { name: "应用", exact: true }).click();
-  const card = page.getByTestId("miniapp-launcher-card-demo.miniapp");
-  await card.hover();
-  const stop = card.getByRole("button", { name: "关闭演示应用", exact: true });
-  await stop.click();
-  await expect(stop).toHaveAttribute("aria-busy", "true");
-  await expect(page.getByRole("dialog", { name: "正在处理…" })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "正在处理…" })).toBeInViewport();
-  await expect(page.getByRole("dialog", { name: "正在处理…" })).toHaveCSS("opacity", "1");
-  const layers = await page.evaluate(() => ({
-    feedback: Number(getComputedStyle(document.querySelector(".webui-feedback-loading-overlay")).zIndex),
-    launcher: Number(getComputedStyle(document.querySelector('[data-testid="miniapp-launcher"]')).zIndex),
-  }));
-  expect(layers.feedback).toBeGreaterThan(layers.launcher);
-  await page.screenshot({ path: test.info().outputPath("launcher-stopping-dark.png") });
-  await page.evaluate(() => window.__fixture.resolveAllPending("stopMiniApp", {}, { success: true }));
-  await expect(stop).not.toHaveAttribute("aria-busy", "true");
-  await page.evaluate(() => window.__fixture.refuseOperation("stopMiniApp", "harness_error", "synthetic stop refused"));
-  await stop.click();
-  await expect(page.getByTestId("miniapp-picker-refusal-demo.miniapp")).toContainText("synthetic stop refused");
-  await expect(card).toHaveAttribute("data-status", "running");
-});
-
-test("the launcher uses shared animated skeleton cards while the app list loads", async ({ page }) => {
-  await configureFixture(page, () => {
-    window.__WEBUI_FIXTURE_SETUP__ ??= [];
-    window.__WEBUI_FIXTURE_SETUP__.push(() => {
-      window.__fixture.delayEvery("listMiniApps", {});
-      window.__fixture.setResponse("listMiniApps", { miniApps: [{
-        pluginId: "demo.miniapp",
-        displayName: "演示应用",
-        runtime: { kind: "process", status: "stopped" },
-      }] });
-      window.__fixture.setResponse("openMiniApp", {
-        pluginId: "demo.miniapp",
-        viewUrl: `${window.location.origin}/__miniapp-stub`,
-      });
-    });
-  });
-  await page.route("**/__miniapp-stub", (route) => route.fulfill({
-    status: 200,
-    contentType: "text/html; charset=utf-8",
-    body: "<!doctype html><html><body><p>Mini App stub</p></body></html>",
-  }));
-  await openApp(page);
-  await page.getByRole("button", { name: "应用" }).click();
-
-  const launcher = page.getByTestId("miniapp-launcher");
-  const skeletons = launcher.getByTestId("miniapp-launcher-loading-skeleton");
-  await expect.poll(() => page.evaluate(() => window.__fixture.pending.filter((request) => request.operation === "listMiniApps").length)).toBeGreaterThan(0);
-  const loadingStatus = launcher.getByTestId("miniapp-launcher-loading-status");
-  await expect(loadingStatus).toHaveClass(/webui-feedback-sr/u);
-  await expect(loadingStatus).toHaveCSS("clip-path", "inset(50%)");
-  await expect(skeletons).toHaveCount(6);
-  await expect(skeletons.first()).toHaveClass(/webui-motion-loading/u);
-  await expect(skeletons.first()).toHaveCSS("animation-name", "webui-skeleton-pulse");
-
-  await page.evaluate(() => window.__fixture.resolveAllPending("listMiniApps", {}, { miniApps: [{
-    pluginId: "demo.miniapp",
-    displayName: "演示应用",
-    runtime: { kind: "process", status: "stopped" },
-  }] }));
-  await expect(launcher.getByTestId("miniapp-launcher-card-demo.miniapp")).toBeVisible();
-  await expect(skeletons).toHaveCount(0);
-});
-
-test("the left rail 应用 entry opens a frosted task-card panel with loaded icons", async ({ page }) => {
-  await page.route("**/workspace-file?*", (route) => route.fulfill({
-    status: 200,
-    contentType: "image/svg+xml",
-    body: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 40\"><rect width=\"40\" height=\"40\" fill=\"red\"/></svg>",
-  }));
-  await configureFixture(page, () => {
-    window.__WEBUI_FIXTURE_SETUP__ ??= [];
-    window.__WEBUI_FIXTURE_SETUP__.push(() => {
-      window.__fixture.setResponse("listMiniApps", { miniApps: [
-        {
-          pluginId: "demo.miniapp",
-          displayName: "演示应用",
-          description: "可启动的应用",
-          iconUrl: "/mavis/api/file/preview?path=%2Fplugins%2Fdemo%2Ficon.svg",
-          runtime: { kind: "process", status: "stopped" },
-        },
-        {
-          pluginId: "disabled.miniapp",
-          displayName: "停用应用",
-          description: "仍然属于已安装列表",
-          enabled: false,
-          runtime: { kind: "process", status: "stopped" },
-        },
-      ] });
-    });
-  });
-  await openApp(page);
-
-  const appEntry = page.getByRole("button", { name: "应用", exact: true });
-  const appGlyph = appEntry.locator("svg");
-  const pluginsGlyph = page.getByRole("button", { name: "插件", exact: true }).locator("svg");
-  await expect(appGlyph).toHaveAttribute("width", "18");
-  await expect(appGlyph).toHaveAttribute("height", "18");
-  await expect(appGlyph).toHaveAttribute("stroke-width", "1.7");
-  await expect(appGlyph).toHaveAttribute("width", await pluginsGlyph.getAttribute("width"));
-  await expect(appGlyph).toHaveAttribute("stroke-width", await pluginsGlyph.getAttribute("stroke-width"));
-  await appEntry.click();
-
-  const launcher = page.getByTestId("miniapp-launcher");
-  await expect(launcher).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(launcher).toHaveAttribute("aria-label", "应用");
-  await expect(launcher).toHaveAttribute("data-webui-page", "panel");
-  await expect(launcher).toHaveAttribute("data-webui-motion", "surface");
-  await expect(launcher).toHaveCSS("backdrop-filter", /blur/u);
-  const blurAmount = await launcher.evaluate((element) => Number(element.ownerDocument.defaultView.getComputedStyle(element).backdropFilter.match(/blur\(([\d.]+)px\)/u)?.[1]));
-  expect(blurAmount).toBeGreaterThan(30);
-  const panelBox = await launcher.boundingBox();
-  const triggerBox = await page.getByRole("button", { name: "应用", exact: true }).boundingBox();
-  expect(panelBox).not.toBeNull();
-  expect(triggerBox).not.toBeNull();
-  expect(panelBox.width).toBeLessThanOrEqual(701);
-  expect(panelBox.x).toBeGreaterThan(triggerBox.x);
-  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(1440);
-  await expect(launcher.getByTestId("miniapp-launcher-card-demo.miniapp")).toBeVisible();
-  await expect(launcher.getByTestId("miniapp-launcher-card-disabled.miniapp")).toBeVisible();
-  await expect(launcher).toContainText("演示应用");
-  await expect(launcher).toContainText("停用应用");
-  await expect(launcher.locator(".webui-miniapp-launcher-icon")).toHaveCount(0);
-  const icon = launcher.getByTestId("miniapp-launcher-icon-demo.miniapp");
-  const grid = launcher.locator(".webui-miniapp-launcher-grid");
-  await expect(grid).toHaveCSS("display", "grid");
-  const columns = await grid.evaluate((element) => element.ownerDocument.defaultView.getComputedStyle(element).gridTemplateColumns.trim().split(/\s+/u));
-  expect(columns).toHaveLength(3);
-  await expect(icon).toHaveAttribute("src", /\/workspace-file\?token=synthetic-token&dir=%2Fplugins%2Fdemo&path=icon\.svg/u);
-  await expect.poll(() => icon.evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
-  const preview = launcher.getByTestId("miniapp-launcher-preview-demo.miniapp");
-  await expect(preview).toBeVisible();
-  await expect(preview).toHaveCSS("overflow", "visible");
-  await expect(preview.locator(".webui-miniapp-launcher-preview-motion")).toHaveCSS("overflow", "visible");
-  const card = launcher.getByTestId("miniapp-launcher-card-demo.miniapp");
-  const cardBox = await card.boundingBox();
-  const previewBox = await preview.boundingBox();
-  expect(cardBox).not.toBeNull();
-  expect(previewBox).not.toBeNull();
-  expect(Math.abs(previewBox.width - previewBox.height)).toBeLessThan(1.5);
-  expect(cardBox.width / Number.parseFloat(columns[0])).toBeGreaterThan(0.77);
-  expect(cardBox.width / Number.parseFloat(columns[0])).toBeLessThan(0.83);
-  await expect(preview).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  const iconSize = await icon.evaluate((image) => ({
-    width: Number.parseFloat(image.ownerDocument.defaultView.getComputedStyle(image).width),
-    height: Number.parseFloat(image.ownerDocument.defaultView.getComputedStyle(image).height),
-  }));
-  expect(Math.abs(iconSize.width - previewBox.width)).toBeLessThan(8);
-  expect(Math.abs(iconSize.height - previewBox.height)).toBeLessThan(8);
-  await expect(icon).toHaveCSS("opacity", "1");
-  await expect(icon).toHaveCSS("filter", "none");
-  await expect(icon).toHaveCSS("object-fit", "cover");
-  const iconWidthBeforeHover = (await icon.boundingBox()).width;
-  await icon.hover();
-  await expect.poll(() => icon.evaluate((image) => image.getBoundingClientRect().width)).toBeGreaterThan(iconWidthBeforeHover * 1.05);
-  expect(previewBox.width).toBeGreaterThan(105);
-  expect(previewBox.width).toBeLessThan(130);
-  await launcher.evaluate((element) => {
-    window.__miniappLauncherExit = undefined;
-    const observer = new MutationObserver(() => {
-      if (element.getAttribute("data-webui-motion-state") !== "exit") return;
-      window.__miniappLauncherExit = {
-        state: element.getAttribute("data-webui-motion-state"),
-        animation: getComputedStyle(element).animationName,
-      };
-      observer.disconnect();
-    });
-    observer.observe(element, { attributes: true, attributeFilter: ["data-webui-motion-state"] });
-  });
-  await launcher.getByRole("button", { name: "关闭应用面板" }).click();
-  await expect.poll(() => page.evaluate(() => window.__miniappLauncherExit)).toEqual({
-    state: "exit", animation: "webui-motion-surface-exit",
-  });
-  await expect(launcher).toHaveCount(0);
-});
-
-test("a stopped app card opens its standalone tab directly", async ({ page }) => {
-  await configureFixture(page, () => {
-    window.__WEBUI_FIXTURE_SETUP__ ??= [];
-    window.__WEBUI_FIXTURE_SETUP__.push(() => {
-      window.__fixture.setResponse("listMiniApps", { miniApps: [{
-        pluginId: "demo.miniapp",
-        displayName: "演示应用",
-        runtime: { kind: "process", status: "stopped" },
-      }] });
-    });
-  });
-  await openApp(page);
-  await page.getByRole("button", { name: "应用" }).click();
-  const launcher = page.getByTestId("miniapp-launcher");
-  await expect(launcher.getByTestId("miniapp-launcher-card-demo.miniapp")).toBeVisible();
-
-  const popupPromise = page.waitForEvent("popup");
-  await launcher.getByRole("button", { name: "打开演示应用" }).click();
-  const popup = await popupPromise;
-  await expect(popup).toHaveURL(/\/miniapp\?token=synthetic-token&plugin=demo\.miniapp&session=A/u);
-  await expect(popup.getByTestId("miniapp-standalone")).toBeVisible();
-  await expect(popup.getByTestId("miniapp-view-frame")).toBeVisible();
-  const standaloneGeometry = await popup.evaluate(() => {
-    const view = document.querySelector('[data-testid="miniapp-view"]');
-    const frame = document.querySelector('[data-testid="miniapp-view-frame"]');
-    const move = document.querySelector(".webui-miniapp-view-move");
-    return { viewport: innerHeight, view: view.getBoundingClientRect().height, frame: frame.getBoundingClientRect().height, move: move.getBoundingClientRect().height };
-  });
-  expect(standaloneGeometry.frame).toBeGreaterThan(standaloneGeometry.viewport - standaloneGeometry.move - 48);
-});
-
-test("a running app card cannot reopen and only exposes stop on hover", async ({ page }) => {
-  await configureFixture(page, () => {
-    window.__WEBUI_FIXTURE_SETUP__ ??= [];
-    window.__WEBUI_FIXTURE_SETUP__.push(() => {
-      window.__fixture.setResponse("listMiniApps", { miniApps: [{
-        pluginId: "running.miniapp",
-        displayName: "运行中的应用",
-        runtime: { kind: "process", status: "running" },
-      }] });
-    });
-  });
-  await openApp(page);
-  await page.getByRole("button", { name: "应用" }).click();
-  const launcher = page.getByTestId("miniapp-launcher");
-  const card = launcher.getByTestId("miniapp-launcher-card-running.miniapp");
-  const stop = card.getByRole("button", { name: "关闭运行中的应用" });
-
-  await expect(card.getByRole("button", { name: "打开运行中的应用" })).toHaveCount(0);
-  await expect(stop).toHaveCSS("opacity", "0");
-  await card.hover();
-  await expect(stop).toHaveCSS("opacity", "1");
-  await stop.click();
-  await expect.poll(() => page.evaluate(() => window.__fixture.requests.some((request) => request.operation === "stopMiniApp"))).toBe(true);
-});
-
 /** The catalogue row the fixture answers with. */
 const MINI_APP = {
   pluginId: "demo.miniapp",
@@ -810,7 +513,7 @@ test("the Mini App picker shows its default icon when an app icon fails to load"
   await expect(fallback).toBeVisible();
 });
 
-test("the Mini App management shortcut opens the existing plugin manager", async ({ page }) => {
+test("the Mini App management shortcut opens the unified apps page", async ({ page }) => {
   await configureFixture(page, () => {
     window.__WEBUI_FIXTURE_SETUP__ ??= [];
     window.__WEBUI_FIXTURE_SETUP__.push(() => {
@@ -823,7 +526,10 @@ test("the Mini App management shortcut opens the existing plugin manager", async
 
   const picker = page.getByTestId("miniapp-picker");
   await picker.getByRole("button", { name: "管理" }).click();
-  await expect(page.getByTestId("plugin-management")).toBeVisible();
+  const appsPage = page.getByTestId("miniapp-apps-page");
+  await expect(appsPage).toBeVisible();
+  await expect(appsPage).toHaveAttribute("data-mode", "stack");
+  await expect(page.getByTestId("plugin-management")).toHaveCount(0);
 });
 
 test("an agent presenter request selects its session and displays the Mini App", async ({ page }) => {
@@ -1171,9 +877,8 @@ test("the permissions panel explains connector and notification switches", async
     window.__fixture.setMiniAppPermissions("demo.miniapp", { pluginId: "demo.miniapp", source: "local", items: [{ id: "connector:matrix", enabled: true }, { id: "device:notifications", enabled: false }] });
   });
   await openApp(page);
-  await page.getByRole("button", { name: "插件" }).first().click();
-  await page.getByTestId("plugin-manage-trigger").click();
-  await page.locator(".webui-plugin-category-filter").getByRole("button", { name: "Mini App" }).click();
+  await page.getByRole("button", { name: "应用", exact: true }).click();
+  await page.getByTestId("miniapp-mode-grid").click();
   const row = page.getByTestId("miniapp-app-demo.miniapp");
   await row.locator('button[aria-haspopup="menu"]').click();
   await page.getByRole("menuitem", { name: "权限" }).click();
@@ -1192,7 +897,7 @@ test("the permissions panel explains connector and notification switches", async
   await expect(panel.getByTestId("miniapp-permission-connect-matrix")).toBeVisible();
 });
 
-test("the apps area uses installed plugin metadata and has no separate install button", async ({ page }) => {
+test("the grid renders installed app metadata, icons and the enable switch", async ({ page }) => {
   await page.route("**/workspace-file?*", (route) => route.fulfill({
     status: 200,
     contentType: "image/svg+xml",
@@ -1201,50 +906,27 @@ test("the apps area uses installed plugin metadata and has no separate install b
   await configureFixture(page, () => {
     window.__WEBUI_FIXTURE_SETUP__ ??= [];
     window.__WEBUI_FIXTURE_SETUP__.push(() => {
-      window.__fixture.setResponse("listMiniApps", { miniApps: [{
-        pluginId: "demo.miniapp",
-        displayName: "演示应用",
-        description: "一个用于浏览器验收的 Mini App",
-        runtime: { kind: "process", status: "stopped" },
-      }] });
-      window.__fixture.setPluginManagementResult("listMarketplacePlugins", {
-        pluginTotal: 4,
-        plugins: [
-          { name: "demo.miniapp", displayName: "演示应用", description: "一个用于浏览器验收的 Mini App", icon_url: "/mavis/api/file/preview?path=%2Fplugins%2Fdemo%2Ficon.svg", tags: [{ key: "miniapp" }] },
-          { name: "minimax-stocks", displayName: "股市", description: "股市插件", tags: [{ key: "miniapp" }] },
-          { name: "market-two", displayName: "Market two", description: "Marketplace card", tags: [{ key: "miniapp" }] },
-          { name: "market-three", displayName: "Market three", description: "Marketplace card", tags: [{ key: "miniapp" }] },
-          { name: "market-disabled", displayName: "Disabled Mini App", description: "Disabled Mini App", tags: [{ key: "miniapp" }] },
-        ],
-      });
-      window.__fixture.setPluginManagementResult("listInstalledPlugins", {
-        plugins: [
-          { name: "demo.miniapp", displayName: "演示应用", description: "一个用于浏览器验收的 Mini App", source: 0, enabled: true },
-          { name: "minimax-stocks", description: "股市插件", source: 0, enabled: true },
-          { name: "market-two", displayName: "Market two", description: "Installed Mini App", source: 0, enabled: true },
-          { name: "market-three", displayName: "Market three", description: "Installed Mini App", source: 0, enabled: true },
-          { name: "market-disabled", displayName: "Disabled Mini App", description: "Disabled Mini App", source: 0, enabled: false },
-        ],
-      });
+      window.__fixture.setResponse("listMiniApps", { miniApps: [
+        { pluginId: "demo.miniapp", displayName: "演示应用", description: "一个用于浏览器验收的 Mini App", source: "local", iconUrl: "/mavis/api/file/preview?path=%2Fplugins%2Fdemo%2Ficon.svg", runtime: { kind: "process", status: "stopped" } },
+        { pluginId: "market-two", displayName: "Market two", description: "Installed Mini App", runtime: { kind: "process", status: "stopped" } },
+        { pluginId: "market-disabled", displayName: "Disabled Mini App", description: "Disabled Mini App", enabled: false, runtime: { kind: "process", status: "stopped" } },
+      ] });
+      window.__fixture.setResponse("listMiniAppLaunchpad", { creations: [] });
     });
   });
   await openApp(page);
-  await page.getByRole("button", { name: "插件" }).first().click();
-  await page.getByTestId("plugin-manage-trigger").click();
-  await page.locator(".webui-plugin-category-filter").getByRole("button", { name: "Mini App" }).click();
+  await page.getByRole("button", { name: "应用", exact: true }).click();
+  await page.getByTestId("miniapp-mode-grid").click();
 
-  const apps = page.getByTestId("miniapp-apps");
+  const apps = page.getByTestId("miniapp-apps-page");
   await expect(apps).toBeVisible();
   await expect(apps.getByTestId("miniapp-app-demo.miniapp")).toContainText("演示应用");
-  await expect(apps.locator(".webui-plugin-row")).toHaveCount(5);
-  const icon = apps.getByTestId("miniapp-app-demo.miniapp").locator("img");
+  await expect(apps.locator(".webui-miniapp-card")).toHaveCount(3);
+  const icon = apps.getByTestId("miniapp-app-icon-card-demo.miniapp").locator("img");
   await expect(icon).toHaveAttribute("src", /\/workspace-file\?token=synthetic-token&dir=%2Fplugins%2Fdemo&path=icon\.svg/u);
   await expect.poll(() => icon.evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
-  await expect(apps.getByTestId("miniapp-app-minimax-stocks").locator("h2")).toHaveText("股市");
-  await expect(apps.getByTestId("miniapp-app-status-minimax-stocks")).toHaveAttribute("data-status", "unavailable");
+  await expect(apps.getByTestId("miniapp-app-market-two").locator("h3")).toHaveText("Market two");
   await expect(apps.getByTestId("miniapp-app-status-market-disabled")).toHaveAttribute("data-status", "disabled");
   await expect(apps.getByTestId("miniapp-app-market-disabled")).toContainText("已停用");
-  // Enabling a disabled Mini App is the row's own switch, named 启用 <name>.
   await expect(apps.getByTestId("miniapp-app-market-disabled").getByRole("switch", { name: /^启用/u })).toBeVisible();
-  await expect(apps.getByRole("button", { name: "安装 Mini App" })).toHaveCount(0);
 });

@@ -27,6 +27,7 @@ import type {
   WebuiHostRequest,
   WebuiRuntimeAttachment,
   WebuiRuntimeCliService,
+  WebuiRuntimeModelSelection,
 } from "../harness/host-contract.js";
 
 /** 远程控制协议的 API 前缀。 */
@@ -221,13 +222,8 @@ export function createRemoteControlLocalRuntimeInvoke(
     // 运行时认这一轮的 `model`，WebUI 的 host contract 只声明了 `id`/`content`/
     // `clientIntent`/`attachments`。多出来的字段由运行时自己消费，所以这里用一个更宽的
     // 局部类型把它带过去，而不是悄悄丢掉手机选定的模型。
-    const sendRequest: {
-      readonly id: string;
-      readonly content?: string;
-      readonly clientIntent?: string;
-      readonly attachments?: WebuiRuntimeAttachment[];
-      readonly model?: Record<string, unknown>;
-    } = {
+    type SendRequest = Parameters<WebuiRuntimeCliService["sendMessage"]>[0];
+    const sendRequest: SendRequest = {
       id: decodeURIComponent(match[1] ?? ""),
       ...(content !== undefined ? { content } : {}),
       ...(clientIntent !== undefined ? { clientIntent } : {}),
@@ -1348,7 +1344,7 @@ function isRuntimePermissionReply(value: number): value is RuntimePermissionRepl
  * 桥发的是 snake_case（`provider_id` / `model_id` / `context_limit`），运行时要的是
  * camelCase。provider 与 model 缺一不可，否则半截的模型选择没有意义。
  */
-function toRuntimeModel(value: unknown) {
+function toRuntimeModel(value: unknown): WebuiRuntimeModelSelection | undefined {
   const model = readRecord(value);
   if (!model) return undefined;
   const providerId = readString(model.provider_id ?? model.providerId);

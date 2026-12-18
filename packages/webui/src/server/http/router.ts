@@ -247,8 +247,7 @@ export async function serveHttpRequest(
     // it renders. Mapping it here is what makes the deep link a page rather than
     // a 404.
     url.pathname === "/miniapp" ||
-    url.pathname === "/design" ||
-    url.pathname === "/launchpad"
+    url.pathname === "/design"
       ? "index.html"
       : url.pathname === "/client.js"
         ? "client.js"

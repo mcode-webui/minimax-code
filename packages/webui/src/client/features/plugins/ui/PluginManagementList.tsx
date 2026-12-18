@@ -20,12 +20,11 @@ import { webuiPluginIconSource } from "./PluginIconSource.public.js";
 import { describeWebuiMcpAuth } from "../projection/mcp-auth.js";
 
 export type PluginManagementArea =
-  "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
+  "plugins" | "skills" | "connectors" | "mcp" | "agents";
 type Area = Exclude<PluginManagementArea, "agents">;
 const categories: readonly { id: PluginManagementArea; label: string }[] = [
   { id: "plugins", label: "插件" },
   { id: "skills", label: "技能" },
-  { id: "miniapps", label: "Mini App" },
   { id: "connectors", label: "应用" },
   { id: "mcp", label: "MCP" },
   { id: "agents", label: "Agents" },
@@ -209,11 +208,6 @@ export function PluginManagementList({
                   </span>
                 ) : null}
               </PluginRowCopy>
-              {area === "miniapps" ? (
-                <span className="text-text_default_tertiary">
-                  {row.appStatus}
-                </span>
-              ) : null}
               <PluginRowActions className="webui-plugin-row-action">
                 <ToggleSwitch
                   checked={isOn}

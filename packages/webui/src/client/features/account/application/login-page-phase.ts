@@ -12,7 +12,7 @@
 // sign-in — so "idle" is the page's own resting state, and it means the
 // account is signed out.
 
-import type { WebuiAccountLoginView } from "../../../../shared/contracts/account.js";
+import type { WebuiAccountLoginView } from "../contracts/account-directory.js";
 
 /** Everything the login page can show, derived (not fetched). */
 export type WebuiAccountLoginPagePhase =
@@ -24,6 +24,8 @@ export type WebuiAccountLoginPagePhase =
   | {
       readonly kind: "awaiting";
       readonly verificationUri: string;
+      /** The short user code, when the device flow supplied one. */
+      readonly userCode?: string;
     }
   /** The account is signed in. */
   | { readonly kind: "authenticated" }
@@ -52,7 +54,13 @@ export function deriveWebuiAccountLoginPagePhase(
       // The complete URL carries the code, so it is the one to open; the bare
       // verification URL asks for the code to be typed in.
       const uri = view.prompt?.verificationUriComplete ?? view.prompt?.verificationUri;
-      return uri ? { kind: "awaiting", verificationUri: uri } : { kind: "opening" };
+      return uri
+        ? {
+            kind: "awaiting",
+            verificationUri: uri,
+            ...(view.prompt?.userCode ? { userCode: view.prompt.userCode } : {}),
+          }
+        : { kind: "opening" };
     }
     default:
       return { kind: "signed-out" };

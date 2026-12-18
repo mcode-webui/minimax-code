@@ -1,3 +1,6 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
 import {
   ThinkingLevel,
   ThinkingMode,
@@ -1999,6 +2002,285 @@ describe('LocalModelResolver call route', () => {
     for (const resolved of unmanaged) {
       expect(resolved).not.toHaveProperty('turnPhaseHeader');
       expect(Object.keys(resolved.headers ?? {})).not.toContain('X-Mavis-Turn-Phase');
+    }
+  });
+});
+
+
+describe('LocalModelResolver bound account authorization', () => {
+  it('isolates concurrent bound-authorization requests and refreshes only the rejected account', async () => {
+    const seen: Array<{ readonly authorization?: string }> = [];
+    const server = createServer((request, response) => {
+      request.resume();
+      request.on('end', () => {
+        const authorization =
+          typeof request.headers.authorization === 'string'
+            ? request.headers.authorization
+            : undefined;
+        seen.push({ ...(authorization ? { authorization } : {}) });
+        if (authorization === 'Bearer token-a-v1') {
+          response.statusCode = 401;
+          response.setHeader('content-type', 'application/json');
+          response.end(JSON.stringify({ error: { type: 'authentication_error' } }));
+          return;
+        }
+        response.statusCode = 200;
+        response.setHeader('content-type', 'application/json');
+        response.end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const receiverURL = `http://127.0.0.1:${port}/probe`;
+    const fetchToReceiver: typeof fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const authorization = request.headers.get('authorization');
+      await request.text();
+      return fetch(receiverURL, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(authorization ? { authorization } : {}),
+        },
+        body: '{}',
+      });
+    };
+    const managedBaseURL = 'https://agent.minimax.io/mavis/api/v1/llm/v1';
+    const tokens = {
+      a: { token: 'token-a-v1', epoch: 'epoch-a' },
+      b: { token: 'token-b-v1', epoch: 'epoch-b' },
+    };
+    const invalidations: Array<{
+      readonly account: string;
+      readonly rejected?: string;
+      readonly epoch?: string;
+    }> = [];
+    const authFor = (account: 'a' | 'b') => ({
+      authContextGetter: () => ({
+        accessToken: tokens[account].token,
+        loginEpoch: tokens[account].epoch,
+        realUserID: `uid-${account}`,
+      }),
+      authContextInvalidator: async (rejected?: string, epoch?: string) => {
+        invalidations.push({
+          account,
+          ...(rejected !== undefined ? { rejected } : {}),
+          ...(epoch !== undefined ? { epoch } : {}),
+        });
+        if (account === 'a' && rejected === 'token-a-v1' && epoch === 'epoch-a') {
+          tokens.a.token = 'token-a-v2';
+        }
+        if (account === 'b') tokens.b.token = 'token-b-other-account';
+      },
+    });
+    try {
+      const resolver = new LocalModelResolver({
+        // A global fallback exists, but bound calls must never read it.
+        authContextGetter: () => ({
+          accessToken: 'global-should-not-be-used',
+          loginEpoch: 'global-epoch',
+          realUserID: 'uid-global',
+        }),
+        fetchImpl: fetchToReceiver,
+        providerConfig: {
+          minimax: {
+            options: { authMode: 'managed-login', apiKey: 'placeholder', baseURL: managedBaseURL },
+            models: { 'MiniMax-M3': { limit: { context: 1_000_000, output: 64_000 } } },
+          },
+        },
+      });
+      const model = { provider: 'minimax', model_id: 'MiniMax-M3' };
+      const [resolvedA, resolvedB] = await Promise.all([
+        resolver.resolveModel({
+          sessionId: 'session-a',
+          turnId: 'turn-a',
+          agentConfig: { ...AGENT_CONFIG, model },
+          authBinding: authFor('a'),
+        }),
+        resolver.resolveModel({
+          sessionId: 'session-b',
+          turnId: 'turn-b',
+          agentConfig: { ...AGENT_CONFIG, model },
+          authBinding: authFor('b'),
+        }),
+      ]);
+      expect(resolvedA.headers).toMatchObject({ Authorization: 'Bearer token-a-v1' });
+      expect(resolvedB.headers).toMatchObject({ Authorization: 'Bearer token-b-v1' });
+      expect(resolvedA.fileApiGatewayAuth?.gatewayHeaders.Authorization).toBe(
+        'Bearer token-a-v1',
+      );
+      expect(resolvedB.fileApiGatewayAuth?.gatewayHeaders.Authorization).toBe(
+        'Bearer token-b-v1',
+      );
+      expect(resolvedA.fileApiGatewayAuth?.callerIdentityHash).not.toBe(
+        resolvedB.fileApiGatewayAuth?.callerIdentityHash,
+      );
+
+      const [responseA, responseB] = await Promise.all([
+        resolvedA.fetch!(managedBaseURL, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer token-a-v1' },
+          body: '{}',
+        }),
+        resolvedB.fetch!(managedBaseURL, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer token-b-v1' },
+          body: '{}',
+        }),
+      ]);
+      expect(responseA.status).toBe(200);
+      expect(responseB.status).toBe(200);
+      expect(invalidations).toEqual([
+        { account: 'a', rejected: 'token-a-v1', epoch: 'epoch-a' },
+      ]);
+      expect(seen.filter((entry) => entry.authorization === 'Bearer token-a-v1')).toHaveLength(1);
+      expect(seen.filter((entry) => entry.authorization === 'Bearer token-a-v2')).toHaveLength(1);
+      expect(seen.filter((entry) => entry.authorization === 'Bearer token-b-v1')).toHaveLength(1);
+      expect(seen.some((entry) => entry.authorization === 'Bearer token-b-other-account')).toBe(
+        false,
+      );
+      expect(seen.some((entry) => entry.authorization === 'Bearer global-should-not-be-used')).toBe(
+        false,
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+
+describe('LocalModelResolver explicit binding invalidation', () => {
+  const managedBaseURL = 'https://agent.minimax.io/mavis/api/v1/llm/v1';
+  const managedConfig: LocalModelsConfig = {
+    minimax: {
+      options: { authMode: 'managed-login', apiKey: 'placeholder', baseURL: managedBaseURL },
+      models: { 'MiniMax-M3': { limit: { context: 1_000_000, output: 64_000 } } },
+    },
+  };
+
+  async function startCountingReceiver() {
+    let requests = 0;
+    const server = createServer((request, response) => {
+      requests += 1;
+      request.resume();
+      request.on('end', () => {
+        response.statusCode = 200;
+        response.setHeader('content-type', 'application/json');
+        response.end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const url = `http://127.0.0.1:${port}/probe`;
+    const fetchToReceiver: typeof fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const authorization = request.headers.get('authorization');
+      await request.text();
+      return fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(authorization ? { authorization } : {}),
+        },
+        body: '{}',
+      });
+    };
+    return {
+      fetchToReceiver,
+      requestCount: () => requests,
+      close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    };
+  }
+
+  it.each(['removed', 'pending', 'logged-out', 'no-epoch-removed'] as const)(
+    'fails closed without contacting the upstream when an explicit binding is %s',
+    async (mode) => {
+      const receiver = await startCountingReceiver();
+      type GetterAuth = LocalRuntimeAuthContext | undefined;
+      let currentAuth: GetterAuth =
+        mode === 'no-epoch-removed'
+          ? { accessToken: 'token-no-epoch' }
+          : { accessToken: 'token-account-b-v1', loginEpoch: 'epoch-b' };
+      const resolver = new LocalModelResolver({
+        // A global login must never be used for an explicit binding.
+        authContextGetter: () => ({
+          accessToken: 'global-should-not-be-used',
+          loginEpoch: 'global-epoch',
+        }),
+        fetchImpl: receiver.fetchToReceiver,
+        providerConfig: managedConfig,
+      });
+      try {
+        const resolved = await resolver.resolveModel({
+          sessionId: 'session-explicit',
+          turnId: 'turn-explicit',
+          agentConfig: { ...AGENT_CONFIG, model: { provider: 'minimax', model_id: 'MiniMax-M3' } },
+          authBinding: {
+            authContextGetter: () => currentAuth,
+            authContextInvalidator: async () => undefined,
+          },
+        });
+        expect(resolved.headers?.Authorization).toBe(
+          mode === 'no-epoch-removed'
+            ? 'Bearer token-no-epoch'
+            : 'Bearer token-account-b-v1',
+        );
+        if (mode === 'removed' || mode === 'no-epoch-removed') currentAuth = undefined;
+        else if (mode === 'pending') currentAuth = { accessToken: 'token-account-b-v1', loginEpoch: 'epoch-b', authState: 'pending' };
+        else currentAuth = { accessToken: 'token-account-b-v1', loginEpoch: 'epoch-b', authState: 'logged_out' };
+        const response = await resolved.fetch!(managedBaseURL, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer stale-token-from-resolve' },
+          body: '{}',
+        });
+        expect(response?.status).toBe(401);
+        expect(receiver.requestCount()).toBe(0);
+      } finally {
+        await receiver.close();
+      }
+    },
+  );
+
+  it('allows a valid token-only explicit binding and a single-account token-only login', async () => {
+    const receiver = await startCountingReceiver();
+    try {
+      const resolver = new LocalModelResolver({
+        fetchImpl: receiver.fetchToReceiver,
+        providerConfig: managedConfig,
+      });
+      const bound = await resolver.resolveModel({
+        sessionId: 'session-token-only',
+        turnId: 'turn-token-only',
+        agentConfig: { ...AGENT_CONFIG, model: { provider: 'minimax', model_id: 'MiniMax-M3' } },
+        authBinding: {
+          authContextGetter: () => ({ accessToken: 'token-bound-no-epoch' }),
+          authContextInvalidator: async () => undefined,
+        },
+      });
+      const boundResponse = await bound.fetch!(managedBaseURL, { method: 'POST', body: '{}' });
+      expect(boundResponse?.status).toBe(200);
+      expect(receiver.requestCount()).toBe(1);
+
+      const single = new LocalModelResolver({
+        authContextGetter: () => ({ accessToken: 'token-single-no-epoch' }),
+        fetchImpl: receiver.fetchToReceiver,
+        providerConfig: managedConfig,
+      });
+      const singleResolved = await single.resolveModel({
+        sessionId: 'session-single',
+        turnId: 'turn-single',
+        agentConfig: { ...AGENT_CONFIG, model: { provider: 'minimax', model_id: 'MiniMax-M3' } },
+      });
+      expect(singleResolved.fetch).toBe(receiver.fetchToReceiver);
+      const singleResponse = await singleResolved.fetch!(managedBaseURL, {
+        method: 'POST',
+        headers: singleResolved.headers,
+        body: '{}',
+      });
+      expect(singleResponse?.status).toBe(200);
+      expect(receiver.requestCount()).toBe(2);
+    } finally {
+      await receiver.close();
     }
   });
 });

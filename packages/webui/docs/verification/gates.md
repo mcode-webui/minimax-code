@@ -131,10 +131,11 @@ matters when a claim is written about them.
 | Suite | Level | What it proves |
 | --- | --- | --- |
 | `test/integration/miniapp-real-flow.test.ts` | 5 — the real host | a Mini App package becomes installed in an isolated data directory, appears in the catalogue, starts a real runner child process, serves its own page through the real proxy, stops, refuses to start when it cannot, is disabled and enabled, and is uninstalled. The publication of the package is the file move the real importer performs; the network fetch that precedes it in the product is out of scope for a hermetic gate |
-| `test/integration/miniapp-ui-flow.test.ts` | 5 — the real host and a **real** browser | the management surface's buttons against the built client: 打开 starts the Mini App, 查看 opens the standalone tab and the Mini App's page renders in it, 停止 stops it, 停用 takes a **local** package out of the startable set, 启用 puts it back, and 卸载 drops it from the catalogue — the mutation path a local package takes, with the plugin source the runtime needs to choose it |
+| `test/integration/miniapp-ui-flow.test.ts` | 5 — the real host and a **real** browser | the unified apps page's buttons against the built client: 打开 starts the Mini App and frames it in the session workspace, 查看 opens the standalone tab and the Mini App's page renders in it, 停止 stops it, 停用 takes a **local** package out of the startable set, 启用 puts it back, and 卸载 drops it from the catalogue — the mutation path a local package takes, with the plugin source the runtime needs to choose it |
 
-**Not covered:** the catalogue's 应用 area has no row for a Mini App owned by another client, so the
-"another client is running this" presentation and the 停止 button beside it are unpinned.
+**Not covered:** the real-host suite does not exercise a Mini App owned by another client; the
+built-browser fixture spec `test/browser/miniapp-apps-page.spec.mjs` pins the "another client is
+running this" presentation, its disabled open action and the stop action beside it.
 
 ### The browser's own suites
 

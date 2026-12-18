@@ -1,4 +1,5 @@
 import type { GlobalEventPublisher } from '../events.js';
+import type { ModelRouteCoordinator, ModelSource } from '../../service/model-system/index.js';
 import type { ConversationModelThinkingSelection } from '@mavis/conversation-contract';
 import type { FrozenAgentExecutionDefinition } from '../../service/session-system/index.js';
 import type {
@@ -17,6 +18,7 @@ export interface ModelProviderSessionView {
   readonly effectiveModel?: string | null;
   readonly effectiveModelVariant?: string | null;
   readonly effectiveModelThinking?: ConversationModelThinkingSelection | null;
+  readonly modelSource?: ModelSource;
   readonly advisor?: AdvisorModelSelectionInput | null;
 }
 
@@ -31,6 +33,7 @@ export interface ModelProviderSessionPort {
       readonly effectiveModel: string;
       readonly effectiveModelVariant: string | null;
       readonly effectiveModelThinking?: ConversationModelThinkingSelection | null;
+      readonly modelSource?: ModelSource;
     },
   ): Promise<unknown>;
   updateAdvisor(sessionId: string, advisor: AdvisorModelSelectionInput): Promise<unknown>;
@@ -53,6 +56,7 @@ export interface ModelProviderApplicationDeps {
   readonly refreshOfficialModels?: () => Promise<void>;
   readonly implicitCustomProviderThinking?: boolean;
   readonly tuiProductPolicy?: boolean;
+  readonly modelRouting?: ModelRouteCoordinator;
 }
 
 export interface SelectRuntimeModelInput {
@@ -64,6 +68,8 @@ export interface SelectRuntimeModelInput {
   readonly modelId: string;
   readonly variant?: string;
   readonly thinking?: ConversationModelThinkingSelection | null;
+  readonly modelSource?: unknown;
+  readonly expectedAccountRevision?: unknown;
 }
 
 export interface SelectAdvisorInput {

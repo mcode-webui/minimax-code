@@ -260,6 +260,18 @@ describe("the creation use case", () => {
     expect(teamOff.teamModeRecorded).toEqual(["s2"]);
   });
 
+  it("writes the initial draft model selection into the create request", async () => {
+    const { workflows, created } = harness({ createSession: async () => ({ sessionId: "s1" }) });
+    const model = {
+      providerId: "minimax",
+      modelId: "X",
+      variant: "",
+      modelSource: { kind: "pinned" as const, accountRef: "acct-b" },
+    };
+    await workflows.submit({ model });
+    expect(created[0]).toMatchObject({ name: "main", model });
+  });
+
   it("reports a failed create and a bodyless response as creation-failed", async () => {
     const failed = harness({ createSession: async () => Promise.reject(new Error("nope")) });
     await expect(failed.workflows.submit({})).resolves.toEqual({

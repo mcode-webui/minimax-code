@@ -91,6 +91,8 @@ export function formatResetCardStatus(
       return "暂时无法确认重置结果，请重试；重试将使用同一张卡。";
     case "refresh_failed":
       return "请刷新用量和卡片状态，无需再次使用重置卡。";
+    case "account_changed":
+      return "当前账号已切换，未执行重置，请确认目标账号后重新选择。";
     default:
       return undefined;
   }

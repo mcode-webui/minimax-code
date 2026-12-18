@@ -13,6 +13,10 @@ import { resolveSafetyApiBase } from './api-base.js';
 import { managedBackendRoutingHeaders } from '@mavis/agent-tools/desktop';
 
 import { type SafetyApiInput, type SafetyCheckResult } from '../contracts.js';
+import {
+  isUsableScopedAuth,
+  resolveScopedAuth,
+} from '../../model-system/turn-auth-context.js';
 
 export { SAFETY_SCENE, type SafetyCheckResult } from '../contracts.js';
 
@@ -27,14 +31,25 @@ export async function callSafetyApi(input: SafetyApiInput): Promise<SafetyCheckR
   // them, means a scene the V2 mapping does not know fails as a visible local_error rather than
   // falling through to V1.
   if (typeof input.scene === 'string') return reviewConfigV2(input);
-  const { region, url, accessToken, resolvedBuildEnv } = prepareRequest(input);
+  const scoped = resolveScopedAuth(input.authContext);
+  if (scoped.bounded && !isUsableScopedAuth(scoped.auth)) {
+    return {
+      pass: false,
+      reason: 'Bound account authorization is unavailable',
+      errorKind: 'auth_error',
+    };
+  }
+  const effectiveInput = scoped.bounded
+    ? { ...input, ...(scoped.auth ? { authContext: scoped.auth } : { authContext: undefined }) }
+    : input;
+  const { region, url, accessToken, resolvedBuildEnv } = prepareRequest(effectiveInput);
   const reportFailure = createSafetyFailureReporter(url, 'v1', input.scene);
   let response: Response;
   try {
     response = await input.fetchImpl(url, {
       method: 'POST',
-      headers: requestHeaders(input, accessToken, resolvedBuildEnv),
-      body: JSON.stringify(requestBody(input)),
+      headers: requestHeaders(effectiveInput, accessToken, resolvedBuildEnv),
+      body: JSON.stringify(requestBody(effectiveInput)),
       signal: AbortSignal.timeout(CONTENT_REVIEW_TIMEOUT_MS),
     });
   } catch (error) {
@@ -57,8 +72,10 @@ function prepareRequest(input: SafetyApiInput) {
   // Shared OAuth resource requests authenticate with the standard Bearer
   // scheme, matching the managed model and File API paths. Omit the header
   // entirely when there is no token so an anonymous request stays explicit.
+  const scoped = resolveScopedAuth(input.authContext);
   const accessToken =
-    input.authContext?.accessToken?.trim() || process.env.MAVIS_ACCESS_TOKEN?.trim();
+    (scoped.bounded ? scoped.auth?.accessToken?.trim() : input.authContext?.accessToken?.trim()) ||
+    (scoped.bounded ? undefined : process.env.MAVIS_ACCESS_TOKEN?.trim());
   return { region, url, accessToken, resolvedBuildEnv };
 }
 

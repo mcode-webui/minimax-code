@@ -16,6 +16,8 @@ export const cronDefinitions = sqliteTable(
     updatedAtMs: integer('updated_at_ms').notNull(),
     project: text('project'),
     model: text('model'),
+    // Serialized ModelSource; absent on legacy definitions whose official source is unconfirmed.
+    modelSource: text('model_source'),
     // Mode remains explicit so a fixed target can stay unbound until its first run.
     sessionTargetMode: text('session_target_mode', { enum: ['new', 'sessionId'] })
       .notNull()

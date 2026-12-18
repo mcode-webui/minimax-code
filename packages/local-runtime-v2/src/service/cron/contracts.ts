@@ -2,6 +2,7 @@ import type {
   CronDeliveryRequest as CronTurnDeliveryRequest,
   CronDeliveryResult as CronTurnDeliveryResult,
 } from "@mavis/protocol/local";
+import type { ModelSource } from "../model-system/index.js";
 
 export const CRON_SCHEDULER_HANDLER_KEY = "cron.run";
 
@@ -44,6 +45,8 @@ export interface CronDefinitionView {
   readonly sessionTarget: CronSessionTarget;
   readonly project?: string | null;
   readonly model?: string | null;
+  /** Fixed account source for official models; absent on unconfirmed legacy definitions. */
+  readonly modelSource?: ModelSource;
   readonly nextRunAtMs?: number;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
@@ -90,6 +93,10 @@ export interface CreateCronDefinitionCommand {
   readonly sessionTarget: CronSessionTargetInput;
   readonly project?: string | null;
   readonly model?: string | null;
+  /** Payment source intent for the model; fixed to a concrete account on multi-account hosts. */
+  readonly modelSource?: ModelSource;
+  /** Account-directory revision the submitter saw (write-time guard). */
+  readonly expectedAccountRevision?: number;
 }
 
 export interface UpdateCronDefinitionCommand {
@@ -101,6 +108,8 @@ export interface UpdateCronDefinitionCommand {
   readonly sessionTarget?: CronSessionTarget;
   readonly model?: string | null;
   readonly project?: string | null;
+  readonly modelSource?: ModelSource;
+  readonly expectedAccountRevision?: number;
 }
 
 export interface DeleteCronDefinitionCommand {
@@ -163,6 +172,32 @@ export interface CronModelSelectionPort {
   resolve(model: string): CronModelSelectionResolution;
 }
 
+/**
+ * Resolves and validates scheduled-task model sources. On a multi-account host a write binds
+ * `follow-active` / omission to a concrete pinned accountRef at creation time and stores that
+ * fixed source; execution re-verifies the stored source and rejects unconfirmed legacy official
+ * tasks instead of falling back to the current active account. On a single-account host legacy
+ * behavior (undefined source) and provider-owned auth stay unchanged.
+ */
+export interface CronModelBindingPort {
+  bindWrite(input: {
+    readonly mode: "create" | "update";
+    readonly model: string | null | undefined;
+    /** True when the command explicitly supplied the model field (including null). */
+    readonly modelProvided: boolean;
+    readonly modelSource?: unknown;
+    readonly expectedAccountRevision?: unknown;
+    readonly current?: {
+      readonly model?: string | null;
+      readonly modelSource?: ModelSource;
+    };
+  }): Promise<ModelSource | undefined>;
+  bindExecution(input: {
+    readonly model?: string | null;
+    readonly modelSource?: ModelSource;
+  }): Promise<ModelSource | undefined>;
+}
+
 export interface CronManualTriggerMetricContext {
   readonly triggerSource: Exclude<CronTriggerMetricSource, "schedule">;
   /** Stable request identity reused across retries to converge on one manual Run. */
@@ -211,6 +246,7 @@ export interface CronSessionCreationRequest {
   /** Definition-scoped overrides apply only when a fresh session is created. */
   readonly project?: string | null;
   readonly model?: string | null;
+  readonly modelSource?: ModelSource;
 }
 
 export interface CronSessionCreationResult {
@@ -268,6 +304,7 @@ export interface CronDefinitionRecord {
   readonly sessionTarget: CronSessionTarget;
   readonly project?: string | null;
   readonly model?: string | null;
+  readonly modelSource?: ModelSource;
   readonly revision: number;
   readonly deletedAtMs?: number;
   readonly createdAtMs: number;
@@ -282,6 +319,7 @@ export interface CronExecutionInput {
   readonly sessionTarget: CronSessionTarget;
   readonly project?: string | null;
   readonly model?: string | null;
+  readonly modelSource?: ModelSource;
 }
 
 export interface NewCronDefinitionRecord {
@@ -293,6 +331,7 @@ export interface NewCronDefinitionRecord {
   readonly sessionTarget: CronSessionTarget;
   readonly project?: string | null;
   readonly model?: string | null;
+  readonly modelSource?: ModelSource;
   readonly createdAtMs: number;
 }
 
@@ -301,6 +340,8 @@ export interface CronDefinitionPatch {
   readonly prompt?: string;
   readonly sessionTarget?: CronSessionTarget;
   readonly model?: string | null;
+  /** `null` clears a previously stored source (channel switched to legacy provider-owned). */
+  readonly modelSource?: ModelSource | null;
   readonly project?: string | null;
 }
 
@@ -417,6 +458,7 @@ export interface CreateCronDefinitionInput {
   readonly sessionTarget: CronSessionTarget;
   readonly project?: string | null;
   readonly model?: string | null;
+  readonly modelSource?: ModelSource;
   readonly schedule: CronSchedule;
   readonly active?: boolean;
   readonly nowMs: number;
@@ -430,6 +472,7 @@ export interface UpdateCronDefinitionInput {
   readonly schedule?: CronSchedule;
   readonly active?: boolean;
   readonly model?: string | null;
+  readonly modelSource?: ModelSource | null;
   readonly project?: string | null;
   readonly nowMs: number;
 }

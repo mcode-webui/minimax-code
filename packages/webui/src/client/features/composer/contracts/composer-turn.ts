@@ -1,9 +1,7 @@
 import type { WebuiAttachmentInput } from "../../../../shared/contracts/messages.js";
 import type { WebuiTaskSessionSubmitter } from "../../turn/contracts/submission.js";
-import type {
-  WebuiDeliverySink,
-  WebuiDeliveryTransports,
-} from "../../../../shared/contracts/delivery.js";
+import type { WebuiDeliveryDeps, WebuiDeliverySink } from "../../../../shared/contracts/delivery.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
 import type { WebuiStreamState } from "../../turn/contracts/stream-state.js";
 import type { WebuiClientMessageEnqueuer } from "./command-port.js";
 
@@ -24,7 +22,7 @@ export interface WebuiComposerSubmitArgs {
    * its whole dependency object: the two injected transforms are the caller's to
    * supply, and this workflow supplies them itself.
    */
-  readonly deps: WebuiDeliveryTransports;
+  readonly deps: WebuiDeliveryDeps;
   readonly enqueueMessage?: WebuiClientMessageEnqueuer;
   /**
    * The task use case the submission creates through. It replaced a raw `createSession`: creation
@@ -36,6 +34,8 @@ export interface WebuiComposerSubmitArgs {
   readonly homeAgentName?: string;
   readonly createSessionWorkspaceDir?: string;
   readonly teamModeOff?: boolean;
+  /** Complete model selection the submission carries (including its source). */
+  readonly model?: WebuiModelSelection;
 }
 
 export interface WebuiComposerSubmitHandlers {

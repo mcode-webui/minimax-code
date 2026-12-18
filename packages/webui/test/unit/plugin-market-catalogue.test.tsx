@@ -272,7 +272,7 @@ describe("plugin catalogue pure view projection", () => {
         },
       ],
       query: "",
-      area: "miniapps",
+      area: "mcp",
       view: "personal",
       pluginTotal: 0,
       skillTotal: null,
@@ -283,7 +283,6 @@ describe("plugin catalogue pure view projection", () => {
       pluginSource: 2,
       locationUri: "file:///skill.md",
       creatorInfo: { name: "Publisher" },
-      appStatus: "运行中",
       mcpStatus: { key: "available", label: "已连接" },
     });
     expect(result.isMarketCatalogue).toBe(false);

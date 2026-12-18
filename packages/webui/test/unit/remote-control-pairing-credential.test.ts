@@ -187,6 +187,32 @@ describe("the remote-control pairing credential", () => {
     expect(failures).toHaveLength(1);
   });
 
+  it("drops an in-flight refresh from the previous identity on reset", async () => {
+    let releaseOld!: (value: { readonly accessToken: string; readonly realUserID: string }) => void;
+    let reads = 0;
+    const source = new RemoteControlCredentialSource(async () => {
+      reads += 1;
+      if (reads === 1) {
+        return new Promise<{ readonly accessToken: string; readonly realUserID: string }>(
+          (resolve) => {
+            releaseOld = resolve;
+          },
+        );
+      }
+      return { accessToken: "token-b", realUserID: "user-b" };
+    });
+
+    const oldRefresh = source.refresh();
+    const resetting = source.reset();
+    // Resolve the old identity after the reset has already started its read.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseOld({ accessToken: "token-a", realUserID: "user-a" });
+    await resetting;
+    await oldRefresh;
+    expect(source.token).toBe("token-b");
+    expect(source.userId).toBe("user-b");
+  });
+
   it("fails before the request goes out when nobody is signed in", async () => {
     const dir = dataDir();
     const requests: CapturedRequest[] = [];

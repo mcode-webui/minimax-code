@@ -23,13 +23,14 @@
 // module returns.
 
 import type { WebuiClientSession } from "../features/sessions/contracts/session-view.js";
+import type { WebuiModelSelection } from "../../shared/contracts/models.js";
 import {
   createdWebuiSessionId,
   type WebuiClientCreateSessionResult,
   type WebuiClientSessionCreator,
 } from "../features/sessions/contracts/session-port.js";
 import type { WebuiComposerStore } from "../features/composer/application/composer-store.js";
-import { formatWebuiError } from "../contracts/value-readers.js";
+import { formatWebuiError, readWebuiErrorCode } from "../contracts/value-readers.js";
 import {
   type WebuiSessionStore,
   type WebuiSessionTransferOutcome,
@@ -74,6 +75,8 @@ export interface WebuiTaskSessionDeps {
    * owns that choice, so this asks for the record rather than writing it here.
    */
   readonly recordTeamMode?: (sessionId: string) => void;
+  /** A creation refusal carrying an account/model routing code asks the account owner to refresh. */
+  readonly onAccountConflict?: (code: string) => void;
 }
 
 /** The immutable inputs one submission carries. */
@@ -82,6 +85,8 @@ export interface WebuiTaskSessionSubmit {
   readonly workspaceDir?: string;
   /** The Agent Team choice captured with the request. */
   readonly teamModeOff?: boolean;
+  /** Initial draft model selection written atomically with the new session. */
+  readonly model?: WebuiModelSelection;
   /** The session name. The client sends `main`, as it always has. */
   readonly name?: string;
   /**
@@ -242,12 +247,15 @@ export function createWebuiTaskSessionWorkflows(
           name: input.name ?? "main",
           ...(input.workspaceDir !== undefined ? { workspaceDir: input.workspaceDir } : {}),
           teamModeOff: input.teamModeOff,
+          ...(input.model ? { model: input.model } : {}),
           // What the session runs as. The runtime resolves the mode to the
           // session's prompts and to the capabilities it gates.
           ...(deps.readAppMode ? { appMode: deps.readAppMode() } : {}),
         });
       } catch (error) {
         pendingHomeIncarnation = undefined;
+        const code = readWebuiErrorCode(error);
+        if (code) deps.onAccountConflict?.(code);
         return { kind: "creation-failed", error: formatWebuiError(error) };
       }
       if (pendingHomeIncarnation === homeIncarnation) pendingHomeIncarnation = undefined;

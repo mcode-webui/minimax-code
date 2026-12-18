@@ -89,7 +89,7 @@ describe("effort options — the binary case", () => {
 const PANEL_SOURCE = readFileSync(
   path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
-    "../../src/client/features/models/ui/ModelPanel.tsx",
+    "../../src/client/features/models/ui/ModelEffortPanel.tsx",
   ),
   "utf8",
 );

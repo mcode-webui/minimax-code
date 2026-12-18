@@ -122,15 +122,16 @@ const EXPECTED: Record<
     "getPtcSwitch", "setPtcSwitch",
     "getPromptSuggestionEnabled", "setPromptSuggestionEnabled",
     "getMiniAppSuggestionEnabled", "setMiniAppSuggestionEnabled",
-    "getMiniMaxApiKeyStatus", "getCodexOAuthStatus", "getMiniMaxModelSource",
+    "getMiniMaxModelSource",
     "setMiniMaxModelSource", "startCodexOAuthLogin", "cancelCodexOAuthLogin",
   ],
   account: [
+    "listAccounts", "switchAccount",
     "getUsageQuota", "getCreditFallback", "setCreditFallback", "listResetCards",
     "useResetCard", "queryResetCardFlows", "getAccountUsageSummary",
     "getAccountProfile", "getSigninPanel", "claimSignin",
     "beginAccountLogin", "getAccountLoginStatus", "cancelAccountLogin",
-    "getAccountStatus", "signOut",
+    "getAccountStatus", "getMiniMaxApiKeyStatus", "getCodexOAuthStatus", "signOut",
   ],
   scheduling: [
     "listCronTasks", "createCronTask", "updateCronTask", "deleteCronTask",

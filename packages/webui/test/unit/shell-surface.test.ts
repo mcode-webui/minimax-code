@@ -15,17 +15,18 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   initialWebuiShellSurface,
-  isLaunchpadSurface,
+  isAppsSurface,
   isPluginManagementSurface,
   isRemoteSurface,
   isSchedulingSurface,
   isSpaceSurface,
   reduceWebuiShellSurface,
+  webuiAppsSurfaceMode,
   webuiPluginManagementArea,
   type WebuiShellSurface,
 } from "../../src/client/features/shell/projection/shell-surface.js";
 
-const open = (surface: WebuiShellSurface, area: "plugins" | "skills" | "apps"): WebuiShellSurface =>
+const open = (surface: WebuiShellSurface, area: "plugins" | "skills"): WebuiShellSurface =>
   reduceWebuiShellSurface(surface, { type: "open-plugin-management", area });
 
 describe("shell surface", () => {
@@ -150,34 +151,32 @@ describe("shell surface wiring", () => {
     expect(shell).toContain('openSpace');
   });
 
-  it("opens the Apps area from the Mini App manage and create entry", () => {
-    expect(webuiPluginManagementArea(open(initialWebuiShellSurface, "apps"))).toBe("apps");
-    expect(shell).toContain('const manageMiniApps = useCallback(() => openPluginManagement("apps"), [openPluginManagement]);');
-  });
-
-  it("opens the Launchpad surface from the rail and returns to the conversation", () => {
-    const launchpad = reduceWebuiShellSurface(initialWebuiShellSurface, {
-      type: "open-launchpad",
+  it("opens the unified Apps page from the rail and returns to the conversation", () => {
+    const apps = reduceWebuiShellSurface(initialWebuiShellSurface, {
+      type: "open-apps",
     });
-    expect(launchpad).toEqual({ kind: "launchpad" });
-    expect(isLaunchpadSurface(launchpad)).toBe(true);
-    expect(isPluginManagementSurface(launchpad)).toBe(false);
-    expect(isRemoteSurface(launchpad)).toBe(false);
-    expect(reduceWebuiShellSurface(launchpad, { type: "open-launchpad" })).toBe(launchpad);
-    expect(reduceWebuiShellSurface(launchpad, { type: "show-conversation" })).toEqual({
+    expect(apps).toEqual({ kind: "apps" });
+    expect(isAppsSurface(apps)).toBe(true);
+    expect(webuiAppsSurfaceMode(apps)).toBeUndefined();
+    expect(isPluginManagementSurface(apps)).toBe(false);
+    expect(isRemoteSurface(apps)).toBe(false);
+    expect(reduceWebuiShellSurface(apps, { type: "open-apps" })).toBe(apps);
+    const grid = reduceWebuiShellSurface(apps, { type: "open-apps", mode: "grid" });
+    expect(grid).toEqual({ kind: "apps", mode: "grid" });
+    expect(webuiAppsSurfaceMode(grid)).toBe("grid");
+    expect(reduceWebuiShellSurface(grid, { type: "open-apps", mode: "grid" })).toBe(grid);
+    expect(reduceWebuiShellSurface(grid, { type: "show-conversation" })).toEqual({
       kind: "conversation",
     });
-    expect(
-      reduceWebuiShellSurface(open(initialWebuiShellSurface, "apps"), {
-        type: "open-launchpad",
-      }),
-    ).toEqual({ kind: "launchpad" });
-    expect(shell).toContain("launchpadOpen ? <WebuiZoneBoundary zone=\"plugins\"><MiniAppLaunchpadPage embedded /></WebuiZoneBoundary>");
-    expect(shell).toContain("onLaunchpad={openLaunchpad}");
+    expect(shell).toContain('appsOpen ? <WebuiZoneBoundary zone="plugins"><MiniAppAppsPage');
+    expect(shell).toContain("onCreateMiniApp={openAppsForCreation}");
+    expect(shell).not.toContain("open-plugin-management\", area: \"apps\"");
     const rail = readFileSync(
       new URL("../../src/client/features/sessions/ui/SessionRailRegion.tsx", import.meta.url),
       "utf8",
     );
-    expect(rail).toContain('<RailRow label="Launchpad" icon={<WebuiIconLaunchpad />} active={props.launchpadOpen} onSelect={props.openLaunchpad} />');
+    expect(rail).toContain('<RailRow label="应用" icon={<WebuiIconApps />} active={props.appsOpen} onSelect={props.openApps} />');
+    expect(rail).not.toContain("Launchpad");
+    expect(rail).not.toContain("MiniAppLauncher");
   });
 });

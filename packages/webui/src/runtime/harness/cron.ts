@@ -22,6 +22,7 @@ import type { WebuiRuntimeCliService, WebuiRuntimeHostHandle } from "./host-cont
 import { requireCliService } from "./requirements.js";
 import { WebuiResultShapeError } from "./result-conversion.js";
 import { WebuiCapabilityUnavailableError } from "../../shared/envelope.js";
+import type { WebuiModelSource } from "../../shared/contracts/models.js";
 import type {
   WebuiCronRun,
   WebuiCronRunPage,
@@ -56,8 +57,37 @@ const CRON_MEMBER_NAMES = [
 ] as const;
 
 type RuntimeTask = Awaited<ReturnType<CliService["createCronTask"]>>;
+type RuntimeTaskWithSource = RuntimeTask & {
+  readonly modelSource?: unknown;
+};
 type RuntimeRun = Awaited<ReturnType<CliService["runCronTaskNow"]>>;
 type RuntimeSchedule = RuntimeTask["schedule"];
+type RuntimeCreateCommand = Parameters<NonNullable<WebuiRuntimeCliService["createCronTask"]>>[0] & {
+  readonly modelSource?: WebuiModelSource;
+  readonly expectedAccountRevision?: number;
+};
+type RuntimeUpdateCommand = Parameters<NonNullable<WebuiRuntimeCliService["updateCronTask"]>>[0] & {
+  readonly modelSource?: WebuiModelSource;
+  readonly expectedAccountRevision?: number;
+};
+
+/** A damaged persisted source is never dropped silently; absent is a legacy task. */
+function toModelSource(value: unknown): WebuiModelSource {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new WebuiResultShapeError("a scheduled task field was not readable: modelSource");
+  }
+  const record = value as Record<string, unknown>;
+  if (record.kind === "follow-active") return { kind: "follow-active" };
+  if (record.kind === "provider-owned") return { kind: "provider-owned" };
+  if (
+    record.kind === "pinned" &&
+    typeof record.accountRef === "string" &&
+    record.accountRef.trim()
+  ) {
+    return { kind: "pinned", accountRef: record.accountRef.trim() };
+  }
+  throw new WebuiResultShapeError("a scheduled task field was not readable: modelSource");
+}
 
 /**
  * The six members, bound to the service they came from.
@@ -144,6 +174,11 @@ function toSessionTarget(target: RuntimeTask["sessionTarget"]): WebuiCronSession
 
 function toTask(task: RuntimeTask): WebuiCronTask {
   const nextRunAtMs = optionalNumber(task.nextRunAtMs);
+  const rawModelSource = (task as RuntimeTaskWithSource).modelSource;
+  const modelSource =
+    rawModelSource === undefined || rawModelSource === null
+      ? undefined
+      : toModelSource(rawModelSource);
   return {
     cronId: requiredText(task.cronId, "cronId"),
     name: requiredText(task.name, "name"),
@@ -155,6 +190,7 @@ function toTask(task: RuntimeTask): WebuiCronTask {
     sessionTarget: toSessionTarget(task.sessionTarget),
     project: task.project ?? null,
     model: task.model ?? null,
+    ...(modelSource === undefined ? {} : { modelSource }),
     ...(nextRunAtMs === undefined ? {} : { nextRunAtMs }),
     createdAtMs: requiredNumber(task.createdAtMs, "createdAtMs"),
     updatedAtMs: requiredNumber(task.updatedAtMs, "updatedAtMs"),
@@ -216,7 +252,7 @@ export function createCronAdapter(host: WebuiRuntimeHostHandle): Pick<
     },
 
     async createCronTask(request): Promise<WebuiCronTask> {
-      const created = await requireCron(host).createCronTask({
+      const command: RuntimeCreateCommand = {
         name: request.name,
         agentName: request.agentName,
         schedule: request.schedule,
@@ -225,12 +261,17 @@ export function createCronAdapter(host: WebuiRuntimeHostHandle): Pick<
         sessionTarget: request.sessionTarget,
         ...(request.project === undefined ? {} : { project: request.project }),
         ...(request.model === undefined ? {} : { model: request.model }),
-      });
+        ...(request.modelSource === undefined ? {} : { modelSource: request.modelSource }),
+        ...(request.expectedAccountRevision === undefined
+          ? {}
+          : { expectedAccountRevision: request.expectedAccountRevision }),
+      };
+      const created = await requireCron(host).createCronTask(command);
       return toTask(created);
     },
 
     async updateCronTask(request): Promise<WebuiCronTask> {
-      const updated = await requireCron(host).updateCronTask({
+      const command: RuntimeUpdateCommand = {
         cronId: request.cronId,
         ...(request.name === undefined ? {} : { name: request.name }),
         ...(request.schedule === undefined ? {} : { schedule: request.schedule }),
@@ -239,7 +280,12 @@ export function createCronAdapter(host: WebuiRuntimeHostHandle): Pick<
         ...(request.sessionTarget === undefined ? {} : { sessionTarget: request.sessionTarget }),
         ...(request.project === undefined ? {} : { project: request.project }),
         ...(request.model === undefined ? {} : { model: request.model }),
-      });
+        ...(request.modelSource === undefined ? {} : { modelSource: request.modelSource }),
+        ...(request.expectedAccountRevision === undefined
+          ? {}
+          : { expectedAccountRevision: request.expectedAccountRevision }),
+      };
+      const updated = await requireCron(host).updateCronTask(command);
       return toTask(updated);
     },
 

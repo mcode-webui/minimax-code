@@ -75,6 +75,7 @@ export const EXPECTED_TABLES = {
     'prompt',
     'project',
     'model',
+    'model_source',
     'session_target_mode',
     'target_session_id',
     'revision',

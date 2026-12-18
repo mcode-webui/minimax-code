@@ -17,6 +17,14 @@ export function turnAdmissionError(reason: string) {
       message: 'The previous turn has not stopped yet. Cloud handoff was not started.',
     };
   }
+  if (reason === 'policy:model-source-unconfirmed') {
+    return {
+      status: 409,
+      key: 'MODEL_SOURCE_UNAVAILABLE',
+      message:
+        'This queued message has no confirmed account source. Choose an account and resubmit it.',
+    };
+  }
   if (reason === 'policy:turn-abort:pre-admission') {
     return {
       status: 409,

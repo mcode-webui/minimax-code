@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, isNotNull, lt, or, sql, type SQL } from 'drizzle-orm';
 
 import type { AppDb } from '../../../infra/db/client.js';
+import { readModelSource, type ModelSource } from '../../model-system/index.js';
 import { cronDefinitions } from '../../../infra/db/schema/cron.js';
 import { CronRepositoryError } from '../errors.js';
 import {
@@ -41,6 +42,7 @@ export class SqliteCronDefinitionRepository implements CronDefinitionRepository 
           targetSessionId: storedTarget.sessionId,
           project: optionalText(input.project),
           model: optionalText(input.model),
+          modelSource: encodeModelSource(input.modelSource),
           revision: 0,
           deletedAtMs: null,
           createdAtMs: input.createdAtMs,
@@ -231,6 +233,7 @@ function isEmptyDefinitionPatch(patch: CronDefinitionPatch): boolean {
     patch.prompt === undefined &&
     patch.sessionTarget === undefined &&
     patch.model === undefined &&
+    patch.modelSource === undefined &&
     patch.project === undefined
   );
 }
@@ -247,6 +250,10 @@ function definitionUpdateValues(
     sessionTargetMode: storedTarget.mode,
     targetSessionId: storedTarget.sessionId,
     model: patch.model === undefined ? current.model : optionalText(patch.model),
+    modelSource:
+      patch.modelSource === undefined
+        ? encodeModelSource(current.modelSource)
+        : encodeModelSource(patch.modelSource ?? undefined),
     project: patch.project === undefined ? current.project : optionalText(patch.project),
     revision: sql`${cronDefinitions.revision} + 1`,
     updatedAtMs: nowMs,
@@ -293,6 +300,7 @@ function mapDefinition(value: unknown): CronDefinitionRecord {
     sessionTarget: mapStoredSessionTarget(row.sessionTargetMode, row.targetSessionId),
     project: row.project,
     model: row.model,
+    ...(row.modelSource === null ? {} : { modelSource: decodeModelSource(row.modelSource) }),
     revision: row.revision,
     ...(row.deletedAtMs === null ? {} : { deletedAtMs: row.deletedAtMs }),
     createdAtMs: row.createdAtMs,
@@ -311,6 +319,21 @@ function mapStoredSessionTarget(
   if (storedMode === 'new') return { mode: 'new' };
   if (storedMode === 'sessionId') return { mode: 'sessionId' };
   throw new Error('Stored sessionTargetMode is invalid');
+}
+
+function encodeModelSource(source: ModelSource | undefined): string | null {
+  return source === undefined ? null : JSON.stringify(source);
+}
+
+function decodeModelSource(raw: string): ModelSource {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    const source = readModelSource(parsed, 'modelSource');
+    if (!source) throw new Error('missing source');
+    return source;
+  } catch {
+    throw new CronRepositoryError('CRON_INVALID', 'Stored scheduled task modelSource is invalid');
+  }
 }
 
 function optionalText(value: string | null | undefined): string | null {

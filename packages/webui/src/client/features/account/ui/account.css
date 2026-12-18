@@ -376,10 +376,10 @@
     }
   }
 
-  /* ---------------------------------------------------------- login page */
-  /* The login page is a full-viewport overlay. The overlay is the modal's mask —
-   * the application behind it is inert while the page is open — and the page
-   * inside it carries its own geometry. */
+  /* ---------------------------------------------------------- account page */
+  /* The account page is a full-viewport overlay. The overlay is the modal's
+   * mask; the page inside carries the morning-mist wave field and its own
+   * centered geometry. */
   .webui-account-login-page-overlay {
     position: fixed;
     inset: 0;
@@ -387,62 +387,804 @@
     overflow-y: auto;
     background-color: var(--bg_default_primary);
   }
-  .webui-account-login-page {
+  .webui-account-page {
+    --webui-account-wave-start: var(--blue_400);
+    --webui-account-wave-mid: var(--purple_400);
+    --webui-account-wave-end: var(--blue_500);
+    position: relative;
     display: flex;
     width: 100%;
-    min-height: 100%;
-    flex-direction: column;
-    overflow-y: auto;
-    border-radius: var(--radius_16);
-    background-color: var(--bg_default_primary);
-    padding-bottom: var(--spacing_12);
-    padding-top: 138px;
-  }
-  .webui-account-login-logo {
-    object-fit: contain;
-  }
-  /* The wordmark uses the same structure as the rail's product mark. */
-  .webui-account-login-wordmark {
-    display: flex;
-    align-items: baseline;
-    gap: var(--spacing_4);
-    color: var(--text_default_primary);
-    font-size: var(--size_16);
-    font-weight: var(--weight_medium);
-    letter-spacing: -0.02em;
-  }
-  .webui-account-login-wordmark > span:last-child {
-    color: var(--text_label_accent_default);
-  }
-  /* The login action uses a fully rounded shape and a medium label. */
-  .webui-account-login-action {
-    border-radius: 9999px;
-  }
-  .webui-account-login-action-label {
-    font-size: var(--size_16);
-    font-weight: var(--weight_medium);
-  }
-  .webui-account-login-body {
-    display: flex;
-    width: 100%;
-    max-width: 320px;
+    min-height: 100svh;
     flex-direction: column;
     align-items: center;
-    gap: var(--spacing_12);
+    justify-content: center;
+    overflow: hidden;
+    padding: 70px 20px;
+    color: var(--text_default_primary);
+    background: linear-gradient(
+      180deg,
+      var(--bg_default_primary) 12%,
+      color-mix(in srgb, var(--blue_50) 32%, var(--bg_default_primary)) 60%,
+      color-mix(in srgb, var(--blue_100) 72%, var(--bg_default_primary))
+    );
   }
-  .webui-account-login-actions {
+  .dark .webui-account-page {
+    --webui-account-wave-start: var(--blue_600);
+    --webui-account-wave-mid: var(--purple_600);
+    --webui-account-wave-end: var(--blue_500);
+    background: linear-gradient(
+      180deg,
+      var(--bg_default_primary) 10%,
+      color-mix(in srgb, var(--blue_900) 24%, var(--bg_default_primary)) 62%,
+      color-mix(in srgb, var(--blue_800) 38%, var(--bg_default_primary))
+    );
+  }
+  .webui-account-waves {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 0;
+    width: 100%;
+    height: 74%;
+    pointer-events: none;
+    opacity: 0.89;
+  }
+  .webui-account-waves path {
+    fill: none;
+    stroke-width: 1.1;
+    opacity: 0.33;
+  }
+  .webui-account-wave-stop-start { stop-color: var(--webui-account-wave-start); }
+  .webui-account-wave-stop-mid { stop-color: var(--webui-account-wave-mid); }
+  .webui-account-wave-stop-end { stop-color: var(--webui-account-wave-end); }
+
+  .webui-account-header {
+    position: absolute;
+    top: 26px;
+    right: 3%;
+    left: 3%;
+    z-index: 3;
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .webui-account-brand {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text_default_primary);
+    font-family: Arial, var(--font_sans, sans-serif);
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -0.7px;
+  }
+  .webui-account-brand > svg {
+    margin-right: 4px;
+  }
+  .webui-account-brand > span > span {
+    color: var(--text_label_accent_default);
+    font-weight: 400;
+  }
+  .webui-account-back {
+    gap: 6px;
+    background: transparent;
+    color: var(--text_default_secondary);
+    font-size: 13px;
+    font-weight: 400;
+    opacity: 0.78;
+  }
+  .webui-account-back:hover:not(:disabled) {
+    background: var(--bg_interaction_tertiary_hover);
+    opacity: 1;
+  }
+
+  .webui-account-main {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    width: min(100%, 554px);
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .webui-account-hero {
+    width: 114px;
+    margin: 0 auto 9px;
+    filter: drop-shadow(0 9px 10px color-mix(in srgb, var(--purple_500) 14%, transparent));
+  }
+  .webui-account-hero > img {
+    display: block;
+    width: 100%;
+    height: auto;
+    object-fit: contain;
+  }
+  .webui-account-main > h1 {
+    margin: 0;
+    color: var(--text_default_primary);
+    font-size: 34px;
+    font-weight: 600;
+    letter-spacing: -1px;
+    line-height: 1.24;
+  }
+  .webui-account-subtitle {
+    margin: 9px 0 28px;
+    color: var(--text_default_secondary);
+    font-size: 14px;
+    line-height: 1.7;
+  }
+  .webui-account-status-line {
+    margin: -16px 0 16px;
+    color: var(--text_default_tertiary);
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
+  }
+  .webui-account-directory-status,
+  .webui-account-directory-empty {
+    margin: -16px 0 16px;
+    color: var(--text_default_tertiary);
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  .webui-account-section {
+    width: 100%;
+    text-align: left;
+  }
+  .webui-account-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 16px;
+    color: var(--text_default_primary);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  .webui-account-manage {
+    height: auto;
+    min-height: 0;
+    border-radius: 6px;
+    background: transparent;
+    padding: 2px 4px;
+    color: var(--text_default_secondary);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .webui-account-manage:hover:not(:disabled) {
+    background: var(--bg_interaction_tertiary_hover);
+    color: var(--text_label_accent_default);
+  }
+
+  .webui-account-people {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 22px 0;
+    margin: 0 -6px;
+  }
+  .webui-account-person-wrap {
+    display: flex;
+    width: 24.9%;
+    justify-content: center;
+    padding: 0 3px;
+    box-sizing: border-box;
+  }
+  .webui-account-people.is-many .webui-account-person-wrap {
+    width: 20%;
+  }
+  .webui-account-people.is-dense .webui-account-person-wrap {
+    width: 16.66%;
+  }
+  .webui-account-person {
+    display: flex;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    border-radius: 0;
+    background: transparent;
+    padding: 4px 0;
+    color: var(--text_default_primary);
+    font-size: 14px;
+    line-height: 20px;
+    text-align: center;
+  }
+  .webui-account-person:hover:not(:disabled) {
+    background: transparent;
+  }
+  .webui-account-person:hover:not(:disabled) .webui-account-avatar,
+  .webui-account-person:hover:not(:disabled) .webui-account-avatar--plus {
+    box-shadow:
+      0 14px 26px color-mix(in srgb, var(--blue_800) 20%, transparent),
+      0 0 0 1px var(--border_light);
+  }
+  .webui-account-avatar-wrap {
+    position: relative;
+    display: block;
+    width: 70px;
+    height: 70px;
+    flex: none;
+  }
+  .webui-account-avatar {
+    display: grid;
+    width: 70px;
+    height: 70px;
+    flex: none;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--radius_full);
+    background: linear-gradient(135deg, var(--blue_400), var(--purple_400));
+    box-shadow:
+      0 6px 16px color-mix(in srgb, var(--blue_800) 12%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--bg_default_primary) 70%, transparent);
+    color: var(--text_default_inverted_static);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .webui-account-avatar > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .webui-account-avatar > span {
+    display: flex;
+    align-items: center;
     justify-content: center;
   }
-  .webui-account-login-assist {
-    border-radius: 9999px;
+  .webui-account-avatar--compact {
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
   }
-  /* The shared error family's own appearance stays shared; this class only
-   * places it where the page puts its error line. */
-  .webui-account-login-error {
+  .webui-account-person.is-active .webui-account-avatar {
+    outline: 2.5px solid var(--blue_500);
+    outline-offset: 4px;
+  }
+  .webui-account-person.is-active .webui-account-name {
+    color: var(--text_label_accent_default);
+  }
+  .webui-account-people.is-many .webui-account-avatar-wrap,
+  .webui-account-people.is-many .webui-account-avatar {
+    width: 58px;
+    height: 58px;
+  }
+  .webui-account-people.is-dense .webui-account-avatar-wrap,
+  .webui-account-people.is-dense .webui-account-avatar {
+    width: 50px;
+    height: 50px;
+  }
+  .webui-account-people.is-many .webui-account-avatar {
+    font-size: 20px;
+  }
+  .webui-account-check {
+    position: absolute;
+    right: -5px;
+    bottom: -4px;
+    display: flex;
+    width: 22px;
+    height: 22px;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid var(--bg_default_primary);
+    border-radius: var(--radius_full);
+    background: var(--blue_500);
+    color: var(--text_default_inverted_static);
+  }
+  .webui-account-avatar--plus {
+    border: 1.5px dashed var(--border_default);
+    background: color-mix(in srgb, var(--bg_default_primary) 72%, transparent);
+    color: var(--text_default_secondary);
+    font-family: Arial, var(--font_sans, sans-serif);
+    font-size: 30px;
+    font-weight: 300;
+  }
+  .webui-account-name {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .webui-account-people.is-many .webui-account-name {
+    font-size: 13px;
+  }
+  .webui-account-person-status {
+    margin-top: -7px;
+    color: var(--text_label_danger_secondary_default);
+    font-size: 11px;
+    line-height: 14px;
+  }
+  .webui-account-person-wrap--add {
+    align-self: flex-start;
+  }
+
+  .webui-account-welcome {
+    display: flex;
     width: 100%;
-    max-width: 360px;
-    margin-top: var(--spacing_12);
+    flex-direction: column;
+    align-items: center;
+  }
+  .webui-account-cta {
+    display: inline-flex;
+    width: min(100%, 330px);
+    height: 52px;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    border-radius: 28px;
+    background: var(--text_default_primary);
+    color: var(--bg_default_primary);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 22px;
+  }
+  .webui-account-cta:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--text_default_primary) 86%, var(--bg_default_primary));
+  }
+  .webui-account-cta:disabled {
+    opacity: 0.55;
+  }
+  .webui-account-legal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0 4px;
+    margin: 22px auto 0;
+    color: var(--text_default_secondary);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .webui-account-legal > a {
+    color: var(--text_default_secondary);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: var(--border_default);
+    text-underline-offset: 3px;
+  }
+  .webui-account-legal > a:hover {
+    color: var(--text_label_accent_default);
+  }
+
+  .webui-account-progress {
+    display: flex;
+    width: 100%;
+    max-width: 380px;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin: 0 auto 18px;
+    border: 1px solid var(--border_light);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--bg_default_primary) 88%, transparent);
+    padding: 14px 16px;
+    box-shadow: var(--shadow_default);
     text-align: center;
+  }
+  .webui-account-progress-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text_default_primary);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .webui-account-progress-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: var(--text_default_tertiary);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .webui-account-device-code {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text_default_secondary);
+    font-size: 12px;
+  }
+  .webui-account-device-code > code {
+    border-radius: 7px;
+    background: var(--bg_grouped_secondary);
+    padding: 4px 8px;
+    color: var(--text_default_primary);
+    font-family: var(--font_mono, ui-monospace, monospace);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+  }
+  .webui-account-link-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text_label_accent_default);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .webui-account-link-button:hover {
+    text-decoration: underline;
+  }
+  .webui-account-copy-link {
+    height: 30px;
+    border-radius: var(--radius_full);
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .webui-account-cancel {
+    height: 38px;
+    border-radius: var(--radius_full);
+    font-size: 13px;
+  }
+
+  .webui-account-extra-slot {
+    width: 100%;
+  }
+  .webui-account-extra {
+    width: 100%;
+    margin-top: 30px;
+    border-top: 1px solid color-mix(in srgb, var(--border_default) 55%, transparent);
+    padding-top: 21px;
+    text-align: left;
+  }
+  .webui-account-extra .webui-account-section-head {
+    margin-bottom: 12px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .webui-account-codex-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border: 1px solid color-mix(in srgb, var(--border_default) 50%, transparent);
+    border-radius: 18px;
+    background: color-mix(in srgb, var(--bg_default_primary) 86%, transparent);
+    box-shadow:
+      0 6px 24px color-mix(in srgb, var(--blue_800) 5%, transparent),
+      0 1px 4px color-mix(in srgb, var(--blue_800) 4%, transparent);
+    padding: 16px 18px;
+    backdrop-filter: blur(15px);
+  }
+  .dark .webui-account-codex-card {
+    background: color-mix(in srgb, var(--bg_default_primary) 90%, transparent);
+  }
+  .webui-account-codex-main {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 14px;
+  }
+  .webui-account-codex-mark {
+    display: flex;
+    width: 42px;
+    height: 42px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 13px;
+    background: #171c27;
+    color: var(--text_default_inverted_static);
+  }
+  .webui-account-codex-copy {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .webui-account-codex-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .webui-account-codex-title > b {
+    color: var(--text_default_primary);
+    font-family: Arial, var(--font_sans, sans-serif);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  .webui-account-codex-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text_status_success);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
+  }
+  .webui-account-codex-dot {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: var(--radius_full);
+    background: currentColor;
+  }
+  .webui-account-codex-copy > small {
+    display: block;
+    margin-top: 5px;
+    color: var(--text_default_secondary);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .webui-account-codex-actions {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .webui-account-codex-action {
+    height: 38px;
+    border-radius: 11px;
+    padding: 0 15px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .webui-account-codex-device {
+    height: auto;
+    min-height: 0;
+    border-radius: 6px;
+    background: transparent;
+    padding: 2px 4px;
+    color: var(--text_default_secondary);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .webui-account-codex-device:hover:not(:disabled) {
+    background: var(--bg_interaction_tertiary_hover);
+    color: var(--text_label_accent_default);
+  }
+  .webui-account-codex-pending {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border-top: 1px solid var(--border_light);
+    padding-top: 12px;
+  }
+  .webui-account-codex-hint {
+    margin: 0;
+    color: var(--text_default_secondary);
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
+  }
+  .webui-account-codex-error {
+    margin: 0;
+    color: var(--text_label_danger_secondary_default);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .webui-account-manage-list {
+    display: flex;
+    max-height: 360px;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+  }
+  .webui-account-dialog-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 130;
+    pointer-events: none;
+  }
+  .webui-account-dialog-layer > .webui-dialog-mask {
+    pointer-events: auto;
+  }
+  .webui-account-dialog-layer > .webui-dialog-mask[aria-hidden="true"] {
+    pointer-events: none;
+  }
+  .webui-account-manage-row {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+    border-radius: 10px;
+    padding: 8px 4px;
+  }
+  .webui-account-manage-row + .webui-account-manage-row {
+    border-top: 1px solid var(--border_light);
+  }
+  .webui-account-manage-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .webui-account-manage-name {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: 6px;
+    overflow: hidden;
+    color: var(--text_default_primary);
+    font-size: 14px;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .webui-account-manage-name > small {
+    color: var(--text_label_accent_default);
+    font-size: 11px;
+    font-weight: 400;
+  }
+  .webui-account-manage-status {
+    color: var(--text_default_tertiary);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .webui-account-manage-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .webui-account-manage-empty {
+    margin: 0;
+    padding: 18px 8px;
+    color: var(--text_default_tertiary);
+    font-size: 13px;
+    text-align: center;
+  }
+  .webui-account-signout-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .webui-account-signout-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  @media (max-height: 760px) and (min-width: 761px) {
+    .webui-account-page {
+      padding: 44px 22px 54px;
+    }
+    .webui-account-hero {
+      width: 82px;
+    }
+    .webui-account-people.is-dense .webui-account-hero {
+      width: 68px;
+    }
+    .webui-account-main > h1 {
+      font-size: 30px;
+    }
+    .webui-account-subtitle {
+      margin: 6px 0 18px;
+    }
+    .webui-account-extra {
+      margin-top: 22px;
+      padding-top: 15px;
+    }
+    .webui-account-people.is-many .webui-account-avatar-wrap,
+    .webui-account-people.is-many .webui-account-avatar {
+      width: 52px;
+      height: 52px;
+    }
+    .webui-account-people {
+      row-gap: 16px;
+    }
+    .webui-account-codex-card {
+      padding-block: 12px;
+    }
+  }
+  @media (max-width: 760px) {
+    .webui-account-page {
+      padding: 78px 20px 80px;
+    }
+    .webui-account-header {
+      top: 24px;
+      right: 5%;
+      left: 5%;
+    }
+    .webui-account-brand {
+      font-size: 17px;
+    }
+    .webui-account-back {
+      font-size: 12px;
+    }
+    .webui-account-hero {
+      width: 86px;
+    }
+    .webui-account-main > h1 {
+      font-size: 27px;
+    }
+    .webui-account-subtitle {
+      margin-bottom: 22px;
+      font-size: 13px;
+    }
+    .webui-account-people {
+      row-gap: 20px;
+    }
+    .webui-account-person-wrap,
+    .webui-account-people.is-many .webui-account-person-wrap {
+      width: 25%;
+    }
+    .webui-account-avatar-wrap,
+    .webui-account-avatar,
+    .webui-account-people.is-many .webui-account-avatar-wrap,
+    .webui-account-people.is-many .webui-account-avatar {
+      width: 54px;
+      height: 54px;
+    }
+    .webui-account-avatar {
+      font-size: 18px;
+    }
+    .webui-account-name,
+    .webui-account-people.is-many .webui-account-name {
+      font-size: 12px;
+    }
+    .webui-account-check {
+      width: 19px;
+      height: 19px;
+    }
+    .webui-account-extra {
+      margin-top: 22px;
+      padding-top: 17px;
+    }
+    .webui-account-codex-card {
+      gap: 9px;
+      padding: 14px 10px;
+    }
+    .webui-account-codex-main {
+      gap: 9px;
+    }
+    .webui-account-codex-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+    }
+    .webui-account-codex-title > b {
+      font-size: 15px;
+    }
+    .webui-account-codex-copy > small {
+      font-size: 11px;
+    }
+    .webui-account-codex-action {
+      padding: 0 10px;
+      font-size: 12px;
+    }
+    .webui-account-cta {
+      width: 90%;
+    }
+    .webui-account-waves {
+      height: 50%;
+    }
+  }
+  @media (max-width: 370px) {
+    .webui-account-person-wrap,
+    .webui-account-people.is-many .webui-account-person-wrap {
+      width: 33.33%;
+    }
+    .webui-account-name {
+      font-size: 12px;
+    }
+    .webui-account-codex-main {
+      flex-wrap: wrap;
+    }
+    .webui-account-codex-actions {
+      margin-left: 0;
+      align-items: flex-start;
+    }
   }
 }

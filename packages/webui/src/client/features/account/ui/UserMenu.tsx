@@ -39,6 +39,7 @@ import type { WebuiVersionInfo } from "../../../../shared/contracts/version.js";
 import { WebuiDropdown } from "../../../ui/Dropdown.js";
 import { WebuiMenuItem, WebuiMenuSeparator } from "../../../ui/menu-item.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
+import { useWebuiToastError } from "../../../ui/toast.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
 import { useWebuiShutdown } from "../../../bindings/use-webui-shutdown.js";
 import { FeedbackSkeleton } from "../../../ui/feedback.js";
@@ -56,6 +57,7 @@ import {
 } from "./UserMenuSignin.js";
 import { UsagePanel, type UsageState } from "./UserMenuUsage.js";
 import { formatRailPlanLabel } from "../projection/usage.public.js";
+import { activeAccountView } from "../contracts/account-directory.js";
 
 type AccountStatus = Record<string, unknown>;
 
@@ -219,6 +221,15 @@ export function UserMenu({
   const [animatedDay, setAnimatedDay] = useState<number | null>(null);
   // Derived from the one owner's snapshot rather than held locally: the menu
   // and the login dialog read the same answer, and neither writes it.
+  const directory = accountSnapshot.directory;
+  const directoryAccounts = directory.snapshot?.accounts ?? [];
+  const activeDirectoryAccount = activeAccountView(directory.snapshot);
+  const directorySwitching =
+    directory.switchingRef !== undefined || directory.signingOutRef !== undefined;
+  useWebuiToastError(
+    open && !loginOpen ? directory.actionError ?? directory.error : undefined,
+    { testId: "account-directory-error" },
+  );
   const account: AccountStatus | undefined = accountSnapshot.account.value;
   const usage: UsageState =
     accountSnapshot.usage.status === "ready"
@@ -280,6 +291,7 @@ export function UserMenu({
   useEffect(() => {
     if (!open) return;
     void accountWorkflows?.loadAccount(sessionId);
+    if (accountWorkflows?.canManageAccounts) void accountWorkflows.loadAccounts();
   }, [accountWorkflows, open, sessionId]);
 
   useEffect(() => {
@@ -312,12 +324,15 @@ export function UserMenu({
   const profile = accountSnapshot.profile.profile;
   const nickname =
     profile?.userName?.trim() ||
+    activeDirectoryAccount?.displayName?.trim() ||
     accountString(account, "userName")?.trim() ||
     accountString(account, "nickname")?.trim() ||
     accountString(account, "name")?.trim() ||
     "MiniMax Code";
   const avatarUrl =
-    profile?.avatarUrl?.trim() || profile?.defaultAvatarUrl?.trim();
+    profile?.avatarUrl?.trim() ||
+    activeDirectoryAccount?.avatarUrl?.trim() ||
+    profile?.defaultAvatarUrl?.trim();
   const planLabel = formatRailPlanLabel(
     accountSnapshot.usage.result,
   );
@@ -418,6 +433,55 @@ export function UserMenu({
           <div className="webui-user-menu-uid" aria-label="用户 ID">
             UID : {uid ?? "—"}
           </div>
+          {directoryAccounts.length > 0 && accountWorkflows?.canSwitchAccount ? (
+            <div
+              className="webui-user-menu-accounts flex flex-col gap-1 p-1"
+              data-testid="user-menu-accounts"
+            >
+              {directoryAccounts.map((entry) => {
+                const active = entry.accountRef === activeDirectoryAccount?.accountRef;
+                const switching = directory.switchingRef === entry.accountRef;
+                const signingOut = directory.signingOutRef === entry.accountRef;
+                const statusLabel =
+                  entry.status === "ready"
+                    ? "可用"
+                    : entry.status === "reauth"
+                      ? "需要重新授权"
+                      : "待验证";
+                return (
+                  <WebuiButton
+                    key={entry.accountRef}
+                    variant="selectable-row"
+                    size="regular"
+                    className={`webui-user-menu-account-row flex items-center gap-2 ${active ? "is-active" : ""}`}
+                    data-testid="user-menu-account-switch"
+                    data-account-ref={entry.accountRef}
+                    data-account-active={active ? "true" : "false"}
+                    aria-pressed={active}
+                    loading={switching}
+                    loadingLabel="正在切换…"
+                    disabled={directorySwitching || entry.status !== "ready"}
+                    onClick={() => {
+                      accountWorkflows?.clearDirectoryActionError();
+                      void accountWorkflows?.switchToAccount(entry.accountRef);
+                    }}
+                  >
+                    <UserMenuAvatar
+                      avatarUrl={entry.avatarUrl}
+                      displayName={entry.displayName}
+                      compact
+                    />
+                    <span className="flex min-w-0 flex-1 flex-col text-left">
+                      <span className="truncate">{entry.displayName}</span>
+                      <span className="text-xs text-text_default_tertiary">
+                        {active ? `当前 · ${statusLabel}` : statusLabel}
+                      </span>
+                    </span>
+                  </WebuiButton>
+                );
+              })}
+            </div>
+          ) : null}
           <div className="webui-user-menu-list">
             <WebuiMenuItem
               className="webui-user-menu-item"

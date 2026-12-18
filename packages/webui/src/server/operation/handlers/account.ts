@@ -27,10 +27,15 @@ type DedicatedHandler<Descriptor> = WebuiOperationHandler<
 export function createAccountHandlerEntries(
   port: WebuiOperationPort,
 ): ReadonlyMap<string, WebuiOperationRegistryEntry> {
-  const signOut: DedicatedHandler<typeof signOutOperation> = async () => {
-    // The real sign-out removes the credential (revoke + wipe).
-    await port.signOutAccount();
-    return { body: { success: true as const } };
+  const signOut: DedicatedHandler<typeof signOutOperation> = async (
+    context,
+    body,
+  ) => {
+    // The real sign-out addresses one account, one expected revision and one
+    // scope; the port removes/revokes it and returns the resulting snapshot.
+    return {
+      body: await port.signOutAccount(body),
+    };
   };
   return new Map([
     [

@@ -4,7 +4,7 @@ import {
 } from "../contracts/plugin-rows.js";
 import { describeWebuiMcpServerStatus } from "./mcp-status.js";
 
-export type WebuiPluginArea = "plugins" | "skills" | "miniapps" | "connectors" | "mcp" | "agents";
+export type WebuiPluginArea = "plugins" | "skills" | "connectors" | "mcp" | "agents";
 
 export interface WebuiPluginCatalogueRow {
   readonly source: WebuiPluginRow;
@@ -18,7 +18,6 @@ export interface WebuiPluginCatalogueRow {
   readonly hasLocalChanges?: boolean;
   readonly locationUri: string | undefined;
   readonly creatorInfo: Record<string, unknown> | undefined;
-  readonly appStatus: string;
   readonly mcpStatus: ReturnType<typeof describeWebuiMcpServerStatus>;
 }
 
@@ -55,10 +54,6 @@ export function projectWebuiPluginCatalogue({
         .includes(foldedQuery);
     })
     .map((source): WebuiPluginCatalogueRow => {
-      const runtime =
-        source.runtime && typeof source.runtime === "object"
-          ? (source.runtime as WebuiPluginRow)
-          : {};
       const rawCreatorInfo = source.creatorInfo ?? source.creator_info;
       const creatorInfo =
         rawCreatorInfo &&
@@ -94,20 +89,6 @@ export function projectWebuiPluginCatalogue({
             ? source.locationUri
             : undefined,
         creatorInfo,
-        appStatus: (() => {
-          const status = readWebuiPluginRow(runtime, "status");
-          return status === "running"
-            ? "运行中"
-            : status === "starting"
-              ? "启动中"
-              : status === "stopping"
-                ? "停止中"
-                : status === "failed"
-                  ? "启动失败"
-                  : status === "stopped"
-                    ? "已停止"
-                    : "未知状态";
-        })(),
         mcpStatus: describeWebuiMcpServerStatus(source),
       };
     });

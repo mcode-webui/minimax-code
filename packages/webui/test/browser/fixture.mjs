@@ -364,6 +364,10 @@ export function installFixtureTransport() {
   // block (`{}` — the default — has no signedIn field and reads as signed
   // in but quota-less, not as signed out).
   let usageQuotaResult = {};
+  // Per-account quota answers for a model resolved to a pinned account. The
+  // no-accountRef read keeps answering `usageQuotaResult`, so existing specs
+  // observe one active account as before.
+  const usageQuotaByAccount = {};
   // The workspace panel renders its tree on open, so an unanswered read is not
   // an option. Settable because a surface's layout has to be measured with the
   // content extremes it can actually show — an empty tree, one file, the most it
@@ -409,6 +413,44 @@ export function installFixtureTransport() {
   let candidateSaveResult = { success: true, providerId: "provider-synthetic" };
   let discoveredModels = [];
   let models = [];
+  let codexOAuth = { state: "disconnected", providerId: "openai-codex" };
+  let codexLoginCounter = 0;
+  let refreshModelsCount = 0;
+  // Selected model per session (and "home" for the global default), recorded
+  // from selectModel/createSession requests. `listModels` applies it over the
+  // seeded `selected` flags so a spec can observe the chip following a write.
+  const modelSelections = new Map();
+  const modelSourceKey = (source) => {
+    if (!source || typeof source !== "object") return "follow-active";
+    if (source.kind === "pinned") return `pinned:${String(source.accountRef ?? "")}`;
+    if (source.kind === "provider-owned") return "provider-owned";
+    return "follow-active";
+  };
+  const modelEntrySourceKind = (model) => {
+    if (model.modelSource && typeof model.modelSource === "object") {
+      return modelSourceKey(model.modelSource);
+    }
+    if (
+      model.providerSource === "minimax_api" ||
+      model.providerSource === "custom_provider" ||
+      model.providerId === "minimax_api" ||
+      String(model.providerId ?? "").startsWith("custom_provider:")
+    ) {
+      return "provider-owned";
+    }
+    return "follow-active";
+  };
+  const modelMatchesSelectionBase = (model, selection) => {
+    if (model.providerId !== selection.providerId) return false;
+    if (model.modelId !== selection.modelId) return false;
+    if (selection.modelSource !== undefined) {
+      return modelEntrySourceKind(model) === modelSourceKey(selection.modelSource);
+    }
+    return true;
+  };
+  const modelMatchesSelection = (model, selection) =>
+    modelMatchesSelectionBase(model, selection) &&
+    (model.variant ?? "") === (selection.variant ?? "");
   let activeTurn;
   // Archived session ids. `archiveSession` is one operation for both directions
   // (`{id}` archives, `{id, archived: false}` takes it back), and the archived
@@ -556,6 +598,73 @@ export function installFixtureTransport() {
   const unanswered = new Set();
   const responses = new Map();
   const refusals = new Map();
+
+  // Account directory state shared by same-origin fixture pages. The acting
+  // page persists the snapshot and emits `accounts.changed`; a sibling page
+  // learns the new snapshot through the storage event and forwards its own
+  // `accounts.changed`, mirroring one service broadcasting to every client.
+  const accountsStoreKey = `webui-browser:${window.__WEBUI_TEST_SERVER_ID__}:accounts`;
+  const readAccountDirectory = () => {
+    try {
+      const raw = window.localStorage.getItem(accountsStoreKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (
+          parsed &&
+          typeof parsed.revision === "number" &&
+          Array.isArray(parsed.accounts)
+        ) {
+          return parsed;
+        }
+      }
+    } catch {
+      // A malformed seed falls back to an empty directory.
+    }
+    return { revision: 1, accounts: [] };
+  };
+  let accountDirectory = readAccountDirectory();
+  const emitAccountsChanged = (revision) => {
+    const event = {
+      type: "accounts.changed",
+      payload: {
+        scope: { region: "fixture", buildEnv: "fixture" },
+        revision,
+      },
+      timestamp: Date.now(),
+      source: "webui-accounts",
+    };
+    for (const socket of sockets) {
+      if (socket.isWatcher && !socket.closed) {
+        socket.emit("message", {
+          data: JSON.stringify({
+            protocolVersion: 1,
+            kind: "event",
+            requestId: socket.request.requestId,
+            body: clone(event),
+          }),
+        });
+      }
+    }
+  };
+  const applyAccountDirectory = (next, options = {}) => {
+    accountDirectory = {
+      ...clone(next),
+      accounts: clone(next.accounts ?? []),
+    };
+    if (options.persist !== false) {
+      try {
+        window.localStorage.setItem(accountsStoreKey, JSON.stringify(accountDirectory));
+      } catch {
+        // Storage can be unavailable; this page's copy still moves.
+      }
+    }
+    if (options.emit !== false) emitAccountsChanged(accountDirectory.revision);
+    return clone(accountDirectory);
+  };
+  const accountRefusal = (code, message, reasonCode) => ({
+    __fixtureRefusal: { code, message, ...(reasonCode ? { reasonCode } : {}) },
+  });
+
   const responseFor = (operation, body) => {
     if (responses.has(operation)) return clone(responses.get(operation));
     if (unanswered.has(operation)) return {};
@@ -701,6 +810,7 @@ export function installFixtureTransport() {
         sessionTarget: clone(body?.sessionTarget ?? { mode: "new" }),
         project: body?.project ?? null,
         model: body?.model ?? null,
+        ...(body?.modelSource === undefined ? {} : { modelSource: clone(body.modelSource) }),
         nextRunAtMs: 1_700_005_400_000,
         createdAtMs: 1_700_004_000_000,
         updatedAtMs: 1_700_004_000_000,
@@ -720,6 +830,7 @@ export function installFixtureTransport() {
         ...(patch.schedule === undefined ? {} : { schedule: clone(patch.schedule) }),
         ...(patch.sessionTarget === undefined ? {} : { sessionTarget: clone(patch.sessionTarget) }),
         ...(patch.model === undefined ? {} : { model: patch.model }),
+        ...(patch.modelSource === undefined ? {} : { modelSource: clone(patch.modelSource) }),
         ...(patch.project === undefined ? {} : { project: patch.project }),
         ...(patch.enabled === undefined ? {} : { enabled: patch.enabled === true }),
       };
@@ -973,8 +1084,15 @@ export function installFixtureTransport() {
       };
     if (operation === "getPendingQuestionnaire") return questionnaire ? { request: questionnaire } : {};
     if (operation === "beginAccountLogin") {
+      accountLoginSequence += 1;
+      const intent = body?.intent === "reauth" ? "reauth" : "add";
       accountLoginState = {
         state: "pending",
+        attemptId: `attempt-${accountLoginSequence}`,
+        intent,
+        ...(typeof body?.accountRef === "string" && body.accountRef
+          ? { accountRef: body.accountRef }
+          : {}),
         prompt: {
           userCode: "TEST-CODE",
           verificationUri: "https://example.invalid/device",
@@ -984,14 +1102,124 @@ export function installFixtureTransport() {
       };
       return clone(accountLoginState);
     }
-    if (operation === "getAccountLoginStatus") return clone(accountLoginState);
+    if (operation === "getAccountLoginStatus") {
+      const attemptId = typeof body?.attemptId === "string" ? body.attemptId : undefined;
+      if (accountLoginState.state === "pending") {
+        if (!attemptId || attemptId !== accountLoginState.attemptId) {
+          return { state: "idle" };
+        }
+        return clone(accountLoginState);
+      }
+      if (attemptId && accountLoginState.attemptId && attemptId !== accountLoginState.attemptId) {
+        return { state: "idle" };
+      }
+      return clone(accountLoginState);
+    }
     if (operation === "signOut") {
+      const accountRef = typeof body?.accountRef === "string" ? body.accountRef : "";
+      const scope = body?.scope === "remote" ? "remote" : "local";
+      if (!accountRef || typeof body?.expectedRevision !== "number") {
+        return accountRefusal(
+          "runtime_rejected",
+          "signOut requires accountRef, expectedRevision and scope",
+          "ACTIVE_ACCOUNT_CHANGED",
+        );
+      }
+      if (body.expectedRevision !== accountDirectory.revision) {
+        return accountRefusal(
+          "runtime_rejected",
+          "account directory revision changed",
+          "ACTIVE_ACCOUNT_CHANGED",
+        );
+      }
+      const index = accountDirectory.accounts.findIndex(
+        (account) => account.accountRef === accountRef,
+      );
+      if (index < 0) {
+        return accountRefusal(
+          "runtime_rejected",
+          "account is not available",
+          "ACCOUNT_UNAVAILABLE",
+        );
+      }
+      const accounts = accountDirectory.accounts.filter(
+        (account) => account.accountRef !== accountRef,
+      );
+      const next = {
+        revision: accountDirectory.revision + 1,
+        accounts,
+        ...(accountDirectory.activeRef && accountDirectory.activeRef !== accountRef
+          ? { activeRef: accountDirectory.activeRef }
+          : {}),
+      };
+      applyAccountDirectory(next);
       accountLoginState = { state: "idle" };
-      return { success: true };
+      return {
+        success: true,
+        accountRef,
+        scope,
+        slotKind: "webui",
+        revocation: scope === "remote" ? "revoked" : "skipped",
+        snapshot: clone(next),
+      };
     }
     if (operation === "cancelAccountLogin") {
+      const attemptId = typeof body?.attemptId === "string" ? body.attemptId : "";
+      if (
+        accountLoginState.state === "pending" &&
+        attemptId &&
+        attemptId !== accountLoginState.attemptId
+      ) {
+        return accountRefusal(
+          "runtime_rejected",
+          "attempt does not match",
+          "ACCOUNT_UNAVAILABLE",
+        );
+      }
       accountLoginState = { state: "idle" };
       return { ok: true };
+    }
+    if (operation === "listAccounts") return clone(accountDirectory);
+    if (operation === "switchAccount") {
+      const accountRef = typeof body?.accountRef === "string" ? body.accountRef : "";
+      if (typeof body?.expectedRevision !== "number") {
+        return accountRefusal(
+          "runtime_rejected",
+          "switchAccount requires expectedRevision",
+          "ACTIVE_ACCOUNT_CHANGED",
+        );
+      }
+      if (body.expectedRevision !== accountDirectory.revision) {
+        // A conflict answers the latest snapshot without switching.
+        return clone(accountDirectory);
+      }
+      const target = accountDirectory.accounts.find(
+        (account) => account.accountRef === accountRef,
+      );
+      if (!target) {
+        return accountRefusal(
+          "runtime_rejected",
+          "account is not available",
+          "ACCOUNT_UNAVAILABLE",
+        );
+      }
+      if (target.status !== "ready") {
+        return accountRefusal(
+          "runtime_rejected",
+          "account requires authorization verification",
+          target.status === "reauth" ? "REAUTH_REQUIRED" : "IDENTITY_UNVERIFIED",
+        );
+      }
+      if (accountDirectory.activeRef === accountRef) {
+        return clone(accountDirectory);
+      }
+      const next = {
+        ...clone(accountDirectory),
+        revision: accountDirectory.revision + 1,
+        activeRef: accountRef,
+      };
+      applyAccountDirectory(next);
+      return clone(next);
     }
     if (operation === "listMiniAppPermissions") {
       const pluginId = typeof body?.pluginId === "string" ? body.pluginId : "";
@@ -1029,9 +1257,82 @@ export function installFixtureTransport() {
     if (operation === "dismissQuestionnaire") return { ok: true };
     if (operation === "replyQuestionnaire") return { ok: true };
     if (operation === "listQueueMessages") return { items: [] };
-    if (operation === "listModels") return clone(models);
+    if (operation === "getCodexOAuthStatus") return clone(codexOAuth);
+    if (operation === "startCodexOAuthLogin") {
+      const method = body?.method === "device_code" ? "device_code" : "browser";
+      codexLoginCounter += 1;
+      codexOAuth = {
+        state: "pending",
+        providerId: "openai-codex",
+        loginId: `codex-login-${codexLoginCounter}`,
+        method,
+        ...(method === "device_code"
+          ? {
+              deviceCode: {
+                userCode: "CODEX-1234",
+                verificationUri: "https://auth.example.invalid/codex/device",
+                expiresAt: Date.now() + 600_000,
+              },
+            }
+          : { authUrl: "https://auth.example.invalid/codex" }),
+      };
+      return clone(codexOAuth);
+    }
+    if (operation === "cancelCodexOAuthLogin") {
+      if (
+        typeof body?.loginId === "string" &&
+        codexOAuth.loginId === body.loginId
+      ) {
+        codexOAuth = { state: "disconnected", providerId: "openai-codex" };
+      }
+      return clone(codexOAuth);
+    }
+    if (operation === "refreshModels") {
+      refreshModelsCount += 1;
+      return { models: clone(models) };
+    }
+    if (operation === "listModels") {
+      const items = clone(models);
+      const selectionKey = typeof body?.sessionId === "string" ? body.sessionId : "home";
+      const selection = modelSelections.get(selectionKey);
+      if (selection) {
+        const exact = items.find((item) => modelMatchesSelection(item, selection));
+        const fallback =
+          exact ?? items.find((item) => modelMatchesSelectionBase(item, selection));
+        for (const item of items) item.selected = item === fallback;
+      }
+      return items;
+    }
+    if (operation === "selectModel") {
+      if (!body?.sessionId && body?.modelSource?.kind === "pinned") {
+        return accountRefusal(
+          "runtime_rejected",
+          "a pinned model source requires a session",
+          "MODEL_SOURCE_UNAVAILABLE",
+        );
+      }
+      const selection = {
+        providerId: body.providerId,
+        modelId: body.modelId,
+        ...(body.variant !== undefined ? { variant: body.variant } : {}),
+        ...(body.modelSource !== undefined ? { modelSource: clone(body.modelSource) } : {}),
+      };
+      modelSelections.set(
+        typeof body.sessionId === "string" ? body.sessionId : "home",
+        selection,
+      );
+      return { success: true };
+    }
     if (operation === "loadProjects") return [];
-    if (operation === "getUsageQuota") return clone(usageQuotaResult);
+    if (operation === "getUsageQuota") {
+      if (
+        typeof body?.accountRef === "string" &&
+        Object.prototype.hasOwnProperty.call(usageQuotaByAccount, body.accountRef)
+      ) {
+        return clone(usageQuotaByAccount[body.accountRef]);
+      }
+      return clone(usageQuotaResult);
+    }
     if (operation === "getGoal") return undefined;
     if (operation === "isGoalEnabled") return false;
     if (operation === "getPermissionMode") return { mode: permissionMode };
@@ -1242,6 +1543,18 @@ export function installFixtureTransport() {
       }
       if (frame.operation === "createSession") {
         const created = { sessionId: "created-C", agentName: "synthetic-created", title: "Synthetic created", createdAt: 1_700_000_000_010, updatedAt: 1_700_000_000_010, workspaceDir: "/synthetic/workspace" };
+        if (frame.body?.model) {
+          modelSelections.set("created-C", {
+            providerId: frame.body.model.providerId,
+            modelId: frame.body.model.modelId,
+            ...(frame.body.model.variant !== undefined
+              ? { variant: frame.body.model.variant }
+              : {}),
+            ...(frame.body.model.modelSource !== undefined
+              ? { modelSource: clone(frame.body.model.modelSource) }
+              : {}),
+          });
+        }
         const isHeld = held.some((entry) => entry.operation === frame.operation && matches(frame.body, entry.condition));
         const waitIndex = delayed.findIndex((entry) => entry.operation === frame.operation && matches(frame.body, entry.condition));
         if (isHeld || waitIndex >= 0) {
@@ -1267,7 +1580,24 @@ export function installFixtureTransport() {
         pending.push({ operation: frame.operation, body: clone(frame.body ?? {}), resolve: (result) => this.respond(frame, result) });
         return;
       }
-      queueMicrotask(() => this.respond(frame, responseFor(frame.operation, frame.body)));
+      queueMicrotask(() => {
+        const body = responseFor(frame.operation, frame.body);
+        if (body && body.__fixtureRefusal) {
+          const refusal = body.__fixtureRefusal;
+          this.emit("message", {
+            data: JSON.stringify({
+              protocolVersion: 1,
+              kind: "error",
+              requestId: frame.requestId,
+              code: refusal.code,
+              message: refusal.message,
+              ...(refusal.reasonCode ? { reasonCode: refusal.reasonCode } : {}),
+            }),
+          });
+          return;
+        }
+        this.respond(frame, body);
+      });
     }
     respond(request, body) {
       if (this.closed) return;
@@ -1318,6 +1648,13 @@ export function installFixtureTransport() {
     delayEvery(operation, condition) { held.push({ operation, condition }); },
     setPage(sessionId, page) { pages[sessionId] = clone(page); },
     setModels(next) { models = clone(next); },
+    setCodexOAuth(next) {
+      codexOAuth = clone(next ?? { state: "disconnected", providerId: "openai-codex" });
+      return clone(codexOAuth);
+    },
+    codexOAuth() { return clone(codexOAuth); },
+    refreshModelsCount() { return refreshModelsCount; },
+    setCronTasks(next) { cronTasks = clone(next); },
     /**
      * The session's web tabs, as the runtime publishes them.
      *
@@ -1368,7 +1705,42 @@ export function installFixtureTransport() {
     // test answers, dismisses, or replaces it.
     setQuestionnaire(request) { questionnaire = request ? clone(request) : undefined; },
     setAccountLoginState(state) { accountLoginState = clone(state); },
-    setUsageQuotaResult(result) { usageQuotaResult = clone(result); },
+    setUsageQuotaResult(result, accountRef) {
+      if (typeof accountRef === "string" && accountRef) {
+        usageQuotaByAccount[accountRef] = clone(result);
+        return;
+      }
+      usageQuotaResult = clone(result);
+    },
+    /** Seed the shared account directory. Accepts an array or a snapshot. */
+    setAccounts(next, options = {}) {
+      const previous = accountDirectory;
+      const accounts = Array.isArray(next)
+        ? clone(next)
+        : clone(next?.accounts ?? []);
+      let activeRef;
+      if (options.activeRef !== undefined) activeRef = options.activeRef;
+      else if (!Array.isArray(next) && next && "activeRef" in next) activeRef = next.activeRef;
+      else if (previous.activeRef && accounts.some((account) => account.accountRef === previous.activeRef)) {
+        activeRef = previous.activeRef;
+      } else {
+        activeRef = accounts.find((account) => account.status === "ready")?.accountRef;
+      }
+      const revision = options.revision ?? previous.revision + 1;
+      return applyAccountDirectory(
+        {
+          revision,
+          accounts,
+          ...(activeRef ? { activeRef } : {}),
+        },
+        { emit: options.emit !== false, persist: true },
+      );
+    },
+    getAccounts() { return clone(accountDirectory); },
+    /** Simulate a service restart/other-tab commit without a local action. */
+    emitAccountsRevision(revision) {
+      emitAccountsChanged(revision);
+    },
     setWorkspaceFileTree(nodes) { workspaceFileTree = clone(nodes); },
     setModelProviders(providers) { modelProviders = clone(providers); },
     setProviderPresets(presets) { providerPresets = clone(presets); },
@@ -1531,6 +1903,21 @@ export function installFixtureTransport() {
   };
   window.addEventListener("storage", (event) => {
     if (event.key === factsKey && event.newValue) applyPublishedFact(JSON.parse(event.newValue));
+    if (event.key === accountsStoreKey && event.newValue) {
+      try {
+        const parsed = JSON.parse(event.newValue);
+        if (
+          parsed &&
+          typeof parsed.revision === "number" &&
+          Array.isArray(parsed.accounts)
+        ) {
+          accountDirectory = parsed;
+          emitAccountsChanged(parsed.revision);
+        }
+      } catch {
+        // Ignore a malformed sibling write; the next read answers truth.
+      }
+    }
   });
   window.__fixture.publishSessionFact = (sessionId, patch, event) => {
     const published = { sessionId, patch, event };

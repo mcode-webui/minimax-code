@@ -52,6 +52,10 @@ import {
   withNativeAudioPdfCapabilities,
   type ManagedModelParameterSnapshot,
   type LocalConversationRuntimeConfig,
+  type AcceptedAccountBinding,
+  type ModelSource,
+  legacyModelSourceForRoute,
+  modelSourcesEqual,
   type savedSessionModel,
 } from '../../../model-system/index.js';
 import type { IAgentConfig } from '@mavis/protocol';
@@ -60,6 +64,7 @@ import type { IAgentConfig } from '@mavis/protocol';
 type FrozenSessionModel = ReturnType<typeof savedSessionModel>;
 
 export interface LocalAgentModelOverride {
+  readonly accountBinding?: AcceptedAccountBinding;
   readonly parameterSnapshot?: ManagedModelParameterSnapshot;
   readonly provider_id?: string;
   readonly model_id?: string;
@@ -80,6 +85,7 @@ export type ReplacedSessionModel = ModelReference & { readonly reason?: 'unavail
 
 /** The model columns of one Session, written together as a user's own selection writes them. */
 interface SessionModelFields {
+  readonly modelSource?: ModelSource;
   readonly effectiveModel: string;
   readonly effectiveModelVariant: string | null;
   readonly effectiveModelThinking: NonNullable<SessionContext['effectiveModelThinking']> | null;
@@ -131,6 +137,7 @@ export class ModelRouteAvailabilityError extends Error {
 }
 
 export interface TurnModelSelection {
+  readonly accountBinding?: AcceptedAccountBinding;
   readonly parameterSnapshot?: ManagedModelParameterSnapshot;
   readonly providerId: string;
   readonly modelId: string;
@@ -205,7 +212,11 @@ async function selectTurnModel(input: ResolveTurnModelSelectionInput): Promise<T
     'turn_model_replaced',
   );
   // The retired model's variant/effort/context do not carry over.
-  return { ...outcome.model, source: selection.source };
+  return {
+    ...outcome.model,
+    source: selection.source,
+    ...(selection.accountBinding ? { accountBinding: selection.accountBinding } : {}),
+  };
 }
 
 /**
@@ -225,7 +236,11 @@ function keepUnreplaceable(
       reason: 'unavailable',
       ...log,
     });
-    return { ...outcome.model, source: selection.source };
+    return {
+      ...outcome.model,
+      source: selection.source,
+      ...(selection.accountBinding ? { accountBinding: selection.accountBinding } : {}),
+    };
   }
   logModelGateOutcome(input.logger, { outcome: 'passthrough', reason: 'frozen', ...log });
   return selection;
@@ -347,7 +362,11 @@ async function resolveLegacySelection(
   if (!legacy) return selection;
   // An explicit queued override must not overwrite a newer Session model.
   if (selection.source === 'session_override') await repairSession(input, selection, legacy);
-  return { ...legacy, source: selection.source };
+  return {
+    ...legacy,
+    source: selection.source,
+    ...(selection.accountBinding ? { accountBinding: selection.accountBinding } : {}),
+  };
 }
 
 /**
@@ -450,6 +469,7 @@ function selectRequestedModel(input: ResolveTurnModelSelectionInput): TurnModelS
 
 function turnModelParameters(override: LocalAgentModelOverride) {
   return {
+    ...(override.accountBinding ? { accountBinding: override.accountBinding } : {}),
     ...(override.parameterSnapshot ? { parameterSnapshot: override.parameterSnapshot } : {}),
     ...(override.variant !== undefined ? { variant: override.variant } : {}),
     ...(override.reasoning !== undefined ? { reasoning: override.reasoning } : {}),
@@ -481,7 +501,10 @@ export interface SessionModelRecordMutator<TSession = unknown> {
       'effectiveModel' | 'effectiveModelVariant' | 'effectiveModelThinking'
     > &
       Partial<
-        Pick<SessionModelFields, 'effectiveModelContextWindow' | 'effectiveModelMaxOutputTokens'>
+        Pick<
+          SessionModelFields,
+          'effectiveModelContextWindow' | 'effectiveModelMaxOutputTokens' | 'modelSource'
+        >
       >,
     expectedModel?: SessionModelSnapshot,
   ): Promise<TSession>;
@@ -856,7 +879,7 @@ async function pinRequestedTurnModel(
   selection: TurnModelSelection,
 ): Promise<void> {
   if (!input.pin || !pinsSessionModel(input) || selection.source !== 'explicit_request') return;
-  const fields = fieldsFromSelection(selection);
+  const fields = fieldsFromSelection(selection, input.config, input.session);
   if (input.session.sessionKind === 'channel') {
     if (!hasSessionModel(input.session, fields)) {
       await writePin(input, { source: 'channel_agent', fields });
@@ -930,6 +953,11 @@ function configuredTarget(
           effectiveModelThinking: resolved.effort ? { effort: resolved.effort } : null,
           effectiveModelContextWindow: resolved.contextWindow ?? null,
           effectiveModelMaxOutputTokens: resolved.maxOutputTokens ?? null,
+          modelSource: legacyModelSourceForRoute(
+            scope.config,
+            resolved.providerId,
+            resolved.modelId,
+          ),
         },
       };
     }
@@ -976,7 +1004,11 @@ function lastUsedTarget(
   if (runtimeDefault?.providerId === model.providerId && runtimeDefault.modelId === model.modelId) {
     return { source: 'last_used', fields: runtimeDefaultFields(config, model) };
   }
-  return { source: 'last_used', fields: modelDefaults(model), modelDefaults: true };
+  return {
+    source: 'last_used',
+    fields: modelDefaults(config, model),
+    modelDefaults: true,
+  };
 }
 
 function runtimeDefaultFields(
@@ -989,6 +1021,7 @@ function runtimeDefaultFields(
     effectiveModelThinking: config.defaultModelThinking ?? null,
     effectiveModelContextWindow: config.defaultModelContextWindow ?? null,
     effectiveModelMaxOutputTokens: null,
+    modelSource: legacyModelSourceForRoute(config, model.providerId, model.modelId),
   };
 }
 
@@ -1018,24 +1051,48 @@ function isCallable(config: LocalConversationRuntimeConfig, model: ModelReferenc
   }).available;
 }
 
-function modelDefaults(model: ModelReference): SessionModelFields {
+function modelDefaults(
+  config: LocalConversationRuntimeConfig,
+  model: ModelReference,
+): SessionModelFields {
   return {
     effectiveModel: `${model.providerId}/${model.modelId}`,
     effectiveModelVariant: null,
     effectiveModelThinking: null,
     effectiveModelContextWindow: null,
     effectiveModelMaxOutputTokens: null,
+    modelSource: legacyModelSourceForRoute(config, model.providerId, model.modelId),
   };
 }
 
-function fieldsFromSelection(selection: TurnModelSelection): SessionModelFields {
+function fieldsFromSelection(
+  selection: TurnModelSelection,
+  config: LocalConversationRuntimeConfig,
+  session?: SessionContext,
+): SessionModelFields {
   return {
     effectiveModel: `${selection.providerId}/${selection.modelId}`,
     effectiveModelVariant: selection.variant ?? reasoningVariant(selection.reasoning),
     effectiveModelThinking: selection.thinking ?? null,
     effectiveModelContextWindow: selection.contextLimit ?? null,
     effectiveModelMaxOutputTokens: selection.maxOutputTokens ?? null,
+    modelSource:
+      selection.accountBinding?.modelSource ??
+      (session ? readSessionModelSource(session) : undefined) ??
+      legacyModelSourceForRoute(config, selection.providerId, selection.modelId),
   };
+}
+
+function readSessionModelSource(session: SessionContext): ModelSource | undefined {
+  const value = (session as unknown as { readonly modelSource?: unknown }).modelSource;
+  if (!value || typeof value !== 'object') return undefined;
+  const kind = (value as { readonly kind?: unknown }).kind;
+  if (kind === 'follow-active' || kind === 'provider-owned') return { kind };
+  if (kind === 'pinned') {
+    const accountRef = (value as { readonly accountRef?: unknown }).accountRef;
+    return typeof accountRef === 'string' ? { kind: 'pinned', accountRef } : undefined;
+  }
+  return undefined;
 }
 
 /** The Session stores a thinking switch as its variant, as a user's selection does. */
@@ -1055,7 +1112,8 @@ const SCALAR_MODEL_FIELDS = [
 function hasSessionModel(session: SessionContext, fields: SessionModelFields): boolean {
   return (
     SCALAR_MODEL_FIELDS.every((key) => (session[key] ?? null) === fields[key]) &&
-    sameThinking(session.effectiveModelThinking, fields.effectiveModelThinking)
+    sameThinking(session.effectiveModelThinking, fields.effectiveModelThinking) &&
+    modelSourcesEqual(readSessionModelSource(session), fields.modelSource)
   );
 }
 

@@ -118,6 +118,10 @@ import {
   type RuntimeSkillApplication,
 } from "./application/index.js";
 import { createRuntimeQueueSelection } from "./application/session/runtime-queue-selection.js";
+import { createSubmissionModelResolver } from "./service/model-system/acceptance.js";
+import { resolveLegacyMinimaxModel } from "./service/model-system/index.js";
+import { createQueuedModelIdentityValidator } from "./service/turn-system/queued-model-identity.js";
+import type { ManagedAccountsPort } from "./service/model-system/managed-accounts-contract.js";
 import { createForkState } from "./application/session/conversation-fork-state.js";
 import {
   createProductionConversationMutationWorkflow,
@@ -193,6 +197,7 @@ import {
   type ContentSafetyService,
 } from "./service/content-safety/index.js";
 import {
+  createCronModelBindingPort,
   createOptionalRuntimeCronTurnDelivery,
   createRuntimeCronSessionPorts,
   hasActiveCronSessionOwner,
@@ -480,6 +485,13 @@ export interface CreateRuntimeServicesOptions
     | ToolResultCompactionConfig
     | undefined;
   readonly runtimeOwnerIdentity: RuntimeOwnerIdentity;
+  /** Host-owned multi-account catalog; absent means single-account host. */
+  readonly managedAccounts?: ManagedAccountsPort;
+  readonly authContextGetter?: () => LocalRuntimeAuthContext | undefined;
+  readonly authContextInvalidator?: (
+    rejectedAccessToken?: string,
+    loginEpoch?: string,
+  ) => void | Promise<void>;
   /**
    * The WebUI-only remote PTC default port. Omitted by every other owner; when
    * absent the Session policy is the plain config decision and no overlay row is
@@ -706,6 +718,23 @@ export async function createRuntimeServices(
       logger: serviceLogger,
       nowMs,
       publishGlobalEvent: writeGlobalEvent,
+      ...(options.managedAccounts ? { managedAccounts: options.managedAccounts } : {}),
+      ...(options.authContextGetter
+        ? { authContextGetter: options.authContextGetter }
+        : options.compatibility.agentHost.preparation.modelResolver.authContextGetter
+          ? {
+              authContextGetter:
+                options.compatibility.agentHost.preparation.modelResolver.authContextGetter,
+            }
+          : {}),
+      ...(options.authContextInvalidator
+        ? { authContextInvalidator: options.authContextInvalidator }
+        : options.compatibility.agentHost.preparation.modelResolver.authContextInvalidator
+          ? {
+              authContextInvalidator:
+                options.compatibility.agentHost.preparation.modelResolver.authContextInvalidator,
+            }
+          : {}),
       agentSessionPorts,
       coordinatorRoster,
       modelConfig: createLocalModelSystemConfigPort(readAgentHostConfig),
@@ -737,6 +766,7 @@ export async function createRuntimeServices(
     preparation,
     modelSystem,
     modelProviderApplication,
+    modelRouting,
     sessionSystem,
     pinService,
     archiveTitleModel,
@@ -794,6 +824,7 @@ export async function createRuntimeServices(
     product,
     preparation,
     modelProviderApplication,
+    modelRouting,
     sessionSystem,
     pinService,
     canvas,
@@ -1522,6 +1553,7 @@ function createRuntimeAgentExecutionSessionOptions(
       eventBus: input.options.eventBus,
       logger: resolvePluginServiceLogger(input.options.logger),
       modelConfig: input.product.preparation.configBuilder.config,
+      modelRouting: input.modelRouting,
       models: { list: () => input.modelProviderApplication.list() },
       agents: sessionApplications.agentApplication,
       nowMs: input.nowMs,
@@ -1595,6 +1627,7 @@ interface RuntimeServiceOwnerInitializationInput
   readonly sessionSystem: SessionSystemOwner;
   /** Read lazily by the Mini App Agent ports, so a later model-catalog refresh applies. */
   readonly modelProviderApplication: ModelProviderApplication;
+  readonly modelRouting: ProductionSessionComposition["modelRouting"];
   readonly pinService: PinService;
   readonly archiveTitleModel: ProductionSessionComposition["archiveTitleModel"];
   readonly facts: ProductionSessionComposition["facts"];
@@ -1838,6 +1871,18 @@ async function initializeRuntimeTurnSystem(
       inspectForkBoundary: (req) => requireHarnessHistory(agentHost?.history).inspectForkBoundary(req),
     },
     ...(input.options.logger ? { logger: input.options.logger } : {}),
+    resolveAcceptedModel: createSubmissionModelResolver({
+      routing: input.modelRouting,
+      config: () => input.product.preparation.configBuilder.config(),
+      readSession: (sessionId) =>
+        input.sessionSystem.repositories.sessions.get(sessionId),
+    }),
+    validateQueuedItem: createQueuedModelIdentityValidator({
+      routing: input.modelRouting,
+      config: () => input.product.preparation.configBuilder.config(),
+      readSession: (sessionId) =>
+        input.sessionSystem.repositories.sessions.get(sessionId),
+    }),
     sessions: input.sessionSystem,
     processStartedAtMs: input.processStartedAtMs,
     makeLeaseId: () => input.runtimeOwnerIdentity.createOwnerId("turn-lease"),
@@ -1876,6 +1921,7 @@ async function initializeRuntimeTurnSystem(
         product: withCoordinatorCapabilities(input),
         db: input.options.db,
         preparation: input.preparation,
+        modelRouting: input.modelRouting,
         sessions: input.sessionSystem,
         safety: input.safety,
         ...capabilities,
@@ -2134,6 +2180,10 @@ function initializeRuntimeCron(
           model,
         ),
     },
+    modelBinding: createCronModelBindingPort({
+      modelRouting: input.modelRouting,
+      config: () => input.product.preparation.configBuilder.config(),
+    }),
     nowMs: input.nowMs,
     // ADR 0027 R4. A claim is recorded under this host's runtime-owner identity, and recovery may
     // take a claimed run back only when that identity is proven dead. `reclaimUnattributedRuns`
@@ -2182,6 +2232,26 @@ async function initializeSessionApplications(
     compatibility: input.options.compatibility.sessionV2,
     attachmentRegistration: input.options.compatibility.attachmentRegistration,
     resolveAgentWriteTarget: input.agentSessionPorts.resolveWriteTarget,
+    resolveAccountModelSource: async ({
+      providerId,
+      modelId,
+      modelSource,
+      expectedAccountRevision,
+    }) => {
+      const config = input.product.preparation.configBuilder.config();
+      const fallback = parseQueueModelKey(config.defaultModel);
+      const provider = providerId?.trim() || fallback?.providerId;
+      const model = modelId?.trim() || fallback?.modelId;
+      if (!provider || !model) return undefined;
+      const legacy = resolveLegacyMinimaxModel(config, { providerId: provider, modelId: model });
+      const resolved = await input.modelRouting.resolveSelection({
+        providerId: legacy?.providerId ?? provider,
+        modelId: legacy?.modelId ?? model,
+        ...(modelSource !== undefined ? { modelSource } : {}),
+        ...(expectedAccountRevision !== undefined ? { expectedAccountRevision } : {}),
+      });
+      return resolved.modelSource;
+    },
     requireExactAgentKey: input.agentSessionPorts.requireExactAgentKey,
     ...createRuntimePluginSessionLifecycle(turnSystem, plugin),
     turn: turnSystem.turns,
@@ -2683,4 +2753,14 @@ async function* frameStream(
   source: AsyncIterable<{ readonly dataJson?: string }> | Iterable<{ readonly dataJson?: string }>,
 ): AsyncIterable<{ readonly dataJson?: string }> {
   yield* source;
+}
+
+
+function parseQueueModelKey(
+  value: string | undefined,
+): { readonly providerId: string; readonly modelId: string } | undefined {
+  const key = value?.trim() ?? '';
+  const slash = key.indexOf('/');
+  if (slash <= 0 || slash === key.length - 1) return undefined;
+  return { providerId: key.slice(0, slash), modelId: key.slice(slash + 1) };
 }

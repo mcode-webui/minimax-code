@@ -41,7 +41,7 @@ file paths: where each one lives is [`module-map.md`](module-map.md).
 
 **WebUI runtime**:
 The Node-side module group that adapts public harness capabilities and owns every
-process resource the service holds — OAuth core, leases and refresh timers,
+process resource the service holds — account directory, OAuth cores, leases and refresh timers,
 quota, check-in, account login, the mcode-tools broker, the browser provider,
 profile files and session transfer. It knows nothing about which session a browser
 has selected.

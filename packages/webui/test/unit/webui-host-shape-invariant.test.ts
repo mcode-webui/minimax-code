@@ -502,8 +502,25 @@ class FullPort implements WebuiHarnessPort {
   async cancelAccountLogin() {
     return { ok: true as const };
   }
-  async signOutAccount() {
-    return { status: "anonymous", generation: 0 };
+  async signOutAccount(request: {
+    readonly accountRef: string;
+    readonly expectedRevision: number;
+    readonly scope: "local" | "remote";
+  }) {
+    return {
+      success: true as const,
+      accountRef: request.accountRef,
+      scope: request.scope,
+      slotKind: "webui" as const,
+      revocation: request.scope === "remote" ? ("revoked" as const) : ("skipped" as const),
+      snapshot: { revision: request.expectedRevision, accounts: [] },
+    };
+  }
+  async listAccounts() {
+    return { revision: 0, accounts: [] };
+  }
+  async switchAccount() {
+    return { revision: 0, accounts: [] };
   }
   async getAccountStatus() {
     return { available: true };
@@ -786,7 +803,7 @@ describe("WebUI host-shape invariant (batch C seam)", () => {
     // The bindings materialise from the operation descriptors; we only need
     // to verify the port is accepted and every binding is registered.
     const entries = createBindingEntries(port);
-    expect(entries.size).toBe(155);
+    expect(entries.size).toBe(157);
   });
 
   // --------------------------------------------------------------------

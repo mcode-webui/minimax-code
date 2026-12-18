@@ -1,6 +1,12 @@
 import type { RuntimeContentSafetyCapability } from '@mavis/shared/local-runtime-safety';
 import { SafetyCheckV2Error } from '@mavis/shared/safety-check-v2';
 import { createContentSafetyChecker } from './transport/checker.js';
+import {
+  isUsableScopedAuth,
+  readScopedAuth,
+  readScopedInvalidator,
+  resolveScopedAuth,
+} from '../model-system/turn-auth-context.js';
 import { callSafetyApi } from './transport/api.js';
 import { callLocalSafetyCheckV2 } from './transport/api-v2.js';
 import {
@@ -53,7 +59,7 @@ export function initializeManagedContentSafetyService(
     },
   });
   const transport = () => ({
-    authContext: options.authContextGetter?.(),
+    authContext: readScopedAuth(options.authContextGetter),
     routingContext: options.routingContextGetter?.(),
     fetchImpl: options.fetchImpl ?? fetch,
     region: options.region,
@@ -63,13 +69,20 @@ export function initializeManagedContentSafetyService(
     rejectedToken: string | undefined,
     loginEpoch: string | undefined,
   ) => {
-    if (!rejectedToken || !options.authContextInvalidator) return undefined;
-    const currentEpoch = options.authContextGetter?.()?.loginEpoch;
+    const invalidator = readScopedInvalidator(options.authContextInvalidator);
+    if (!rejectedToken || !invalidator) return undefined;
+    const currentScoped = resolveScopedAuth(readScopedAuth(options.authContextGetter));
+    if (currentScoped.bounded && !isUsableScopedAuth(currentScoped.auth)) return undefined;
+    const currentEpoch = currentScoped.auth?.loginEpoch;
     if (currentEpoch !== undefined && currentEpoch !== loginEpoch) return undefined;
-    await options.authContextInvalidator(rejectedToken, loginEpoch);
-    const freshAuth = options.authContextGetter?.();
+    await invalidator(rejectedToken, loginEpoch);
+    const freshScoped = resolveScopedAuth(readScopedAuth(options.authContextGetter));
+    if (freshScoped.bounded && !isUsableScopedAuth(freshScoped.auth)) return undefined;
+    const freshAuth = freshScoped.auth;
     if (freshAuth?.loginEpoch !== loginEpoch) return undefined;
-    const freshToken = freshAuth?.accessToken?.trim() || process.env.MAVIS_ACCESS_TOKEN?.trim();
+    const freshToken =
+      freshAuth?.accessToken?.trim() ||
+      (freshScoped.bounded ? undefined : process.env.MAVIS_ACCESS_TOKEN?.trim());
     if (!freshToken || freshToken === rejectedToken) return undefined;
     return freshAuth;
   };
@@ -78,16 +91,28 @@ export function initializeManagedContentSafetyService(
     reviewText: (input) =>
       run(async () => {
         const currentTransport = transport();
-        const authContext = currentTransport.authContext;
+        const scoped = resolveScopedAuth(currentTransport.authContext);
+        if (scoped.bounded && !isUsableScopedAuth(scoped.auth)) {
+          return {
+            pass: false,
+            reason: 'Bound account authorization is unavailable',
+            errorKind: 'auth_error' as const,
+          };
+        }
+        const authContext = scoped.auth;
         const loginEpoch = authContext?.loginEpoch;
         const rejectedToken =
-          authContext?.accessToken?.trim() || process.env.MAVIS_ACCESS_TOKEN?.trim();
-        const result = await callSafetyApi({ ...currentTransport, ...input });
+          authContext?.accessToken?.trim() ||
+          (scoped.bounded ? undefined : process.env.MAVIS_ACCESS_TOKEN?.trim());
+        const effectiveTransport = scoped.bounded
+          ? { ...currentTransport, authContext }
+          : currentTransport;
+        const result = await callSafetyApi({ ...effectiveTransport, ...input });
         if (result.errorKind !== 'auth_error') return result;
         try {
           const freshAuth = await refreshAuthContext(rejectedToken, loginEpoch);
           if (!freshAuth) return result;
-          return await callSafetyApi({ ...currentTransport, authContext: freshAuth, ...input });
+          return await callSafetyApi({ ...effectiveTransport, authContext: freshAuth, ...input });
         } catch {
           return result;
         }
@@ -95,12 +120,20 @@ export function initializeManagedContentSafetyService(
     reviewV2: (request) =>
       run(async () => {
         const currentTransport = transport();
-        const authContext = currentTransport.authContext;
+        const scoped = resolveScopedAuth(currentTransport.authContext);
+        if (scoped.bounded && !isUsableScopedAuth(scoped.auth)) {
+          throw new SafetyCheckV2Error('auth');
+        }
+        const authContext = scoped.auth;
         const loginEpoch = authContext?.loginEpoch;
         const rejectedToken =
-          authContext?.accessToken?.trim() || process.env.MAVIS_ACCESS_TOKEN?.trim();
+          authContext?.accessToken?.trim() ||
+          (scoped.bounded ? undefined : process.env.MAVIS_ACCESS_TOKEN?.trim());
+        const effectiveTransport = scoped.bounded
+          ? { ...currentTransport, authContext }
+          : currentTransport;
         try {
-          return await callLocalSafetyCheckV2({ ...currentTransport, request });
+          return await callLocalSafetyCheckV2({ ...effectiveTransport, request });
         } catch (error) {
           if (!(error instanceof SafetyCheckV2Error) || error.kind !== 'auth') {
             throw error;
@@ -108,7 +141,7 @@ export function initializeManagedContentSafetyService(
           const freshAuth = await refreshAuthContext(rejectedToken, loginEpoch);
           if (!freshAuth) throw error;
           return await callLocalSafetyCheckV2({
-            ...currentTransport,
+            ...effectiveTransport,
             authContext: freshAuth,
             request,
           });

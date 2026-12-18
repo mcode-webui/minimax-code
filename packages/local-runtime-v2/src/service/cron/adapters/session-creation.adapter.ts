@@ -1,3 +1,4 @@
+import type { ModelSource } from '../../model-system/index.js';
 import {
   type CronSessionCreationPort,
   type CronSessionCreationRequest,
@@ -49,6 +50,7 @@ interface CronCreateSessionRequest {
   /** A task-selected workspace is a Project, not the runtime's fallback Project. */
   readonly isDefaultWorkspace: boolean;
   readonly model?: string | null;
+  readonly modelSource?: ModelSource;
 }
 
 type CronSessionCreationErrorCode =
@@ -125,6 +127,7 @@ async function createSession(
       workspaceDir,
       isDefaultWorkspace: !request.project?.trim(),
       ...(request.model === undefined ? {} : { model: request.model }),
+      ...(request.modelSource === undefined ? {} : { modelSource: request.modelSource }),
     });
   } catch {
     throw new CronSessionCreationError(

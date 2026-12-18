@@ -10,10 +10,22 @@
 //
 // Pure functions: no I/O, no React, no clock.
 
-import type { WebuiModelEntry } from "../../../../shared/contracts/models.js";
+import type {
+  WebuiModelEntry,
+  WebuiModelSelection,
+} from "../../../../shared/contracts/models.js";
+import {
+  webuiModelSourceOf,
+  webuiModelChannelLabel,
+  webuiModelAccountLabel,
+  webuiModelResolvedAccountRef,
+  type WebuiModelSource,
+  type WebuiModelSourceFields,
+} from "./model-source.js";
 import type {
   WebuiModelSelectionRequest,
   WebuiModelPickerDraft,
+  WebuiModelPickerEntry,
 } from "./model-view.js";
 
 /**
@@ -25,11 +37,39 @@ import type {
  * model's default in force — the picker would appear to accept the choice and
  * the model would keep its old behaviour.
  */
+export interface WebuiModelSelectionRequestOptions {
+  /** Overrides the row's own source, e.g. the picker's follow-active action. */
+  readonly modelSource?: WebuiModelSource;
+  /** The account-directory revision the caller saw; sent for follow-active writes. */
+  readonly expectedAccountRevision?: number;
+}
+
+/**
+ * Only a follow-active write is pinned to the directory revision it saw.
+ *
+ * A pinned account's execution must survive an unrelated switch of the active
+ * account; sending the revision with it would turn "B stays B while A changes"
+ * into a spurious conflict. The server still rejects a pinned account that was
+ * removed or needs reauth.
+ */
+export function expectedAccountRevisionForSource(
+  source: WebuiModelSource,
+  revision: number | undefined,
+): number | undefined {
+  return source.kind === "follow-active" ? revision : undefined;
+}
+
 export function buildWebuiModelSelectionRequest(
-  model: WebuiModelEntry,
+  model: WebuiModelEntry | WebuiModelPickerEntry,
   draft: WebuiModelPickerDraft = {},
   sessionId?: string,
+  options: WebuiModelSelectionRequestOptions = {},
 ): WebuiModelSelectionRequest {
+  const modelSource = options.modelSource ?? webuiModelSourceOf(model);
+  const expectedAccountRevision = expectedAccountRevisionForSource(
+    modelSource,
+    options.expectedAccountRevision,
+  );
   const variant = draft.variant !== undefined ? draft.variant : model.variant;
   const contextLimit =
     draft.contextLimit !== undefined
@@ -50,7 +90,59 @@ export function buildWebuiModelSelectionRequest(
     ...(contextLimit !== undefined ? { contextLimit } : {}),
     ...(thinking !== undefined ? { thinking } : {}),
     ...(sessionId ? { sessionId } : {}),
+    modelSource,
+    ...(expectedAccountRevision !== undefined ? { expectedAccountRevision } : {}),
   };
+}
+
+/**
+ * The chip label for a selected model: its name plus the channel when the
+ * payment source is not the default follow-active account.
+ *
+ * Pinned rows name their account (`模型 X · B`) so an account switch never
+ * makes the same-named model look like it moved. A local model names its
+ * channel, because a BYOK MiniMax key and the subscription catalogue can share
+ * a model name while billing differently.
+ */
+export function webuiModelChipLabel(
+  model: WebuiModelSourceFields & {
+    readonly displayName?: unknown;
+    readonly modelId?: unknown;
+    readonly accountLabel?: unknown;
+  },
+  accountLabelFor?: (accountRef: string) => string | undefined,
+): string | undefined {
+  const explicitName =
+    typeof model.displayName === "string" && model.displayName.trim()
+      ? model.displayName.trim()
+      : undefined;
+  const providerId = typeof model.providerId === "string" ? model.providerId : "";
+  const modelId = typeof model.modelId === "string" ? model.modelId : "";
+  const base = explicitName ?? (providerId || modelId ? `${providerId}/${modelId}` : undefined);
+  if (!base) return undefined;
+  const source = webuiModelSourceOf(model);
+  if (source.kind === "pinned") {
+    const label =
+      webuiModelAccountLabel(model) ??
+      accountLabelFor?.(source.accountRef) ??
+      source.accountRef;
+    return `${base} · ${label}`;
+  }
+  if (source.kind === "provider-owned") {
+    const channel = webuiModelChannelLabel(model);
+    return channel ? `${base} · ${channel}` : base;
+  }
+  const resolved = webuiModelResolvedAccountRef(model);
+  const label = webuiModelAccountLabel(model) ?? (resolved ? accountLabelFor?.(resolved) : undefined);
+  return label ? `${base} · ${label}` : base;
+}
+
+/** Strip the browser-only sessionId before a selection crosses the wire. */
+export function toWebuiWireModelSelection(
+  request: WebuiModelSelectionRequest,
+): WebuiModelSelection {
+  const { sessionId: _sessionId, ...selection } = request;
+  return selection;
 }
 
 /**

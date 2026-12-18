@@ -195,21 +195,21 @@ test("the click after a dismissal reaches what is underneath", async ({ page }) 
   await expect(dialog(page)).toBeVisible();
 });
 
-test("the model picker's Escape ladder steps from its list to its panel, then closes", async ({ page }) => {
-  // The picker is one managed layer that answers a dismissal itself: the
+test("the model picker's Escape ladder steps from its provider folder to the catalogue, then closes", async ({ page }) => {
+  // The model entry is a managed layer that answers a dismissal itself: the
   // coordinator hands it `request-close`, and the layer reads the event to tell
   // the Escape key (walk back one step) from a press outside (end the visit).
-  const chip = page.locator("[data-webui-model-selector] button");
+  const chip = page.getByTestId("composer-model-trigger");
   await chip.click();
   const panel = page.getByRole("dialog");
   await expect(panel).toBeVisible();
 
-  // Into the list, by choosing the provider the fixture reports.
-  await panel.getByRole("button", { name: /Fixture Configurable/u }).click();
-  await expect(page.locator('[data-webui-model-view="list"]')).toBeVisible();
+  // Into the provider folder the fixture names.
+  await panel.locator('[data-webui-model-folder="fixture-provider"]').click();
+  await expect(page.locator('[data-webui-model-view="provider"]')).toBeVisible();
 
   await page.keyboard.press("Escape");
-  await expect(page.locator('[data-webui-model-view="list"]')).toHaveCount(0);
+  await expect(page.locator('[data-webui-model-view="provider"]')).toHaveCount(0);
   await expect(panel).toBeVisible();
 
   await page.keyboard.press("Escape");

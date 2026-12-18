@@ -15,9 +15,12 @@
 // `show-conversation`.
 
 /** Which entry point of plugin management opened it. The component carries
- * more areas (`mcp`, `agents`) that are only reachable inside the page;
- * `apps` is reachable from the Mini App picker and Launchpad entry. */
-export type WebuiPluginManagementArea = "plugins" | "skills" | "apps";
+ * more areas (`connectors`, `mcp`, `agents`) that are only reachable inside the
+ * page; the apps page is its own surface. */
+export type WebuiPluginManagementArea = "plugins" | "skills";
+
+/** The two presentations of the unified apps page. */
+export type WebuiAppsMode = "stack" | "grid";
 
 export type WebuiShellSurface =
   | { readonly kind: "conversation" }
@@ -38,11 +41,11 @@ export type WebuiShellSurface =
   | { readonly kind: "remote" }
   | { readonly kind: "space" }
   /**
-   * The Launchpad page: Mini App creation records, ideas and installed apps.
-   * A surface of its own like the scheduled-task panel, reached from the rail
-   * as well as the direct `/launchpad` route.
+   * The unified apps page: installed Mini Apps and creation records, with the
+   * stack and grid presentations. A surface of its own like the scheduled-task
+   * panel, reached from the rail's single 应用 entry.
    */
-  | { readonly kind: "launchpad" };
+  | { readonly kind: "apps"; readonly mode?: WebuiAppsMode };
 
 export type WebuiShellSurfaceCommand =
   | { readonly type: "open-plugin-management"; readonly area: WebuiPluginManagementArea }
@@ -50,7 +53,7 @@ export type WebuiShellSurfaceCommand =
   | { readonly type: "open-scheduling" }
   | { readonly type: "open-remote" }
   | { readonly type: "open-space" }
-  | { readonly type: "open-launchpad" }
+  | { readonly type: "open-apps"; readonly mode?: WebuiAppsMode }
   | { readonly type: "show-conversation" };
 
 export const initialWebuiShellSurface: WebuiShellSurface = { kind: "conversation" };
@@ -73,8 +76,13 @@ export function reduceWebuiShellSurface(
       return state.kind === "remote" ? state : { kind: "remote" };
     case "open-space":
       return state.kind === "space" ? state : { kind: "space" };
-    case "open-launchpad":
-      return state.kind === "launchpad" ? state : { kind: "launchpad" };
+    case "open-apps": {
+      if (state.kind === "apps" && state.mode === command.mode) return state;
+      return {
+        kind: "apps",
+        ...(command.mode === undefined ? {} : { mode: command.mode }),
+      };
+    }
     case "close-plugin-management":
     case "show-conversation":
       // Both collapse to the conversation: closing from the page's × and
@@ -99,9 +107,16 @@ export function isSpaceSurface(surface: WebuiShellSurface): boolean {
   return surface.kind === "space";
 }
 
-/** Whether the Launchpad page is the surface the main column shows. */
-export function isLaunchpadSurface(surface: WebuiShellSurface): boolean {
-  return surface.kind === "launchpad";
+/** Whether the unified apps page is the surface the main column shows. */
+export function isAppsSurface(surface: WebuiShellSurface): boolean {
+  return surface.kind === "apps";
+}
+
+/** The presentation the apps surface was opened in, when it named one. */
+export function webuiAppsSurfaceMode(
+  surface: WebuiShellSurface,
+): WebuiAppsMode | undefined {
+  return surface.kind === "apps" ? surface.mode : undefined;
 }
 
 export function isPluginManagementSurface(surface: WebuiShellSurface): boolean {

@@ -119,8 +119,8 @@ wire with access control, and on `close()` stops accepting, tears down connectio
 There is one host per service process, and no second host can be built for a page.
 
 **Boot** (`runtime/assembly.ts`, order is the code's order): resolve the shared data directory; reflect
-the client's region and build scope into the process environment before the host exists; create the one
-OAuth core with its lease and refresh timer; adopt the browser provider; prepare the mcode-tools
+the client's region and build scope into the process environment before the host exists; start the
+account directory and its active identity projection; adopt the browser provider; prepare the mcode-tools
 integration when asked; build the host through the forwarded options (`runtimeOwnerKind: "webui"`,
 `runtimeMode: "clean"`, quarantined cold start, `cliEmbedded`/`questionnaireReply`/`permissionPrompt`/
 `elicitation` all true, `enableLiveMcp: true`, and a `configGetter` that re-reads config on every
@@ -339,8 +339,9 @@ Details: [`../client/submission.md`](../client/submission.md).
 
 ## 11. Process resources
 
-Owned by the runtime assembly, released by the lifecycle: the OAuth core with its lease and refresh
-timer, account login, daily check-in, usage quota and its pure projection, request signing, the runtime
+The runtime assembly owns the account directory, its credential slots, leases and refresh timers.
+The lifecycle releases them on shutdown. Other resources include account login, daily check-in,
+usage quota and its pure projection, request signing, the runtime
 environment scope, the mcode-tools broker with the child environment and the embedded entry, the
 browser provider, profile files, the workspace-archive adapters, session transfer, the terminal process
 manager (one per service, disposed in `close()`), and the six slash commands. Boot order, close order and

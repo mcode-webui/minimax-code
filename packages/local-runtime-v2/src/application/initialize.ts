@@ -46,6 +46,7 @@ export interface InitializeApplicationsOptions {
   readonly compatibility: V1SessionCompatibility;
   readonly attachmentRegistration: LocalAttachmentRegistrationPort;
   readonly resolveAgentWriteTarget: (requestRef: string) => Promise<string>;
+  readonly resolveAccountModelSource?: SessionLifecycleApplicationOptions["resolveAccountModelSource"];
   readonly requireExactAgentKey: SessionRootApplicationOptions["requireExactAgentKey"];
   readonly turn: SessionRootApplicationOptions["turn"] & {
     sessionDeletion(
@@ -135,6 +136,9 @@ export const initializeApplications: InitializeApplications = (options) => {
         }
       : {}),
     resolveAgentWriteTarget: options.resolveAgentWriteTarget,
+    ...(options.resolveAccountModelSource
+      ? { resolveAccountModelSource: options.resolveAccountModelSource }
+      : {}),
     ...(options.runPluginHookSessionEndFence
       ? { runPluginHookSessionEndFence: options.runPluginHookSessionEndFence }
       : {}),

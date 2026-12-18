@@ -35,7 +35,7 @@ describe("Mini App reader interests (scripted capability, real owner)", () => {
     listing({ miniApps: [...catalogue(true).miniApps, { ...catalogue(true).miniApps[0]!, pluginId: "other" }] });
     owner.acquirePresentation("app", false);
     owner.acquirePresentation("other", false);
-    owner.acquireListing("launcher");
+    owner.acquireListing("live");
     await vi.advanceTimersByTimeAsync(0);
     expect(list).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(4_000);
@@ -66,20 +66,20 @@ describe("Mini App reader interests (scripted capability, real owner)", () => {
     expect(list).toHaveBeenCalledTimes(3);
     expect(open).toHaveBeenCalledTimes(1);
   });
-  it("shares launcher refreshes, preserves catalogue-only freshness, suspends and disposes", async () => {
+  it("shares listing refreshes, preserves catalogue-only freshness, suspends and disposes", async () => {
     vi.useFakeTimers();
     const { owner, list } = miniapp();
     const catalogueReader = owner.acquireListing("catalogue");
-    const launcher = owner.acquireListing("launcher");
-    const otherLauncher = owner.acquireListing("launcher");
+    const reader = owner.acquireListing("live");
+    const otherReader = owner.acquireListing("live");
     await vi.advanceTimersByTimeAsync(0);
     expect(list).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(list).toHaveBeenCalledTimes(2);
-    launcher(); launcher();
+    reader(); reader();
     await vi.advanceTimersByTimeAsync(2_000);
     expect(list).toHaveBeenCalledTimes(3);
-    otherLauncher();
+    otherReader();
     await vi.advanceTimersByTimeAsync(4_000);
     expect(list).toHaveBeenCalledTimes(3);
     owner.refreshInterested();
@@ -102,8 +102,8 @@ describe("Mini App reader interests (scripted capability, real owner)", () => {
     const pending = deferred<WebuiMiniAppCatalogue>();
     const { owner, list } = miniapp();
     list.mockImplementationOnce(() => pending.promise);
-    owner.acquireListing("launcher");
-    owner.acquireListing("catalogue");
+    owner.acquireListing("live");
+    owner.acquireListing("live");
     await vi.advanceTimersByTimeAsync(10_000);
     expect(list).toHaveBeenCalledTimes(1);
     owner.dispose();

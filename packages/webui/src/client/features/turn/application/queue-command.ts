@@ -13,11 +13,13 @@
 
 import type {WebuiClientMessageEnqueuer} from "../../composer/contracts/command-port.js";
 import type { WebuiAttachmentInput } from "../../../../shared/contracts/messages.js";
+import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
 import { formatWebuiError } from "../../../contracts/value-readers.js";
 
 export interface WebuiQueueTurnArgs {
   readonly sessionId: string;
   readonly message: string;
+  readonly model?: WebuiModelSelection;
   readonly clientIntent?: string;
   readonly attachments?: readonly WebuiAttachmentInput[];
   readonly enqueueMessage?: WebuiClientMessageEnqueuer;
@@ -37,6 +39,7 @@ export async function queueWebuiTurn(args: WebuiQueueTurnArgs): Promise<void> {
     await args.enqueueMessage({
       id: args.sessionId,
       content: args.message,
+      ...(args.model ? { model: args.model } : {}),
       ...(args.clientIntent ? { clientIntent: args.clientIntent } : {}),
       ...(args.attachments?.length ? { attachments: args.attachments } : {}),
     });

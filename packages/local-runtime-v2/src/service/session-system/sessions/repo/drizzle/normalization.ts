@@ -211,6 +211,7 @@ const OWNED_UPDATE_FIELDS = [
   'effectiveModelThinking',
   'effectiveModelContextWindow',
   'effectiveModelMaxOutputTokens',
+  'modelSource',
   'bunnyModelPlan',
   'advisor',
   'scratchpadPath',

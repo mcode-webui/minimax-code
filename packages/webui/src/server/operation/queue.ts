@@ -1,6 +1,7 @@
 import { WebuiErrorCode } from "../../shared/envelope.js";
 import type { WebuiOperation } from "./operation-contract.js";
 import { validateSessionIdBody, validateOptionalObjectBody } from "./common.js";
+import { validateModelSourceFields } from "./model-selection.js";
 import { ABORT_SESSION_OPERATION_NAME, LIST_QUEUE_MESSAGES_OPERATION_NAME, DELETE_QUEUE_ITEM_OPERATION_NAME, STEER_QUEUE_ITEM_OPERATION_NAME, LIST_MODELS_OPERATION_NAME, SELECT_MODEL_OPERATION_NAME, LIST_SKILLS_OPERATION_NAME, GET_SESSION_USAGE_OPERATION_NAME } from "../../shared/operation-names.js";
 export const abortSessionOperation: WebuiOperation<
   {
@@ -134,9 +135,12 @@ export const selectModelOperation: WebuiOperation<
     readonly providerId: string;
     readonly modelId: string;
     readonly variant?: string;
+    readonly reasoning?: boolean;
     readonly contextLimit?: number;
     readonly thinking?: { readonly effort?: string } | null;
     readonly sessionId?: string;
+    readonly modelSource?: import("../../shared/contracts/models.js").WebuiModelSource;
+    readonly expectedAccountRevision?: number;
   },
   { readonly success?: boolean }
 > = {
@@ -171,6 +175,15 @@ export const selectModelOperation: WebuiOperation<
         message: "variant must be a string",
       };
     if (
+      candidate.reasoning !== undefined &&
+      typeof candidate.reasoning !== "boolean"
+    )
+      return {
+        ok: false,
+        code: WebuiErrorCode.invalidBody,
+        message: "reasoning must be a boolean",
+      };
+    if (
       candidate.contextLimit !== undefined &&
       (typeof candidate.contextLimit !== "number" ||
         !Number.isSafeInteger(candidate.contextLimit) ||
@@ -203,6 +216,8 @@ export const selectModelOperation: WebuiOperation<
         code: WebuiErrorCode.invalidBody,
         message: "sessionId must be a string",
       };
+    const sourceFields = validateModelSourceFields("selectModel", candidate);
+    if (!sourceFields.ok) return sourceFields;
     return {
       ok: true,
       body: {
@@ -210,6 +225,9 @@ export const selectModelOperation: WebuiOperation<
         modelId,
         ...(typeof candidate.variant === "string"
           ? { variant: candidate.variant }
+          : {}),
+        ...(typeof candidate.reasoning === "boolean"
+          ? { reasoning: candidate.reasoning }
           : {}),
         ...(typeof candidate.contextLimit === "number"
           ? { contextLimit: candidate.contextLimit }
@@ -222,6 +240,7 @@ export const selectModelOperation: WebuiOperation<
         ...(typeof candidate.sessionId === "string"
           ? { sessionId: candidate.sessionId }
           : {}),
+        ...sourceFields.body,
       },
     };
   },
@@ -235,5 +254,4 @@ export const getSessionUsageOperation: WebuiOperation<
   validate: (body) =>
     validateSessionIdBody(GET_SESSION_USAGE_OPERATION_NAME, body),
 };
-
 

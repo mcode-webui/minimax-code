@@ -13,6 +13,7 @@ import type {
 } from '@mavis/shared/questionnaire';
 import type { MiniAppAgentPolicy, MiniAppPermissionSwitchPort } from '../contracts.js';
 import { AgentTurnError } from '../../agent-turn/contracts.js';
+import type { ModelSource } from '../../model-system/index.js';
 
 
 /**
@@ -485,6 +486,8 @@ export interface MiniAppAgentSessionPorts {
     readonly model: MiniAppAgentModelSelection;
     /** Only with the runtime default model (see `defaultSessionModel`); written as the record's limit. */
     readonly contextWindow?: number;
+    /** Trusted source inherited from the host chat session; never read from Mini App input. */
+    readonly modelSource?: ModelSource;
   }): Promise<{ readonly sessionId: string }>;
   /**
    * The runtime default model as a new session snapshots it: the selection (the global variant /
@@ -558,6 +561,8 @@ export interface MiniAppAgentSessionPorts {
         readonly isDefaultWorkspace: boolean;
         /** The host chat's model; undefined when its record has none. */
         readonly model?: MiniAppAgentModelSelection;
+        /** The host chat's trusted model source; never read from Mini App input. */
+        readonly modelSource?: ModelSource;
       }
     | undefined
   >;

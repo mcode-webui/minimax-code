@@ -41,6 +41,7 @@ export class CronDataLifecycle {
           sessionTarget: input.sessionTarget,
           ...(input.project === undefined ? {} : { project: input.project }),
           ...(input.model === undefined ? {} : { model: input.model }),
+          ...(input.modelSource === undefined ? {} : { modelSource: input.modelSource }),
           createdAtMs: input.nowMs,
         });
       });
@@ -71,6 +72,7 @@ export class CronDataLifecycle {
         input.prompt !== undefined ||
         input.sessionTarget !== undefined ||
         input.model !== undefined ||
+        input.modelSource !== undefined ||
         input.project !== undefined;
       const updatedDefinition = hasDefinitionPatch
         ? this.dependencies.definitions.update(
@@ -147,6 +149,7 @@ function definitionPatch(input: UpdateCronDefinitionInput) {
     ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
     ...(input.sessionTarget === undefined ? {} : { sessionTarget: input.sessionTarget }),
     ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.modelSource === undefined ? {} : { modelSource: input.modelSource }),
     ...(input.project === undefined ? {} : { project: input.project }),
   };
 }

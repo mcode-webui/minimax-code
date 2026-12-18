@@ -32,6 +32,13 @@ export interface QueueDispatcherOptions {
     item: QueueDispatchClaim['item'],
   ) => QueueDispatchDisposition | Promise<QueueDispatchDisposition>;
   /**
+   * Rejects a queued claim whose accepted identity cannot be verified before any Turn is
+   * admitted (e.g. a legacy row without a model source on a multi-account host).
+   */
+  readonly validateQueuedItem?: (
+    claim: QueueDispatchClaim,
+  ) => `policy:${string}` | undefined | Promise<`policy:${string}` | undefined>;
+  /**
    * Decides whether a deferred FIFO head gives up its position for the rest of
    * this drain pass (GOAL-05: an autonomous Goal yields to queued user work).
    * The item is neither cancelled nor reordered — it stays queued, keeps its
@@ -317,6 +324,29 @@ async function dispatchClaim(
   }
   const cancelled = await cancelRequestedClaim(context, claim);
   if (cancelled) return cancelled;
+  if (context.options.validateQueuedItem) {
+    let rejection: `policy:${string}` | undefined;
+    try {
+      rejection = await context.options.validateQueuedItem(claim);
+    } catch (error) {
+      return settleThrownClaim(context, claim, error);
+    }
+    if (rejection) {
+      await context.options.queue.reject({
+        sessionId: claim.sessionId,
+        claimId: claim.claimId,
+        reason: rejection,
+      });
+      return {
+        result: {
+          status: 'rejected',
+          queueItemId: claim.item.itemId,
+          reason: rejection,
+        },
+        drainAgain: true,
+      };
+    }
+  }
   const classified = await settleClassifiedClaim(context, claim, disposition, yielded);
   if (classified) return classified;
   return executeClaim(context, claim, requireRecovery, yielded);

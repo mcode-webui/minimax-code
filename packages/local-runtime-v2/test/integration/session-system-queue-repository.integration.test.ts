@@ -1320,3 +1320,53 @@ function sqliteErrorCode(error: unknown): string | undefined {
     ? error.code
     : undefined;
 }
+
+
+describe("QueueRepository accepted account binding persistence", () => {
+  it("persists the accepted model source and execution route across repository reads", async () => {
+    const { client } = await setup();
+    const nowMs = () => 1;
+    const executionRoute = {
+      kind: "managed" as const,
+      principal: {
+        accountRef: "account-b",
+        authorizationRevision: "rev-account-b-1",
+      },
+    };
+    const repository = createQueueRepository({
+      db: client.db,
+      nowMs,
+      claimOwnerId: "owner-1",
+      claimLeaseMs: 50,
+    });
+    const queued = await repository.enqueue({
+      ...input("pinned send", "pinned-send"),
+      model: {
+        provider_id: "minimax",
+        model_id: "MiniMax-M3",
+        accountModelSource: { kind: "pinned", accountRef: "account-b" },
+        accountExecutionRoute: executionRoute,
+        expectedAccountRevision: 7,
+      },
+    });
+    if (!queued.value) throw new Error("Queue fixture missing");
+    const stored = await repository.get("s1", queued.value.item.itemId);
+    expect(stored.value?.model).toMatchObject({
+      provider_id: "minimax",
+      model_id: "MiniMax-M3",
+      accountModelSource: { kind: "pinned", accountRef: "account-b" },
+      accountExecutionRoute: executionRoute,
+      expectedAccountRevision: 7,
+    });
+    // Fresh repository instance over the same database decodes the persisted fields.
+    const reopened = createQueueRepository({
+      db: client.db,
+      nowMs,
+      claimOwnerId: "owner-1",
+      claimLeaseMs: 50,
+    });
+    expect((await reopened.get("s1", queued.value.item.itemId)).value?.model).toMatchObject({
+      accountExecutionRoute: executionRoute,
+    });
+  });
+});

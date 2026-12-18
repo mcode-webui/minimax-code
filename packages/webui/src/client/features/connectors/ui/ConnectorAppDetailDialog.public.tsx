@@ -17,6 +17,7 @@ import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilit
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
 import { FeedbackEmpty, FeedbackError, FeedbackSkeleton } from "../../../ui/feedback.js";
+import { useWebuiToastError, useWebuiToastSuccess } from "../../../ui/toast.js";
 import {
   useWebuiConnectorWorkflows,
   useWebuiConnectorWorkflowsState,
@@ -217,6 +218,14 @@ function ConnectorAppDetailBody({
     statusView.key === "needs_reconnect" || statusView.key === "error"
       ? PLUGIN_APP_CONTROL_LABELS.reconnect
       : PLUGIN_APP_CONTROL_LABELS.connect;
+  useWebuiToastError(
+    writeHere && write.state === "failed" && write.error ? write.error : undefined,
+    { testId: "connector-app-write-error" },
+  );
+  useWebuiToastSuccess(
+    writeHere && write.state === "succeeded" && write.notice ? write.notice : undefined,
+    { testId: "connector-app-write-notice" },
+  );
   return (
     <div className="webui-connector-detail">
       <section className="webui-connector-detail-section" aria-label="连接状态">
@@ -276,17 +285,9 @@ function ConnectorAppDetailBody({
             </>
           )}
         </div>
-        {writeHere && write.state === "failed" && write.error ? (
-          <FeedbackError testId="connector-app-write-error" message={write.error} />
-        ) : null}
         {writeHere && write.state === "credential" ? (
           <p className="webui-connector-detail-note" data-testid="connector-app-write-credential">
             请在凭据对话框中填写该应用所需的凭证。
-          </p>
-        ) : null}
-        {writeHere && write.state === "succeeded" && write.notice ? (
-          <p className="webui-connector-detail-note" data-testid="connector-app-write-notice">
-            {write.notice}
           </p>
         ) : null}
       </section>

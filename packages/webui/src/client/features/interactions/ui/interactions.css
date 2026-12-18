@@ -187,9 +187,4 @@
     font-size: var(--size_12);
     color: var(--text_default_tertiary);
   }
-
-  .webui-plugin-preparation-error {
-    font-size: var(--size_14);
-    color: var(--text_status_error);
-  }
 }

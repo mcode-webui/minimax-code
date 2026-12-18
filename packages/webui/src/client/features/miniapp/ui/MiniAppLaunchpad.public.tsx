@@ -15,6 +15,7 @@ import {
 } from "../application/launchpad-events.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiTextarea } from "../../../ui/field.js";
+import { useWebuiToastError } from "../../../ui/toast.js";
 import type {
   WebuiMiniAppCreation,
   WebuiMiniAppCreationSummary,
@@ -58,6 +59,7 @@ export function MiniAppLaunchpadSection({
   const [recoverPluginId, setRecoverPluginId] = useState<string>();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
+  useWebuiToastError(error, { testId: "miniapp-launchpad-error" });
   const revision = useSyncExternalStore(
     subscribeLaunchpadRevision,
     getLaunchpadRevision,
@@ -296,11 +298,6 @@ export function MiniAppLaunchpadSection({
             {busy === "create" ? "创建中…" : "创建"}
           </WebuiButton>
         </div>
-      ) : null}
-      {error ? (
-        <p className="text-text_default_tertiary" data-testid="miniapp-launchpad-error">
-          {error}
-        </p>
       ) : null}
       {creations.length > 0 ? (
         <ul className="webui-miniapp-launchpad-list" data-testid="miniapp-launchpad-list">

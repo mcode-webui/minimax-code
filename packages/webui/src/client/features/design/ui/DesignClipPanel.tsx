@@ -26,8 +26,7 @@ import {
 import { wirePlayhead } from "../bindings/clip-playhead.mjs";
 import { wirePreviewLoop } from "../bindings/preview-loop.mjs";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
-import { useWebuiToastError } from "../../../ui/toast.js";
-import { FeedbackLiveRegion } from "../../../ui/feedback.js";
+import { useWebuiToast, useWebuiToastError } from "../../../ui/toast.js";
 
 export interface DesignClipPanelProps {
   readonly media: DesignMedia;
@@ -61,6 +60,13 @@ export function DesignClipPanel({
   const [previewWarning, setPreviewWarning] = useState("");
   const [operationError, setOperationError] = useState<string>();
   useWebuiToastError(operationError);
+  useWebuiToastError(error);
+  const toast = useWebuiToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  useEffect(() => {
+    if (previewWarning && !error) toastRef.current.warning(previewWarning);
+  }, [previewWarning, error]);
   const dragCleanup = useRef<(() => void) | undefined>(undefined);
   const url = assetUrl(media.url);
   useEffect(() => {
@@ -349,16 +355,6 @@ export function DesignClipPanel({
           />
         ))}
       </div>
-      {error ? (
-        <FeedbackLiveRegion className="webui-design-clip-error">
-          {error}
-        </FeedbackLiveRegion>
-      ) : null}
-      {previewWarning && !error ? (
-        <FeedbackLiveRegion className="webui-design-clip-hint">
-          {previewWarning}
-        </FeedbackLiveRegion>
-      ) : null}
       <div className="webui-design-clip-transport">
         <WebuiIconButton
           label={playing ? "暂停预览" : "预览这一段"}

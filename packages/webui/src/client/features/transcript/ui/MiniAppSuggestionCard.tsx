@@ -10,7 +10,7 @@ import type { WebuiTranscriptCommands } from "../contracts/session-read-port.js"
 import type { WebuiTranscriptMiniAppSuggestion } from "../projection/miniapp-suggestion.js";
 import { webuiMiniAppSuggestionCreationRequest } from "../projection/miniapp-suggestion.js";
 import { WebuiButton } from "../../../ui/button.js";
-import { FeedbackError } from "../../../ui/feedback.js";
+import { useWebuiToastError } from "../../../ui/toast.js";
 import type { MiniAppSuggestionBrief } from "@mavis/shared/miniapp-suggestion";
 
 type SuggestionCommands = Pick<
@@ -38,6 +38,7 @@ export function MiniAppSuggestionCard({
     "checking",
   );
   const [error, setError] = useState<string>();
+  useWebuiToastError(error, { testId: "miniapp-suggestion-error" });
   const settledRef = useRef(false);
 
   useEffect(() => {
@@ -115,23 +116,13 @@ export function MiniAppSuggestionCard({
     }
   };
 
-  if (!admitted) {
-    return error ? (
-      <p
-        className="webui-miniapp-suggestion-error text-text_default_tertiary"
-        data-testid="miniapp-suggestion-error"
-      >
-        {error}
-      </p>
-    ) : null;
-  }
+  if (!admitted) return null;
 
   return (
     <MiniAppSuggestionCardContent
       brief={brief}
       requestId={requestId}
       phase={phase}
-      {...(error ? { error } : {})}
       onCreate={() => void create()}
       onDismiss={() => void dismiss()}
     />
@@ -142,7 +133,6 @@ export interface MiniAppSuggestionCardContentProps {
   readonly brief: MiniAppSuggestionBrief;
   readonly requestId: string;
   readonly phase: "checking" | "shown" | "creating" | "created";
-  readonly error?: string;
   readonly onCreate: () => void;
   readonly onDismiss: () => void;
 }
@@ -152,7 +142,6 @@ export function MiniAppSuggestionCardContent({
   brief,
   requestId,
   phase,
-  error,
   onCreate,
   onDismiss,
 }: MiniAppSuggestionCardContentProps): ReactElement {
@@ -189,13 +178,6 @@ export function MiniAppSuggestionCardContent({
         <p data-testid="miniapp-suggestion-created">
           已开始创建，正在打开创作会话。
         </p>
-      ) : null}
-      {error ? (
-        <FeedbackError
-          message={error}
-          className="webui-miniapp-suggestion-error"
-          testId="miniapp-suggestion-error"
-        />
       ) : null}
       {phase !== "created" ? (
         <footer className="webui-miniapp-suggestion-actions">

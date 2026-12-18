@@ -263,7 +263,7 @@ test("the plugin detail's App status control starts an OAuth connect through the
   await expect.poll(() => page.evaluate(() => window.__openedUrls)).toEqual([
     "https://cloud.example.invalid/oauth-start",
   ]);
-  await expect(pluginDetail.getByTestId("plugin-detail-app-connect-result")).toContainText("GitHub 连接成功", {
+  await expect(page.getByTestId("plugin-detail-app-connect-result")).toContainText("GitHub 连接成功", {
     timeout: 10_000,
   });
   const starts = await page.evaluate(() =>
@@ -339,7 +339,7 @@ test("the plugin detail's App status control uses the credential form for a cred
   await credential.getByTestId("connector-credential-field-TOKEN").fill("synthetic-token-value");
   await credential.getByRole("button", { name: "提交连接" }).click();
   await expect(credential).toBeHidden();
-  await expect(pluginDetail.getByTestId("plugin-detail-app-connect-result")).toContainText("GitLab 连接成功");
+  await expect(page.getByTestId("plugin-detail-app-connect-result")).toContainText("GitLab 连接成功");
   const submitted = await page.evaluate(() =>
     window.__fixture.requests.filter(
       (request) => request.operation === "connectorApps" && request.body?.action === "connectWithCredentials",
@@ -532,7 +532,7 @@ test("disconnecting a GitHub app reports an incomplete revocation and reloads th
   });
   const apps = await openConnectorApps(page);
   await apps.getByRole("button", { name: "断开连接", exact: true }).click();
-  await expect(apps.getByTestId("connector-app-write-notice")).toContainText(
+  await expect(page.getByTestId("connector-app-write-notice")).toContainText(
     "已在 MiniMax 断开 GitHub 连接",
   );
   await expect(

@@ -354,7 +354,7 @@ describe("real host over the loopback service", () => {
       expect(snapshot.write.state).toBe("succeeded");
       expect(JSON.stringify(snapshot)).not.toContain(secret);
       await apps.locator(".webui-plugin-row", { hasText: "GitHub" }).getByRole("button", { name: "断开连接", exact: true }).click();
-      await browserExpect(apps.getByTestId("connector-app-write-notice")).toContainText("GitHub 已断开连接");
+      await browserExpect(page.getByTestId("connector-app-write-notice")).toContainText("GitHub 已断开连接");
       expect(requests.some((request) => request.method === "DELETE" && request.path.endsWith("/github"))).toBe(true);
       await page.close();
     } finally {

@@ -29,7 +29,7 @@ import {
 } from "../../../../shared/design/node-ui.mjs";
 import { WebuiDropdown } from "../../../ui/Dropdown.js";
 import { WebuiButton } from "../../../ui/button.js";
-import { FeedbackLiveRegion } from "../../../ui/feedback.js";
+import { useWebuiToastSuccess } from "../../../ui/toast.js";
 import {
   WebuiField,
   WebuiSelectMenu,
@@ -63,6 +63,7 @@ export function DesignNodeParams({
 }): ReactElement {
   const [panel, setPanel] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  useWebuiToastSuccess(notice);
   const draft = useRef<string>(),
     base = useRef(node),
     live = useRef(true);
@@ -145,6 +146,7 @@ export function DesignNodeParams({
   const chooseModeOrModel = async (
     metadata: Readonly<Record<string, unknown>>,
   ) => {
+    setNotice(undefined);
     const before = data.document?.connections.length ?? 0;
     const result = await onPatch(metadata),
       changed = result?.document?.nodes.find((item) => item.id === node.id);
@@ -183,9 +185,6 @@ export function DesignNodeParams({
           className="webui-design-mode-select"
         />
       ) : null}
-      <FeedbackLiveRegion className="webui-design-muted">
-        {notice}
-      </FeedbackLiveRegion>
       <div className="webui-design-param-bottom">
         <div className="webui-design-param-chips">
           <WebuiDropdown

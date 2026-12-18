@@ -14,6 +14,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { PLUGIN_APP_CONTROL_LABELS } from "@mavis/shared/questionnaire";
 import { WebuiButton } from "../../../ui/button.js";
 import { FeedbackEmpty, FeedbackError, FeedbackSkeleton } from "../../../ui/feedback.js";
+import { useWebuiToastError, useWebuiToastSuccess } from "../../../ui/toast.js";
 import {
   PluginRow,
   PluginRowActions,
@@ -59,29 +60,15 @@ export function WebuiConnectorAppsPage({
   const write = snapshot.write;
   const unavailable =
     !workflows || !workflows.canRead || listing.state === "unavailable";
+  useWebuiToastError(write.state === "failed" && write.error ? write.error : undefined, {
+    testId: "connector-app-write-error",
+  });
+  useWebuiToastSuccess(write.state === "succeeded" && write.notice ? write.notice : undefined, {
+    testId: "connector-app-write-notice",
+  });
 
   return (
     <section className="webui-connector-apps" data-testid="connector-apps-page" aria-label="应用">
-      {write.state === "failed" && write.error ? (
-        <FeedbackError
-          testId="connector-app-write-error"
-          message={write.error}
-          action={
-            <WebuiButton
-              variant="outline-secondary"
-              size="compact"
-              onClick={() => workflows?.clearWrite()}
-            >
-              关闭
-            </WebuiButton>
-          }
-        />
-      ) : null}
-      {write.state === "succeeded" && write.notice ? (
-        <p className="webui-connector-write-note" data-testid="connector-app-write-notice">
-          {write.notice}
-        </p>
-      ) : null}
       {unavailable ? (
         <FeedbackEmpty
           testId="connector-apps-unavailable"

@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiCard } from "../../../ui/card.js";
 import { FeedbackLiveRegion } from "../../../ui/feedback.js";
+import { useWebuiToastError } from "../../../ui/toast.js";
 import type {
   WebuiPluginPreparationReadiness,
   WebuiQuestionnaireRequest,
@@ -58,6 +59,7 @@ export function WebuiPluginPreparationCard({
   const [busy, setBusy] = useState<"primary" | "not-now" | "dismiss" | undefined>();
   const [error, setError] = useState("");
   const [hint, setHint] = useState("");
+  useWebuiToastError(error);
   const checkRef = useRef(onCheckReadiness);
   checkRef.current = onCheckReadiness;
   const requiredAppsRef = useRef(requiredApps);
@@ -180,11 +182,6 @@ export function WebuiPluginPreparationCard({
       {hint ? (
         <FeedbackLiveRegion className="webui-plugin-preparation-hint">
           {hint}
-        </FeedbackLiveRegion>
-      ) : null}
-      {error ? (
-        <FeedbackLiveRegion politeness="assertive" className="webui-plugin-preparation-error">
-          {error}
         </FeedbackLiveRegion>
       ) : null}
       <div className="webui-plugin-preparation-actions">

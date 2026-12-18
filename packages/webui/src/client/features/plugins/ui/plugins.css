@@ -1587,16 +1587,6 @@
     resize: vertical;
   }
 
-  .webui-plugin-wish-message {
-    margin: var(--spacing_8) 0 0;
-    font-size: var(--size_14);
-    color: var(--text_status_success);
-  }
-
-  .webui-plugin-wish-message.is-error {
-    color: var(--text_status_error);
-  }
-
   .webui-plugin-wish-tip {
     margin: var(--spacing_6) 0 0;
     font-size: var(--size_12);
@@ -1613,17 +1603,5 @@
     flex-wrap: wrap;
     gap: var(--spacing_8);
     margin-top: var(--spacing_12);
-  }
-
-  .webui-plugin-recommendation-error {
-    margin-top: var(--spacing_8);
-    font-size: var(--size_14);
-    color: var(--text_status_error);
-  }
-
-  .webui-plugin-recommendation-notice {
-    margin-top: var(--spacing_8);
-    font-size: var(--size_14);
-    color: var(--text_status_success);
   }
 }

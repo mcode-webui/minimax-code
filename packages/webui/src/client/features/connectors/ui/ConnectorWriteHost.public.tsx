@@ -12,8 +12,8 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
-import { FeedbackError } from "../../../ui/feedback.js";
 import { WebuiField, WebuiTextInput } from "../../../ui/field.js";
+import { useWebuiToastError } from "../../../ui/toast.js";
 import {
   useWebuiConnectorWorkflows,
   useWebuiConnectorWorkflowsState,
@@ -88,6 +88,7 @@ function CredentialDialog({
 }): ReactElement {
   const [values, setValues] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  useWebuiToastError(error, { testId: "connector-credential-error" });
   const submit = (): void => {
     const missing: Record<string, string> = {};
     for (const field of fields) {
@@ -161,9 +162,6 @@ function CredentialDialog({
           ))}
         </div>
       )}
-      {error ? (
-        <FeedbackError testId="connector-credential-error" message={error} />
-      ) : null}
     </WebuiDialog>
   );
 }

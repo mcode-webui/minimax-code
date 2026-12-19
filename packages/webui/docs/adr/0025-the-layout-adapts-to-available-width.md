@@ -97,8 +97,8 @@ had and had lost — a place of its own that the conversation keeps for it.
 | `surfaceSplit` | 680px | Below it the workspace panel is an overlay instead of a column beside the conversation |
 | `panelMin` | 360px | The workspace panel's floor while it is a column |
 | `panelOverlayMax` | 560px | The widest the workspace panel is as an overlay |
-| `composerModelIcon` | 360px | Below it the model name becomes an icon |
-| `composerPermissionIcon` | 272px | Below it the permission label becomes a shield |
+| `composerModelIcon` | 260px | Below it the model name becomes an icon |
+| `composerPermissionIcon` | 450px | Below it the permission label becomes a shield |
 | `progressPanelMinWidth` | 1080px | Below it the progress panel closes itself rather than cover the conversation |
 
 The split threshold is **not a preference**. It is the sum of the floors it protects:
@@ -200,15 +200,15 @@ depend on the panel, so it is stable, and it is what is measured.
 that had nothing to do with what the row needed. The row now cannot wrap, and the controls that
 cannot fit give up their text instead, in a fixed order:
 
-1. Below 360px the **model name** becomes an icon. It is the variable-length thing, and the
-   trigger's tooltip carries the name.
-2. Below 272px the **permission label** becomes a shield. Its tooltip and its accessible name keep
-   saying which mode is in force, so nothing is lost that a reader would have had.
+1. Below 450px the permission label becomes a shield. Warning colors and accessible names remain.
+2. Below 360px the thinking control keeps its bolt icon and exposes the level in its accessible name.
+3. Below 260px the model trigger shows just the account or provider icon.
 
-The order matters: the permission label is the fixed one and keeps its words as long as it can.
+The source avatar and model name share one line. Only that trigger shrinks, leaving independent
+hit targets for the context ring, thinking level and send control.
 
 The composer is narrower than the column it sits in — it does not fill it — so the toolbar's own
-width is its ruler, and it is the only thing that answers the question. The two thresholds above
+width is its ruler, and it is the only thing that answers the question. The thresholds above
 are the widths the full forms actually need, measured from the controls themselves.
 
 ### The panel's own contents, and the pages

@@ -88,8 +88,8 @@
      * `composer-model-icon` the model name becomes an icon, and below
      * `composer-permission-icon` the permission label does too.
      */
-    --webui-composer-model-icon: 360px;
-    --webui-composer-permission-icon: 272px;
+    --webui-composer-model-icon: 260px;
+    --webui-composer-permission-icon: 450px;
     /*
      * The rail's width.
      */

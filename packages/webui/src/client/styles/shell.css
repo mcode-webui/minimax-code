@@ -156,6 +156,7 @@
   .webui-model-option[aria-selected="true"],
   .webui-workspace-option[aria-selected="true"] {
     background-color: var(--bg_interaction_tertiary_hover);
+    color: var(--text_label_tertiary_hover);
   }
   /* The session title, in the header row.
    *

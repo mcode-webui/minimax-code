@@ -13,23 +13,25 @@ import {
   useMemo,
   useState,
   type ReactElement,
-  type ReactNode,
 } from "react";
 import {
-  IconArrowsShuffle,
+  IconBrandClaude,
+  IconBrandDeepseek,
+  IconBrandGoogleGemini,
+  IconBrandGrok,
+  IconBrandMeta,
+  IconBrandOpenai,
+  IconBrandQwen,
   IconCheck,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
-  IconDeviceDesktop,
-  IconPuzzle,
   IconSearch,
   IconSparkles,
-  IconStack2,
-  IconTerminal2,
-  IconWorld,
   IconX,
 } from "@tabler/icons-react";
+
+import { WebuiIconBrand } from "../../../shell/icons.js";
 
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
 import type {
@@ -105,19 +107,29 @@ function dedupeRows(rows: readonly WebuiModelPickerEntry[]): readonly WebuiModel
   return out;
 }
 
-function providerTone(providerId: string, label: string): string {
-  const identity = `${providerId} ${label}`.toLowerCase();
-  if (providerId === "minimax_api") return "api";
-  if (identity.includes("openrouter")) return "openrouter";
-  if (identity.includes("siliconflow") || identity.includes("硅基流动")) return "siliconflow";
-  if (identity.includes("ollama")) return "local";
-  if (providerId === "minimax" || identity.includes("minimax")) return "minimax";
-  if (identity.includes("codex") || providerId.startsWith("custom_provider:openai-codex")) {
-    return "codex";
-  }
-  if (providerId.startsWith("custom_provider:")) return "custom";
-  return "local";
+function brandOf(value: string) {
+  const name = value.trim().toLowerCase().replace(/^custom_provider:/, "");
+  if (/^deepseek|^深度求索/.test(name)) return "deepseek";
+  if (/^minimax/.test(name)) return "minimax";
+  if (/^(?:openai|chatgpt|codex)/.test(name)) return "openai";
+  if (/^opencode/.test(name)) return "opencode";
+  if (/^(?:anthropic|claude)/.test(name)) return "claude";
+  if (/^(?:google|gemini)/.test(name)) return "gemini";
+  if (/^(?:qwen|通义千问)/.test(name)) return "qwen";
+  if (/^(?:grok|xai)/.test(name)) return "grok";
+  if (/^(?:meta-llama|llama)/.test(name)) return "llama";
+  return undefined;
 }
+
+const brandIcons = {
+  deepseek: IconBrandDeepseek,
+  openai: IconBrandOpenai,
+  claude: IconBrandClaude,
+  gemini: IconBrandGoogleGemini,
+  qwen: IconBrandQwen,
+  grok: IconBrandGrok,
+  llama: IconBrandMeta,
+};
 
 export function WebuiModelProviderMark({
   providerId,
@@ -128,18 +140,15 @@ export function WebuiModelProviderMark({
   readonly label: string;
   readonly className?: string;
 }): ReactElement {
-  const tone = providerTone(providerId, label);
-  let glyph: ReactNode;
-  if (tone === "minimax") glyph = <IconSparkles aria-hidden="true" size={15} stroke={2.1} />;
-  else if (tone === "codex") glyph = <IconTerminal2 aria-hidden="true" size={15} stroke={2} />;
-  else if (tone === "api") glyph = <IconWorld aria-hidden="true" size={15} stroke={1.8} />;
-  else if (tone === "openrouter") glyph = <IconArrowsShuffle aria-hidden="true" size={15} stroke={1.9} />;
-  else if (tone === "siliconflow") glyph = <IconStack2 aria-hidden="true" size={15} stroke={1.9} />;
-  else if (tone === "local") glyph = <IconDeviceDesktop aria-hidden="true" size={15} stroke={1.8} />;
-  else glyph = <IconPuzzle aria-hidden="true" size={15} stroke={1.8} />;
+  const brand = brandOf(providerId) ?? brandOf(label) ?? "monogram";
+  const Icon = brand === "minimax" || brand === "opencode" || brand === "monogram"
+    ? undefined : brandIcons[brand];
+  const initial = (label.trim() || providerId).replace(/^custom_provider:/i, "").match(/[\p{L}\p{N}]/u)?.[0];
   return (
-    <span className={`webui-model-mark webui-model-mark--${tone} ${className}`.trim()} aria-hidden="true">
-      {glyph}
+    <span className={`webui-model-mark ${className}`.trim()} data-model-brand={brand} aria-hidden="true">
+      {brand === "minimax" ? <WebuiIconBrand /> : Icon ? (
+        <Icon size={20} stroke={1.9} />
+      ) : brand === "monogram" ? initial?.toUpperCase() ?? "·" : null}
     </span>
   );
 }
@@ -522,17 +531,12 @@ export function WebuiModelCatalogue({
     return undefined;
   };
 
-  const renderModelRow = (
-    model: WebuiModelPickerEntry,
-    { showMark }: { readonly showMark: boolean },
-  ): ReactElement => {
+  const renderModelRow = (model: WebuiModelPickerEntry): ReactElement => {
     const active = selectedK === modelKey(model);
     const selectable = modelRowSelectable(model);
     const source = webuiModelSourceOf(model);
     const meta = rowMeta(model);
     const label = model.displayName ?? model.modelId;
-    const providerId =
-      source.kind === "provider-owned" ? model.providerId : "minimax";
     return (
       <WebuiButton
         key={modelKey(model)}
@@ -548,12 +552,6 @@ export function WebuiModelCatalogue({
           if (selectable) onSelect(model);
         }}
       >
-        {showMark ? (
-          <WebuiModelProviderMark
-            providerId={providerId}
-            label={source.kind === "provider-owned" ? model.providerName ?? model.providerId : primaryLabel}
-          />
-        ) : null}
         <span className="webui-model-catalog-row-name">{label}</span>
         {meta ? <span className="webui-model-catalog-row-meta">{meta}</span> : null}
         {active ? (
@@ -765,7 +763,7 @@ export function WebuiModelCatalogue({
         {renderSearch("搜索该供应商的模型")}
         <div className="webui-model-catalog-scroll">
           <div className="webui-model-catalog-section">
-            {filteredRows.map((model) => renderModelRow(model, { showMark: false }))}
+            {filteredRows.map(renderModelRow)}
             {filteredRows.length === 0 ? (
               <p className="webui-model-catalog-hint">未找到匹配的模型</p>
             ) : null}
@@ -846,7 +844,7 @@ export function WebuiModelCatalogue({
               <span>{primaryLabel}</span>
               {renderSourceControl()}
             </div>
-            {sourceRows.map((model) => renderModelRow(model, { showMark: true }))}
+            {sourceRows.map(renderModelRow)}
             {sourceRows.length === 0 ? (
               <p className="webui-model-catalog-hint">此来源暂无模型</p>
             ) : null}
@@ -861,7 +859,7 @@ export function WebuiModelCatalogue({
               <span>{primaryLabel}</span>
               {renderSourceControl()}
             </div>
-            {officialMatches.map((model) => renderModelRow(model, { showMark: false }))}
+            {officialMatches.map(renderModelRow)}
           </div>
         ) : null}
         {!needle && sharedProviders.length > 0 ? (
@@ -916,7 +914,7 @@ export function WebuiModelCatalogue({
               <div className="webui-model-catalog-cap">
                 <span>{provider.label}</span>
               </div>
-              {matched.map((model) => renderModelRow(model, { showMark: false }))}
+              {matched.map(renderModelRow)}
             </div>
           ))}
         {((!needle &&

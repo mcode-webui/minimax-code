@@ -197,11 +197,19 @@
     line-height: var(--line_height_20);
     text-align: left;
   }
+  .webui-pinned-session-card,
+  .webui-pinned-agent-card,
+  .webui-project-session-card,
+  .webui-project-child-session-card {
+    color: var(--text_default_primary);
+  }
+  .webui-project-session-row:hover .webui-project-session-card,
+  .webui-project-child-session-row:hover .webui-project-child-session-card,
   .webui-pinned-session-card:hover,
   .webui-pinned-session-row:hover .webui-pinned-session-card,
   .webui-pinned-agent-card:hover,
   .webui-pinned-agent-row:hover .webui-pinned-agent-card {
-    color: var(--text_default_primary);
+    color: var(--text_label_tertiary_hover);
   }
   .webui-pinned-session-row:hover .webui-pinned-session-card > span:first-of-type,
   .webui-pinned-session-row:has(:focus-visible) .webui-pinned-session-card > span:first-of-type {
@@ -305,7 +313,7 @@
     width: 18px;
     height: 18px;
     flex: 0 0 18px;
-    color: var(--text_default_primary);
+    color: inherit;
   }
   .webui-project-row-actions,
   .webui-session-row-actions {

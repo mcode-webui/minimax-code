@@ -333,7 +333,9 @@ destination the reader is at, a selected option or a pressed toggle. An expanded
 them: a folder that is open says so with its own disclosure, and painting it as if it were chosen
 made every level of an expanded tree carry a fill — a stack of grey blocks that read as one shape and
 that left the reader unable to tell which row they had actually chosen. A pointer over a row still
-takes the hover fill; that is a transient answer, not a state.
+takes the hover fill. Selectable rows, standard icon buttons and neutral menu items use a
+blue tint with matching text and icons on hover. The current destination keeps its selected
+fill when the pointer leaves. Destructive actions and disabled controls keep their own states.
 
 Inside a `WebuiDialog` footer, the shared dialog action slot owns action geometry, measured on the
 running 3.1.3 app: 37px height, a 14px label on a 21px line at weight 500, an 8px radius,
@@ -364,7 +366,7 @@ and `cursor: not-allowed` — the running 3.1.3 app's own values, taken from
 | `quiet-highlight` | no ring, a quiet label that comes forward on hover |
 | `quiet-secondary` | no ring, a quiet label that stays quiet on hover |
 | `quiet-subtle` | no ring, the quietest label |
-| `surface-quiet` | no ring, a quiet label that takes the surface's own secondary fill on hover |
+| `surface-quiet` | no ring, a quiet label that takes the shared blue tint and foreground on hover |
 | `quiet-action` | no ring, an icon-coloured action: hover takes the tertiary hover fill and a pressed state keeps the selected one |
 | `accent-toggle` | an accent icon label with no fill that takes a 10% accent tint while hovered or pressed |
 

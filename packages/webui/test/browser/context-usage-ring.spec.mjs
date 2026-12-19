@@ -22,6 +22,37 @@
 // injects it, and a call to a module-scope helper is a ReferenceError there.
 // Every staged object is written out in full.
 
+test("the context ring and long model source keep separate toolbar hit targets", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setPage("A", {
+      messages: [], hasMore: false,
+      contextSnapshot: { status: "live", usage: { totalTokens: 12000, contextWindow: 200000 } },
+    });
+    window.__fixture.setModels([{
+      providerId: "minimax", modelId: "DeepSeek-Flash-1214", selected: true,
+      displayName: "DeepSeek-Flash-1214-extended", accountLabel: "Long account name",
+      modelSource: { kind: "follow-active" }, effortOptions: ["low", "high"],
+    }]);
+  });
+  await openApp(page, "#session=A");
+  await expect(ring(page)).toBeVisible();
+  for (const width of [1440, 720, 480, 390, 365, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const bar = page.locator("[data-webui-composer-toolbar]");
+    await expect.poll(() => bar.evaluate(el => {
+      const bounds = el.getBoundingClientRect();
+      let edge = bounds.left;
+      return Array.from(el.querySelectorAll("button")).every(button => {
+        const rect = button.getBoundingClientRect();
+        if (!rect.width) return false;
+        const fits = rect.left >= edge - 0.5 && rect.right <= bounds.right + 0.5 && rect.width >= 24;
+        edge = rect.right;
+        return fits;
+      });
+    }), { message: "toolbar width " + width }).toBe(true);
+    if (width >= 390) await expect(page.locator(".webui-model-trigger-title")).toBeVisible();
+  }
+});
 import { expect } from "@playwright/test";
 
 import { configureFixture, openApp, switchSession, test } from "./harness.mjs";

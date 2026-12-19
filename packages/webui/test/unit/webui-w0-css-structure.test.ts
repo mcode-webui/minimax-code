@@ -338,11 +338,7 @@ describe("W0 · the memory manager's header controls", () => {
       winningDeclaration(".webui-icon-button:hover:not(:disabled)", "background"),
     ).toBe("var(--bg_interaction_tertiary_hover)");
 
-    // `tertiary_selected` is deliberately absent -- in the light theme it is the
-    // same `--opacity_black_1_4` as `tertiary_hover`, so a selected fill would
-    // be indistinguishable from a hover. The goal dialog's own 24px box is a
-    // size this surface chose; it carries no fill of its own, so it does not
-    // add a resting fill to this list.
+    // Pressing a panel control must not leave a fill after hover ends.
     const restFills = shellRules
       .filter(isCascading)
       .filter((rule) => rule.selector.includes(".webui-icon-button"))
@@ -817,21 +813,18 @@ describe("W0 · structural declarations W5 must preserve", () => {
     ).toHaveLength(0);
   });
 
-  it("hides the scrollbar on the model picker's list without losing scroll", () => {
-    // The picker is ONE popup with two states, so it has ONE scrolling list.
-    // A visible bar cuts into the popup's rounded frame; the rule only removes
-    // the bar — `overflow-y: auto` stays, so the content still scrolls.
-    const body = winning(".webui-model-list-groups").body;
-    expect(declaration(body, "overflow-y")).toBe("auto");
-    expect(declaration(body, "scrollbar-width")).toBe("none");
-
-    const webkit = shellRules.filter(
-      (rule) =>
-        rule.selector.includes("::-webkit-scrollbar") &&
-        rule.selector.includes(".webui-model-list-groups"),
-    );
-    expect(webkit).toHaveLength(1);
-    expect(webkit[0]?.body).toMatch(/display:\s*none/u);
+  it("keeps the model catalogue and its source chooser scrollable with shared hover feedback", () => {
+    // The new picker has separate scrolling surfaces for models and sources.
+    const catalogue = winning(".webui-model-catalog-scroll").body;
+    expect(declaration(catalogue, "overflow-y")).toBe("auto");
+    expect(declaration(catalogue, "scrollbar-width")).toBe("thin");
+    expect(declaration(catalogue, "overscroll-behavior")).toBe("contain");
+    expect(winningDeclaration(".webui-model-source-chooser", "overflow-y")).toBe("auto");
+    for (const row of [".webui-model-catalog-row", ".webui-model-source-row"]) {
+      const hover = winning(row + ":hover:not(:disabled)").body;
+      expect(declaration(hover, "background")).toBe("var(--bg_interaction_tertiary_hover)");
+      expect(declaration(hover, "color")).toBe("var(--text_label_tertiary_hover)");
+    }
   });
 
   it("keeps the composer flyout inside the root menu's band", () => {
@@ -874,9 +867,12 @@ describe("W0 · structural declarations W5 must preserve", () => {
 
 describe("W0 · at-rules and animations W5/W6 must not remove", () => {
   it("keeps every reduced-motion override and its animation-disabling body", () => {
+    // An animation explicitly gated on no-preference never runs in reduced mode.
     const reducedMotion = shellRules.filter((rule) =>
-      rule.context.some((entry) => entry.includes("prefers-reduced-motion")),
+      rule.context.some((entry) => /prefers-reduced-motion\s*:\s*reduce\b/u.test(entry)),
     );
+    const spark = shellRules.find((rule) => rule.body.includes("animation: webui-range-shine"));
+    expect(spark?.context.some((entry) => /prefers-reduced-motion\s*:\s*no-preference/u.test(entry))).toBe(true);
 
     // Six rules across the stylesheets the shell imports. Deleting one of
     // these is the failure mode this assertion exists for: the base rule would
@@ -1006,6 +1002,7 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
       "webui-motion-panel-expand",
       "webui-motion-surface-enter",
       "webui-motion-surface-exit",
+      "webui-range-shine",
       // The shared skeleton's pulse: the placeholder says "loading" by
       // breathing.
       "webui-skeleton-pulse",

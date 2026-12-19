@@ -115,7 +115,9 @@ export function resolveEffortOptions(
 ): readonly string[] {
   const explicit = model.effortOptions ?? [];
   if (explicit.length > 0) {
-    return explicit.includes("default") ? explicit : ["default", ...explicit];
+    // Some catalogues append "default". It clears the override, so it
+    // always precedes the ordered depth levels and never denotes the maximum.
+    return ["default", ...explicit.filter(option => option !== "default")];
   }
   // The runtime reports switchable thinking via `thinkingConfig.mode` +
   // `supportedVariants`. Treat any model that supports both an empty and a

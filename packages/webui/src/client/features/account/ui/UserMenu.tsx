@@ -25,6 +25,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   IconCalendarEvent,
+  IconCheck,
   IconChevronRight,
   IconPower,
   IconSettings,
@@ -434,53 +435,43 @@ export function UserMenu({
             UID : {uid ?? "—"}
           </div>
           {directoryAccounts.length > 0 && accountWorkflows?.canSwitchAccount ? (
-            <div
-              className="webui-user-menu-accounts flex flex-col gap-1 p-1"
-              data-testid="user-menu-accounts"
-            >
-              {directoryAccounts.map((entry) => {
-                const active = entry.accountRef === activeDirectoryAccount?.accountRef;
-                const switching = directory.switchingRef === entry.accountRef;
-                const signingOut = directory.signingOutRef === entry.accountRef;
-                const statusLabel =
-                  entry.status === "ready"
-                    ? "可用"
-                    : entry.status === "reauth"
-                      ? "需要重新授权"
-                      : "待验证";
-                return (
-                  <WebuiButton
-                    key={entry.accountRef}
-                    variant="selectable-row"
-                    size="regular"
-                    className={`webui-user-menu-account-row flex items-center gap-2 ${active ? "is-active" : ""}`}
-                    data-testid="user-menu-account-switch"
-                    data-account-ref={entry.accountRef}
-                    data-account-active={active ? "true" : "false"}
-                    aria-pressed={active}
-                    loading={switching}
-                    loadingLabel="正在切换…"
-                    disabled={directorySwitching || entry.status !== "ready"}
-                    onClick={() => {
-                      accountWorkflows?.clearDirectoryActionError();
-                      void accountWorkflows?.switchToAccount(entry.accountRef);
-                    }}
-                  >
-                    <UserMenuAvatar
-                      avatarUrl={entry.avatarUrl}
-                      displayName={entry.displayName}
-                      compact
-                    />
-                    <span className="flex min-w-0 flex-1 flex-col text-left">
-                      <span className="truncate">{entry.displayName}</span>
-                      <span className="text-xs text-text_default_tertiary">
-                        {active ? `当前 · ${statusLabel}` : statusLabel}
-                      </span>
-                    </span>
-                  </WebuiButton>
-                );
-              })}
-            </div>
+            <>
+              <div className="webui-user-menu-accounts" data-testid="user-menu-accounts" role="group" aria-label="切换账号">
+                {directoryAccounts.map((entry) => {
+                  const active = entry.accountRef === activeDirectoryAccount?.accountRef;
+                  const switching = directory.switchingRef === entry.accountRef;
+                  const signingOut = directory.signingOutRef === entry.accountRef;
+                  const status = switching ? "切换中…" : signingOut ? "退出中…"
+                    : entry.status === "reauth" ? "需要重新授权"
+                    : entry.status !== "ready" ? "待验证" : undefined;
+                  return (
+                    <WebuiMenuItem
+                      key={entry.accountRef}
+                      className="webui-user-menu-item webui-user-menu-account-row"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      aria-busy={switching || signingOut}
+                      title={entry.displayName}
+                      icon={<UserMenuAvatar avatarUrl={entry.avatarUrl} displayName={entry.displayName} compact />}
+                      trailing={status ?? (active ? (
+                        <IconCheck className="webui-user-menu-current" aria-hidden="true" size={17} stroke={2.2} />
+                      ) : null)}
+                      data-testid="user-menu-account-switch"
+                      data-account-ref={entry.accountRef}
+                      data-account-active={active ? "true" : "false"}
+                      disabled={directorySwitching || entry.status !== "ready"}
+                      onClick={() => {
+                        accountWorkflows?.clearDirectoryActionError();
+                        void accountWorkflows?.switchToAccount(entry.accountRef);
+                      }}
+                    >
+                      {entry.displayName}
+                    </WebuiMenuItem>
+                  );
+                })}
+              </div>
+              <WebuiMenuSeparator />
+            </>
           ) : null}
           <div className="webui-user-menu-list">
             <WebuiMenuItem

@@ -171,7 +171,7 @@ describe("the plugin detail dialog", () => {
     expect(dialog).toContain("<WebuiMenuItem");
     expect(dialog).toContain("重新安装");
     expect(dialog).toContain("卸载");
-    expect(dialog).toContain("detail.authorLine");
+    expect(dialog).toContain("heading.authorLine");
   });
 
   it("never gates the action on an App's connection state", () => {

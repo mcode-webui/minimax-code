@@ -50,7 +50,7 @@ const TEXT_EXTENSIONS = new Set([
 const AUDIO_EXTENSIONS = new Set(["aac", "flac", "m4a", "mp3", "ogg", "wav"]);
 const VIDEO_EXTENSIONS = new Set(["mov", "mp4", "ogv", "webm"]);
 
-function extensionOf(name: string): string {
+export function extensionOf(name: string): string {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
@@ -114,4 +114,44 @@ export function webuiSpaceBreadcrumbs(currentPath: string): readonly WebuiSpaceB
     crumbs.push({ name: segment, path: `${accumulated}/` });
   }
   return crumbs;
+}
+
+export const spaceCategories = [
+  { value: "all", label: "全部" },
+  { value: "favorites", label: "收藏" },
+  { value: "image", label: "图片" },
+  { value: "document", label: "文档" },
+  { value: "media", label: "音视频" },
+  { value: "folder", label: "文件夹" },
+] as const;
+
+export type SpaceCategory = typeof spaceCategories[number]["value"];
+
+export const spaceSortOptions = [
+  { value: "updated", label: "最近更新" },
+  { value: "name", label: "文件名称" },
+  { value: "size", label: "文件大小" },
+];
+
+// All three projections operate on loaded pages only. Favorites and search are
+// fetched by the owner, so the server's paging offset remains the unfiltered count.
+export function visibleSpaceItems(
+  items: readonly WebuiSpaceNode[],
+  category: SpaceCategory,
+  sort: string,
+): WebuiSpaceNode[] {
+  return items.filter((item) => {
+    if (category === "all" || category === "favorites") return true;
+    if (category === "folder") return item.type === "folder";
+    if (item.type === "folder") return false;
+    const kind = webuiSpacePreviewKind(item);
+    if (category === "image") return kind === "image";
+    if (category === "media") return kind === "video" || kind === "audio";
+    return kind === "text" || kind === "pdf" ||
+      /^(?:docx?|xlsx?|pptx?|rtf|odt|ods|odp)$/u.test(extensionOf(item.name));
+  }).sort((a, b) => {
+    if (sort === "name") return a.name.localeCompare(b.name, "zh", { numeric: true });
+    if (sort === "size") return (b.sizeBytes ?? -1) - (a.sizeBytes ?? -1);
+    return b.updatedAt - a.updatedAt;
+  });
 }

@@ -1,5 +1,22 @@
 import { expect } from "@playwright/test";
 
+test("a trailing default opens at the first stop without a high-usage warning", async ({ page }) => {
+  await configureFixture(page, () => window.__fixture.setModels([{
+    providerId: "minimax", modelId: "DeepSeek-Flash-1214", selected: true,
+    effortOptions: ["low", "medium", "high", "max", "default"],
+  }]));
+  await openApp(page, "#session=A");
+  await expect(effortTrigger(page)).toHaveAttribute("data-ultra", "false");
+  await effortTrigger(page).click();
+  const slider = page.locator(".webui-model-effort-range");
+  await expect(slider).toHaveValue("0");
+  await expect(slider).toHaveAttribute("aria-valuetext", /^默认/u);
+  await expect(page.locator(".webui-model-effort-warning")).toHaveCount(0);
+  await slider.press("End");
+  await expect.poll(() => page.evaluate(() => window.__fixture.requests.find(
+    request => request.operation === "selectModel",
+  )?.body.thinking?.effort)).toBe("max");
+});
 import { configureFixture, openApp, test } from "./harness.mjs";
 
 const modelTrigger = (page) => page.getByTestId("composer-model-trigger");
@@ -182,7 +199,7 @@ test("the effort slider sets the level, previews the drag and keeps the range mo
   });
   await expect.poll(() => slider.locator(".webui-model-effort-ultra-fill").evaluate((fill) => getComputedStyle(fill).opacity)).toBe("0");
   expect(ultraFillStyle.transitionProperty).toContain("opacity");
-  expect(ultraFillStyle.transitionDuration).toContain("0.12s");
+  expect(ultraFillStyle.transitionDuration).toBe("0.34s");
 });
 
 test("a binary thinking model stays blue and writes its variant", async ({ page }) => {
@@ -259,6 +276,20 @@ test("the real top level enters Ultra with a purple title, warning and fading st
     (element) => getComputedStyle(element).color,
   )).not.toBe("rgb(24, 29, 41)");
   await expect(page.locator(".webui-model-effort-star")).toHaveCount(19);
+  await page.keyboard.press("Escape");
+  await expect(effortTrigger(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(effortTrigger(page)).toHaveText("Ultra");
+  await page.mouse.move(0, 0);
+  await expect(effortTrigger(page)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await effortTrigger(page).click();
+  await panel.locator(".webui-model-effort-range").focus();
+  await expect(panel.locator(".webui-model-effort-dot").first()).toHaveCSS("opacity", "0");
+  await expect(panel.locator(".webui-model-effort-thumb")).toHaveCSS("width", "38px");
+  const railHeights = await panel.evaluate((el) =>
+    [".webui-model-effort-track", ".webui-model-effort-fill"].map(
+      (selector) => el.querySelector(selector).getBoundingClientRect().height,
+    ));
+  expect(railHeights).toEqual([34, 34]);
 
   await page.keyboard.press("Home");
   await expect(panel).toHaveAttribute("data-ultra", "false");
@@ -308,6 +339,9 @@ test("a home-page model and thinking level travel with the first create request 
   await page.mouse.up();
   await expect(page.locator('[data-webui-model-effort-panel="true"]')).toHaveAttribute("data-ultra", "true");
   await expect(page.locator('[data-webui-model-panel-level="true"]')).toHaveText("最高");
+  await page.keyboard.press("Escape");
+  await expect(effortTrigger(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(effortTrigger(page)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
   expect(await page.evaluate(() =>
     window.__fixture.requests.filter((request) => request.operation === "selectModel").length,
@@ -397,7 +431,7 @@ test("the picker separates follow-active, pinned accounts and local providers, a
   });
   await openApp(page, "#session=A");
   await expect(modelTrigger(page)).toContainText("同名模型");
-  await expect(modelTrigger(page)).toContainText("跟随 · 账号 A");
+  await expect(modelTrigger(page)).toHaveAccessibleName(/跟随 · 账号 A/u);
   await modelTrigger(page).click();
   const menu = modelMenu(page);
   await expect(menu).toBeVisible();
@@ -423,7 +457,9 @@ test("the picker separates follow-active, pinned accounts and local providers, a
   });
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(modelTrigger(page)).toContainText("同名模型");
-  await expect(modelTrigger(page)).toContainText("固定 · 账号 B");
+  await expect(modelTrigger(page)).toHaveAccessibleName(/固定 · 账号 B/u);
+  await expect(modelTrigger(page)).not.toContainText("固定 · 账号 B");
+  await expect(modelTrigger(page).locator(".webui-model-trigger-avatar")).toBeVisible();
   await expect(page.locator('[data-testid="sidebar-user-menu-trigger"]')).toContainText("账号 A");
   expect(await page.evaluate(() =>
     window.__fixture.requests.filter((request) => request.operation === "switchAccount").length,
@@ -452,14 +488,14 @@ test("the picker separates follow-active, pinned accounts and local providers, a
     expectedAccountRevision: 3,
   });
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(modelTrigger(page)).toContainText("跟随 · 账号 A");
+  await expect(modelTrigger(page)).toHaveAccessibleName(/跟随 · 账号 A/u);
 
   await page.locator('[data-testid="sidebar-user-menu-trigger"]').click();
   await page.locator(
     '[data-testid="user-menu-account-switch"][data-account-ref="acct-b"]',
   ).click();
   await expect(page.locator('[data-testid="sidebar-user-menu-trigger"]')).toContainText("账号 B");
-  await expect(modelTrigger(page)).toContainText("跟随 · 账号 B");
+  await expect(modelTrigger(page)).toHaveAccessibleName(/跟随 · 账号 B/u);
   expect(await page.evaluate(() =>
     window.__fixture.requests.filter((request) => request.operation === "switchAccount"),
   )).toMatchObject([{ body: { accountRef: "acct-b", expectedRevision: 3 } }]);
@@ -510,7 +546,7 @@ test("a source click commits the same MiniMax model with thinking, context and i
     ]);
   });
   await openApp(page, "#session=A");
-  await expect(modelTrigger(page)).toContainText("跟随 · 账号 A");
+  await expect(modelTrigger(page)).toHaveAccessibleName(/跟随 · 账号 A/u);
   const input = page.getByRole("textbox", { name: "Message" });
   await input.fill("keep my draft across the source switch");
 
@@ -532,7 +568,7 @@ test("a source click commits the same MiniMax model with thinking, context and i
     contextLimit: 1_000_000,
   });
   await expect(input).toHaveValue("keep my draft across the source switch");
-  await expect(modelTrigger(page)).toContainText("固定 · 账号 B");
+  await expect(modelTrigger(page)).toHaveAccessibleName(/固定 · 账号 B/u);
 
   await modelTrigger(page).click();
   const reopened = modelMenu(page);
@@ -607,7 +643,7 @@ test("a source with no available same model/variant never silently switches; it 
     ]);
   });
   await openApp(page, "#session=A");
-  await expect(modelTrigger(page)).toContainText("跟随 · 账号 A");
+  await expect(modelTrigger(page)).toHaveAccessibleName(/跟随 · 账号 A/u);
 
   await modelTrigger(page).click();
   const menu = modelMenu(page);
@@ -624,7 +660,7 @@ test("a source with no available same model/variant never silently switches; it 
   expect(await page.evaluate(() =>
     window.__fixture.requests.filter((request) => request.operation === "selectModel").length,
   )).toBe(0);
-  await expect(modelTrigger(page)).toContainText("跟随 · 账号 A");
+  await expect(modelTrigger(page)).toHaveAccessibleName(/跟随 · 账号 A/u);
   await expect(menu.locator('[data-webui-model-list-row]')).toHaveCount(2);
 
   // The user explicitly chooses a model from the target source; only now does
@@ -639,7 +675,7 @@ test("a source with no available same model/variant never silently switches; it 
     sessionId: "A",
     modelSource: { kind: "pinned", accountRef: "acct-b" },
   });
-  await expect(modelTrigger(page)).toContainText("固定 · 账号 B");
+  await expect(modelTrigger(page)).toHaveAccessibleName(/固定 · 账号 B/u);
 });
 
 test("clicking a MiniMax source while using a provider-owned model asks for a model instead of silently replacing the provider", async ({ page }) => {
@@ -711,7 +747,7 @@ test("clicking a MiniMax source while using a provider-owned model asks for a mo
     modelId: "Y",
     modelSource: { kind: "pinned", accountRef: "acct-b" },
   });
-  await expect(modelTrigger(page)).toContainText("固定 · 账号 B");
+  await expect(modelTrigger(page)).toHaveAccessibleName(/固定 · 账号 B/u);
 });
 
 test("shared providers group by real providerId, count models, enter scrollable folders and search same names globally", async ({ page }) => {
@@ -782,7 +818,7 @@ test("shared providers group by real providerId, count models, enter scrollable 
     modelSource: { kind: "provider-owned" },
   });
   await expect(modelTrigger(page)).toContainText("Shared Model");
-  await expect(modelTrigger(page)).toContainText("Codex");
+  await expect(modelTrigger(page)).toHaveAccessibleName(/Codex/u);
 });
 
 test("context window options keep their usage hints", async ({ page }) => {

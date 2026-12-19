@@ -1,5 +1,6 @@
 import { useId, type ReactElement } from "react";
 import { IconFileCode } from "@tabler/icons-react";
+import { useWebuiPluginWorkflows } from "../../../bindings/use-query-state.js";
 import { MarketplaceCategory } from "@mavis/protocol/local";
 import type { WebuiPluginCatalogueRow } from "../projection/catalogue-view.js";
 import type { WebuiPluginIntent } from "../contracts/plugin-actions.js";
@@ -86,6 +87,16 @@ function PluginMarketCard({
    */
   readonly onOpenDetail?: ((row: WebuiPluginCatalogueRow) => void) | undefined;
 }): ReactElement {
+  const workflows = useWebuiPluginWorkflows();
+  const warmDetail = () => {
+    if (area !== "plugins" || !row.name) return;
+    // The owner shares this promise with the click and evicts failed reads.
+    void workflows?.getMarketplacePlugin({
+      pluginName: row.name,
+      ...(row.pluginSource === undefined ? {} : { source: row.pluginSource }),
+      ...(row.marketplace === undefined ? {} : { marketplace: row.marketplace }),
+    }).catch(() => undefined);
+  };
   const item = row.source;
   const name = row.name || `item-${index}`;
   const iconSource = webuiPluginIconSource(row.iconUrl);
@@ -138,6 +149,8 @@ function PluginMarketCard({
               type="button"
               className="webui-plugin-row-open"
               data-testid="plugin-open-detail"
+              onPointerEnter={warmDetail}
+              onFocus={warmDetail}
               onClick={() => onOpenDetail(row)}
             >
               {read(item, "displayName", "display_name") || name}

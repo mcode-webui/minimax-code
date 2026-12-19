@@ -5,9 +5,12 @@
 // through a pure view and owns only dialog drafts and the hidden file input.
 import {
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type ChangeEvent,
   type FormEvent,
   type ReactElement,
@@ -31,6 +34,8 @@ import {
   WebuiButtonLink,
   WebuiIconButton,
 } from "../../../ui/button.js";
+import { WebuiSegmentedControl } from "../../../ui/segmented-control.js";
+import { WebuiMotion, WebuiMotionSlot } from "../../../ui/page.js";
 import { PanelFrame } from "../../../ui/content-page.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
 import {
@@ -43,6 +48,7 @@ import {
   WebuiField,
   WebuiFileInput,
   WebuiSearchField,
+  WebuiSelectMenu,
   WebuiTextInput,
 } from "../../../ui/field.js";
 import { WebuiInline } from "../../../ui/layout-primitives.js";
@@ -52,11 +58,9 @@ import {
   WebuiIconContextExport,
   WebuiIconContextRename,
   WebuiIconContextTrash,
-  WebuiIconFile,
-  WebuiIconFolder,
+  WebuiIconFileForName,
   WebuiIconReload,
   WebuiIconSearch,
-  WebuiIconSpace,
 } from "../../../shell/icons.js";
 import type {
   WebuiSpaceOwner,
@@ -66,6 +70,12 @@ import type {
 } from "../application/space-owner.js";
 import { webuiSpaceErrorText } from "../application/space-owner.js";
 import {
+  type SpaceCategory,
+  extensionOf,
+  spaceCategories,
+  spaceSortOptions,
+  visibleSpaceItems,
+  webuiSpacePreviewKind,
   formatWebuiSpaceBytes,
   formatWebuiSpaceTime,
   webuiSpaceBreadcrumbs,
@@ -89,6 +99,9 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
   );
   const { dom } = useWebuiBrowserCapabilities();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [layout, setLayout] = useState<"flow" | "grid">("flow");
+  const [category, setCategory] = useState<SpaceCategory>("all");
+  const [sort, setSort] = useState("updated");
   const [searchDraft, setSearchDraft] = useState("");
   const [dialog, setDialog] = useState<SpaceDialogState>(undefined);
   const [dialogError, setDialogError] = useState<string | undefined>(undefined);
@@ -148,6 +161,9 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
       ? await owner.createFolder(name)
       : await owner.rename(dialog.item, name);
     if (result.ok) {
+      if (dialog.kind === "new-folder" && layout === "flow" && snapshot.mode === "folder") {
+        setCategory("folder");
+      }
       setDialog(undefined);
       setDialogError(undefined);
     } else {
@@ -171,7 +187,40 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
   const breadcrumbVisible = snapshot.mode === "folder";
   const isFavorites = snapshot.mode === "favorites";
   const isSearch = snapshot.mode === "search";
-  const firstLoading = snapshot.status === "loading" && snapshot.items.length === 0;
+  const fileView = layout === "flow" && !isFavorites && category !== "folder";
+  const recursive = fileView && !isSearch && snapshot.status === "ready";
+  const gallery = recursive ? snapshot.gallery : undefined;
+  const needsGallery = recursive && (!gallery || gallery.paused === true);
+  useEffect(() => {
+    if (needsGallery) void owner.loadGallery();
+  }, [owner, needsGallery]);
+  useEffect(() => () => owner.pauseGallery(), [owner, recursive]);
+  const source = useMemo(() => fileView
+    ? gallery?.files ?? snapshot.items.filter((item) => item.type === "file")
+    : snapshot.items, [fileView, gallery, snapshot.items]);
+  const items = useMemo(
+    () => visibleSpaceItems(source, isFavorites ? "favorites" : category, sort),
+    [source, category, isFavorites, sort],
+  );
+  const listRef = useRef<HTMLDivElement>(null);
+  // Keep DOM and keyboard order chronological. Each tile spans just enough
+  // rows for its cover, including late image decodes and viewport changes.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (layout !== "flow" || !list || !items.length) return;
+    const observer = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        const slot = entry.target.parentElement;
+        const height = entry.borderBoxSize[0]?.blockSize ?? entry.target.getBoundingClientRect().height;
+        slot?.style.setProperty("--space-rows", String(Math.ceil(height / 4)));
+      }
+    });
+    list.querySelectorAll(".webui-space-tile").forEach(tile => observer.observe(tile));
+    return () => observer.disconnect();
+  }, [layout, items]);
+  const loading = recursive ? !gallery || gallery.loading : snapshot.status === "loading";
+  const hasMore = recursive ? !!gallery?.pending.length : snapshot.hasMore;
+  const firstLoading = loading && !items.length;
 
   return (
     <>
@@ -179,72 +228,28 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
         ariaLabel="资料空间"
         testId="space-page"
         dataAttributes={{ "data-webui-component": "space-page" }}
-        className="min-w-0 flex-1"
+        className="webui-space-frame min-w-0 flex-1"
+        bodyClassName="webui-space-body min-h-0 flex-1 overflow-y-auto"
         headerMotion="disclosure"
-        headerClassName="flex h-[46px] min-w-0 shrink-0 items-center justify-between gap-3 border-b-[0.5px] border-border_default px-4 py-2"
+        headerClassName="webui-space-header"
         header={
           <div className="webui-space-heading">
-            <span className="webui-space-heading-icon" aria-hidden="true">
-              <WebuiIconSpace />
-            </span>
-            <h1 className="webui-space-title">资料空间</h1>
-            {quota ? <QuotaSummary quota={quota} /> : null}
-            <WebuiIconButton
-              tone="bare"
-              label="关闭资料空间"
-              data-webui-space-close="true"
-              onClick={onClose}
-            >
-              <WebuiIconClose />
-            </WebuiIconButton>
-          </div>
-        }
-      >
-        <div className="webui-space-page" data-webui-space-page="true">
-          <section className="webui-space-toolbar" aria-label="资料空间操作">
-            <form className="webui-space-search" role="search" onSubmit={submitSearch}>
-              <WebuiSearchField
-                icon={<WebuiIconSearch />}
-                label="搜索资料空间文件"
-                placeholder="搜索文件"
-                value={searchDraft}
-                onChange={(event) => setSearchDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    if (searchDraft) setSearchDraft("");
-                    if (snapshot.mode === "search") clearSearch();
-                  }
-                }}
-                testId="webui-space-search"
-                data-webui-space-search-input="true"
-              />
-              <WebuiButton
-                variant="secondary"
-                size="compact"
-                type="submit"
-                aria-label="搜索"
-                data-webui-space-search-submit="true"
-              >
-                搜索
-              </WebuiButton>
-            </form>
+            <div>
+              <h1 className="webui-space-title">资料空间</h1>
+              {quota ? <QuotaSummary quota={quota} /> : null}
+            </div>
             <WebuiInline gap="small" className="webui-space-toolbar-actions">
-              <WebuiButton
-                variant={isFavorites ? "accent-toggle" : "secondary"}
+              <WebuiIconButton
+                tone="bare"
                 size="compact"
-                aria-pressed={isFavorites}
-                data-webui-space-favorites-filter="true"
-                onClick={() => {
-                  setSearchDraft("");
-                  void owner.setFavoriteOnly(!isFavorites);
-                }}
+                label="刷新资料空间"
+                data-webui-space-refresh="true"
+                onClick={() => void owner.refresh()}
               >
-                <IconStar size={16} aria-hidden="true" />
-                收藏
-              </WebuiButton>
+                <WebuiIconReload />
+              </WebuiIconButton>
               <WebuiButton
-                variant="secondary"
+                variant="outline"
                 size="compact"
                 data-webui-space-new-folder="true"
                 onClick={() => {
@@ -266,15 +271,6 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
                 <IconUpload size={16} aria-hidden="true" />
                 上传文件
               </WebuiButton>
-              <WebuiIconButton
-                tone="bare"
-                size="compact"
-                label="刷新资料空间"
-                data-webui-space-refresh="true"
-                onClick={() => void owner.refresh()}
-              >
-                <WebuiIconReload />
-              </WebuiIconButton>
               <WebuiFileInput
                 ref={fileInputRef}
                 multiple
@@ -282,7 +278,90 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
                 aria-label="选择要上传的文件"
                 onChange={handleFiles}
               />
+              <WebuiIconButton
+                tone="bare"
+                label="关闭资料空间"
+                data-webui-space-close="true"
+                onClick={onClose}
+              >
+                <WebuiIconClose />
+              </WebuiIconButton>
             </WebuiInline>
+          </div>
+        }
+      >
+        <div className="webui-space-page" data-webui-space-page="true">
+          <section className="webui-space-toolbar" aria-label="资料空间操作">
+            <div className="webui-space-categories" role="group" aria-label="文件分类">
+              {spaceCategories.map(({ value, label }) => {
+                const active = value === (isFavorites ? "favorites" : category);
+                return (
+                  <WebuiButton
+                    key={value}
+                    variant={active ? "accent-toggle" : "quiet-action"}
+                    size="compact"
+                    aria-pressed={active}
+                    data-webui-space-category={value}
+                    data-webui-space-favorites-filter={value === "favorites" ? "true" : undefined}
+                    onClick={() => {
+                      if (value === "favorites" || isFavorites) {
+                        setSearchDraft("");
+                        void owner.setFavoriteOnly(value === "favorites" && !isFavorites);
+                      }
+                      setCategory(value === "favorites" ? "all" : value);
+                    }}
+                  >
+                    {label}
+                    {value === "all" ? <span className="webui-space-count">{source.length}{hasMore || loading ? "+" : ""}</span> : null}
+                  </WebuiButton>
+                );
+              })}
+            </div>
+            <form className="webui-space-search" role="search" onSubmit={submitSearch}>
+              <WebuiSearchField
+                label="搜索资料空间文件"
+                placeholder="搜索文件"
+                value={searchDraft}
+                onChange={(event) => setSearchDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    if (searchDraft) setSearchDraft("");
+                    if (snapshot.mode === "search") clearSearch();
+                  }
+                }}
+                testId="webui-space-search"
+                data-webui-space-search-input="true"
+              />
+              <WebuiIconButton
+                tone="bare"
+                size="compact"
+                type="submit"
+                label="搜索"
+                data-webui-space-search-submit="true"
+              >
+                <WebuiIconSearch />
+              </WebuiIconButton>
+            </form>
+            <div className="webui-space-sort">
+              <span className="sr-only" id="space-sort-label">文件排序</span>
+              <WebuiSelectMenu
+                id="space-sort"
+                labelId="space-sort-label"
+                aria-label="文件排序"
+                options={spaceSortOptions}
+                value={sort}
+                onChange={setSort}
+              />
+            </div>
+            <WebuiSegmentedControl
+              ariaLabel="资料空间视图"
+              options={[{ value: "flow", label: "瀑布流" }, { value: "grid", label: "网格" }]}
+              value={layout}
+              variant="page-header"
+              itemTestIdPrefix="space-layout"
+              onChange={setLayout}
+            />
           </section>
 
           {snapshot.error ? (
@@ -302,7 +381,7 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
               }
             />
           ) : null}
-          {breadcrumbVisible ? (
+          {breadcrumbVisible && snapshot.currentPath === "/" ? null : breadcrumbVisible ? (
             <nav className="webui-space-breadcrumb" aria-label="文件夹路径">
               {webuiSpaceBreadcrumbs(snapshot.currentPath).map((crumb, index, crumbs) => (
                 <span className="webui-space-breadcrumb-part" key={crumb.path}>
@@ -345,17 +424,17 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
             />
           ) : null}
 
-          <div className="webui-space-list" role="list" data-webui-space-list="true">
+          <div ref={listRef} className="webui-space-list" role="list" data-webui-space-list="true">
             {firstLoading ? (
               <div className="webui-space-loading" data-webui-space-loading="true">
                 <WebuiSpinner />
                 <span>正在加载资料空间...</span>
               </div>
-            ) : snapshot.items.length === 0 && snapshot.status === "ready" ? (
+            ) : items.length === 0 && snapshot.status === "ready" ? (
               <FeedbackEmpty
-                title={isFavorites ? "还没有收藏的文件" : isSearch ? "没有找到匹配的文件" : "这里还没有文件"}
+                title={hasMore ? "已加载的文件中暂无匹配项" : category !== "all" ? "没有匹配此分类的文件" : isFavorites ? "还没有收藏的文件" : isSearch ? "没有找到匹配的文件" : "这里还没有文件"}
                 description={
-                  isFavorites
+                  hasMore ? "加载更多文件，或切换分类。" : category !== "all" ? "选择其他分类或查看全部文件。" : isFavorites
                     ? "在文件上点击收藏星标，收藏的文件会出现在这里。"
                     : isSearch
                       ? "换一个关键词再试试。"
@@ -364,22 +443,27 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
                 testId="webui-space-empty"
               />
             ) : (
-              <>
-                <div className="webui-space-list-header" aria-hidden="true">
-                  <span>名称</span>
-                  <span>大小</span>
-                  <span>更新时间</span>
-                  <span>操作</span>
-                </div>
-                {snapshot.items.map((item) => (
-                  <SpaceRow
+              <WebuiMotion
+                kind="surface"
+                state="enter"
+                direction={layout === "grid" ? "none" : "up"}
+                className="webui-space-gallery"
+                role="presentation"
+                data-webui-space-layout={layout}
+              >
+                {items.map((item) => (
+                  <SpaceTile
                     key={item.nodeId}
                     item={item}
-                    showPath={snapshot.mode !== "folder"}
+                    thumbnailUrl={owner.thumbnailUrl(item)}
+                    showPath={snapshot.mode !== "folder" || (recursive && item.path !== snapshot.currentPath + item.name)}
                     downloadUrl={item.type === "file" ? owner.previewDownloadUrl(item) : undefined}
                     onOpen={() => {
-                      if (item.type === "folder") void owner.openFolder(item);
-                      else void owner.openPreview(item);
+                      if (item.type === "folder") {
+                        setCategory("all");
+                        setSearchDraft("");
+                        void owner.openFolder(item);
+                      } else void owner.openPreview(item);
                     }}
                     onFavorite={() => void owner.toggleFavorite(item)}
                     onRename={() => {
@@ -392,20 +476,21 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
                     }}
                   />
                 ))}
-                {snapshot.hasMore && !isSearch ? (
-                  <div className="webui-space-load-more">
-                    <WebuiButton
-                      variant="secondary"
-                      size="compact"
-                      data-webui-space-load-more="true"
-                      onClick={() => void owner.loadMore()}
-                    >
-                      加载更多
-                    </WebuiButton>
-                  </div>
-                ) : null}
-              </>
+              </WebuiMotion>
             )}
+            {(hasMore || gallery?.loading) && !isSearch && !firstLoading ? (
+              <div className="webui-space-load-more">
+                <WebuiButton
+                  variant="secondary"
+                  size="compact"
+                  data-webui-space-load-more="true"
+                  disabled={loading}
+                  onClick={() => void (recursive ? owner.loadGallery() : owner.loadMore())}
+                >
+                  {loading ? "正在加载…" : gallery?.failed ? "部分目录未能加载，点击重试" : "加载更多"}
+                </WebuiButton>
+              </div>
+            ) : null}
           </div>
         </div>
       </PanelFrame>
@@ -467,6 +552,7 @@ function QuotaSummary({ quota }: { readonly quota: WebuiSpaceQuota }): ReactElem
       className={`webui-space-quota${full ? " is-full" : ""}`}
       data-webui-space-quota="true"
     >
+      {limited ? <meter aria-label="资料空间用量" value={quota.usedBytes} max={quota.quotaBytes} /> : null}
       {limited
         ? `${formatWebuiSpaceBytes(quota.usedBytes)} / ${formatWebuiSpaceBytes(quota.quotaBytes)}`
         : `${formatWebuiSpaceBytes(quota.usedBytes)} 已使用`}
@@ -474,7 +560,69 @@ function QuotaSummary({ quota }: { readonly quota: WebuiSpaceQuota }): ReactElem
   );
 }
 
-function SpaceRow({
+function SpaceCover({
+  item,
+  thumbnailUrl,
+}: {
+  readonly item: WebuiSpaceNode;
+  readonly thumbnailUrl?: string;
+}): ReactElement {
+  const [failed, setFailed] = useState(false);
+  const kind = item.type === "folder" ? "folder" : webuiSpacePreviewKind(item);
+  const extension = extensionOf(item.name).slice(0, 7).toUpperCase();
+  return (
+    <span className="webui-space-cover" data-cover={kind} aria-hidden="true">
+      {kind === "folder" ? (
+        <span className="webui-space-folder"><span /></span>
+      ) : kind === "audio" ? (
+        <span className="webui-space-wave">
+          {Array.from({ length: 36 }, (_, index) => (
+            <span key={index} style={{ height: `${8 + Math.abs(Math.sin(index * .84) * Math.sin(index * .19)) * 76}%` }} />
+          ))}
+        </span>
+      ) : kind === "pdf" ? (
+        <span className="webui-space-poster">
+          <strong>{item.name.replace(/\.pdf$/iu, "")}</strong>
+          <span>
+            {Array.from({ length: 24 }, (_, index) => (
+              <span key={index} style={{ transform: `rotate(${index * 3 - 52}deg)` }} />
+            ))}
+          </span>
+        </span>
+      ) : kind === "text" ? (
+        <span className="webui-space-paper">
+          <strong>{item.name}</strong>
+          <span />
+        </span>
+      ) : thumbnailUrl && !failed && kind === "image" ? (
+        <img loading="lazy" decoding="async" alt="" src={thumbnailUrl} onError={() => setFailed(true)} />
+      ) : thumbnailUrl && !failed && kind === "video" ? (
+        <video muted playsInline preload="metadata" src={thumbnailUrl} onError={() => setFailed(true)} />
+      ) : kind === "video" ? null : (
+        <span className="webui-space-art-icon">
+          {kind === "link" ? <IconLink size={44} /> : <WebuiIconFileForName fileName={item.name} />}
+          <strong>{item.name}</strong>
+        </span>
+      )}
+      {kind === "video" ? <span className="webui-space-play" /> : null}
+      {kind !== "folder" ? <span className="webui-space-extension">{kind === "link" ? "LINK" : extension || "FILE"}</span> : null}
+    </span>
+  );
+}
+
+// Stable pseudo-random heights keep each file in place across re-renders.
+function coverRatio(nodeId: string): string {
+  let seed = 2166136261;
+  for (let i = 0; i < nodeId.length; i++) {
+    seed = Math.imul(seed ^ nodeId.charCodeAt(i), 16777619);
+  }
+  // Mix the high bits too, since adjacent IDs often differ only in their suffix.
+  seed = Math.imul(seed ^ (seed >>> 13), 1274126177);
+  return `100 / ${72 + ((seed >>> 0) % 71)}`;
+}
+
+function SpaceTile({
+  thumbnailUrl,
   item,
   showPath,
   downloadUrl,
@@ -484,6 +632,7 @@ function SpaceRow({
   onDelete,
 }: {
   readonly item: WebuiSpaceNode;
+  readonly thumbnailUrl?: string;
   readonly showPath: boolean;
   readonly downloadUrl?: string;
   readonly onOpen: () => void;
@@ -491,87 +640,95 @@ function SpaceRow({
   readonly onRename: () => void;
   readonly onDelete: () => void;
 }): ReactElement {
+  const [videoRequested, setVideoRequested] = useState(false);
+  const isVideo = webuiSpacePreviewKind(item) === "video";
   const isFolder = item.type === "folder";
   const isLink = item.link !== undefined;
   const favorite = item.favorited === true;
   return (
     <div
       role="listitem"
-      className="webui-space-row"
+      className="webui-space-slot"
+      style={{ "--cover-ratio": coverRatio(item.nodeId) } as CSSProperties}
       data-webui-space-item={item.nodeId}
       data-webui-space-item-type={item.type}
     >
-      <button
-        type="button"
-        className="webui-space-name-button"
-        data-webui-space-open={item.nodeId}
-        aria-label={isFolder ? `打开文件夹 ${item.name}` : `预览 ${item.name}`}
-        onClick={onOpen}
+      <WebuiMotion
+        kind="card"
+        motionRole="icon"
+        hoverable
+        className="webui-space-tile"
+        onMouseEnter={isVideo ? () => setVideoRequested(true) : undefined}
+        onFocus={isVideo ? () => setVideoRequested(true) : undefined}
       >
-        <span className="webui-space-item-icon" aria-hidden="true">
-          {isFolder ? <WebuiIconFolder /> : isLink ? <IconLink size={18} stroke={1.7} /> : <WebuiIconFile />}
-        </span>
-        <span className="webui-space-name-block">
-          <span className="webui-space-name">{item.name}</span>
-          <span className="webui-space-subline">
-            {isFolder ? "文件夹" : isLink ? "链接" : item.website === true ? "网站" : item.readonly ? "旧版文件" : "文件"}
-            {showPath && item.path ? ` · ${item.path}` : ""}
-            {item.readonly ? " · 只读" : ""}
+        <button
+          type="button"
+          className="webui-space-name-button"
+          data-webui-space-open={item.nodeId}
+          aria-label={isFolder ? `打开文件夹 ${item.name}` : `预览 ${item.name}`}
+          onClick={onOpen}
+        >
+          <SpaceCover key={item.updatedAt} item={item} thumbnailUrl={isVideo && !videoRequested ? undefined : thumbnailUrl} />
+          <WebuiMotionSlot kind="feedback-opacity">
+            <span className="webui-space-name-block" title={showPath && item.path ? item.path : item.name}>
+              <span className="webui-space-name">{item.name}</span>
+              <span className="webui-space-subline">
+                {isFolder ? "文件夹" : isLink ? "链接" : item.website ? "网站" : formatWebuiSpaceBytes(item.sizeBytes)}
+                {item.readonly ? " · 只读" : ""} · {formatWebuiSpaceTime(item.updatedAt)}
+              </span>
+              {showPath && item.path ? <span className="webui-space-subline">{item.path}</span> : null}
+            </span>
+          </WebuiMotionSlot>
+        </button>
+        <WebuiMotionSlot kind="feedback-opacity">
+          <span className="webui-space-row-actions">
+            <WebuiIconButton
+              tone="bare"
+              size="micro"
+              label={favorite ? `取消收藏 ${item.name}` : `收藏 ${item.name}`}
+              aria-pressed={favorite}
+              disabled={item.readonly}
+              data-webui-space-favorite={item.nodeId}
+              onClick={onFavorite}
+            >
+              {favorite ? <IconStarFilled size={16} aria-hidden="true" /> : <IconStar size={16} aria-hidden="true" />}
+            </WebuiIconButton>
+            {downloadUrl ? (
+              <WebuiButtonLink
+                variant="quiet-action"
+                size="inline-tiny"
+                href={downloadUrl}
+                download={item.name}
+                aria-label={`下载 ${item.name}`}
+                title={`下载 ${item.name}`}
+                data-webui-space-download={item.nodeId}
+              >
+                <WebuiIconContextExport />
+              </WebuiButtonLink>
+            ) : null}
+            <WebuiIconButton
+              tone="bare"
+              size="micro"
+              label={`重命名 ${item.name}`}
+              disabled={item.readonly}
+              data-webui-space-rename={item.nodeId}
+              onClick={onRename}
+            >
+              <WebuiIconContextRename />
+            </WebuiIconButton>
+            <WebuiIconButton
+              tone="bare"
+              size="micro"
+              label={`删除 ${item.name}`}
+              disabled={item.readonly}
+              data-webui-space-delete={item.nodeId}
+              onClick={onDelete}
+            >
+              <WebuiIconContextTrash />
+            </WebuiIconButton>
           </span>
-        </span>
-      </button>
-      <span className="webui-space-cell webui-space-size">
-        {isFolder ? "—" : formatWebuiSpaceBytes(item.sizeBytes)}
-      </span>
-      <span className="webui-space-cell webui-space-updated">
-        {formatWebuiSpaceTime(item.updatedAt)}
-      </span>
-      <span className="webui-space-row-actions">
-        <WebuiIconButton
-          tone="bare"
-          size="micro"
-          label={favorite ? `取消收藏 ${item.name}` : `收藏 ${item.name}`}
-          aria-pressed={favorite}
-          disabled={item.readonly}
-          data-webui-space-favorite={item.nodeId}
-          onClick={onFavorite}
-        >
-          {favorite ? <IconStarFilled size={16} aria-hidden="true" /> : <IconStar size={16} aria-hidden="true" />}
-        </WebuiIconButton>
-        {downloadUrl ? (
-          <WebuiButtonLink
-            variant="quiet-action"
-            size="inline-tiny"
-            href={downloadUrl}
-            download={item.name}
-            aria-label={`下载 ${item.name}`}
-            title={`下载 ${item.name}`}
-            data-webui-space-download={item.nodeId}
-          >
-            <WebuiIconContextExport />
-          </WebuiButtonLink>
-        ) : null}
-        <WebuiIconButton
-          tone="bare"
-          size="micro"
-          label={`重命名 ${item.name}`}
-          disabled={item.readonly}
-          data-webui-space-rename={item.nodeId}
-          onClick={onRename}
-        >
-          <WebuiIconContextRename />
-        </WebuiIconButton>
-        <WebuiIconButton
-          tone="bare"
-          size="micro"
-          label={`删除 ${item.name}`}
-          disabled={item.readonly}
-          data-webui-space-delete={item.nodeId}
-          onClick={onDelete}
-        >
-          <WebuiIconContextTrash />
-        </WebuiIconButton>
-      </span>
+        </WebuiMotionSlot>
+      </WebuiMotion>
     </div>
   );
 }

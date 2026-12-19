@@ -15,6 +15,41 @@
 //   * an answer that carries no detail says so instead of rendering half a dialog;
 //   * Escape closes it.
 
+test("the clicked catalogue summary is visible while the detail request is pending", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__WEBUI_FIXTURE_SETUP__ ??= [];
+    window.__WEBUI_FIXTURE_SETUP__.push(() =>
+      window.__fixture.delayEvery("pluginManagement", { action: "getMarketplacePlugin" }));
+  });
+  const dialog = await openDetail(page, DETAIL);
+  await expect(dialog.getByRole("heading", { name: "GitHub" }).first()).toBeVisible();
+  await expect(dialog.getByText(MARKET_ROW.description)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "安装" })).toHaveCount(0);
+  expect(await page.evaluate(payload => window.__fixture.resolveAllPending(
+    "pluginManagement", { action: "getMarketplacePlugin" }, payload), DETAIL)).toBe(1);
+  await expect(dialog.getByTestId("plugin-detail-skills")).toBeVisible();
+});
+
+test("image examples fit one slide with a compact reference strip", async ({ page }) => {
+  await page.route("https://showcase.example.invalid/**", route => route.fulfill({
+    contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><rect width="960" height="540" fill="#3f68ef"/></svg>',
+  }));
+  const items = ["one", "two"].map(id => ({
+    id, text: id, query: id, media: { type: "image", url: "https://showcase.example.invalid/" + id },
+    reference_images: [{ url: "https://showcase.example.invalid/ref" }],
+  }));
+  const dialog = await openDetail(page, { plugin: { ...DETAIL.plugin, showcase_config: { items } } });
+  const track = dialog.locator(".webui-plugin-showcase-carousel");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(track).toBeVisible();
+    const first = track.locator(".webui-plugin-showcase-card").first();
+    expect((await first.boundingBox()).width).toBeCloseTo((await track.boundingBox()).width, 0);
+    expect((await first.getByAltText("参考图片").boundingBox()).height).toBeLessThanOrEqual(40);
+  }
+  await dialog.getByRole("button", { name: "下一例" }).click();
+  await expect(track.locator(".webui-plugin-showcase-card").nth(1)).toBeInViewport({ ratio: 0.95 });
+});
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

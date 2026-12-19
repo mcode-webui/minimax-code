@@ -36,8 +36,17 @@
     cursor: pointer;
   }
 
-  .webui-menu-item:not(:disabled):hover {
+  .webui-menu-item:not(:disabled, .webui-menu-item--danger):hover {
+    color: var(--text_label_tertiary_hover);
     background: var(--bg_interaction_tertiary_hover);
+  }
+
+  .webui-menu-item--danger:not(:disabled):hover {
+    background: var(--bg_interaction_danger_secondary_hover);
+  }
+
+  .webui-menu-item:not(:disabled):hover .webui-menu-item-icon {
+    color: inherit;
   }
 
   .webui-menu-item:focus-visible {

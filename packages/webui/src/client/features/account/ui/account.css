@@ -94,7 +94,7 @@
    * measures the trigger and places the panel in viewport coordinates. */
   .webui-user-menu-popover {
     width: 244px;
-    padding: var(--spacing_4);
+    padding: var(--spacing_8);
   }
   .webui-user-menu-uid {
     display: flex;
@@ -102,26 +102,36 @@
     align-items: center;
     overflow: hidden;
     border-radius: 6px;
-    padding: 0 var(--spacing_6);
+    padding: 0 var(--spacing_8);
     color: var(--text_default_tertiary);
     font-size: var(--size_12);
     line-height: var(--line_height_16);
     white-space: nowrap;
   }
-  .webui-user-menu-list {
+  .webui-user-menu-list,
+  .webui-user-menu-accounts {
     display: flex;
     flex-direction: column;
   }
-  /* The row itself is the shared menu-item contract (styles/menu-item.css).
-   * What is left here is the user menu's own arrangement: its rows are a
-   * little shorter than the contract's default and sit flush with the menu's
-   * own padding, and the shortcut hint appears only while the row is under
-   * the pointer. */
+  /* Only the account group scrolls. The adjacent flyouts must remain visible. */
+  .webui-user-menu-accounts {
+    max-height: clamp(44px, 100dvh - 366px, 220px);
+    overflow-y: auto;
+    scrollbar-gutter: auto;
+  }
   .webui-user-menu-item {
     position: relative;
     height: 32px;
-    padding: 0 var(--spacing_6);
+    padding: 0 var(--spacing_8);
+    gap: var(--spacing_12);
     white-space: nowrap;
+  }
+  .webui-user-menu-account-row {
+    flex: none;
+    height: 40px;
+  }
+  .webui-user-menu-current {
+    color: var(--text_label_tertiary_hover);
   }
   .webui-user-menu-shortcut {
     color: var(--text_default_tertiary);

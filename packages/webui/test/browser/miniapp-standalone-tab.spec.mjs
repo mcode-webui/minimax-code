@@ -72,6 +72,23 @@ async function openWorkspacePanel(page) {
   await expect(page.getByTestId("workspace-panel")).toBeVisible();
 }
 
+test("stack and grid cards open a standalone app without leaving the catalogue", async ({ page }) => {
+  await configureDocuments(page);
+  await openApp(page, "#session=A");
+  await page.getByRole("button", { name: "应用", exact: true }).click();
+  const apps = page.getByTestId("miniapp-apps-page");
+  const original = page.url();
+  for (const id of ["miniapp-stack-card-" + PLUGIN, "miniapp-stack-open", "miniapp-app-" + PLUGIN]) {
+    if (id.startsWith("miniapp-app-")) await page.getByTestId("miniapp-mode-grid").click();
+    const [tab] = await Promise.all([page.waitForEvent("popup"), page.getByTestId(id).click()]);
+    await expect(tab.getByTestId("miniapp-standalone")).toHaveAttribute("data-session-id", "A");
+    await expect(tab.getByTestId("miniapp-view-frame")).toBeVisible();
+    await expect(page).toHaveURL(original);
+    await expect(apps).toBeVisible();
+    await tab.close();
+  }
+});
+
 test("the inline tab moves the Mini App into its own tab, which shows only the Mini App", async ({
   page,
   context,

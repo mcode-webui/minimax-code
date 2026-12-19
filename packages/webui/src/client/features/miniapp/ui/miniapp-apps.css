@@ -61,6 +61,7 @@
     flex: 1 1 auto;
     flex-direction: column;
     overflow: hidden;
+    container: apps-body / size;
   }
 
   /* Stack presentation. */
@@ -73,9 +74,8 @@
     flex: 1 1 auto;
     flex-direction: column;
     align-items: center;
-    overflow-x: hidden;
-    overflow-y: auto;
-    padding: 0 var(--spacing_24) var(--spacing_24);
+    overflow: clip;
+    padding: 0 var(--spacing_24) clamp(10px, 2vh, 24px);
     background:
       radial-gradient(ellipse 58% 46% at 50% 42%, color-mix(in srgb, var(--blue_75) 42%, transparent), transparent),
       radial-gradient(ellipse 42% 42% at 18% 30%, color-mix(in srgb, var(--purple_75) 34%, transparent), transparent),
@@ -94,9 +94,13 @@
   .webui-miniapp-stack-stage {
     position: relative;
     width: min(100%, 1080px);
-    height: 408px;
-    flex: 0 0 auto;
-    margin-top: var(--spacing_16);
+    /* The controls and dock keep their natural height. The fan consumes
+       only the remaining space, including after the header wraps. */
+    container: fan / size;
+    min-height: 156px;
+    max-height: 424px;
+    flex: 1 1 auto;
+    margin-top: auto;
     outline: none;
     transform-origin: center top;
   }
@@ -105,17 +109,17 @@
 
   .webui-miniapp-stack-card {
     position: absolute;
-    top: 18px;
+    top: 50%;
     left: 50%;
     display: flex;
-    width: 330px;
-    height: 358px;
-    margin-left: -165px;
+    width: min(330px, 30cqw, 79cqh);
+    aspect-ratio: 330 / 358;
+    translate: -50% -50%;
     flex-direction: column;
-    overflow: hidden;
+    overflow: clip;
     border: 1px solid color-mix(in srgb, var(--border_light) 80%, transparent);
-    border-radius: 28px;
-    background: color-mix(in srgb, var(--bg_default_primary) 96%, transparent);
+    border-radius: clamp(16px, 7cqh, 28px);
+    background: var(--bg_default_primary);
     box-shadow: 0 25px 55px -14px color-mix(in srgb, var(--shadow_default) 60%, rgb(39 50 84 / 34%)), 0 3px 8px rgb(34 48 78 / 8%);
     padding: 0;
     color: var(--text_default_primary);
@@ -128,8 +132,43 @@
     background: var(--bg_default_secondary);
     box-shadow: 0 25px 55px -14px rgb(0 0 0 / 62%), 0 3px 8px rgb(0 0 0 / 28%);
   }
+  /* The outer card includes its border. Scale around the centre enough to
+     keep the original bottom edge under the pointer throughout the lift. */
+  @media (any-hover: hover) {
+    :is(.webui-miniapp-stack-card, .webui-miniapp-card)[data-openable="true"]:hover:not(:has(.webui-miniapp-menu-anchor:hover, .webui-miniapp-card-actions:hover)) {
+      --app-highlight: 1;
+      border-color: color-mix(in srgb, var(--border_accent) 55%, var(--border_light));
+      cursor: pointer;
+    }
+    .webui-miniapp-stack-card[data-openable="true"]:hover:not(:has(.webui-miniapp-menu-anchor:hover)) {
+      box-shadow: 0 28px 60px -12px rgb(24 38 78 / 36%), 0 4px 16px rgb(34 48 78 / 14%);
+    }
+    .dark .webui-miniapp-stack-card[data-openable="true"]:hover:not(:has(.webui-miniapp-menu-anchor:hover)) {
+      box-shadow: 0 28px 60px -12px rgb(0 0 0 / 75%), 0 4px 16px rgb(0 0 0 / 32%);
+    }
+    .webui-miniapp-card[data-openable="true"]:hover:not(:has(.webui-miniapp-menu-anchor:hover, .webui-miniapp-card-actions:hover)) {
+      box-shadow: 0 10px 26px -6px rgb(34 62 116 / 18%);
+    }
+  }
+  @media (any-hover: hover) and (prefers-reduced-motion: no-preference) {
+    .webui-miniapp-stack-card {
+      --app-lift: calc(-1.2% * var(--app-highlight, 0));
+      --app-zoom: calc(1 + .032 * var(--app-highlight, 0));
+    }
+    .webui-miniapp-card {
+      transform: translateY(calc(-.8% * var(--app-highlight, 0))) scale(calc(1 + .018 * var(--app-highlight, 0)));
+    }
+    .webui-miniapp-cover-mark,
+    .webui-miniapp-card-head .webui-miniapp-app-icon {
+      transform: translateY(calc(-3% * var(--app-highlight, 0))) scale(calc(1 + .07 * var(--app-highlight, 0)));
+    }
+    .webui-miniapp-cover-art {
+      transform: scale(calc(1 + .08 * var(--app-highlight, 0)));
+    }
+  }
 
   .webui-miniapp-stack-card.is-side { cursor: pointer; }
+  .webui-miniapp-grid-card-open,
   .webui-miniapp-stack-card-pick {
     position: absolute;
     z-index: 2;
@@ -141,15 +180,17 @@
     background: transparent;
     cursor: pointer;
   }
+  .webui-miniapp-stack-card-pick:disabled { cursor: default; }
+  .webui-miniapp-menu-anchor,
+  .webui-miniapp-card-actions { position: relative; z-index: 3; }
   .webui-miniapp-stack-card-pick:focus-visible { outline: 2px solid var(--border_accent); outline-offset: -4px; }
 
   .webui-miniapp-stack-card-head {
     display: flex;
-    height: 64px;
-    flex: 0 0 64px;
+    flex: 0 0 clamp(36px, 16cqh, 64px);
     align-items: center;
     gap: var(--spacing_12);
-    padding: 0 19px;
+    padding: 0 clamp(8px, 4.5cqh, 19px);
   }
 
   .webui-miniapp-stack-card.is-right .webui-miniapp-stack-card-head { flex-direction: row-reverse; }
@@ -165,6 +206,9 @@
     white-space: nowrap;
   }
 
+  .webui-miniapp-stack-card.is-right .webui-miniapp-stack-card-name { text-align: right; }
+  .webui-miniapp-stack-card.is-side .webui-miniapp-stack-card-name { max-width: 43%; }
+
   .webui-miniapp-stack-card.is-center .webui-miniapp-stack-card-name { font-size: 15px; }
 
   .webui-miniapp-cover {
@@ -173,7 +217,7 @@
     min-height: 0;
     flex: 1 1 auto;
     place-items: center;
-    overflow: hidden;
+    overflow: clip;
     color: #fff;
   }
 
@@ -227,8 +271,8 @@
   .webui-miniapp-app-icon--card > svg { width: 20px; height: 20px; }
   .webui-miniapp-app-icon--dock { width: 34px; height: 34px; }
   .webui-miniapp-app-icon--dock > svg { width: 20px; height: 20px; }
-  .webui-miniapp-app-icon--cover { width: 118px; height: 118px; border-radius: 28px; background: color-mix(in srgb, var(--bg_default_primary) 94%, transparent); box-shadow: 0 18px 28px -10px rgb(20 30 60 / 38%); }
-  .webui-miniapp-app-icon--cover > svg { width: 58px; height: 58px; }
+  .webui-miniapp-app-icon--cover { width: min(118px, 28cqh, 13cqw); aspect-ratio: 1; border-radius: 24%; background: color-mix(in srgb, var(--bg_default_primary) 94%, transparent); box-shadow: 0 18px 28px -10px rgb(20 30 60 / 38%); }
+  .webui-miniapp-app-icon--cover > svg { width: 50%; height: 50%; }
 
   .webui-miniapp-menu-anchor { display: inline-flex; flex: 0 0 auto; align-items: center; }
 
@@ -241,16 +285,20 @@
 
   .webui-miniapp-stack-meta {
     display: flex;
-    max-width: 640px;
+    max-width: min(100%, 640px, 90cqh);
     flex: 0 0 auto;
     flex-direction: column;
     align-items: center;
     gap: var(--spacing_4);
-    padding: var(--spacing_8) var(--spacing_16) var(--spacing_12);
+    padding: 0 var(--spacing_16) clamp(12px, 2vh, 24px);
     text-align: center;
   }
 
   .webui-miniapp-stack-meta h2 {
+    max-width: min(100%, 60cqh, max(210px, 38cqw));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     margin: 0;
     color: var(--text_default_primary);
     font-size: 32px;
@@ -260,6 +308,11 @@
   }
 
   .webui-miniapp-stack-meta p {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
     margin: 0;
     color: var(--text_default_secondary);
     font-size: var(--size_14);
@@ -271,7 +324,7 @@
     align-items: center;
     justify-content: center;
     gap: var(--spacing_12);
-    margin-top: var(--spacing_16);
+    margin-top: clamp(4px, 1.5vh, 16px);
   }
 
   .webui-miniapp-stack-open { min-width: 104px; }
@@ -288,7 +341,8 @@
     background: color-mix(in srgb, var(--bg_default_primary) 54%, transparent);
     box-shadow: 0 5px 25px rgb(52 68 95 / 10%);
     padding: 9px 15px;
-    margin-top: auto;
+    margin-bottom: auto;
+    scrollbar-width: none;
   }
 
   .dark .webui-miniapp-stack-dock {
@@ -356,6 +410,8 @@
     flex-direction: column;
     gap: var(--spacing_24);
     overflow-y: auto;
+    scrollbar-width: none;
+    scrollbar-gutter: auto;
     padding: 0 var(--spacing_32) var(--spacing_32);
   }
 
@@ -517,6 +573,7 @@
   .webui-miniapp-card-item { min-width: 0; }
 
   .webui-miniapp-card {
+    position: relative;
     display: flex;
     height: 100%;
     min-width: 0;
@@ -636,46 +693,66 @@
   .webui-miniapp-record-copy span { color: var(--text_default_tertiary); font-size: var(--size_12); }
   .webui-miniapp-record-actions { display: flex; flex: 0 0 auto; align-items: center; gap: var(--spacing_8); }
 
-  /* Permissions panel. */
-  .webui-miniapp-permissions {
-    position: relative;
-    z-index: 5;
+  .webui-miniapp-permission-row {
     display: flex;
-    max-height: 42%;
-    flex: 0 0 auto;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spacing_16);
+  }
+  .webui-miniapp-permission-row + .webui-miniapp-permission-row {
+    border-top: 1px solid var(--border_light);
+    padding-top: var(--spacing_16);
+  }
+  .webui-miniapp-permission-copy {
+    display: flex;
+    min-width: 0;
     flex-direction: column;
-    gap: var(--spacing_12);
-    overflow-y: auto;
-    border-top: 1px solid var(--border_default);
-    background: var(--bg_default_secondary);
-    padding: var(--spacing_16) var(--spacing_32);
+    align-items: flex-start;
+    gap: var(--spacing_8);
+    overflow-wrap: anywhere;
+  }
+  .webui-miniapp-permission-copy strong {
+    color: var(--text_default_primary);
+    font-size: var(--size_14);
+    line-height: var(--line_height_20);
+    font-weight: 600;
+  }
+  .webui-miniapp-permission-note,
+  .webui-miniapp-permissions-empty {
+    margin: 0;
+    color: var(--text_default_secondary);
+    font-size: 13px;
+    line-height: var(--line_height_20);
   }
 
-  .webui-miniapp-permissions-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing_12); }
-  .webui-miniapp-permissions-title { margin: 0; font-size: var(--size_14); font-weight: 600; }
-  .webui-miniapp-permission-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing_12); }
-  .webui-miniapp-permission-note { margin: 0; flex: 1 1 240px; color: var(--text_default_tertiary); font-size: var(--size_12); line-height: var(--line_height_18, 18px); }
-  .webui-miniapp-permissions-empty { margin: 0; color: var(--text_default_tertiary); font-size: var(--size_12); }
-
-  @container (max-width: 900px) {
+  @container webui-miniapp-apps (max-width: 900px) {
     .webui-miniapp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .webui-miniapp-stack-stage { scale: 0.78; }
+    .webui-miniapp-stack-card { width: min(330px, 38cqw, 79cqh); }
   }
 
-  @container (max-width: 640px) {
+  @container webui-miniapp-apps (max-width: 640px) {
     .webui-miniapp-apps-header { padding: var(--spacing_16) var(--spacing_16) var(--spacing_12); }
     .webui-miniapp-grid-layout { padding: 0 var(--spacing_16) var(--spacing_24); }
     .webui-miniapp-grid { grid-template-columns: minmax(0, 1fr); }
     .webui-miniapp-hero { padding: 24px 20px; }
     .webui-miniapp-hero-waves { width: 120%; opacity: 0.75; }
-    .webui-miniapp-stack-stage { scale: 0.58; height: 372px; margin-top: 0; }
+    .webui-miniapp-stack-card { width: min(330px, 59cqw, 79cqh); }
+    .webui-miniapp-stack-stage { max-height: min(424px, 69cqw); }
+    .webui-miniapp-stack-card-head { gap: var(--spacing_4); padding: 0 var(--spacing_8); }
+    .webui-miniapp-stack-meta { padding-inline: 0; }
+    .webui-miniapp-stack-card.is-side .webui-miniapp-stack-card-name { font-size: var(--size_12); }
     .webui-miniapp-stack-meta h2 { font-size: var(--size_24); }
     .webui-miniapp-search { width: 100%; }
     .webui-miniapp-records { padding: var(--spacing_12) var(--spacing_16); }
-    .webui-miniapp-permissions { padding: var(--spacing_12) var(--spacing_16); }
   }
 
-  @container (max-width: 420px) {
-    .webui-miniapp-stack-stage { scale: 0.44; height: 350px; }
+  @container fan (height < 255px) {
+    .webui-miniapp-stack-card-head { gap: var(--spacing_4); padding: 0 var(--spacing_8); }
+    .webui-miniapp-app-icon--card { width: 20px; height: 20px; }
+  }
+  /* When a short landscape viewport or expanded records leave too little
+     room for even the smallest stage, keep all actions reachable. */
+  @container apps-body (height < 440px) {
+    .webui-miniapp-stack-layout { overflow-y: auto; overflow-x: hidden; }
   }
 }

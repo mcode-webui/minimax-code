@@ -288,12 +288,7 @@ export function WebuiModelPicker({
           className="webui-model-trigger-mark"
         />
       )}
-      <span className="webui-model-trigger-text">
-        <span className="webui-model-trigger-title">{modelTitle}</span>
-        {providerCaption ? (
-          <span className="webui-model-trigger-provider">{providerCaption}</span>
-        ) : null}
-      </span>
+      <span className="webui-model-trigger-title">{modelTitle}</span>
       <IconChevronDown
         aria-hidden="true"
         size={13}

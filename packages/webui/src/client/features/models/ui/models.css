@@ -66,18 +66,25 @@
     align-items: center;
     gap: var(--spacing_6);
   }
+  /* Only the model dropdown gives up width. The ring, effort and send
+     controls must remain independent hit targets. */
+  .webui-model-selector > .webui-dropdown:first-child {
+    min-width: 0;
+    max-width: 232px;
+  }
+  .webui-model-selector > .webui-dropdown:last-child { flex: none; }
   .webui-model-trigger {
     display: flex;
     flex: 0 1 auto;
     min-width: 0;
-    max-width: min(340px, 100%);
+    width: 100%;
     height: 34px;
     align-items: center;
     justify-content: center;
     gap: 7px;
     overflow: hidden;
     border-radius: 11px;
-    background: var(--bg_grouped_secondary);
+    background: transparent;
     padding: 0 var(--spacing_8);
     color: var(--text_default_primary);
     font-size: var(--size_14);
@@ -92,13 +99,6 @@
     background: var(--bg_interaction_tertiary_press);
     box-shadow: inset 0 0 0 1px var(--border_accent);
   }
-  .webui-model-trigger-text {
-    display: flex;
-    min-width: 0;
-    align-items: baseline;
-    gap: var(--spacing_6);
-    overflow: hidden;
-  }
   .webui-model-trigger-title {
     min-width: 0;
     overflow: hidden;
@@ -107,21 +107,12 @@
     font-size: 13px;
     font-weight: 500;
   }
-  .webui-model-trigger-provider {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text_default_tertiary);
-    font-size: 12px;
-    line-height: 16px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .webui-model-trigger-chevron {
     flex: none;
     color: var(--icon_default_tertiary);
   }
   .webui-model-trigger-mark,
-  .webui-model-trigger-avatar {
+  .webui-model-trigger-avatar.webui-model-account-avatar {
     display: inline-flex;
     width: 20px;
     height: 20px;
@@ -131,7 +122,7 @@
     border-radius: 6px;
     overflow: hidden;
   }
-  .webui-model-trigger-avatar {
+  .webui-model-trigger-avatar.webui-model-account-avatar {
     border-radius: var(--radius_full);
   }
   .webui-model-trigger-mark.webui-model-mark {
@@ -153,7 +144,7 @@
     gap: 5px;
     overflow: hidden;
     border-radius: 11px;
-    background: var(--bg_grouped_secondary);
+    background: transparent;
     padding: 0 var(--spacing_8);
     color: var(--text_label_accent_default);
     font-size: 13px;
@@ -169,11 +160,9 @@
   }
   .webui-model-effort-trigger[data-ultra="true"] {
     color: var(--purple_500);
-    background: color-mix(in srgb, var(--purple_500) 12%, var(--bg_default_primary));
   }
   .dark .webui-model-effort-trigger[data-ultra="true"] {
     color: var(--purple_300);
-    background: color-mix(in srgb, var(--purple_500) 24%, var(--bg_default_primary));
   }
   .webui-model-effort-trigger:disabled {
     cursor: default;
@@ -183,34 +172,20 @@
     flex: none;
   }
 
+  @container webui-composer (max-width: 499px) {
+    .webui-model-selector { gap: 3px; }
+    .webui-model-trigger { gap: 5px; padding-inline: 4px; }
+    .webui-model-trigger-chevron { display: none; }
+    .webui-model-trigger-title { font-size: 12px; }
+    .webui-model-effort-trigger { padding-inline: 5px; }
+  }
   @container webui-composer (max-width: 359px) {
-    .webui-model-selector {
-      gap: var(--spacing_4);
-    }
-    .webui-model-trigger {
-      max-width: 100%;
-      padding: 0 6px;
-      gap: 5px;
-    }
-    .webui-model-trigger-text {
-      display: grid;
-      gap: 0;
-      line-height: 15px;
-    }
-    .webui-model-trigger-title {
-      font-size: 12px;
-    }
-    .webui-model-trigger-provider {
-      font-size: 11px;
-    }
-    .webui-model-effort-trigger {
-      height: 39px;
-      padding: 0 6px;
-      font-size: 12px;
-    }
-    .webui-model-trigger {
-      height: 39px;
-    }
+    .webui-model-effort-trigger { width: 28px; height: 32px; padding: 0; }
+    .webui-model-effort-trigger-label { display: none; }
+  }
+  @container webui-composer (max-width: 259px) {
+    .webui-model-trigger-title { display: none; }
+    .webui-model-trigger { width: 30px; height: 32px; }
   }
 
   /* -------------------------------------------------------- shared popups */
@@ -361,6 +336,7 @@
   }
   .webui-model-catalog-row:hover:not(:disabled) {
     background: var(--bg_interaction_tertiary_hover);
+    color: var(--text_label_tertiary_hover);
   }
   .webui-model-catalog-row.is-active {
     background: var(--bg_interaction_accent_press);
@@ -441,28 +417,36 @@
     border-radius: 7px;
     overflow: hidden;
   }
-  .webui-model-mark--minimax,
-  .webui-model-mark--codex {
-    background: var(--text_default_primary);
-    color: var(--bg_default_primary);
+  .webui-model-mark[data-model-brand="minimax"] img {
+    width: 100%;
+    height: 100%;
   }
-  .webui-model-mark--local {
-    background: var(--bg_status_positive);
-    color: var(--text_status_success);
-  }
-  .webui-model-mark--openrouter,
-  .webui-model-mark--siliconflow {
-    background: color-mix(in srgb, var(--purple_500) 14%, var(--bg_default_primary));
-    color: var(--purple_500);
-  }
-  .webui-model-mark--api {
-    border: 1px solid var(--border_default);
-    background: var(--bg_default_primary);
+  .webui-model-mark[data-model-brand="openai"],
+  .webui-model-mark[data-model-brand="grok"] {
     color: var(--text_default_primary);
   }
-  .webui-model-mark--custom {
-    background: var(--bg_status_video_generation);
-    color: var(--text_status_video_generation);
+  .webui-model-mark[data-model-brand="deepseek"],
+  .webui-model-mark[data-model-brand="gemini"],
+  .webui-model-mark[data-model-brand="llama"] { color: #3566ef; }
+  .webui-model-mark[data-model-brand="claude"] { color: #c65630; }
+  .webui-model-mark[data-model-brand="qwen"] { color: #6748de; }
+  .dark .webui-model-mark[data-model-brand="deepseek"],
+  .dark .webui-model-mark[data-model-brand="gemini"],
+  .dark .webui-model-mark[data-model-brand="llama"] { color: #82acff; }
+  .dark .webui-model-mark[data-model-brand="claude"] { color: #ff9972; }
+  .dark .webui-model-mark[data-model-brand="qwen"] { color: #ac9bff; }
+  .webui-model-mark[data-model-brand="opencode"]::before {
+    content: "";
+    width: 75%;
+    aspect-ratio: 4 / 5;
+    border: 3px solid var(--text_default_primary);
+    background: linear-gradient(var(--text_default_tertiary) 50%, transparent 50%);
+  }
+  .webui-model-mark[data-model-brand="monogram"] {
+    background: var(--bg_interaction_secondary_default);
+    color: var(--text_default_secondary);
+    font-size: 12px;
+    font-weight: 650;
   }
 
   .webui-model-account-avatar {
@@ -567,6 +551,7 @@
   }
   .webui-model-source-row:hover:not(:disabled) {
     background: var(--bg_interaction_tertiary_hover);
+    color: var(--text_label_tertiary_hover);
   }
   .webui-model-source-row.is-active {
     background: var(--bg_interaction_accent_press);
@@ -650,7 +635,7 @@
   /* ------------------------------------------------------- effort panel */
 
   .webui-model-effort-panel {
-    padding: 16px;
+    padding: 16px 17px;
   }
   .webui-model-effort-head {
     position: relative;
@@ -666,7 +651,7 @@
   }
   .webui-model-effort-level {
     color: var(--text_label_accent_default);
-    font-size: 19px;
+    font-size: 18px;
     font-weight: 500;
     line-height: 24px;
   }
@@ -686,9 +671,9 @@
     min-height: 21px;
     align-items: center;
     justify-content: center;
-    margin: 7px 0 0;
+    margin: 4px 0 0;
     color: var(--text_default_secondary);
-    font-size: 15px;
+    font-size: 14px;
     line-height: 21px;
   }
   .webui-model-effort-model,
@@ -711,13 +696,18 @@
    * stop turns the fill into the aurora gradient with a fading star field.
    * All motion comes from the shared range contract. */
   .webui-model-effort-slider {
-    margin-top: 13px;
+    margin-top: 10px;
   }
   .webui-model-effort-rail {
     position: relative;
+    container-type: inline-size;
     height: var(--spacing_40);
     cursor: pointer;
     touch-action: none;
+    user-select: none;
+  }
+  .webui-model-effort-rail > * {
+    pointer-events: none;
   }
   .webui-model-effort-slider[data-binary="true"] .webui-model-effort-rail {
     width: min(320px, 100%);
@@ -728,25 +718,20 @@
     inset: 3px 1px;
     overflow: hidden;
     border-radius: 20px;
-    background: var(--bg_grouped_tertiary);
+    background: color-mix(in srgb, var(--text_default_primary) 9%, var(--bg_default_primary));
     box-shadow: inset 0 0 0 1px var(--opacity_black_1_8);
   }
   .webui-model-effort-fill {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
+    inset: 3px auto 3px 1px;
     overflow: hidden;
-    border-radius: 20px;
-    background: var(--bg_interaction_accent_focus_blue);
-  }
-  .webui-model-effort-slider[data-empty="true"] .webui-model-effort-fill {
-    background: transparent;
+    border-radius: 20px 0 0 20px;
+    background: #098df7;
   }
   .webui-model-effort-ultra-fill {
     position: absolute;
-    inset: 0;
-    border-radius: 20px;
+    inset: 0 auto 0 0;
+    width: calc(100cqi - 2px);
     background:
       radial-gradient(ellipse 45% 270% at 51% 136%, #bf80ff87, transparent 85%),
       linear-gradient(105deg, #1263f5 1%, #4848f4 20%, #8271ff 37%, #a461ff 61%, #9461fd 77%, #6747ff 97%);
@@ -770,24 +755,24 @@
     height: 6px;
     transform: translate(-50%, -50%);
     border-radius: var(--radius_full);
-    background: var(--text_default_tertiary);
+    background: #aeb0b5;
   }
   .webui-model-effort-dot[data-passed="true"] {
     background: var(--opacity_white_0_50);
   }
   .webui-model-effort-slider[data-ultra="true"] .webui-model-effort-dot {
-    opacity: 0.25;
+    opacity: 0;
   }
   .webui-model-effort-thumb {
     position: absolute;
     top: 50%;
-    width: var(--spacing_40);
-    height: var(--spacing_40);
+    width: 38px;
+    height: 38px;
     transform: translate(-50%, -50%);
     border-radius: var(--radius_full);
-    background: var(--bg_default_primary);
+    background: white;
     box-shadow:
-      0 1px 4px var(--opacity_black_1_10),
+      0 1px 4px var(--shadow_default),
       0 0 0 1px var(--opacity_black_1_8);
     cursor: grab;
   }

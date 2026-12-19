@@ -82,13 +82,48 @@ test("the unified apps page switches between stack and grid while keeping the se
   await expect(center).toContainText("节点画布");
   await expect(page.getByTestId("miniapp-app-icon-cover-demo.nodes")).toBeVisible();
   await expect(page.getByTestId("miniapp-stack-dock")).toBeVisible();
+  // The reference window at 125% scale has only ~640 CSS pixels of
+  // height. Shrink the stage, not the controls; clipping cannot pass.
+  for (const viewport of [{ width: 1280, height: 640 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.getByTestId("miniapp-stack-open")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("miniapp-stack-dock")).toBeInViewport({ ratio: 1 });
+    const layout = page.getByTestId("miniapp-stack-layout");
+    await expect.poll(() => layout.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    await expect.poll(() => center.evaluate((card) =>
+      card.getBoundingClientRect().bottom <= document.querySelector(".webui-miniapp-stack-meta").getBoundingClientRect().top,
+    )).toBe(true);
+  }
   // Selection changes move the same card node, so the shared disclosure
   // contract can animate its transform rather than swapping nodes in place.
   const transition = await center.evaluate((element) => getComputedStyle(element).transitionProperty);
   expect(transition).toContain("transform");
 
+  const checkLift = async (card, zoom) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.mouse.move(1, 1);
+    const top = async () => (await card.boundingBox()).y;
+    const { x, y: rest, width, height } = await card.boundingBox();
+    await page.mouse.move(x + width / 2, rest + height - 1);
+    await expect.poll(async () => (await card.boundingBox()).width).toBeCloseTo(width * zoom, 0);
+    expect(await top()).toBeLessThan(rest);
+    await card.hover();
+    await expect.poll(async () => (await card.boundingBox()).width).toBeCloseTo(width * zoom, 0);
+    await card.locator('button[aria-haspopup="menu"]').hover();
+    await expect.poll(top).toBeCloseTo(rest, 0);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await card.hover();
+    expect(await top()).toBeCloseTo(rest, 0);
+    await page.mouse.move(1, 1);
+  };
+  await checkLift(center, 1.032);
+
   // The side card click and the arrow share one selection; the fan rotates.
-  await page.getByTestId("miniapp-stack-card-demo.cutline").click();
+  const [sideTab] = await Promise.all([
+    page.waitForEvent("popup"), page.getByTestId("miniapp-stack-card-demo.cutline").click(),
+  ]);
+  await expect(sideTab).toHaveURL(/\/miniapp\?.*plugin=demo\.cutline&session=A/);
+  await sideTab.close();
   await expect(page.getByTestId("miniapp-stack-meta")).toContainText("Cutline");
   await expect(page.getByTestId("miniapp-stack-card-demo.cutline")).toHaveAttribute("data-offset", "0");
   await page.getByTestId("miniapp-stack-next").click();
@@ -100,6 +135,7 @@ test("the unified apps page switches between stack and grid while keeping the se
   await switchMode(page, "grid");
   await expect(page.getByTestId("miniapp-grid-layout")).toBeVisible();
   await expect(page.locator(".webui-miniapp-card-item")).toHaveCount(5);
+  await checkLift(page.getByTestId("miniapp-app-demo.mail").locator("article"), 1.018);
   await expect(page.getByTestId("miniapp-app-demo.mail")).toContainText("邮箱工作台");
   await switchMode(page, "stack");
   await expect(page.getByTestId("miniapp-stack-meta")).toContainText("邮箱工作台");
@@ -175,6 +211,11 @@ test("empty, single and many apps render honestly, and themes and narrow viewpor
     overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
   }));
   expect(narrowGrid.columns).toBe(1);
+  const scroller = page.getByTestId("miniapp-grid-layout");
+  await expect(scroller).toHaveCSS("scrollbar-width", "none");
+  await scroller.hover();
+  await page.mouse.wheel(0, 350);
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await switchMode(page, "stack");
   const narrowOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   expect(narrowOverflow).toBe(true);
@@ -339,15 +380,13 @@ test("app actions open, stop, update, enable, disable and uninstall with other-c
     .poll(() => page.evaluate(() => window.__fixture.requests.some((request) => request.operation === "pluginManagement" && request.body?.action === "enablePlugin" && request.body?.input?.pluginName === "demo.off")))
     .toBe(true);
 
-  // Opening the stopped app starts it and frames it in the session workspace.
-  const alpha = page.getByTestId("miniapp-app-demo.alpha");
-  await alpha.getByTestId("miniapp-app-primary-demo.alpha").click();
-  await expect(page.getByTestId("miniapp-view-frame")).toBeVisible();
-  await expect(page.getByTestId("workspace-miniapp-tab")).toHaveAttribute("data-plugin-id", "demo.alpha");
-
-  // Return to the page and uninstall from the card menu.
-  await openAppsPage(page);
-  await switchMode(page, "grid");
+  // The grid's explicit action keeps the catalogue open.
+  const [tab] = await Promise.all([
+    page.waitForEvent("popup"), page.getByTestId("miniapp-app-primary-demo.alpha").click(),
+  ]);
+  await expect(tab).toHaveURL(/\/miniapp\?.*plugin=demo\.alpha&session=A/);
+  await tab.close();
+  await expect(page.getByTestId("miniapp-grid-layout")).toBeVisible();
   const alphaAgain = page.getByTestId("miniapp-app-demo.alpha");
   await alphaAgain.locator('button[aria-haspopup="menu"]').click();
   await page.getByRole("menuitem", { name: "卸载" }).click();

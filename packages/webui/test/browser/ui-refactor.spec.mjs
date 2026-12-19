@@ -302,6 +302,8 @@ test("rich synthetic fixture: eight accounts, Codex, shared provider names, long
   const menu = page.locator('[data-webui-model-menu-kind="models"]');
   await expect(menu).toBeVisible();
   await expect(menu.locator('[data-testid="model-source-trigger"]')).toContainText("跟随 · 林小满");
+  await expect(menu.locator("[data-webui-model-list-row] [data-model-brand]")).toHaveCount(0);
+  await expect(menu.locator('[data-webui-model-folder="custom_provider:openai-codex"] [data-model-brand]')).toBeVisible();
   await expect(menu.locator('[data-webui-model-folder="custom_provider:openai-codex"]')).toContainText("2 个模型");
   await expect(menu.locator('[data-webui-model-folder="custom_provider:openrouter"]')).toContainText("14 个模型");
   await expect(menu.locator('[data-webui-model-folder="custom_provider:ollama"]')).toContainText("34 个模型");
@@ -319,10 +321,12 @@ test("rich synthetic fixture: eight accounts, Codex, shared provider names, long
     sessionId: "A",
     modelSource: { kind: "pinned", accountRef: "acct-2" },
   });
-  await expect(page.getByTestId("composer-model-trigger")).toContainText("固定 · MiniMax 887");
+  await expect(page.getByTestId("composer-model-trigger")).toHaveAccessibleName(/固定 · MiniMax 887/u);
+  await expect(page.getByTestId("composer-model-trigger")).not.toContainText("固定 · MiniMax 887");
   await page.getByTestId("composer-model-trigger").click();
   const reopenedMenu = page.locator('[data-webui-model-menu-kind="models"]');
   await expect(reopenedMenu.locator('[data-testid="model-source-trigger"]')).toContainText("固定 · MiniMax 887");
+  await expect(reopenedMenu.locator("[data-webui-model-list-row] [data-model-brand]")).toHaveCount(0);
   await expect(reopenedMenu.locator('[data-webui-model-list-row]')).toHaveCount(2);
   await createScreenshot(page, testInfo, "catalogue-pinned-source.png");
 
@@ -330,6 +334,7 @@ test("rich synthetic fixture: eight accounts, Codex, shared provider names, long
   const folder = page.locator('[data-webui-model-view="provider"]');
   await expect(folder).toContainText("Ollama");
   await expect(folder).toContainText("34 个模型");
+  await expect(folder.locator("[data-webui-model-list-row] [data-model-brand]")).toHaveCount(0);
   await expect.poll(() => folder.locator(".webui-model-catalog-scroll").evaluate(
     (element) => element.scrollHeight > element.clientHeight,
   )).toBe(true);

@@ -69,6 +69,7 @@
         { "value": "0s", "family": "distinct", "reason": "an empty range has no value transition to animate" }
       ],
       "keyframes": [
+        { "name": "webui-range-shine", "family": "distinct", "reason": "Slow, staggered highlights distinguish the highest depth from ordinary range stops." },
         { "name": "webui-skeleton-pulse", "family": "loading" },
         { "name": "webui-motion-surface-enter", "family": "surface" },
         { "name": "webui-motion-surface-exit", "family": "surface" },

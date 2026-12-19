@@ -40,6 +40,20 @@
     /* The distance a surface travels while it enters. */
     --webui-motion-distance-surface: 8px;
   }
+  /* The card settles first, followed by its artwork and foreground icon. */
+  @media (any-hover: hover) and (prefers-reduced-motion: no-preference) {
+    [data-webui-card-motion="lift"]:is(.webui-motion-disclosure, .webui-motion-feedback) {
+      transition-property: transform, opacity, box-shadow, border-color;
+      transition-duration: calc(1.6 * var(--webui-motion-duration-surface));
+      transition-timing-function: var(--webui-motion-ease-enter);
+    }
+    [data-webui-card-motion="icon"] {
+      transition: transform calc(2 * var(--webui-motion-duration-surface)) cubic-bezier(.2, 1.5, .4, 1);
+    }
+    [data-webui-card-motion="art"] {
+      transition: transform calc(2 * var(--webui-motion-duration-surface)) var(--webui-motion-ease-enter);
+    }
+  }
   /* feedback — a control answers input. */
   .webui-motion-feedback {
     transition-property: accent-color, color, background-color, border-color, box-shadow, opacity, outline-color, transform;
@@ -197,15 +211,34 @@
   }
   .webui-motion[data-webui-motion="range"] {
     transition-property: background-color, box-shadow, left, opacity, scale, transform, width;
-    transition-duration: var(--webui-motion-duration-feedback);
+    transition-duration: var(--webui-motion-duration-feedback), var(--webui-motion-duration-feedback),
+      var(--webui-motion-duration-surface), var(--webui-motion-duration-feedback),
+      var(--webui-motion-duration-feedback), var(--webui-motion-duration-feedback), var(--webui-motion-duration-surface);
     transition-timing-function: var(--webui-motion-ease-standard);
   }
+  /* The gradient settles after the thumb reaches the last stop. */
+  .webui-motion[data-webui-motion="range"][data-webui-motion-role="gradient"] {
+    transition: opacity calc(var(--webui-motion-duration-surface) + var(--webui-motion-duration-disclosure)) ease-in-out;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .webui-motion[data-webui-motion-role="gradient"][data-ultra="true"] [data-webui-range-spark] {
+      animation: webui-range-shine calc(2 * var(--webui-motion-duration-loading)) ease-in-out infinite alternate;
+      animation-delay: calc(var(--spark-phase, 0) * var(--webui-motion-duration-loading));
+    }
+    [data-webui-range-spark]:nth-child(2n) { --spark-phase: -0.63; }
+    [data-webui-range-spark]:nth-child(3n) { --spark-phase: -1.34; }
+    [data-webui-range-spark]:nth-child(5n) { --spark-phase: -2.27; }
+  }
+  @keyframes webui-range-shine {
+    from { opacity: .32; scale: .73; }
+    to { opacity: .92; scale: 1.12; }
+  }
   .webui-motion[data-webui-motion="range"][data-webui-motion-role="track"]:hover .webui-motion[data-webui-motion="range"][data-webui-motion-role="thumb"] {
-    scale: 1.08;
-    box-shadow: 0 3px 12px rgb(0 0 0 / 20%), 0 0 0 1px rgb(0 0 0 / 6%);
+    scale: 1.02;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 20%), 0 0 0 1px rgb(0 0 0 / 6%);
   }
   .webui-motion[data-webui-motion="range"][data-webui-motion-role="track"]:active .webui-motion[data-webui-motion="range"][data-webui-motion-role="thumb"] {
-    scale: 1.1;
+    scale: 1.14;
   }
   .webui-motion[data-webui-motion="range"]::after {
     transition: opacity var(--webui-motion-duration-feedback) var(--webui-motion-ease-standard);

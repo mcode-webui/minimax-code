@@ -884,6 +884,11 @@ test("the permissions panel explains connector and notification switches", async
   await page.getByRole("menuitem", { name: "权限" }).click();
   const panel = page.getByTestId("miniapp-permissions");
   await expect(panel).toBeVisible();
+  await expect(panel).toHaveRole("dialog");
+  await expect(panel).toHaveAccessibleName("演示应用的权限");
+  await expect(panel).toHaveAttribute("aria-modal", "true");
+  await expect(panel.getByText("使用连接器（matrix）", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("switch", { name: "发送浏览器通知" })).toBeVisible();
   await expect(panel.getByTestId("miniapp-permission-connector:matrix")).toHaveAttribute("aria-checked", "true");
   await expect(panel.getByTestId("miniapp-permission-device:notifications")).toHaveAttribute("aria-checked", "false");
   await expect(panel.getByTestId("miniapp-permission-note-connector:matrix")).toContainText("不限制页面工具通道");
@@ -895,6 +900,9 @@ test("the permissions panel explains connector and notification switches", async
     "不是桌面系统原生通知",
   );
   await expect(panel.getByTestId("miniapp-permission-connect-matrix")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(row).toBeInViewport();
 });
 
 test("the grid renders installed app metadata, icons and the enable switch", async ({ page }) => {

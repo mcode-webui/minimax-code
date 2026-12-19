@@ -64,8 +64,8 @@ describe("the layout threshold contract", () => {
       surfaceSplit: 680,
       panelMin: 360,
       panelOverlayMax: 560,
-      composerModelIcon: 360,
-      composerPermissionIcon: 272,
+      composerModelIcon: 260,
+      composerPermissionIcon: 450,
       progressPanelMinWidth: 1080,
     });
   });
@@ -101,12 +101,9 @@ describe("the layout threshold contract", () => {
     );
   });
 
-  it("narrows the model name before the permission label", () => {
-    // The order is the contract: the model name is the variable-length thing
-    // and gives up its text first; the permission label is the fixed one and
-    // keeps its words as long as it can.
+  it("keeps the model name after collapsing the permission label", () => {
     expect(WEBUI_LAYOUT_THRESHOLDS.composerModelIcon)
-      .toBeGreaterThan(WEBUI_LAYOUT_THRESHOLDS.composerPermissionIcon);
+      .toBeLessThan(WEBUI_LAYOUT_THRESHOLDS.composerPermissionIcon);
     expect(modelsCss.indexOf("max-width: 359px")).toBeGreaterThan(-1);
   });
 

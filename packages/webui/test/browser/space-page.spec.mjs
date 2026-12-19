@@ -1,6 +1,29 @@
 import { expect } from "@playwright/test";
 import { configureFixture, openApp, test } from "./harness.mjs";
 
+test("资料空间 closes the mobile drawer and keeps actions inside waterfall tiles", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await configureFixture(page, () => {
+    const files = Array.from({ length: 6 }, (_, index) => ({
+      nodeId: "note-" + index, name: index + ".txt", path: "/" + index + ".txt",
+      type: "file", mimeType: "text/plain", sizeBytes: 11, updatedAt: 1700000000100 - index,
+      readonly: false, favorited: false,
+    }));
+    window.__fixture.setSpaceState({ folders: { "/": files } });
+  });
+  await openApp(page);
+  await page.getByRole("button", { name: "展开导航栏" }).click();
+  await page.locator('[data-webui-nav-item="资料空间"]').click();
+  await expect(page.locator("[data-webui-rail-scrim]")).toBeHidden();
+  await page.getByTestId("space-layout-grid").click();
+  await page.getByTestId("space-layout-flow").click();
+
+  await page.setViewportSize({ width: 980, height: 780 });
+  await page.locator('[data-webui-space-open="note-4"]').hover();
+  await page.locator('[data-webui-space-rename="note-4"]').click();
+  await expect(page.getByTestId("webui-space-name-dialog")).toBeVisible();
+});
+
 const NOTES = {
   nodeId: "file-notes",
   path: "/notes.txt",
@@ -48,6 +71,38 @@ async function openSpace(page) {
   await expect(page.getByTestId("space-page")).toBeVisible();
   await expect(page.locator('[data-webui-space-list]')).toBeVisible();
 }
+
+test("瀑布流全部 shows nested files in compact tiles while grid preserves folders", async ({ page }) => {
+  await page.setViewportSize({ width: 1524, height: 644 });
+  await configureFixture(page, () => {
+    const folder = { type: "folder", updatedAt: 100, readonly: false, favorited: false };
+    window.__fixture.setSpaceState({
+      folders: {
+        "/": [{ ...folder, nodeId: "a", path: "/A/", name: "A" }],
+        "/A/": [{ ...folder, nodeId: "b", path: "/A/B/", name: "B" }],
+        "/A/B/": Array.from({ length: 12 }, (_, i) => ({
+          ...folder, type: "file", nodeId: "nested-" + i, name: i + ".txt",
+          path: "/A/B/" + i + ".txt", mimeType: "text/plain", sizeBytes: 12,
+        })),
+      },
+    });
+  });
+  await openSpace(page);
+  await expect(page.locator("[data-webui-space-item]")).toHaveCount(12);
+  await expect(page.locator('[data-webui-space-open="nested-0"]')).toBeVisible();
+  const heights = () => page.locator(".webui-space-cover").evaluateAll(nodes =>
+    nodes.map(node => Math.round(node.getBoundingClientRect().height)));
+  const initial = await heights();
+  expect(new Set(initial).size).toBeGreaterThan(5);
+  const tops = await page.locator(".webui-space-slot").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
+  expect(tops.filter(top => top === tops[0])).toHaveLength(5);
+  expect(new Set(tops.slice(5, 10)).size).toBeGreaterThan(2);
+  await page.getByTestId("space-layout-grid").click();
+  await expect(page.locator("[data-webui-space-item]")).toHaveCount(1);
+  await expect(page.locator('[data-webui-space-open="a"]')).toBeVisible();
+  await page.getByTestId("space-layout-flow").click();
+  await expect.poll(heights).toEqual(initial);
+});
 
 test("资料空间 lists files and folders, previews, navigates and writes", async ({ page }) => {
   await configureFixture(page, () => {
@@ -116,9 +171,28 @@ test("资料空间 lists files and folders, previews, navigates and writes", asy
 
   await openSpace(page);
   await expect(page.locator('[data-webui-space-quota]')).toContainText("1000 B / 2.0 KB");
-  await expect(page.locator('[data-webui-space-item="folder-docs"]')).toBeVisible();
+  await expect(page.locator('[data-webui-space-item="folder-docs"]')).toHaveCount(0);
+  await expect(page.locator('[data-webui-space-item="file-report"]')).toBeVisible();
   await expect(page.locator('[data-webui-space-item="file-notes"]')).toBeVisible();
   await expect(page.locator('[data-webui-space-item="file-image"]')).toBeVisible();
+
+  const flow = page.getByTestId("space-layout-flow");
+  const grid = page.getByTestId("space-layout-grid");
+  const tile = page.locator('[data-webui-space-open="file-image"]');
+  await expect(flow).toHaveAttribute("aria-pressed", "true");
+  await expect(flow).toHaveText("瀑布流");
+  await expect(tile.locator("..")).toHaveCSS("clip-path", "none");
+  await page.locator('[data-webui-space-category="image"]').click();
+  await expect(page.locator("[data-webui-space-item]")).toHaveCount(1);
+  await grid.click();
+  await expect(grid).toHaveAttribute("aria-pressed", "true");
+  await expect(tile.locator("..")).toHaveCSS("clip-path", "none");
+  await expect(page.locator("[data-webui-space-item]")).toHaveCount(1);
+  await page.locator('[data-webui-space-category="all"]').click();
+  await expect(page.locator("[data-webui-space-item]")).toHaveCount(3);
+  await flow.click();
+  await tile.focus();
+  await expect(tile.locator("..").locator('[data-webui-space-favorite]').locator("..")).toHaveCSS("opacity", "1");
 
   const downloadHref = await page
     .locator('[data-webui-space-download="file-notes"]')
@@ -145,6 +219,7 @@ test("资料空间 lists files and folders, previews, navigates and writes", asy
     .click();
 
   // Folder navigation and breadcrumb back to root.
+  await page.locator('[data-webui-space-category="folder"]').click();
   await page.locator('[data-webui-space-open="folder-docs"]').click();
   await expect(page.locator('[data-webui-space-crumb="/Docs/"]')).toHaveAttribute("aria-current", "page");
   await expect(page.locator('[data-webui-space-item="file-report"]')).toBeVisible();
@@ -180,6 +255,7 @@ test("资料空间 lists files and folders, previews, navigates and writes", asy
     spacePath: "/New",
   });
 
+  await page.locator('[data-webui-space-category="all"]').click();
   // Rename writes and updates the list.
   await page.locator('[data-webui-space-rename="file-notes"]').click();
   const renameDialog = page.getByTestId("webui-space-name-dialog");

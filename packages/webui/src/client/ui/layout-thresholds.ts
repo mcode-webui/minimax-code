@@ -64,22 +64,15 @@ export const WEBUI_LAYOUT_THRESHOLDS = Object.freeze({
    * The composer's card is narrower than the column it sits in even on a wide screen — it does not
    * fill it — so the toolbar's own width is the width that decides the composer's form.
    *
-   * At this card width and above the toolbar shows every control in its full form: the model by
-   * name and the permission control by its label. Below it the model name becomes an icon, and
-   * below `composerPermissionIcon` the permission label does too.
-   *
-   * These are the widths the full forms actually need, measured from the controls themselves:
-   * the add button (28), two gutters (12 each), the permission label (108), the context ring, the
-   * model trigger and the send control. The model name is the one variable part, so the trigger
-   * truncates rather than pushing the row over: a toolbar that wrapped is the failure this
-   * contract exists to prevent.
+   * Keep the active model readable after the permission label collapses.
+   * Only the most compact cards fall back to the account or provider icon.
    */
-  composerModelIcon: 360,
+  composerModelIcon: 260,
   /**
    * At this card width and above the permission control keeps its label. Below it the label
    * becomes a shield, and the control's accessible name keeps saying what the mode is.
    */
-  composerPermissionIcon: 272,
+  composerPermissionIcon: 450,
   /**
    * The narrowest viewport at which the progress panel may be open.
    *

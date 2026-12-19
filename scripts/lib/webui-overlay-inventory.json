@@ -81,7 +81,7 @@
     },
     "features/miniapp/ui/MiniAppAppsPage.public.tsx": {
       "disposition": "managed",
-      "note": "Mini App card action menus use the shared managed dropdown layer"
+      "note": "Mini App card actions use managed dropdowns. Permissions use WebuiDialog, including the nested connector detail dialog."
     },
     "features/models/ui/ModelPicker.public.tsx": {
       "disposition": "managed",

@@ -40,6 +40,7 @@
 
   .webui-workspace-bar-trigger:hover:not(:disabled) {
     background: var(--bg_interaction_tertiary_hover);
+    color: var(--text_label_tertiary_hover);
   }
 
   /* The picker's own subhead, the rule under it, and the selection check.
@@ -134,7 +135,7 @@
   .webui-workspace-tab { position: relative; max-width: 144px; min-width: 88px; height: 32px; flex: 0 1 144px; gap: var(--spacing_4); border: 1px solid transparent; border-bottom: 1px solid transparent; border-radius: 12px 12px 0 0; background: var(--bg_default_secondary); color: var(--text_default_secondary); }
   .webui-workspace-tab.is-active { border-color: var(--border_default); border-bottom-color: var(--bg_default_primary); background: var(--bg_default_primary); color: var(--text_default_primary); }
   .webui-workspace-tab:not(.is-active)::after { position: absolute; top: 50%; right: -2px; width: 1px; height: 20px; transform: translateY(-50%); background: var(--border_default); content: ""; }
-  .webui-workspace-tab:not(.is-active):hover { background: var(--bg_interaction_tertiary_hover); color: var(--text_default_primary); }
+  .webui-workspace-tab:not(.is-active):hover { background: var(--bg_interaction_tertiary_hover); color: var(--text_label_tertiary_hover); }
   .webui-workspace-tab-control { display: inline-flex; width: 100%; min-width: 0; height: 100%; align-items: center; justify-content: flex-start; gap: var(--spacing_8); overflow: hidden; padding: var(--spacing_8) 28px var(--spacing_8) var(--spacing_8); text-overflow: ellipsis; white-space: nowrap; }
   .webui-workspace-tab-label { min-width: 0; overflow: hidden; font-size: var(--size_14); text-overflow: ellipsis; white-space: nowrap; }
   .webui-workspace-tab-file-icon { width: 18px; height: 18px; flex: 0 0 18px; }
@@ -267,7 +268,7 @@
   .webui-workspace-launcher-tile { display: flex; width: 112px; flex-direction: column; align-items: center; gap: var(--spacing_8); border-radius: var(--radius_12); padding: var(--spacing_8); }
   .webui-workspace-launcher-tile { flex: 0 0 112px; }
   .webui-workspace-launcher-tile-icon { display: inline-flex; width: 64px; height: 64px; align-items: center; justify-content: center; border: 1px solid var(--border_default); border-radius: 50%; background: var(--bg_default_secondary); color: var(--icon_default_primary); }
-  .webui-workspace-launcher-tile:hover .webui-workspace-launcher-tile-icon { background: var(--bg_interaction_tertiary_hover); color: var(--text_default_primary); }
+  .webui-workspace-launcher-tile:hover .webui-workspace-launcher-tile-icon { background: var(--bg_interaction_tertiary_hover); color: var(--text_label_tertiary_hover); }
   .webui-workspace-launcher-tile-label { font-size: var(--size_12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .webui-workspace-launcher-more { flex: 0 0 112px; }
   .webui-workspace-launcher-overflow-menu { min-width: 176px; padding: var(--spacing_6); }

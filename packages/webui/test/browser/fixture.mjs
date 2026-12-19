@@ -1300,6 +1300,9 @@ export function installFixtureTransport() {
         const fallback =
           exact ?? items.find((item) => modelMatchesSelectionBase(item, selection));
         for (const item of items) item.selected = item === fallback;
+        // The composer rereads the catalogue after saving. Return the session's
+        // chosen effort only for the matched model, leaving other sessions alone.
+        if (exact && selection.thinking !== undefined) exact.thinking = clone(selection.thinking);
       }
       return items;
     }
@@ -1314,6 +1317,7 @@ export function installFixtureTransport() {
       const selection = {
         providerId: body.providerId,
         modelId: body.modelId,
+        ...(body.thinking !== undefined ? { thinking: clone(body.thinking) } : {}),
         ...(body.variant !== undefined ? { variant: body.variant } : {}),
         ...(body.modelSource !== undefined ? { modelSource: clone(body.modelSource) } : {}),
       };

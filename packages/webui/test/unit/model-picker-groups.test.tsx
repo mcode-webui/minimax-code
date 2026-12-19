@@ -231,6 +231,36 @@ describe("model picker — source families", () => {
     modelSource: { kind: "provider-owned" },
   });
 
+  it("shows brand marks only on providers, never individual models", () => {
+    const groups = groupModelsBySource([
+      follow("M3.1-Flash"),
+      { ...follow("opaque-id"), displayName: "DeepSeek-Flash-1214" },
+      local("gpt-5", "custom_provider:openai-codex", "OpenAI Codex"),
+      local("deepseek/deepseek-v4", "custom_provider:go", "OpenCode Go"),
+      local("unknown"),
+    ]);
+    const render = (folderProviderId?: string) => renderToStaticMarkup(
+      createElement(WebuiModelCatalogue, {
+        groups,
+        selected: undefined,
+        onSelect: () => undefined,
+        folderProviderId,
+        onFolderProviderIdChange: () => undefined,
+        sourceOpen: false,
+        onSourceOpenChange: () => undefined,
+      }),
+    );
+    const root = render();
+    expect(root).not.toContain('data-model-brand="minimax"');
+    expect(root).not.toContain('data-model-brand="deepseek"');
+    expect(root).toContain('data-model-brand="openai"');
+    expect(root).toContain('data-model-brand="opencode"');
+    expect(root).toContain('data-model-brand="monogram" aria-hidden="true">A</span>');
+    const folder = render("custom_provider:go");
+    expect(folder).toContain('data-model-brand="opencode"');
+    expect(folder).not.toContain('data-model-brand="deepseek"');
+  });
+
   it("groups follow-active first, each pinned account next, then local providers", () => {
     const groups = groupModelsBySource(
       [

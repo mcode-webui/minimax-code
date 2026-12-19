@@ -45,7 +45,8 @@ export interface WebuiModelEffortSliderProps {
  * hangs off it, and a scale whose end stop is half off the rail reads as a
  * control that was cut short.
  */
-const TRAVEL = "calc(var(--spacing_20) + (100% - var(--spacing_40)) *";
+const THUMB_RADIUS = 19;
+const TRAVEL = `calc(${THUMB_RADIUS}px + (100% - ${THUMB_RADIUS * 2}px) *`;
 
 // Fixed star field inside the Ultra gradient. Positions are percentages so the
 // constellation scales with the rail instead of depending on its pixel width.
@@ -95,7 +96,6 @@ export function WebuiModelEffortSlider({
   const ratio = effortStopRatio(Math.max(index, 0), total);
   const ultra = isUltraEffort(scale, activeValue, binary);
   const position = `${TRAVEL} ${ratio})`;
-  const fillWidth = ratio === 0 ? "0px" : position;
   const ariaValueText = scale.disabled
     ? "不支持思考"
     : ultra
@@ -111,7 +111,7 @@ export function WebuiModelEffortSlider({
       if (rect.width <= 0) return undefined;
       // The travel is inset, so the pointer is measured against the inset
       // range rather than against the whole rail.
-      const inset = 20;
+      const inset = THUMB_RADIUS;
       const travel = rect.width - inset * 2;
       if (travel <= 0) return undefined;
       const pointerRatio = (clientX - rect.left - inset) / travel;
@@ -123,7 +123,10 @@ export function WebuiModelEffortSlider({
   );
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (scale.disabled) return;
+    if (scale.disabled || !event.isPrimary || event.button !== 0) return;
+    // A quick second drag over the gradient can start native drag-and-drop
+    // and cancel pointer capture. The rail focuses its range explicitly.
+    event.preventDefault();
     draggingRef.current = true;
     event.currentTarget.setPointerCapture(event.pointerId);
     inputRef.current?.focus({ preventScroll: true });
@@ -204,18 +207,19 @@ export function WebuiModelEffortSlider({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
+        onLostPointerCapture={handlePointerCancel}
       >
         <div className="webui-model-effort-track" />
         <WebuiMotion
           as="div"
           kind="range"
           className="webui-model-effort-fill"
-          data-empty={ratio === 0 ? "true" : "false"}
-          style={{ width: fillWidth }}
+          style={{ width: `calc(${position} - 1px)` }}
         >
           <WebuiMotion
             as="span"
             kind="range"
+            motionRole="gradient"
             className="webui-model-effort-ultra-fill"
             data-ultra={ultra ? "true" : "false"}
             aria-hidden="true"
@@ -224,6 +228,7 @@ export function WebuiModelEffortSlider({
               <span
                 key={`${star.left}-${star.top}-${starIndex}`}
                 className="webui-model-effort-star"
+                data-webui-range-spark=""
                 style={{
                   left: `${star.left}%`,
                   top: `${star.top}%`,

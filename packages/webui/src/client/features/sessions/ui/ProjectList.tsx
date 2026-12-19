@@ -592,7 +592,7 @@ export function ProjectList({
                       onContextMenu={(event) =>
                         onSessionContextMenu(event, session)
                       }
-                      className="webui-pinned-session-card text-text_default_primary"
+                      className="webui-pinned-session-card"
                     >
                       <WebuiIconSession className="flex-shrink-0" />
                       <WebuiMotionSlot kind="feedback-padding">
@@ -660,7 +660,7 @@ export function ProjectList({
             onContextMenu={(event) =>
               onSessionContextMenu(event, session)
             }
-            className="webui-pinned-session-card text-text_default_primary"
+            className="webui-pinned-session-card"
           >
             <WebuiIconSession className="flex-shrink-0" />
             <WebuiMotionSlot kind="feedback-padding">
@@ -767,7 +767,7 @@ export function ProjectList({
                 onOpenAgentMenu?.(event, agent)
               }
               onClick={() => onOpenAgent?.(agent)}
-              className="webui-pinned-agent-card text-text_default_primary"
+              className="webui-pinned-agent-card"
             >
               <WebuiAgentAvatar
                 agent={agent}

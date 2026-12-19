@@ -135,7 +135,7 @@ function ProjectExpansionView({
                               data-webui-session-link={session.sessionId}
                               data-webui-session-active={sessionActive ? "true" : "false"}
                               onContextMenu={(event) => onSessionContextMenu(event, session)}
-                              className="webui-project-session-card text-text_default_primary"
+                              className="webui-project-session-card"
                             >
                               <WebuiMotionSlot kind="feedback-padding">
                                 <span className="min-w-0 flex-1 truncate">{sessionLabel(session)}</span>
@@ -237,7 +237,7 @@ function ProjectExpansionView({
                                             : "false"
                                         }
                                         onContextMenu={(event) => onSessionContextMenu(event, child, true)}
-                                        className="webui-project-child-session-card text-text_default_primary"
+                                        className="webui-project-child-session-card"
                                       >
                                         <WebuiAgentAvatar agentName={child.agentName} size="compact" />
                                         <WebuiMotionSlot kind="feedback-padding">

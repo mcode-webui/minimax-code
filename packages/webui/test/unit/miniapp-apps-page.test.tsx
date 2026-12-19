@@ -169,7 +169,7 @@ describe("the unified apps page", () => {
     await workflows.loadListing();
     const html = renderPage(
       workflows,
-      { initialMode: "grid", selectedSessionId: "session-1" },
+      { initialMode: "grid" },
       {
         listMiniAppLaunchpad: async () => ({ creations: [] }),
         startMiniAppCreation: command,

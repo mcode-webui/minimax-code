@@ -70,7 +70,23 @@ export interface WebuiSpaceDeleteState {
   readonly affected?: WebuiSpaceAffected;
 }
 
+interface GalleryPage {
+  readonly nodeId?: string;
+  readonly spacePath?: string;
+  readonly offset?: number;
+}
+
+interface FileGallery {
+  readonly files: readonly WebuiSpaceNode[];
+  readonly pending: readonly GalleryPage[];
+  readonly visited: ReadonlySet<string>;
+  readonly loading: boolean;
+  readonly failed: boolean;
+  readonly paused?: boolean;
+}
+
 export interface WebuiSpaceSnapshot {
+  readonly gallery?: FileGallery | undefined;
   readonly status: WebuiSpaceStatus;
   readonly mode: WebuiSpaceMode;
   readonly searchKeyword: string;
@@ -96,6 +112,8 @@ export interface WebuiSpaceOwner {
     readonly favoriteOnly?: boolean;
   }) => Promise<WebuiSpaceMutation>;
   readonly refresh: () => Promise<WebuiSpaceMutation>;
+  readonly pauseGallery: () => void;
+  readonly loadGallery: () => Promise<void>;
   readonly loadMore: () => Promise<WebuiSpaceMutation>;
   readonly search: (keyword: string) => Promise<WebuiSpaceMutation>;
   readonly openFolder: (item: WebuiSpaceNode) => Promise<WebuiSpaceMutation>;
@@ -117,6 +135,7 @@ export interface WebuiSpaceOwner {
   readonly dismissUploads: () => void;
   readonly openPreview: (item: WebuiSpaceNode) => Promise<void>;
   readonly closePreview: () => void;
+  readonly thumbnailUrl: (item: WebuiSpaceNode) => string | undefined;
   readonly previewDownloadUrl: (
     item: WebuiSpaceNode,
   ) => string | undefined;
@@ -266,6 +285,7 @@ export function createWebuiSpaceOwner(
       if (result.action === "list") {
         patch({
           status: "ready",
+          gallery: undefined,
           mode,
           searchKeyword: "",
           currentFolderId: input.favoriteOnly === true ? undefined : input.nodeId,
@@ -279,6 +299,7 @@ export function createWebuiSpaceOwner(
       } else if (result.action === "search") {
         patch({
           status: "ready",
+          gallery: undefined,
           mode: "search",
           searchKeyword: keyword,
           items: result.items,
@@ -350,6 +371,61 @@ export function createWebuiSpaceOwner(
     async refresh() {
       return await refreshCurrent();
     },
+    pauseGallery() {
+      const gallery = snapshot.gallery;
+      if (gallery?.loading) patch({ gallery: { ...gallery, loading: false, paused: true } });
+    },
+    // A separate breadth-first cursor keeps the folder view and its offset intact.
+    // Fetch metadata in small batches so large drives can show useful results early.
+    async loadGallery() {
+      if (snapshot.mode !== "folder" || snapshot.status !== "ready" || snapshot.gallery?.loading) return;
+      const previous = snapshot.gallery;
+      let visited = new Set(previous?.visited);
+      const pending = [...(previous?.pending ?? [])];
+      let files = [...(previous?.files ?? [])];
+      const collect = (entries: readonly WebuiSpaceNode[]) => {
+        for (const entry of entries) {
+          if (visited.has(entry.nodeId)) continue;
+          visited.add(entry.nodeId);
+          if (entry.type === "folder") pending.push({ nodeId: entry.nodeId });
+          else files.push(entry);
+        }
+      };
+      if (!previous) {
+        if (snapshot.currentFolderId) visited.add(snapshot.currentFolderId);
+        collect(snapshot.items);
+        if (snapshot.hasMore) pending.push({
+          ...(snapshot.currentFolderId ? { nodeId: snapshot.currentFolderId } : { spacePath: snapshot.currentPath }),
+          offset: snapshot.nextOffset,
+        });
+      }
+      const retry: GalleryPage[] = [];
+      const start = files.length;
+      for (let batch = 0; batch < 8 && pending.length && files.length - start < 60; batch++) {
+        const pages = pending.slice(0, 3);
+        patch({ gallery: { files, visited, pending: [...pending, ...retry], loading: true, failed: false } });
+        const results = await Promise.allSettled(pages.map(page => call({ action: "list", ...page })));
+        // A refresh or navigation replaces the cursor and invalidates late responses.
+        const current = owner.getSnapshot().gallery;
+        if (!current?.loading || current.visited !== visited) return;
+        visited = new Set(visited);
+        files = [...current.files];
+        pending.splice(0, pages.length);
+        for (const [index, result] of results.entries()) {
+          const page = pages[index];
+          if (!page) continue;
+          if (result.status === "rejected" || result.value.action !== "list") {
+            retry.push(page);
+            continue;
+          }
+          const { items, hasMore, nextOffset } = result.value;
+          collect(items);
+          if (hasMore && nextOffset > (page.offset ?? 0)) pending.push({ ...page, offset: nextOffset });
+          else if (hasMore) retry.push(page);
+        }
+      }
+      patch({ gallery: { files, visited, pending: [...pending, ...retry], loading: false, failed: retry.length > 0 } });
+    },
     async loadMore() {
       if (snapshot.mode === "search" || !snapshot.hasMore) return { ok: true };
       const offset = snapshot.nextOffset;
@@ -367,6 +443,7 @@ export function createWebuiSpaceOwner(
         );
         if (result.action !== "list") throw { code: "UPSTREAM" };
         patch({
+          gallery: undefined,
           items: [...snapshot.items, ...result.items],
           hasMore: result.hasMore,
           nextOffset: result.nextOffset,
@@ -422,12 +499,12 @@ export function createWebuiSpaceOwner(
         if (snapshot.mode === "favorites") {
           return await refreshCurrent();
         }
+        const update = (entry: WebuiSpaceNode) => entry.nodeId === item.nodeId
+          ? { ...entry, favorited: result.favorited }
+          : entry;
         patch({
-          items: snapshot.items.map((entry) =>
-            entry.nodeId === item.nodeId
-              ? { ...entry, favorited: result.favorited }
-              : entry,
-          ),
+          items: snapshot.items.map(update),
+          gallery: snapshot.gallery && { ...snapshot.gallery, files: snapshot.gallery.files.map(update) },
           preview:
             snapshot.preview?.item.nodeId === item.nodeId
               ? {
@@ -815,6 +892,14 @@ export function createWebuiSpaceOwner(
     },
     closePreview() {
       patch({ preview: undefined });
+    },
+    thumbnailUrl(item) {
+      // Every range request reads the entire upstream object. Do not fetch large
+      // originals or start multiple video streams just to paint a gallery.
+      if (!item.sizeBytes || item.sizeBytes > 8 * 1024 * 1024) return undefined;
+      const kind = webuiSpacePreviewKind(item);
+      if (kind !== "image" && kind !== "video") return undefined;
+      return port.spaceContentUrl?.(item.nodeId);
     },
     previewDownloadUrl(item) {
       const contentUrl = port.spaceContentUrl;

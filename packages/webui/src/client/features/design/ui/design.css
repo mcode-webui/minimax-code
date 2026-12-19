@@ -429,7 +429,7 @@
   .webui-design-param-segments [aria-pressed="true"],
   .webui-design-ratio-grid [aria-pressed="true"],
   .webui-design-model-option[aria-pressed="true"] {
-    background: var(--bg_interaction_tertiary_hover);
+    background: var(--bg_interaction_secondary_default);
     color: var(--icon_default_accent);
   }
   .webui-design-ratio-grid {
@@ -531,7 +531,7 @@
     border-radius: var(--radius_4);
   }
   .webui-design-mention-option[aria-selected="true"] {
-    background: var(--bg_interaction_tertiary_hover);
+    background: var(--bg_interaction_secondary_default);
   }
   .webui-design-mention-option small {
     margin-left: auto;
@@ -925,7 +925,7 @@
     padding: 0 var(--spacing_6);
     margin-inline: var(--spacing_2);
     border-radius: var(--radius_4);
-    background: var(--bg_interaction_tertiary_hover);
+    background: var(--bg_interaction_secondary_default);
     color: var(--text_default_primary);
   }
   .webui-design-mention[data-orphan="true"],
@@ -1007,7 +1007,7 @@
   }
   .webui-design-band {
     position: absolute;
-    background: var(--bg_interaction_tertiary_hover);
+    background: var(--bg_interaction_secondary_default);
     border: 1px solid var(--icon_default_accent);
     pointer-events: none;
   }
@@ -1022,7 +1022,7 @@
     border-radius: var(--radius_8);
   }
   .webui-design-minimap rect {
-    fill: var(--bg_interaction_tertiary_hover);
+    fill: var(--bg_interaction_secondary_default);
     stroke: var(--icon_default_accent);
     stroke-width: 5;
     cursor: pointer;
@@ -1131,7 +1131,7 @@
   .webui-design-crop-box {
     position: absolute;
     border: 2px solid var(--icon_default_accent);
-    background: var(--bg_interaction_tertiary_hover);
+    background: var(--bg_interaction_secondary_default);
     pointer-events: none;
   }
 }

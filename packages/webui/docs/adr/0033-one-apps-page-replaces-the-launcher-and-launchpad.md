@@ -16,20 +16,20 @@ same catalogue and the same commands:
 
 - **Stack** (the default): a five-card fan with the selected app's cover,
   name, description, open action and a dock for switching between apps. The
-  selected card is local display state; side-card click, the previous/next
-  controls, the dock and the arrow keys change it.
+  previous/next controls, dock and arrow keys change the preview. Clicking a
+  card selects it and opens the app.
 - **Grid**: a creation hero with a direct composer, ideas from recent
   conversations, creation records, publish, search and a three-column card
   grid. Each card carries the app's real state, enable switch, open action and
-  overflow menu (open, standalone view, stop, restart, update, permissions,
+  overflow menu (open, stop, restart, update, permissions,
   enable/disable and uninstall).
 
 Switching presents the same selected app in the other presentation; neither
 mode keeps a second catalogue or a second set of commands. Both read the Mini
 App owner (`miniapp-workflows.ts`) and the Launchpad commands
-(`use-miniapp-launchpad.ts`). Opening an app still starts it through the Mini
-App owner and frames it in the selected session's workspace panel, or opens
-the standalone document when the home page has no session. Another client's
+(`use-miniapp-launchpad.ts`). Cards and open actions launch the standalone browser
+tab directly, passing the selected session when available. The standalone
+view starts the app through the Mini App owner. The catalogue stays open. Another client's
 ownership still blocks opening while leaving the stop action reachable.
 
 The old rail popover launcher, the `/launchpad` document and route, the plugin

@@ -241,7 +241,7 @@ export function UsageModelSettings({ sessionId }: Props): ReactElement {
                   className="h-full min-w-[140px] pl-3 pr-1 text-left"
                 >
                   {sourceLabel}
-                  {sourceBadge ? <span className={`rounded-[6px] px-1 py-0.5 text-[12px] leading-4 ${sourceBadge === "使用中" ? "bg-bg_status_positive text-icon_status_success" : "bg-bg_interaction_tertiary_hover text-text_default_secondary"}`}>{sourceBadge}</span> : null}
+                  {sourceBadge ? <span className={`rounded-[6px] px-1 py-0.5 text-[12px] leading-4 ${sourceBadge === "使用中" ? "bg-bg_status_positive text-icon_status_success" : "bg-bg_interaction_secondary_default text-text_default_secondary"}`}>{sourceBadge}</span> : null}
                 </WebuiButton>
                 <WebuiButton
                   type="button"
@@ -289,7 +289,7 @@ export function UsageModelSettings({ sessionId }: Props): ReactElement {
     </WebuiStack> : null}
 
     {sourceTab === "minimax-api" ? <WebuiStack as="section" gap="small" className="w-full pt-1" data-testid="settings-minimax-api-panel">
-      <WebuiInline gap="small"><span className="text-[14px] font-medium leading-5 text-text_default_primary">API Key</span><span className={`rounded-[6px] px-1 py-0.5 text-[12px] leading-4 ${apiValid ? "bg-bg_status_positive text-icon_status_success" : "bg-bg_interaction_tertiary_hover text-text_default_secondary"}`}>{apiValid ? "使用中" : "未启用"}</span></WebuiInline>
+      <WebuiInline gap="small"><span className="text-[14px] font-medium leading-5 text-text_default_primary">API Key</span><span className={`rounded-[6px] px-1 py-0.5 text-[12px] leading-4 ${apiValid ? "bg-bg_status_positive text-icon_status_success" : "bg-bg_interaction_secondary_default text-text_default_secondary"}`}>{apiValid ? "使用中" : "未启用"}</span></WebuiInline>
       {apiError ? <SettingsErrorNotice message={apiError} action={{ label: "重试", onClick: () => void loadApiStatus() }} /> : null}
       <WebuiInline gap="medium" align="start"><WebuiField className="min-w-0 flex-[1_0_0]" label="API Key" required error={keyErrors.apiKey} control={(props) => <WebuiTextInput {...props} controlSize="compact" type="password" value={apiKey} onChange={(event) => { setApiKey(event.target.value); clearFieldError("apiKey"); }} placeholder={apiValid ? textOf(apiStatus?.maskedApiKey) : "请输入API Key"} />} /><IconButton label="测试连通性" disabled={testingKey} onClick={() => void testKey()}><RefreshIcon /></IconButton></WebuiInline>
       <WebuiButton variant="secondary" size="regular" className="mt-1 w-[116px]" disabled={savingKey} onClick={() => void saveKey()}>{savingKey ? "保存中…" : "保存并使用"}</WebuiButton>

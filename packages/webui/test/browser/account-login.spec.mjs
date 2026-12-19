@@ -33,6 +33,49 @@ test.beforeEach(async ({ page }) => {
   page.on("console", (message) => { if (message.type() === "error") console.error("BROWSER_CONSOLE_ERROR", message.text()); });
 });
 
+test("quick account rows align with settings and keep their hover inside the menu", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setAccounts({
+      activeRef: "acct-a",
+      accounts: [
+        { accountRef: "acct-a", displayName: "账号 A", status: "ready" },
+        { accountRef: "acct-b", displayName: "账号 B 长名称用于验证省略显示且不能挤出操作区", status: "ready" },
+        { accountRef: "acct-c", displayName: "账号 C", status: "reauth" },
+      ],
+    }, { revision: 5 });
+  });
+  await openApp(page);
+  await page.getByTestId("sidebar-user-menu-trigger").click();
+  const rows = page.getByTestId("user-menu-account-switch");
+  await expect(rows.nth(0)).toHaveAttribute("aria-checked", "true");
+  await expect(rows.nth(2)).toBeDisabled();
+  await expect(rows.nth(2)).toContainText("需要重新授权");
+  const account = rows.nth(1);
+  const settings = page.getByTestId("user-menu-settings");
+  await account.hover();
+  const dimensions = await account.evaluate((row) => {
+    const menu = row.closest(".webui-user-menu-popover").getBoundingClientRect();
+    const settings = row.closest(".webui-user-menu-popover").querySelector('[data-testid="user-menu-settings"]');
+    const bounds = row.getBoundingClientRect();
+    const center = (el) => el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2;
+    return {
+      inset: Math.min(bounds.left - menu.left, menu.right - bounds.right),
+      avatarDelta: center(row.querySelector(".webui-user-menu-avatar")) - center(settings.querySelector("svg")),
+      nameDelta: row.querySelector(".webui-menu-item-label").getBoundingClientRect().left -
+        settings.querySelector(".webui-menu-item-label").getBoundingClientRect().left,
+    };
+  });
+  expect(dimensions.inset).toBeGreaterThanOrEqual(8);
+  expect(Math.abs(dimensions.avatarDelta)).toBeLessThan(1);
+  expect(Math.abs(dimensions.nameDelta)).toBeLessThan(1);
+  await expect(account).toHaveCSS("background-color", "rgba(38, 112, 255, 0.1)");
+  await settings.hover();
+  await expect(account).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await account.click();
+  await expect(account).toHaveAttribute("aria-checked", "true");
+  await expect(rows.nth(0)).toHaveAttribute("aria-checked", "false");
+});
+
 for (const theme of ["light", "dark"]) {
 test(`usage hover keeps the subscription label stable during refresh (${theme})`, async ({ page }) => {
   await page.clock.install();

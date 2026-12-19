@@ -1043,7 +1043,7 @@ describe("WebUI shell", () => {
     expect(childCardRule![1]).toMatch(/height:\s*30px/u);
     expect(childCardRule![1]).toMatch(/padding-left:\s*34px/u);
     const sessionTypographyRule = styles.match(
-      /\.webui-project-session-card,\s*\.webui-project-child-session-card\s*\{([^}]*)\}/u,
+      /\.webui-project-session-card,\s*\.webui-project-child-session-card\s*\{([^}]*font-size:[^}]*)\}/u,
     );
     expect(sessionTypographyRule, "shared session typography rule is missing").not.toBeNull();
     expect(sessionTypographyRule![1]).toMatch(/font-size:\s*var\(--size_12\)/u);
@@ -1361,13 +1361,12 @@ describe("WebUI shell layout", () => {
     // The 应用 launcher joined the ledger when it replaced the inert 网站 row.
     // Native Design opens its authenticated standalone browser page. The
     // 资料空间 row opens the Space page over the runtime Space service, and
-    // Launchpad opens the Mini App Launchpad surface.
-    expect(operable).toHaveLength(17);
+    // 应用 includes the former Launchpad controls.
+    expect(operable).toHaveLength(16);
     expect(html).toMatch(/data-webui-nav-item="资料空间"/u);
     expect(html).toMatch(/data-webui-nav-item="Design"/u);
     expect(html).toMatch(/data-webui-nav-item="应用"/u);
-    expect(html).toMatch(/data-webui-nav-item="Launchpad"/u);
-    expect(html).not.toMatch(/data-webui-nav-item="Launchpad"[^>]*\sdisabled/u);
+    expect(html).not.toMatch(/data-webui-nav-item="Launchpad"/u);
     expect(html).toMatch(/data-webui-model-selector="true"/u);
     expect(html).not.toMatch(/data-webui-model-selector="true"[^>]*\sdisabled/u);
     expect(html).toMatch(/data-testid="composer-add-menu"/u);

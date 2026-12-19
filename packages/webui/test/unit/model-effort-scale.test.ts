@@ -12,6 +12,7 @@ import {
   effortStopIndex,
   effortStopRatio,
   isBinaryEffort,
+  isUltraEffort,
 } from "../../src/client/features/models/projection/effort-scale.js";
 import type { WebuiModelPickerEntry } from "../../src/client/features/models/contracts/model-view.js";
 
@@ -36,6 +37,16 @@ describe("effort scale — the stops a model offers", () => {
       "高",
     ]);
     expect(scale.disabled).toBe(false);
+  });
+
+  it("keeps a trailing or repeated default at zero without changing the selected depth", () => {
+    const model = entry({ effortOptions: ["low", "default", "high", "max", "default"] });
+    const scale = effortScaleFor(model);
+    expect(scale.stops.map(stop => stop.value)).toEqual(["default", "low", "high", "max"]);
+    expect(effortStopIndex(scale, currentEffortValue(model, {}))).toBe(0);
+    expect(isUltraEffort(scale, "default", false)).toBe(false);
+    expect(isUltraEffort(scale, "max", false)).toBe(true);
+    expect(effortStopIndex(scale, currentEffortValue(model, { thinkingEffort: "high" }))).toBe(2);
   });
 
   it("is a switch's two positions, and nothing else", () => {

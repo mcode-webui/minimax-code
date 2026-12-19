@@ -136,6 +136,7 @@
   .webui-select-menu-option:hover,
   .webui-select-menu-option[aria-selected="true"] {
     background: var(--bg_interaction_tertiary_hover);
+    color: var(--text_label_tertiary_hover);
   }
   .webui-control::placeholder {
     color: var(--text_default_tertiary);

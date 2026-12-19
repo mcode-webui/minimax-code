@@ -102,6 +102,13 @@ type PluginCatalogueSelection = {
   readonly view: "market" | "personal";
   readonly query: string;
 };
+type PluginDetailTarget = {
+  readonly pluginName: string;
+  readonly source?: number;
+  readonly marketplace?: string;
+  readonly row?: WebuiPluginCatalogueRow;
+};
+
 type PluginDetailIdentity = {
   readonly kind: "mcp-server";
   readonly name: string;
@@ -210,9 +217,14 @@ export function PluginCatalogue({
   const [pluginImportDialog, setPluginImportDialog] = useState(false);
   /* The open detail. Only the attachment identity is local: the read, the cache
    * and the install belong to the plugin owner (`plugin-workflows.ts`). */
-  const [detailTarget, setDetailTarget] = useState<
-    { readonly pluginName: string; readonly source?: number; readonly marketplace?: string } | null
-  >(null);
+  const [detailTarget, setDetailTarget] = useState<PluginDetailTarget | null>(null);
+  // Render the exact clicked row immediately, even on a cold detail read.
+  const preview = useMemo(() => {
+    const row = detailTarget?.row;
+    return detailTarget && projectWebuiPluginDetail({
+      summary: { ...row?.source, name: detailTarget.pluginName, iconUrl: row?.iconUrl, description: row?.description },
+    });
+  }, [detailTarget]);
   const [detail, setDetail] = useState<WebuiPluginDetailView | undefined>();
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
@@ -434,11 +446,7 @@ export function PluginCatalogue({
    * opened entry cannot fill the dialog that replaced it. The same id makes
    * `retry` safe — it asks for the same entry again and drops any older answer.
    */
-  const openPluginDetail = (target: {
-    readonly pluginName: string;
-    readonly source?: number;
-    readonly marketplace?: string;
-  }): void => {
+  const openPluginDetail = (target: PluginDetailTarget): void => {
     const request = pluginPreviewRequestRef.current + 1;
     pluginPreviewRequestRef.current = request;
     setDetailTarget(target);
@@ -660,6 +668,7 @@ export function PluginCatalogue({
       return;
     }
     openPluginDetail({
+      row,
       pluginName: row.name,
       ...(row.pluginSource === undefined ? {} : { source: row.pluginSource }),
       ...(row.marketplace === undefined ? {} : { marketplace: row.marketplace }),
@@ -1394,6 +1403,7 @@ export function PluginCatalogue({
       <PluginDetailDialog
         open={detailTarget !== null}
         loading={detailLoading}
+        {...(preview ? { preview } : {})}
         {...(detailError ? { error: detailError } : {})}
         {...(shownDetail ? { detail: shownDetail } : {})}
         {...(shownDetail?.previewMiniappPermissions

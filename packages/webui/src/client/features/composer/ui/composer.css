@@ -82,11 +82,16 @@
     margin-left: auto;
     flex-wrap: nowrap;
     justify-content: flex-end;
+    gap: var(--spacing_6);
   }
 
-  .webui-composer-toolbar-actions > .webui-dropdown {
-    min-width: 0;
-    flex: 0 1 auto;
+  [data-webui-composer-toolbar] > .webui-dropdown {
+    flex: none;
+  }
+
+  @container webui-composer (max-width: 499px) {
+    [data-webui-composer-toolbar] { column-gap: 4px; padding-inline: 6px; }
+    .webui-composer-toolbar-actions { gap: 3px; }
   }
 
   .webui-composer-toolbar-actions > [data-webui-composer-submit],
@@ -94,20 +99,10 @@
     flex: none;
   }
 
-  /*
-   * The permission control's narrow form.
-   *
-   * The permission control is a fixed, unshrinkable label — it cannot
-   * truncate, and it is the reason a single-row toolbar eventually pushes the
-   * send control off the row. Below the stacking threshold it keeps its glyph
-   * and drops its words, and its accessible name and its tooltip keep saying
-   * which mode is in force, so nothing is lost that a reader would have had.
-   *
-   * This is the LAST control to narrow: the model name gives up its text
-   * first, because the model name is the variable-length one and the shield
-   * says less than the words do.
-   */
-  @container webui-composer (max-width: 271px) {
+  /* Reserve space for the model name before shrinking it to a source icon. */
+  @container webui-composer (max-width: 449px) {
+    .webui-composer-mode-pill > span:last-child { display: none; }
+    .webui-composer-mode-pill { padding-inline: 4px; }
     .webui-composer-permission-button {
       width: 32px;
       justify-content: center;
@@ -519,7 +514,7 @@
   .webui-model-selector {
     position: relative;
     width: auto;
-    max-width: min(380px, 46vw);
+    max-width: 100%;
     min-width: 0;
     flex: 0 1 auto;
     display: flex;

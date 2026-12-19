@@ -791,10 +791,6 @@ export function WebuiClientFoundationApp(
     [dispatchShellSurface],
   );
   const spaceOpen = isSpaceSurface(shellSurface);
-  const openSpace = useCallback(
-    () => dispatchShellSurface({ type: "open-space" }),
-    [dispatchShellSurface],
-  );
   const appsOpen = isAppsSurface(shellSurface);
   const appsMode = webuiAppsSurfaceMode(shellSurface);
   const openApps = useCallback(
@@ -1451,31 +1447,20 @@ export function WebuiClientFoundationApp(
   // "Manage Mini Apps" opens the unified apps page; "Create Mini App" lands on
   // its grid presentation, where the creation composer lives.
   const manageMiniApps = openApps;
-  // Opening an app from the unified page frames it in the selected session's
-  // workspace panel, or opens the standalone tab when no session is selected.
+  // Open synchronously on the user gesture. The standalone view starts the
+  // app itself and keeps the originating session available to its bridge.
   const openMiniAppFromApps = useCallback((pluginId: string): void => {
-    if (selectedSessionId) {
-      workspacePanelOwner.dispatch(selectedSessionId, {
-        type: "open-tab",
-        kind: "miniapp",
-        sessionId: selectedSessionId,
-        pluginId,
-      });
-      workspacePanelOwner.dispatch(selectedSessionId, { type: "open-panel" });
-      dispatchShellSurface({ type: "show-conversation" });
-      return;
-    }
-    const href = miniAppWorkflows.standaloneUrl({ pluginId });
-    if (href) {
-      window.open(href, webuiMiniAppWindowName(pluginId));
-      return;
-    }
+    const href = miniAppWorkflows.standaloneUrl({
+      pluginId,
+      ...(selectedSessionId ? { sessionId: selectedSessionId } : {}),
+    });
+    if (href && window.open(href, webuiMiniAppWindowName(pluginId))) return;
     showToast({
       tone: "error",
-      message: "无法打开应用：当前没有可用会话。",
+      message: href ? "无法打开新标签页，请允许此网站弹出窗口。" : "暂时无法打开应用。",
       testId: "miniapp-open-unavailable",
     });
-  }, [dispatchShellSurface, miniAppWorkflows, selectedSessionId, showToast, workspacePanelOwner]);
+  }, [miniAppWorkflows, selectedSessionId, showToast]);
 
   return (
     <>
@@ -1552,7 +1537,10 @@ export function WebuiClientFoundationApp(
               remoteOpen={remoteOpen}
               openRemote={openRemote}
               spaceOpen={spaceOpen}
-              openSpace={openSpace}
+              openSpace={() => {
+                setRailDrawerOpen(false);
+                dispatchShellSurface({ type: "open-space" });
+              }}
               appsOpen={appsOpen}
               openApps={openApps}
               openDesign={() => {
@@ -1658,7 +1646,6 @@ export function WebuiClientFoundationApp(
                 />
               </WebuiZoneBoundary>
               : appsOpen ? <WebuiZoneBoundary zone="plugins"><MiniAppAppsPage
-                {...(selectedSessionId !== undefined ? { selectedSessionId } : {})}
                 initialMode={appsMode ?? "stack"}
                 onOpen={openMiniAppFromApps}
               /></WebuiZoneBoundary>

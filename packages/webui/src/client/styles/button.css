@@ -160,7 +160,7 @@
   }
   .webui-icon-button:hover:not(:disabled) {
     background: var(--bg_interaction_tertiary_hover);
-    color: var(--text_default_secondary);
+    color: var(--icon_interaction_tertiary_hover);
   }
   .webui-icon-button:focus-visible {
     outline: 2px solid var(--border_accent);
@@ -210,14 +210,11 @@
   }
   .webui-icon-button--panel:hover:not(:disabled) {
     background: var(--bg_interaction_tertiary_hover);
-    color: var(--icon_default_primary);
+    color: var(--icon_interaction_tertiary_hover);
   }
   /* A pressed or expanded panel control states no fill of its own.
    *
-   * It used to paint `--bg_interaction_tertiary_selected`, which is the same
-   * step as `--bg_interaction_tertiary_hover` in both themes: a click left the
-   * glyph looking hovered for as long as `aria-pressed` / `aria-expanded`
-   * stayed true, so the pointer's own feedback never ended. The control answers
+   * Keeping a fill after the pointer leaves obscures hover feedback. It answers
    * the pointer and nothing else. A surface that needs to show a state it owns
    * says so with its own mark, not with the contract's hover fill. */
   .webui-icon-button--panel[aria-disabled="true"] {
@@ -357,8 +354,8 @@
     color: var(--text_default_secondary);
   }
   .webui-mavis-button-surface-quiet:hover:not(:disabled) {
-    background: var(--bg_default_secondary);
-    color: var(--text_default_primary);
+    background: var(--bg_interaction_tertiary_hover);
+    color: var(--text_label_tertiary_hover);
   }
   .webui-mavis-button-quiet-action {
     border: 0;
@@ -367,7 +364,7 @@
   }
   .webui-mavis-button-quiet-action:hover:not(:disabled) {
     background: var(--bg_interaction_tertiary_hover);
-    color: var(--icon_default_primary);
+    color: var(--text_label_tertiary_hover);
   }
   .webui-mavis-button-quiet-action[aria-pressed="true"] {
     background: var(--bg_interaction_tertiary_selected);
@@ -410,6 +407,7 @@
   }
   .webui-mavis-button-selectable-row:hover:not(:disabled) {
     background: var(--bg_interaction_tertiary_hover);
+    color: var(--text_label_tertiary_hover);
   }
   /* The fill of the row that is in a chosen state: the destination the
    * reader is at, a pressed toggle, a selected option.
@@ -419,6 +417,9 @@
    * made every level of an expanded tree carry a fill — a stack of grey
    * blocks that read as one shape, and that left the reader unable to tell
    * which row was actually the one they had chosen. */
+  .webui-mavis-button-selectable-row[aria-current="page"] {
+    color: var(--text_label_tertiary_hover);
+  }
   .webui-mavis-button-selectable-row[aria-pressed="true"],
   .webui-mavis-button-selectable-row[aria-current="page"],
   .webui-mavis-button-selectable-row[aria-current="true"],

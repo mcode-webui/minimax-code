@@ -7,6 +7,7 @@ import {
 } from "../../src/client/features/space/application/space-owner.js";
 import {
   formatWebuiSpaceBytes,
+  visibleSpaceItems,
   webuiSpaceBreadcrumbs,
   webuiSpacePreviewKind,
 } from "../../src/client/features/space/projection/space-format.js";
@@ -101,6 +102,18 @@ function scriptedPort(overrides: Partial<Record<string, (request: WebuiSpaceRequ
 }
 
 describe("Space page projection", () => {
+  it("filters and sorts the loaded page without changing the owner's paging order", () => {
+    const video = { ...textFile, mimeType: "video/mp4", name: "video.mp4", updatedAt: 1 };
+    const items = [folder, imageFile, textFile, video];
+    expect(visibleSpaceItems(items, "all", "updated")).toEqual([imageFile, textFile, folder, video]);
+    expect(visibleSpaceItems(items, "favorites", "size")).toEqual([imageFile, textFile, video, folder]);
+    expect(visibleSpaceItems(items, "media", "name")).toEqual([video]);
+    expect(visibleSpaceItems(items, "document", "name")).toEqual([textFile]);
+    expect(visibleSpaceItems(items, "folder", "name")).toEqual([folder]);
+    expect(visibleSpaceItems(items, "image", "name")).toEqual([imageFile]);
+    expect(items).toEqual([folder, imageFile, textFile, video]);
+  });
+
   it("formats bytes, breadcrumbs and preview kinds", () => {
     expect(formatWebuiSpaceBytes(undefined)).toBe("—");
     expect(formatWebuiSpaceBytes(512)).toBe("512 B");
@@ -130,6 +143,38 @@ describe("Space page projection", () => {
 });
 
 describe("Space owner", () => {
+  it("walks nested pages once and retries failed folders without changing the grid", async () => {
+    let fail = true;
+    const { port } = scriptedPort({
+      list(request) {
+        if (request.action !== "list") throw new Error("unexpected request");
+        if (request.nodeId && fail) {
+          fail = false;
+          throw new Error("offline");
+        }
+        const items = !request.nodeId ? [folder, textFile] : request.offset ? [imageFile] : [folder, textFile];
+        return { action: "list", dir: "/", items, hasMore: !!request.nodeId && !request.offset, nextOffset: 2 };
+      },
+    });
+    const owner = createWebuiSpaceOwner({ port });
+    await owner.load();
+    await owner.loadGallery();
+    expect(owner.getSnapshot().gallery).toMatchObject({ failed: true, files: [textFile] });
+    await owner.loadGallery();
+    expect(owner.getSnapshot().gallery).toMatchObject({ failed: false, pending: [], files: [textFile, imageFile] });
+    expect(owner.getSnapshot().items).toEqual([folder, textFile]);
+  });
+
+  it("uses the inline content route only for bounded media thumbnails", () => {
+    const { port } = scriptedPort();
+    const owner = createWebuiSpaceOwner({ port });
+    expect(owner.thumbnailUrl(imageFile)).toBe(port.spaceContentUrl?.(imageFile.nodeId));
+    expect(owner.thumbnailUrl({ ...imageFile, sizeBytes: 9 * 1024 * 1024 })).toBeUndefined();
+    expect(owner.thumbnailUrl({ ...imageFile, link: "https://example.com" })).toBeUndefined();
+    expect(owner.thumbnailUrl(textFile)).toBeUndefined();
+    expect(owner.thumbnailUrl(folder)).toBeUndefined();
+  });
+
   it("loads the list and quota, then searches, opens folders and toggles favorites", async () => {
     const { port, requests } = scriptedPort();
     const owner = createWebuiSpaceOwner({ port });

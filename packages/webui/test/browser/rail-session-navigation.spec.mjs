@@ -50,6 +50,18 @@ for (const scenario of [
     await expect(design).toBeVisible();
     await expect(rail.locator(".webui-rail-navigation-group").getByRole("button", { name: "MiniMax Design", exact: true })).toHaveCount(0);
     await expect(rail.locator(".webui-rail-navigation-group [data-webui-nav-item]").first()).toHaveAttribute("data-webui-nav-item", "导入会话");
+    if (scenario.width >= 640) {
+      const space = rail.locator('[data-webui-nav-item="资料空间"]');
+      const resting = await space.evaluate((row) => getComputedStyle(row).color);
+      await space.hover();
+      const ink = scenario.theme === "light" ? "rgb(21, 90, 232)" : "rgb(145, 186, 255)";
+      await expect(space).toHaveCSS("color", ink);
+      await expect(space.locator("svg")).toHaveCSS("stroke", ink);
+      await expect(space).toHaveCSS("background-color", scenario.theme === "light"
+        ? "rgba(38, 112, 255, 0.1)" : "rgba(94, 156, 255, 0.18)");
+      await imported.hover();
+      await expect(space).toHaveCSS("color", resting);
+    }
     const geometry = await rail.evaluate((element) => {
       const box = (selector) => element.querySelector(selector).getBoundingClientRect().toJSON();
       const button = element.querySelector('[data-webui-nav-item="Design"]');

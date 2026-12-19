@@ -24,7 +24,6 @@ import {
 import {
   IconDownload,
   IconDots,
-  IconExternalLink,
   IconPlayerPlay,
   IconPlayerStop,
   IconRefresh,
@@ -38,10 +37,10 @@ import { WebuiConnectorWriteHost } from "../../connectors/ui/ConnectorWriteHost.
 import { webuiPluginIconSource } from "../../plugins/ui/PluginIconSource.public.js";
 import {
   webuiMiniAppFailureCodeText,
+  webuiMiniAppPermissionLabel,
   webuiMiniAppPermissionNote,
   webuiMiniAppConnectorPermissionProvider,
   webuiMiniAppRefusalText,
-  webuiMiniAppWindowName,
   type WebuiMiniAppRow,
 } from "../projection/miniapp-view.js";
 import {
@@ -76,6 +75,8 @@ import {
   WebuiIconSites,
 } from "../../../shell/icons.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
+import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
+import { WebuiDialog } from "../../../ui/dialog.js";
 import { WebuiCard } from "../../../ui/card.js";
 import { WebuiSearchField, WebuiTextarea } from "../../../ui/field.js";
 import { WebuiDropdown } from "../../../ui/Dropdown.js";
@@ -123,17 +124,9 @@ const MODE_OPTIONS: readonly { readonly value: WebuiMiniAppPageMode; readonly la
 ];
 
 export interface MiniAppAppsPageProps {
-  /** The session a Mini App opened from here belongs to. */
-  readonly selectedSessionId?: string;
   /** The presentation the page opens in; stack unless a caller asked for grid. */
   readonly initialMode?: WebuiMiniAppPageMode;
-  /**
-   * Show one app that has already started.
-   *
-   * The shell owns the workspace tab and the standalone fallback, so the page
-   * only reports which app was opened. A session-bound open starts through the
-   * Mini App owner first, so a refusal stays on this page with its notice.
-   */
+  /** Open the standalone tab while the user gesture is still active. */
   readonly onOpen?: (pluginId: string) => void;
   /** The language ideas are suggested in. */
   readonly language?: "zh" | "en";
@@ -177,6 +170,7 @@ function MiniAppIcon({
   return (
     <span
       className={`webui-miniapp-app-icon ${ICON_SIZE_CLASS[size]}`}
+      data-webui-card-motion={size === "card" ? "icon" : undefined}
       data-testid={`miniapp-app-icon-${size}-${row.pluginId}`}
       aria-hidden="true"
     >
@@ -200,6 +194,7 @@ function MiniAppCover({ row }: { readonly row: WebuiMiniAppRow }): ReactElement 
     <div className={`webui-miniapp-cover ${COVER_TONE_CLASS[tone] ?? COVER_TONE_CLASS[0]}`}>
       <svg
         className="webui-miniapp-cover-art"
+        data-webui-card-motion="art"
         viewBox="0 0 330 262"
         preserveAspectRatio="xMidYMid slice"
         aria-hidden="true"
@@ -222,7 +217,7 @@ function MiniAppCover({ row }: { readonly row: WebuiMiniAppRow }): ReactElement 
           opacity="0.28"
         />
       </svg>
-      <div className="webui-miniapp-cover-mark">
+      <div className="webui-miniapp-cover-mark" data-webui-card-motion="icon">
         <MiniAppIcon row={row} size="cover" />
       </div>
     </div>
@@ -231,19 +226,20 @@ function MiniAppCover({ row }: { readonly row: WebuiMiniAppRow }): ReactElement 
 
 function stackCardTransform(offset: number): string {
   const depth = webuiMiniAppStackDepth(offset);
-  const x = offset * 186;
-  const y = depth * depth * 20 + depth * 12;
+  // Keep the fan proportional to the card as the stage contracts in either axis.
+  const x = Math.sign(offset) * depth * 56;
+  const y = depth * depth * 5.5 + depth * 3.5;
   const rotation = offset * 10;
   const scale = 1 - depth * 0.067;
-  return `translate(${x}px, ${y}px) rotate(${rotation}deg) scale(${scale})`;
+  return `translate(${x}%, calc(${y}% + var(--app-lift, 0px))) rotate(${rotation}deg) scale(${scale}) scale(var(--app-zoom, 1))`;
 }
 
 export function MiniAppAppsPage({
-  selectedSessionId,
   initialMode = "stack",
   onOpen,
   language = "zh",
 }: MiniAppAppsPageProps): ReactElement {
+  const { dom } = useWebuiBrowserCapabilities();
   const workflows = useWebuiMiniAppWorkflows();
   const state = useWebuiMiniAppWorkflowsState();
   const launchpad = useWebuiMiniAppLaunchpad();
@@ -474,13 +470,9 @@ export function MiniAppAppsPage({
     }
   };
 
-  const openApp = async (row: WebuiMiniAppRow): Promise<void> => {
+  const openApp = (row: WebuiMiniAppRow): void => {
     setOpenMenuPluginId(undefined);
-    if (!row.enabled || row.ownedElsewhere) return;
-    if (selectedSessionId) {
-      const opened = await workflows?.open(row.pluginId);
-      if (!opened) return;
-    }
+    if (!row.enabled || primaryDisabled(row)) return;
     onOpen?.(row.pluginId);
   };
 
@@ -503,11 +495,6 @@ export function MiniAppAppsPage({
   };
 
   const renderMenuItems = (row: WebuiMiniAppRow): ReactElement => {
-    const opened = state.presentations[row.pluginId];
-    const standaloneHref =
-      opened?.kind === "open" && selectedSessionId
-        ? workflows?.standaloneUrl({ pluginId: row.pluginId, sessionId: selectedSessionId })
-        : undefined;
     const ownedWarning = row.ownedElsewhere
       ? `另一个客户端${row.ownerClient ? `（${row.ownerClient}）` : ""}正在运行此 Mini App`
       : undefined;
@@ -567,18 +554,6 @@ export function MiniAppAppsPage({
               ? "返回应用"
               : "打开"}
         </WebuiMenuItem>
-        {opened?.kind === "open" && standaloneHref !== undefined ? (
-          <WebuiMenuItem
-            icon={<IconExternalLink size={18} stroke={1.7} />}
-            title="在独立标签页中查看 Mini App"
-            onClick={() => {
-              setOpenMenuPluginId(undefined);
-              window.open(standaloneHref, webuiMiniAppWindowName(row.pluginId));
-            }}
-          >
-            查看
-          </WebuiMenuItem>
-        ) : null}
         <WebuiMenuItem
           icon={<IconPlayerStop size={18} stroke={1.7} />}
           data-testid={`miniapp-app-stop-${row.pluginId}`}
@@ -775,71 +750,6 @@ export function MiniAppAppsPage({
     </section>
   );
 
-  const renderPermissions = (): ReactElement | null => {
-    if (permissionsPluginId === undefined || permissionSlice === undefined) return null;
-    const row = rows.find((candidate) => candidate.pluginId === permissionsPluginId);
-    return (
-      <section className="webui-miniapp-permissions" data-testid="miniapp-permissions">
-        <header className="webui-miniapp-permissions-head">
-          <h3 className="webui-miniapp-permissions-title">
-            {row?.name ?? permissionsPluginId}的权限
-          </h3>
-          <WebuiButton
-            variant="secondary"
-            size="compact"
-            onClick={() => setPermissionsPluginId(undefined)}
-          >
-            关闭
-          </WebuiButton>
-        </header>
-        {permissionSlice.items.length > 0 ? (
-          permissionSlice.items.map((permission) => {
-            const note = webuiMiniAppPermissionNote(permission.id);
-            const connectorProvider = webuiMiniAppConnectorPermissionProvider(permission.id);
-            return (
-              <div className="webui-miniapp-permission-row" key={permission.id}>
-                <ToggleSwitch
-                  checked={permission.enabled}
-                  label={permission.id}
-                  testId={`miniapp-permission-${permission.id}`}
-                  loading={permissionSlice.saving === permission.id}
-                  onChange={(next) => {
-                    requestWebuiMiniAppNotificationPermission(permission.id, next);
-                    void workflows?.setPermission(permissionsPluginId, permission.id, next);
-                  }}
-                />
-                {note ? (
-                  <p
-                    className="webui-miniapp-permission-note"
-                    data-testid={`miniapp-permission-note-${permission.id}`}
-                  >
-                    {note}
-                  </p>
-                ) : null}
-                {connectorProvider ? (
-                  <WebuiButton
-                    variant="secondary"
-                    size="compact"
-                    data-testid={`miniapp-permission-connect-${connectorProvider}`}
-                    onClick={() => setConnectorProvider(connectorProvider)}
-                  >
-                    连接账号
-                  </WebuiButton>
-                ) : null}
-              </div>
-            );
-          })
-        ) : permissionSlice.loading ? (
-          <FeedbackBusy label="加载中…" />
-        ) : (
-          <p className="webui-miniapp-permissions-empty">
-            这个 Mini App 没有声明可切换的权限。
-          </p>
-        )}
-      </section>
-    );
-  };
-
   const renderStack = (): ReactElement => {
     if (loading && rows.length === 0) {
       return <FeedbackBusy label="加载中…" />;
@@ -905,6 +815,8 @@ export function MiniAppAppsPage({
                   style={style}
                   data-testid={`miniapp-stack-card-${row.pluginId}`}
                   data-selected={selected ? "true" : "false"}
+                  data-webui-card-motion="lift"
+                  data-openable={row.enabled && !primaryDisabled(row)}
                   data-offset={offset}
                   aria-hidden={ariaHidden}
                 >
@@ -914,15 +826,17 @@ export function MiniAppAppsPage({
                     {selected ? renderMenu(row) : null}
                   </header>
                   <MiniAppCover row={row} />
-                  {selected ? null : (
-                    <button
-                      type="button"
-                      className="webui-miniapp-stack-card-pick"
-                      tabIndex={hidden ? -1 : undefined}
-                      aria-label={`选择应用 ${row.name}`}
-                      onClick={() => selectPlugin(row.pluginId)}
-                    />
-                  )}
+                  <button
+                    type="button"
+                    className="webui-miniapp-stack-card-pick"
+                    tabIndex={hidden ? -1 : undefined}
+                    disabled={selected && (!row.enabled || primaryDisabled(row))}
+                    aria-label={row.enabled && !primaryDisabled(row) ? `在新标签页打开 ${row.name}` : `选择应用 ${row.name}`}
+                    onClick={() => {
+                      selectPlugin(row.pluginId);
+                      openApp(row);
+                    }}
+                  />
                 </article>
               </WebuiMotionSlot>
             );
@@ -932,7 +846,7 @@ export function MiniAppAppsPage({
         {selectedRow ? (
           <div className="webui-miniapp-stack-meta" data-testid="miniapp-stack-meta">
             <h2>{selectedRow.name}</h2>
-            <p>{selectedRow.description || selectedRow.pluginId}</p>
+            <p title={selectedRow.description || selectedRow.pluginId}>{selectedRow.description || selectedRow.pluginId}</p>
             <span
               className="webui-miniapp-status"
               data-testid={`miniapp-app-status-${selectedRow.pluginId}`}
@@ -958,8 +872,6 @@ export function MiniAppAppsPage({
                 size="regular"
                 className="webui-miniapp-stack-open"
                 data-testid="miniapp-stack-open"
-                loading={selectedRow.enabled && state.opening === selectedRow.pluginId && Boolean(selectedSessionId)}
-                loadingLabel="正在打开…"
                 disabled={primaryDisabled(selectedRow)}
                 onClick={() => void runPrimary(selectedRow)}
               >
@@ -1142,49 +1054,54 @@ export function MiniAppAppsPage({
                   data-testid={`miniapp-app-${row.pluginId}`}
                   data-status={row.enabled ? row.status : "disabled"}
                 >
-                  <WebuiCard as="article" className="webui-miniapp-card">
-                    <header className="webui-miniapp-card-head">
-                      <MiniAppIcon row={row} size="card" />
-                      <h3>{row.name}</h3>
-                      {renderMenu(row)}
-                    </header>
-                    <p className="webui-miniapp-card-description">
-                      {row.description || row.pluginId}
-                    </p>
-                    <footer className="webui-miniapp-card-foot">
-                      <span
-                        className="webui-miniapp-status"
-                        data-testid={`miniapp-app-status-${row.pluginId}`}
-                        data-status={row.enabled ? row.status : "disabled"}
-                      >
-                        <span className="webui-miniapp-status-dot" aria-hidden="true" />
-                        {statusText(row)}
-                      </span>
-                      <div className="webui-miniapp-card-actions">
-                        <ToggleSwitch
-                          checked={row.enabled}
-                          label={`启用 ${row.name}`}
-                          testId={`miniapp-app-toggle-${row.pluginId}`}
-                          onChange={(enabled) => workflows?.setPluginEnabled(row.pluginId, enabled)}
+                  <WebuiMotionSlot kind="feedback">
+                    <WebuiCard as="article" className="webui-miniapp-card" data-webui-card-motion="lift" data-openable={row.enabled && !primaryDisabled(row)}>
+                      {row.enabled && !primaryDisabled(row) ? (
+                        <button
+                          type="button"
+                          className="webui-miniapp-grid-card-open"
+                          aria-label={`在新标签页打开 ${row.name}`}
+                          tabIndex={-1}
+                          onClick={() => openApp(row)}
                         />
-                        <WebuiButton
-                          variant="secondary"
-                          size="compact"
-                          data-testid={`miniapp-app-primary-${row.pluginId}`}
-                          loading={
-                            row.enabled &&
-                            state.opening === row.pluginId &&
-                            Boolean(selectedSessionId)
-                          }
-                          loadingLabel="正在打开…"
-                          disabled={primaryDisabled(row)}
-                          onClick={() => void runPrimary(row)}
+                      ) : null}
+                      <header className="webui-miniapp-card-head">
+                        <MiniAppIcon row={row} size="card" />
+                        <h3>{row.name}</h3>
+                        {renderMenu(row)}
+                      </header>
+                      <p className="webui-miniapp-card-description">
+                        {row.description || row.pluginId}
+                      </p>
+                      <footer className="webui-miniapp-card-foot">
+                        <span
+                          className="webui-miniapp-status"
+                          data-testid={`miniapp-app-status-${row.pluginId}`}
+                          data-status={row.enabled ? row.status : "disabled"}
                         >
-                          {primaryLabel(row)}
-                        </WebuiButton>
-                      </div>
-                    </footer>
-                  </WebuiCard>
+                          <span className="webui-miniapp-status-dot" aria-hidden="true" />
+                          {statusText(row)}
+                        </span>
+                        <div className="webui-miniapp-card-actions">
+                          <ToggleSwitch
+                            checked={row.enabled}
+                            label={`启用 ${row.name}`}
+                            testId={`miniapp-app-toggle-${row.pluginId}`}
+                            onChange={(enabled) => workflows?.setPluginEnabled(row.pluginId, enabled)}
+                          />
+                          <WebuiButton
+                            variant="secondary"
+                            size="compact"
+                            data-testid={`miniapp-app-primary-${row.pluginId}`}
+                            disabled={primaryDisabled(row)}
+                            onClick={() => void runPrimary(row)}
+                          >
+                            {primaryLabel(row)}
+                          </WebuiButton>
+                        </div>
+                      </footer>
+                    </WebuiCard>
+                  </WebuiMotionSlot>
                 </div>
               );
             })}
@@ -1265,7 +1182,74 @@ export function MiniAppAppsPage({
         {mode === "stack" ? renderStack() : renderGrid()}
       </div>
 
-      {renderPermissions()}
+      <WebuiDialog
+        id="miniapp-permissions"
+        testId="miniapp-permissions"
+        open={permissionsPluginId !== undefined}
+        portalTarget={dom.portalTarget()}
+        title={`${rows.find((row) => row.pluginId === permissionsPluginId)?.name ?? permissionsPluginId ?? ""}的权限`}
+        description="调整此应用可使用的功能，修改后自动保存。"
+        dismissOnEscape
+        onClose={() => setPermissionsPluginId(undefined)}
+      >
+        {permissionsPluginId && permissionSlice?.items.length ? (
+          permissionSlice.items.map((permission) => {
+            const label = webuiMiniAppPermissionLabel(permission.id);
+            const note = webuiMiniAppPermissionNote(permission.id);
+            const provider = webuiMiniAppConnectorPermissionProvider(permission.id);
+            return (
+              <div className="webui-miniapp-permission-row" key={permission.id}>
+                <div className="webui-miniapp-permission-copy">
+                  <strong>{label}</strong>
+                  {note ? (
+                    <p
+                      className="webui-miniapp-permission-note"
+                      data-testid={`miniapp-permission-note-${permission.id}`}
+                    >
+                      {note}
+                    </p>
+                  ) : null}
+                  {provider ? (
+                    <WebuiButton
+                      variant="secondary"
+                      size="compact"
+                      data-testid={`miniapp-permission-connect-${provider}`}
+                      onClick={() => setConnectorProvider(provider)}
+                    >
+                      连接账号
+                    </WebuiButton>
+                  ) : null}
+                </div>
+                <ToggleSwitch
+                  checked={permission.enabled}
+                  label={label}
+                  testId={`miniapp-permission-${permission.id}`}
+                  disabled={permissionSlice.saving !== undefined}
+                  loading={permissionSlice.saving === permission.id}
+                  onChange={(next) => {
+                    requestWebuiMiniAppNotificationPermission(permission.id, next);
+                    void workflows?.setPermission(permissionsPluginId, permission.id, next);
+                  }}
+                />
+              </div>
+            );
+          })
+        ) : permissionSlice?.loading ? (
+          <FeedbackBusy label="加载中…" />
+        ) : permissionSlice?.error && permissionsPluginId ? (
+          <WebuiButton variant="secondary" onClick={() => void workflows?.loadPermissions(permissionsPluginId)}>
+            重新加载权限
+          </WebuiButton>
+        ) : (
+          <p className="webui-miniapp-permissions-empty">这个应用没有声明可切换的权限。</p>
+        )}
+        <WebuiConnectorAppDetailDialog
+          provider={connectorProvider}
+          open={connectorProvider !== undefined}
+          origin="management"
+          onClose={() => setConnectorProvider(undefined)}
+        />
+      </WebuiDialog>
 
       {Object.entries(state.refusals).map(([pluginId, refusal]) => (
         <MiniAppAppsPageRefusal
@@ -1279,12 +1263,6 @@ export function MiniAppAppsPage({
         />
       ))}
 
-      <WebuiConnectorAppDetailDialog
-        provider={connectorProvider}
-        open={connectorProvider !== undefined}
-        origin="management"
-        onClose={() => setConnectorProvider(undefined)}
-      />
       <WebuiConnectorWriteHost />
     </WebuiPage>
   );

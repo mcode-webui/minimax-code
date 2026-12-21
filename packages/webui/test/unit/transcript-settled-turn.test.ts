@@ -23,6 +23,51 @@ describe("observed content evidence", () => {
       msgId: "tool-message", msgContent: "Done", toolCalls: [{ id: "different-call", name: "bash", status: "completed" }],
     })).toBe(false);
   });
+  it("accepts a durable tool call the persisted view re-spells in camelCase", () => {
+    // The live frame carries the protocol's snake_case `ToolCall`; the persisted
+    // view (`toSessionToolCallView`) re-spells the same fields in camelCase, and
+    // the rest of the transcript projection reads both. A key-by-key containment
+    // check reads `tool_name` off a record that only has `toolName`, so a turn
+    // with any tool call could never be confirmed and the recovery notice stayed.
+    const observed = {
+      id: "m-tool",
+      answer: "读完了。",
+      thinking: "",
+      toolCalls: [{
+        tool_name: "read",
+        tool_call_id: "call-1",
+        tool_call_status: 2,
+        tool_call_args: '{"file_path":"a.md"}',
+        tool_call_result_data: '{"ok":true}',
+        plugin_provenances: [{ plugin_name: "lark", source: "OFFICIAL", capability_type: "mcp", capability_name: "im" }],
+      }],
+    };
+    expect(isWebuiObservedMessagePersisted(observed, {
+      msgId: "m-tool",
+      msgContent: "读完了。",
+      toolCalls: [{
+        toolName: "read",
+        toolCallId: "call-1",
+        toolCallStatus: 2,
+        toolCallArgs: '{"file_path":"a.md"}',
+        toolCallResultData: '{"ok":true}',
+        pluginProvenances: [{ pluginName: "lark", source: "OFFICIAL", capabilityType: "mcp", capabilityName: "im" }],
+      }],
+    })).toBe(true);
+    // A different call is still a different call.
+    expect(isWebuiObservedMessagePersisted(observed, {
+      msgId: "m-tool",
+      msgContent: "读完了。",
+      toolCalls: [{
+        toolName: "read",
+        toolCallId: "call-2",
+        toolCallStatus: 2,
+        toolCallArgs: '{"file_path":"a.md"}',
+        toolCallResultData: '{"ok":true}',
+        pluginProvenances: [{ pluginName: "lark", source: "OFFICIAL", capabilityType: "mcp", capabilityName: "im" }],
+      }],
+    })).toBe(false);
+  });
   it("rejects equal-length different prose and different assets with equal counts", () => {
     const observed = { id: "m", answer: `AAAA${FLOWER}`, thinking: "" };
     expect(isWebuiObservedMessagePersisted(observed, { msgId: "m", msgContent: `BBBB${FLOWER}` })).toBe(false);

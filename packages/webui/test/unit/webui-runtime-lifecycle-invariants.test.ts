@@ -32,6 +32,7 @@ const removeDataDir = (dir: string): Promise<void> =>
 import { resetDefaultLocalRuntimeConfig } from "@mavis/local-runtime-v2";
 
 import { createWebuiRuntimeHost } from "../../src/runtime/index.js";
+import { webuiOfficialModelRefresh } from "../../src/runtime/assembly.js";
 import { createWebuiAuthSession } from "../../src/runtime/auth-session.js";
 import { createWebuiRuntimeLifecycle } from "../../src/runtime/lifecycle.js";
 import { webuiPluginFailureTextFrom } from "../../src/client/projection/common/plugin-failure-text.js";
@@ -323,5 +324,86 @@ describe("the runtime close owner", () => {
     await expect(lifecycle.close()).rejects.toThrow("auth watch did not stop");
     await expect(lifecycle.close()).rejects.toThrow("auth watch did not stop");
     expect(attempts).toBe(1);
+  });
+});
+
+/**
+ * The official model catalogue refresh.
+ *
+ * The shared provider config carries the cloud snapshot, and the runtime's own
+ * list refresh never runs for a multi-account host, so this client drives the
+ * channel itself. What is asserted here is the credential rule: an anonymous
+ * start must not replace the account's catalogue with the anonymous one, and a
+ * failing refresh must not fail a model list.
+ */
+describe("the official model catalogue refresh", () => {
+  it("refreshes only for a signed-in identity and never rejects", async () => {
+    const refresh = vi.fn(async () => undefined);
+    await webuiOfficialModelRefresh({
+      identity: () => ({ accessToken: "synthetic-token" }),
+      refresh,
+    })();
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    await webuiOfficialModelRefresh({ identity: () => undefined, refresh })();
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    await expect(
+      webuiOfficialModelRefresh({
+        identity: () => ({ accessToken: "synthetic-token" }),
+        refresh: async () => {
+          throw new Error("the gateway is unavailable");
+        },
+      })(),
+    ).resolves.toBeUndefined();
+
+    await expect(
+      webuiOfficialModelRefresh({
+        identity: () => ({ accessToken: "synthetic-token" }),
+        refresh: undefined,
+      })(),
+    ).resolves.toBeUndefined();
+  });
+
+  it("does not refresh the official catalogue on an anonymous start", async () => {
+    const dataDir = await mkdtemp(
+      path.join(os.tmpdir(), "webui-official-model-refresh-"),
+    );
+    const refreshOfficialModels = vi.fn(async () => undefined);
+    try {
+      vi.stubEnv("MINIMAX_DATA_DIR", dataDir);
+      vi.stubEnv("DISABLE_GIT_AUTO_CONFIG", "1");
+      resetDefaultLocalRuntimeConfig();
+      const assembled = await createWebuiRuntimeHost({
+        dataDir,
+        mcodeTools: {
+          prepare: async () => ({
+            requested: false,
+            ready: false,
+            category: "disabled" as const,
+            ensureCommandPath: () => undefined,
+            dispose: async () => undefined,
+          }),
+        },
+        factory: async (options) => ({
+          apiHost: {
+            async close(): Promise<void> {
+              return undefined;
+            },
+            refreshOfficialModels,
+          },
+          dataDir: options.dataDir,
+        }),
+      });
+      // The startup trigger and the account-directory subscription are both
+      // armed by now; with no signed-in identity neither may reach the channel.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(refreshOfficialModels).not.toHaveBeenCalled();
+      await assembled.host.apiHost.close();
+    } finally {
+      resetDefaultLocalRuntimeConfig();
+      vi.unstubAllEnvs();
+      await removeDataDir(dataDir);
+    }
   });
 });

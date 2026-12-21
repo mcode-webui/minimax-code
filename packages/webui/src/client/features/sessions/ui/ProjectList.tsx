@@ -5,13 +5,13 @@ import {
   type MouseEvent,
   type ReactElement,
 } from "react";
+import { IconPlus } from "@tabler/icons-react";
 
 import {
   WebuiIconContextArchive,
   WebuiIconContextPin,
   WebuiIconFolder,
   WebuiIconMore,
-  WebuiIconProjectAdd,
   WebuiIconSession,
   WebuiIconSessionDisclosure,
 } from "../../../shell/icons.js";
@@ -444,7 +444,7 @@ export function ProjectList({
                       onCreateTaskInProject(project);
                     }}
                   >
-                    <WebuiIconProjectAdd />
+                    <IconPlus aria-hidden="true" size={18} stroke={1.7} />
                   </WebuiIconButton>
                 ) : null}
             </div>

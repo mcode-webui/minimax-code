@@ -946,7 +946,18 @@ export interface WebuiRuntimeHostHandle {
     bindDesktopToolAdapters?: (adapters: {
       readonly uiRequestAdapter?: WebuiUiRequestAdapter;
     }) => void;
+    /**
+     * Refresh the official MiniMax model catalogue from the cloud snapshot.
+     * Bound only on a managed runtime; the runtime's own list path never calls
+     * it for a multi-account host.
+     */
+    refreshOfficialModels?: () => Promise<void>;
   };
+  /**
+   * The assembly's credential-gated official-catalogue refresh: it runs only
+   * for a signed-in account, never rejects, and is safe to await before a read.
+   */
+  readonly refreshOfficialModels?: () => Promise<void>;
   readonly appVersion?: string;
   readonly dataDir?: string;
   /**

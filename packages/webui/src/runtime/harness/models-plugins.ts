@@ -49,6 +49,9 @@ export function createModelsPluginsAdapter(
 > {
   return {
     async listModels(request) {
+      // The official-catalogue refresh writes the shared provider config this
+      // list reads, so a read must not race it.
+      await host.refreshOfficialModels?.();
       // Converted: the runtime lists untyped entries, and the wire's entry has
       // two fields that make an entry selectable at all. A row without them is
       // dropped here rather than rendered and failing when clicked.

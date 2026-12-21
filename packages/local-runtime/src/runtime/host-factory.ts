@@ -21,7 +21,6 @@ import type { AgentReferenceResolver } from "../agent/port.js";
 import type { LocalAgentRuntimePort } from "../agent/runtime-port.js";
 import { LocalSessionController } from "../sessions/controller.js";
 import {
-  OfficialModelConfigFetchError,
   OfficialModelConfigSync,
   fetchOfficialModelConfig,
   resolveOfficialModelConfigUrl,
@@ -261,23 +260,10 @@ export function createLocalRuntimeHost(
           buildEnv,
         );
         const accessToken = options.authContextGetter?.()?.accessToken?.trim();
-        try {
-          return await fetchOfficialModelConfig(
-            url,
-            options.fetchImpl,
-            accessToken,
-            routingHeaders,
-          );
-        } catch (error) {
-          if (
-            !(error instanceof OfficialModelConfigFetchError) ||
-            (error.status !== 401 && error.status !== 403) ||
-            !accessToken
-          ) {
-            throw error;
-          }
-          return fetchOfficialModelConfig(url, options.fetchImpl, undefined, routingHeaders);
-        }
+        // A rejected credential is never retried anonymously: the anonymous
+        // catalogue would replace the signed-in account's own, so the failure
+        // propagates and the sync keeps the last-known-good snapshot.
+        return fetchOfficialModelConfig(url, options.fetchImpl, accessToken, routingHeaders);
       },
       writeProvider: async (provider) => {
         await replaceLocalManagedMinimaxProvider(provider);

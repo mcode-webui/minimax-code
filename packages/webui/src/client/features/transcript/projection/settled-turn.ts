@@ -15,14 +15,39 @@ function containsObservedValue(expected: unknown, actual: unknown): boolean {
   return false;
 }
 
+/**
+ * The live frame spells a tool call in the protocol's snake_case while the
+ * persisted view re-spells the same fields in camelCase — nested provenance
+ * records included. Compare by field identity, not by the spelling either side
+ * happened to use.
+ */
+function canonicalFieldName(key: string): string {
+  return key.replace(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`);
+}
+
+function canonicalFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalFields);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+        canonicalFieldName(key),
+        canonicalFields(item),
+      ]),
+    );
+  }
+  return value;
+}
+
 function containsObservedTool(expected: Record<string, unknown>, actual: Record<string, unknown>): boolean {
-  const before = toolCallStatus(expected);
-  const after = toolCallStatus(actual);
+  const want = canonicalFields(expected) as Record<string, unknown>;
+  const have = canonicalFields(actual) as Record<string, unknown>;
+  const before = toolCallStatus(want);
+  const after = toolCallStatus(have);
   const statusCovered = before === "unknown" || before === after ||
     (before === "pending" && after !== "unknown") ||
     (before === "running" && (after === "completed" || after === "error" || after === "cancelled"));
-  return statusCovered && Object.entries(expected).every(([key, value]) =>
-    key === "status" || key === "tool_call_status" || key === "toolCallStatus" || value === undefined || containsObservedValue(value, actual[key]),
+  return statusCovered && Object.entries(want).every(([key, value]) =>
+    key === "status" || key === "tool_call_status" || value === undefined || containsObservedValue(value, have[key]),
   );
 }
 /** Compare actual ordered content and asset identities, allowing an appended durable tail. */

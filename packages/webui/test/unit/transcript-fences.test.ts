@@ -87,6 +87,29 @@ describe("application-owned content synchronization", () => {
     f.dispose();
   });
 
+  it("confirms a settled turn whose tool call the persisted view re-spells in camelCase", async () => {
+    // The reported shape: a turn with a tool call settled, the page carried the
+    // same reply, and the recovery notice stayed anyway — the frame's snake_case
+    // tool call never matched the persisted view's camelCase one.
+    const f = fixture();
+    f.store.updateSession("S", (current) => ({ ...current, stream: {
+      ...current.stream, phase: "done",
+      messages: [{ id: "reply", answer: "读完了。", thinking: "", toolCalls: [{
+        tool_name: "read", tool_call_id: "call-1", tool_call_status: 2,
+        tool_call_args: '{"file_path":"a.md"}', tool_call_result_data: '{"ok":true}',
+      }] }],
+    } }));
+    expect(f.reads).toHaveLength(1);
+    f.reads[0]!({ messages: [{ msgId: "reply", role: "assistant", msgContent: "读完了。", toolCalls: [{
+      toolName: "read", toolCallId: "call-1", toolCallStatus: 2,
+      toolCallArgs: '{"file_path":"a.md"}', toolCallResultData: '{"ok":true}',
+    }] }] });
+    await f.flush();
+    expect(f.store.readSession("S").transcript.retainedMessages).toEqual([]);
+    expect(f.store.readSession("S").transcript.synchronization).toBeUndefined();
+    f.dispose();
+  });
+
   it("bounds fast retries, preserves content during slow reconciliation, and permits explicit recovery", async () => {
     const f = fixture();
     f.write("keep me", "done");

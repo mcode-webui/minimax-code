@@ -28,7 +28,7 @@
     "@mavis/system-reminder": "workspace:^",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "better-sqlite3": "12.11.1",
-    "croner": "^9",
+    "croner": "^11",
     "diff": "^8.0.4",
     "handlebars": "^4.7.9",
     "hono": "^4.7.11",

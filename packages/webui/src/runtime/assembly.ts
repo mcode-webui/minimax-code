@@ -267,6 +267,28 @@ export interface WebuiRuntimeHost {
 }
 
 /**
+ * The official-catalogue refresh this client may run.
+ *
+ * A signed-in identity is required: without one the cloud answers anonymously,
+ * and an anonymous snapshot would replace the account's own catalogue. It never
+ * rejects — the sync keeps the last-known-good snapshot on every failure, and a
+ * catalogue refresh must not fail a model list.
+ */
+export function webuiOfficialModelRefresh(input: {
+  readonly identity: () => unknown;
+  readonly refresh: (() => Promise<void>) | undefined;
+}): () => Promise<void> {
+  return async () => {
+    if (!input.identity()) return;
+    try {
+      await input.refresh?.();
+    } catch {
+      // Last-known-good stays; nothing to report to the reader.
+    }
+  };
+}
+
+/**
  * Boots one process-local runtime host as the `webui` owner with the
  * unconditionally quarantined cold-start policy. Returns a `WebuiHarnessPort`
  * the `WebuiService` can tear down in the close order
@@ -470,6 +492,26 @@ export async function createWebuiRuntimeHost(
     throw new AggregateError(failures, "WebUI runtime startup failed");
   }
   authSession.watch();
+  // The official MiniMax catalogue is the one model list this client does not
+  // own: it lives in the shared provider config, and the runtime's own list
+  // refresh is off for a multi-account host, whose catalogue is meant to be per
+  // account. This client has no per-account catalogue, so it drives the refresh
+  // itself — on start and on every account-directory change — and every read
+  // awaits it so a list cannot race the snapshot it reads.
+  const refreshOfficialModels = webuiOfficialModelRefresh({
+    identity: () => authSession.authContext.getter(),
+    refresh: () => host.apiHost.refreshOfficialModels?.() ?? Promise.resolve(),
+  });
+  void refreshOfficialModels();
+  const accountEvents = new AbortController();
+  lifecycle.registerShutdownResource(async () => {
+    accountEvents.abort();
+  });
+  void (async () => {
+    for await (const event of authSession.watchAccountEvents(accountEvents.signal)) {
+      if (event.type === "accounts.changed") await refreshOfficialModels();
+    }
+  })().catch(() => undefined);
   const runtimeClose = host.apiHost.close.bind(host.apiHost);
   lifecycle.registerHostClose(runtimeClose);
   host.apiHost.close = () => lifecycle.close();
@@ -508,6 +550,7 @@ export async function createWebuiRuntimeHost(
     design,
     uiRequestBroker,
     registerShutdownResource: lifecycle.registerShutdownResource,
+    refreshOfficialModels,
     appVersion: options.appVersion ?? host.appVersion ?? "webui",
     // The scope the resolver settled on, so the handshake can name the
     // account's own legal documents to the browser.

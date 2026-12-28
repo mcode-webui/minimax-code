@@ -37,7 +37,12 @@ reduced to passing capability flags into the host.
    per surface — ADR 0002), `capabilities: {cliEmbedded, questionnaireReply, permissionPrompt,
    elicitation}` all true, and `enableLiveMcp: true`. `configGetter` re-reads the config on every
    access so a model switch is visible without a restart.
-7. **Wrap the host's close** (`lifecycle.registerHostClose`) and start the auth watch.
+7. **Wrap the host's close** (`lifecycle.registerHostClose`) and start the auth watch. The official
+   model catalogue refresh is armed here: once at start and again on every `accounts.changed` directory
+   event, only for a signed-in account, because the runtime's own list refresh never runs for a
+   multi-account host and an anonymous snapshot would replace the account's own. Every model list
+   awaits it so a read cannot race the snapshot it reads, and its account-event subscription is
+   released through `registerShutdownResource`.
 8. **Install the mcode-tools command path**; a failure here closes the host before throwing.
 9. **Enrich the host handle** with the credential-backed slots the loose handle does not carry:
    `getUsageQuota`, `getSigninPanel`, `claimSignin`, the account methods and `signOutAccount`.

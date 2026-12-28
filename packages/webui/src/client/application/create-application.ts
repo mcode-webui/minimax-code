@@ -53,6 +53,8 @@ import { createWebuiExtensionOwner } from "../features/extension/application/ext
 import { createWebuiChannelOwner } from "../features/channel/application/channel-owner.js";
 import { createWebuiRemoteControlOwner } from "../features/remote-control/application/remote-control-owner.js";
 import { createWebuiSshOwner } from "../features/ssh/application/ssh-owner.js";
+import { createWebuiLanDesktopOwner } from "../features/lan-desktop/application/lan-desktop-owner.js";
+import { createWebuiLanHiveOwner } from "../features/lan-hive/application/lan-hive-owner.js";
 import { bumpLaunchpadRevision } from "../features/miniapp/application/launchpad-events.js";
 import { createWebuiMiniAppWorkflows } from "../features/miniapp/application/miniapp-workflows.js";
 import type { WebuiPluginManagementAction } from "../../shared/plugin-management.js";
@@ -439,6 +441,10 @@ export interface WebuiApplication {
   readonly remoteControlOwner: ReturnType<typeof createWebuiRemoteControlOwner>;
   /** The SSH business's owner. */
   readonly sshOwner: ReturnType<typeof createWebuiSshOwner>;
+  /** The LAN mesh & virtual desktop owner. */
+  readonly lanDesktopOwner: ReturnType<typeof createWebuiLanDesktopOwner>;
+  /** The Agent Hive multi-machine rooms & unified approval queue owner. */
+  readonly lanHiveOwner: ReturnType<typeof createWebuiLanHiveOwner>;
   /** The settings owner: instructions, memory, profile and display. */
   readonly settingsWorkflows: ReturnType<typeof createWebuiSettingsWorkflows>;
   /** The models owner: catalogue, selection and provider CRUD. */
@@ -1057,6 +1063,8 @@ export function createWebuiApplication(
   const channelOwner = createWebuiChannelOwner({ port: slices.channel });
   const remoteControlOwner = createWebuiRemoteControlOwner({ port: slices.remoteControl });
   const sshOwner = createWebuiSshOwner({ port: slices.ssh });
+  const lanDesktopOwner = createWebuiLanDesktopOwner({ port: slices.lanDesktop });
+  const lanHiveOwner = createWebuiLanHiveOwner({ port: slices.lanHive });
   const settingsWorkflows = createWebuiSettingsWorkflows({
     port: slices.settings,
     identityEpochs,
@@ -1338,6 +1346,8 @@ export function createWebuiApplication(
     channelOwner,
     remoteControlOwner,
     sshOwner,
+    lanDesktopOwner,
+    lanHiveOwner,
     settingsWorkflows,
     modelsWorkflows,
     pluginWorkflows,
@@ -1417,6 +1427,8 @@ export function createWebuiApplication(
       shutDown("Mini App presenter", () => miniAppPresenter.dispose());
       shutDown("Design owner", () => design.dispose());
       shutDown("channel owner", () => channelOwner.dispose());
+      shutDown("LAN desktop owner", () => lanDesktopOwner.dispose());
+      shutDown("LAN Hive owner", () => lanHiveOwner.dispose());
       shutDown("workspace owners", () => workspaceQueries.dispose());
       shutDown("workspace review resource", () => workspaceReview.dispose());
       shutDown("turn review owner", () => turnReview.dispose());

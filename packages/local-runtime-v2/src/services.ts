@@ -75,7 +75,9 @@ import type {
 import { isOrdinaryQuestionnaireResponseOrigin } from "@mavis/shared/questionnaire";
 import { createGoalBudgetSummaryExtension } from "./application/agent/goal-budget-summary-reminder.js";
 import { createNativeDesignControlExtension } from "./application/agent/design-control-extension.js";
+import { createLanDesktopToolsExtension } from "./application/agent/lan-desktop-extension.js";
 import type { NativeDesignToolAdapter } from "./local/design-host-contract.js";
+import type { LanDesktopToolAdapter } from "./local/lan-desktop-host-contract.js";
 import type { NativeDesignExecution } from "./local/design-host-contract.js";
 import { createNativeDesignExecution } from "./application/agent/native-design-execution.js";
 import { createNativeDesignAgentPorts } from "./service/native-design/agent-ports.js";
@@ -432,6 +434,7 @@ export interface RuntimeServicesTestOverrides {
 export interface CreateRuntimeServicesOptions
   extends RuntimeMiniAppServiceOptions {
   readonly designTool?: NativeDesignToolAdapter;
+  readonly lanDesktopTools?: LanDesktopToolAdapter;
   readonly db: AppDb;
   readonly logger?: PluginServiceLogger;
   readonly scheduler?: SchedulerClient;
@@ -1405,7 +1408,11 @@ async function initializeRuntimeServiceOwners(
       pluginHooks: pluginHooks.harness,
       plan,
       planEntryEnabled: input.planEntryEnabled,
-      normalExtensions: [...miniAppExtensions, ...(input.options.designTool ? [createNativeDesignControlExtension(input.options.designTool)] : [])],
+      normalExtensions: [
+        ...miniAppExtensions,
+        ...(input.options.designTool ? [createNativeDesignControlExtension(input.options.designTool)] : []),
+        ...(input.options.lanDesktopTools ? [createLanDesktopToolsExtension(input.options.lanDesktopTools)] : []),
+      ],
       resumeSessionDeletion: (sessionId) => {
         if (!resumeSessionDeletion) {
           throw new Error(

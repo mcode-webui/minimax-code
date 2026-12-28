@@ -110,6 +110,11 @@ export type WebuiWorkspaceTabContent =
       readonly title: string;
     }
   | {
+      readonly kind: "desktop";
+      readonly deviceId: string;
+      readonly deviceName: string;
+    }
+  | {
       readonly kind: "web";
       /**
        * The target the web tab is bound to.
@@ -214,6 +219,8 @@ export function webuiWorkspaceTabContentKey(content: WebuiWorkspaceTabContent): 
       return `miniapp-picker:${content.sessionId}`;
     case "extension-pane":
       return `extension:${content.sessionId}:${content.pluginId}:${content.paneId}`;
+    case "desktop":
+      return `desktop:${content.deviceId}`;
     case "launcher":
       return "launcher";
     default:
@@ -275,6 +282,7 @@ export const WEBUI_WORKSPACE_TAB_KINDS: Readonly<
    * `ctx.ui.open({ id, title })`, and the workspace opens this tab for it.
    */
   "extension-pane": { label: "扩展", tile: null },
+  desktop: { label: "桌面", tile: null },
   /**
    * The new tab page.
    *
@@ -328,6 +336,7 @@ export function webuiWorkspaceTabLabel(tab: WorkspacePanelTab): string {
   // apart without the panel learning any Mini App state.
   if (content.kind === "miniapp") return content.pluginId;
   if (content.kind === "extension-pane") return content.title || WEBUI_WORKSPACE_TAB_KINDS["extension-pane"].label;
+  if (content.kind === "desktop") return content.deviceName ? `桌面 · ${content.deviceName}` : WEBUI_WORKSPACE_TAB_KINDS.desktop.label;
   return WEBUI_WORKSPACE_TAB_KINDS[content.kind].label;
 }
 
@@ -880,6 +889,20 @@ export function reduceWorkspacePanelState(state: WorkspacePanelState, command: W
           tab.content.paneId === command.paneId,
       );
       return existing ? reduceWorkspacePanelState(state, { type: "close-tab", tabId: existing.id }) : state;
+    }
+    case "open-desktop-tab": {
+      if (!command.deviceId) return state;
+      const content: WebuiWorkspaceTabContent = {
+        kind: "desktop",
+        deviceId: command.deviceId,
+        deviceName: command.deviceName || command.deviceId,
+      };
+      const existing = tabShowing(
+        state,
+        (candidate) => candidate.kind === "desktop" && candidate.deviceId === command.deviceId,
+      );
+      if (existing) return activate(state, { ...existing, content });
+      return openNewTab(state, content);
     }
     case "return-web-tab-to-launcher":
       return replaceTabContent(state, command.tabId, { kind: "launcher" });

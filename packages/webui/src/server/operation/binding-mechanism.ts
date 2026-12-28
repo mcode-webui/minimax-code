@@ -239,6 +239,29 @@ export type WebuiOperationPort = Pick<
   | "closeSshTerminal"
   | "watchSshTerminal"
   | "replyUiRequest"
+  | "lanMeshGetSettings"
+  | "lanMeshSetSettings"
+  | "lanMeshListDevices"
+  | "lanMeshGetPairingQr"
+  | "lanMeshRequestPair"
+  | "lanMeshRespondPair"
+  | "lanMeshUnpair"
+  | "lanDesktopGetStatus"
+  | "lanDesktopSetBrake"
+  | "lanDesktopSendInput"
+  | "lanDesktopWatchFrames"
+  | "lanDesktopGetUiTree"
+  | "lanDesktopInvokeTool"
+  | "lanHiveGetSnapshot"
+  | "lanHiveCreateRoom"
+  | "lanHiveDeleteRoom"
+  | "lanHiveSetSeatPermission"
+  | "lanHiveCreateTask"
+  | "lanHiveUpdateTask"
+  | "lanHiveDispatchRoom"
+  | "lanHiveSubmitApproval"
+  | "lanHiveResolveApproval"
+  | "lanHiveWatchState"
 >;
 
 export type MethodKeys<T> = {
@@ -400,6 +423,41 @@ export interface RuntimeGroups {
     | "resizeSshTerminal"
     | "closeSshTerminal"
     | "watchSshTerminal"
+  >;
+  /** Same-account zero-config LAN mesh discovery and pairing. */
+  readonly lanMesh: Pick<
+    WebuiHarnessPort,
+    | "lanMeshGetSettings"
+    | "lanMeshSetSettings"
+    | "lanMeshListDevices"
+    | "lanMeshGetPairingQr"
+    | "lanMeshRequestPair"
+    | "lanMeshRespondPair"
+    | "lanMeshUnpair"
+  >;
+  /** LAN virtual desktop status, auto-brake control, input passthrough, and frame stream. */
+  readonly lanDesktop: Pick<
+    WebuiHarnessPort,
+    | "lanDesktopGetStatus"
+    | "lanDesktopSetBrake"
+    | "lanDesktopSendInput"
+    | "lanDesktopWatchFrames"
+    | "lanDesktopGetUiTree"
+    | "lanDesktopInvokeTool"
+  >;
+  /** Agent Hive multi-machine rooms, per-seat permissions, and unified approval queue. */
+  readonly lanHive: Pick<
+    WebuiHarnessPort,
+    | "lanHiveGetSnapshot"
+    | "lanHiveCreateRoom"
+    | "lanHiveDeleteRoom"
+    | "lanHiveSetSeatPermission"
+    | "lanHiveCreateTask"
+    | "lanHiveUpdateTask"
+    | "lanHiveDispatchRoom"
+    | "lanHiveSubmitApproval"
+    | "lanHiveResolveApproval"
+    | "lanHiveWatchState"
   >;
   readonly settings: Pick<
     WebuiHarnessPort,

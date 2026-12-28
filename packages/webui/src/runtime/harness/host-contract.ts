@@ -13,7 +13,13 @@
 
 import type { CliService } from "@mavis/local-runtime-v2/cli-service";
 import type { WebuiDesignService } from "../design/design-service.js";
-import type { NativeDesignExecution } from "@mavis/local-runtime-v2/process-local";
+import type {
+  LanDesktopToolAdapter,
+  NativeDesignExecution,
+} from "@mavis/local-runtime-v2/process-local";
+import type { LanMeshService } from "../lan-mesh/service.js";
+import type { LanDesktopService } from "../lan-desktop/service.js";
+import type { LanHiveCoordinator } from "../lan-hive/coordinator.js";
 import type { WebuiRuntimeModelSelection } from "./session-model-input.js";
 export type { WebuiRuntimeModelSelection } from "./session-model-input.js";
 import type { MiniAppVisibleSurface } from "@mavis/shared/miniapp-surface";
@@ -927,6 +933,15 @@ export interface WebuiUiRequestAdapter {
   ): Promise<WebuiUiRequestResult>;
 }
 
+export interface WebuiLanHiveRuntime {
+  readonly mesh: LanMeshService;
+  readonly desktop: LanDesktopService;
+  readonly hive: LanHiveCoordinator;
+  readonly toolAdapter: LanDesktopToolAdapter;
+  readonly attachHost: (host: WebuiRuntimeHostHandle) => void;
+  readonly dispose: () => Promise<void>;
+}
+
 export interface WebuiRuntimeHostHandle {
   /**
    * The pending `ui.request` broker. The mounted shell answers through the
@@ -936,6 +951,7 @@ export interface WebuiRuntimeHostHandle {
   readonly uiRequestBroker?: WebuiUiRequestBroker;
   readonly designExecution?: NativeDesignExecution;
   readonly design?: WebuiDesignService;
+  readonly lanHive?: WebuiLanHiveRuntime;
   /** Register a process resource with the assembly's close owner. */
   readonly registerShutdownResource?: (dispose: () => Promise<void>) => void;
   readonly apiHost: {

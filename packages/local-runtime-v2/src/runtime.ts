@@ -1419,6 +1419,7 @@ async function initializeOwnerRuntime(input: {
       capabilityProfile: options.capabilityProfile,
       systemPromptOverrides: options.systemPromptOverrides,
       ...(options.designTool ? { designTool: options.designTool } : {}),
+      ...(options.lanDesktopTools ? { lanDesktopTools: options.lanDesktopTools } : {}),
       getRunawayGuardConfig: options.getRunawayGuardConfig,
       getPromptSuggestionPolicy: options.getPromptSuggestionPolicy,
       promptSuggestionSurface: options.promptSuggestionSurface,

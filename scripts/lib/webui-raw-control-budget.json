@@ -25,6 +25,8 @@
     "packages/webui/src/client/features/transcript/ui/transcript.css": [],
     "packages/webui/src/client/features/workspace/ui/workspace-progress.css": [],
     "packages/webui/src/client/features/workspace/ui/workspace.css": [],
-    "packages/webui/src/client/features/connectors/ui/connectors.css": []
+    "packages/webui/src/client/features/connectors/ui/connectors.css": [],
+    "packages/webui/src/client/features/lan-desktop/ui/lan-desktop.css": [],
+    "packages/webui/src/client/features/lan-hive/ui/lan-hive.css": []
   }
 }

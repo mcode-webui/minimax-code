@@ -4,11 +4,12 @@ import { useState, type ReactElement } from "react";
 
 import { RemoteControlDevices } from "../../remote-control/ui/RemoteControlDevices.public.js";
 import { SshPanel } from "../../ssh/ui/SshPanel.public.js";
+import { LanMeshDeviceList } from "../../lan-desktop/ui/LanMeshDeviceList.public.js";
 import { useWebuiSshOwner } from "../../../bindings/ssh-owner-context.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { SettingsPage } from "../../../ui/settings-layout.js";
 
-export type WebuiConnectionSection = "this-device" | "ssh";
+export type WebuiConnectionSection = "this-device" | "ssh" | "lan-hive";
 
 /** The supported connection settings tabs. */
 export const WEBUI_CONNECTION_SECTIONS: readonly {
@@ -17,6 +18,7 @@ export const WEBUI_CONNECTION_SECTIONS: readonly {
 }[] = [
   { value: "this-device", label: "控制这台电脑" },
   { value: "ssh", label: "SSH" },
+  { value: "lan-hive", label: "远程与蜂巢" },
 ];
 
 export interface ConnectionSettingsPageProps {
@@ -57,6 +59,7 @@ export function ConnectionSettingsPage(props: ConnectionSettingsPageProps): Reac
         <div role="tabpanel" aria-label="连接">
           {section === "this-device" ? <RemoteControlDevices /> : null}
           {section === "ssh" ? (sshOwner ? <SshPanel owner={sshOwner} /> : null) : null}
+          {section === "lan-hive" ? <LanMeshDeviceList variant="settings" /> : null}
         </div>
       </div>
     </SettingsPage>

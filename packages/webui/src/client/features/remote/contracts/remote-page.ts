@@ -2,8 +2,8 @@
 //
 // Two tabs: 远程控制 and 接入 IM.
 
-/** The 远程 page's two tabs. */
-export type WebuiRemoteTabValue = "remote-control" | "im-connect";
+/** The 远程 page's tabs. */
+export type WebuiRemoteTabValue = "remote-control" | "im-connect" | "lan-hive";
 
 export interface WebuiRemoteTab {
   readonly value: WebuiRemoteTabValue;
@@ -18,6 +18,7 @@ export interface WebuiRemoteTab {
 export const WEBUI_REMOTE_TABS: readonly WebuiRemoteTab[] = [
   { value: "remote-control", label: "远程控制" },
   { value: "im-connect", label: "接入 IM" },
+  { value: "lan-hive", label: "局域网蜂巢" },
 ];
 
 /** The tab the page opens on: the pairing page. */

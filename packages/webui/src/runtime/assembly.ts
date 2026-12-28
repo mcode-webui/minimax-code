@@ -50,6 +50,9 @@ import type {
 import type { WebuiHarnessPort } from "./port.js";
 import { configureWebuiRuntimeEnvironment } from "./runtime-environment.js";
 import { createWebuiDesignService } from "./design/design-service.js";
+import { createWebuiLanHiveRuntime } from "./harness/lan-hive.js";
+import type { LanDesktopNativeBackend } from "./lan-desktop/win32-bridge.js";
+import type { LanMeshServiceOptions } from "./lan-mesh/service.js";
 import {
   createWebuiUiRequestAdapter,
   createWebuiUiRequestBroker,
@@ -163,6 +166,7 @@ export type WebuiForwardedRuntimeHostOptions = Pick<
   | "browserToolExposure"
   | "miniAppSurface"
   | "designTool"
+  | "lanDesktopTools"
   | "managedAccounts"
 >;
 
@@ -249,6 +253,12 @@ export interface CreateWebuiRuntimeHostOptions {
     readonly fetch?: typeof fetch;
     readonly nowMs?: () => number;
   };
+  /** Optional LAN Hive / virtual desktop overrides (used by tests to inject mock backends or loopback ports). */
+  readonly lanHive?: {
+    readonly desktopBackend?: LanDesktopNativeBackend;
+    readonly mesh?: Omit<LanMeshServiceOptions, "dataDir">;
+    readonly taskTimeoutMs?: number;
+  };
   /**
    * Factory override; defaults to `createLocalRuntimeHostV2`. Tests
    * inject a stub; production callers leave it untouched.
@@ -309,6 +319,21 @@ export async function createWebuiRuntimeHost(
     closeBrowserProvider: browser.closeBrowserProvider,
   });
   lifecycle.registerShutdownResource(() => design.close());
+  const lanHive = createWebuiLanHiveRuntime({
+    dataDir: options.dataDir,
+    getAccountId: async () => {
+      const cred = await authSession.getAuthCredential();
+      return cred?.realUserID;
+    },
+    ...(options.lanHive?.desktopBackend
+      ? { desktopBackend: options.lanHive.desktopBackend }
+      : {}),
+    ...(options.lanHive?.mesh ? { mesh: options.lanHive.mesh } : {}),
+    ...(options.lanHive?.taskTimeoutMs
+      ? { taskTimeoutMs: options.lanHive.taskTimeoutMs }
+      : {}),
+  });
+  lifecycle.registerShutdownResource(() => lanHive.dispose());
   const requestedMcodeTools =
     options.mcodeToolsRequested ?? baseConfig.beta?.mcodeTools === true;
   try {
@@ -384,6 +409,7 @@ export async function createWebuiRuntimeHost(
     },
     enableLiveMcp: true,
     designTool: design.tool,
+    lanDesktopTools: lanHive.toolAdapter,
     configGetter: () => {
       // Model selection updates the shared config file while the runtime is
       // still alive. Re-read the config on every access so listModels and
@@ -506,6 +532,7 @@ export async function createWebuiRuntimeHost(
   const hostHandle = {
     ...host,
     design,
+    lanHive,
     uiRequestBroker,
     registerShutdownResource: lifecycle.registerShutdownResource,
     appVersion: options.appVersion ?? host.appVersion ?? "webui",
@@ -590,6 +617,7 @@ export async function createWebuiRuntimeHost(
     watchAccountEvents: (signal?: AbortSignal) =>
       authSession.watchAccountEvents(signal),
   };
+  lanHive.attachHost(hostHandle);
   const uiRequestAdapter = createWebuiUiRequestAdapter({
     appVersion: () => hostHandle.appVersion ?? "webui",
     getUsageQuota: () => hostHandle.getUsageQuota(),

@@ -33,7 +33,7 @@ import {
   type FormEvent,
   type ReactElement,
 } from "react";
-import { IconPlus, IconPuzzle } from "@tabler/icons-react";
+import { IconDeviceDesktop, IconPlus, IconPuzzle } from "@tabler/icons-react";
 
 import {
   type WebuiBrowserTargetId,
@@ -224,6 +224,9 @@ function workspaceTabGlyph(item: WorkspacePanelTab): ReactElement {
   }
   if (item.content.kind === "extension-pane") {
     return <IconPuzzle aria-hidden="true" className="webui-workspace-tab-file-icon" size={16} stroke={1.7} />;
+  }
+  if (item.content.kind === "desktop") {
+    return <IconDeviceDesktop aria-hidden="true" className="webui-workspace-tab-file-icon" size={16} stroke={1.7} />;
   }
   if (item.content.kind !== "file-preview") {
     return <WebuiIconFile className="webui-workspace-tab-file-icon" />;

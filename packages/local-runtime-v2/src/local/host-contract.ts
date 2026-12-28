@@ -1,5 +1,13 @@
 import type { NativeDesignToolAdapter, NativeDesignExecution } from './design-host-contract.js';
 export type { NativeDesignToolAdapter, NativeDesignExecution } from './design-host-contract.js';
+import type { LanDesktopToolAdapter } from './lan-desktop-host-contract.js';
+export type {
+  LanDesktopAgentToolName,
+  LanDesktopGuiToolName,
+  LanDesktopToolAdapter,
+  LanDesktopToolInvokeResult,
+  LanDesktopToolSensitiveHit,
+} from './lan-desktop-host-contract.js';
 import type { PromptSuggestionRemotePolicy, RunawayGuardOverride } from '@mavis/config';
 import type { ManagedAccountsPort } from '../service/model-system/managed-accounts-contract.js';
 export type { BoundAuth, ManagedAccountStatus, ManagedAccountsErrorCode, ManagedAccountsPort, ManagedAccountsSnapshot, ManagedAccountSummary, ManagedSource, PrincipalBinding } from '../service/model-system/managed-accounts-contract.js';
@@ -49,6 +57,7 @@ interface LocalRuntimeSystemPromptOverrides {
 /** Product-facing options owned by the Runtime V2 process-local host. */
 interface LocalRuntimeProductHostOptions extends V1LocalRuntimeProductHostOptions {
   readonly designTool?: NativeDesignToolAdapter;
+  readonly lanDesktopTools?: LanDesktopToolAdapter;
   /** Best-effort DB upgrade observations; never awaited by startup. */
   onDatabaseMigration?: (event: DatabaseMigrationObservation) => undefined;
   configSource?: 'default' | 'explicit';
@@ -93,6 +102,7 @@ interface CreateLocalRuntimeHostOptions extends V1CreateLocalRuntimeHostOptions 
    */
   readonly webuiPtcDefaultPort?: import("../application/session/ptc-webui-default-policy.js").PtcWebuiDefaultPort;
   readonly designTool?: NativeDesignToolAdapter;
+  readonly lanDesktopTools?: LanDesktopToolAdapter;
   /** Owned process-local user entrypoint; never read from config or an HTTP request. */
   readonly cliPtcEntrypoint?: "interactive" | "exec";
   /** Best-effort DB upgrade observations; never awaited by startup. */

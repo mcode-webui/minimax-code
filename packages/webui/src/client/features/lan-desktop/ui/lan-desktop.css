@@ -1,0 +1,207 @@
+/* LAN Mesh device cards, QR pairing disclosure, and virtual desktop viewport.
+ * Zero raw form-control selectors, zero motion properties, zero shared class names. */
+
+@layer components {
+  .webui-lan-mesh-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .webui-lan-mesh-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .webui-lan-mesh-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text_default_primary);
+  }
+
+  .webui-lan-mesh-desc {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--text_default_tertiary);
+  }
+
+  .webui-lan-mesh-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .webui-lan-mesh-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border_default);
+    border-radius: 10px;
+    background: var(--bg_default_secondary);
+  }
+
+  .webui-lan-mesh-row-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .webui-lan-mesh-row-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text_default_primary);
+  }
+
+  .webui-lan-mesh-row-sub {
+    font-size: 11px;
+    color: var(--text_default_tertiary);
+    word-break: break-all;
+  }
+
+  .webui-lan-mesh-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    background: var(--bg_interaction_tertiary_selected);
+    color: var(--text_default_secondary);
+  }
+
+  .webui-lan-mesh-badge.is-online {
+    color: var(--status_success_text, #16a34a);
+  }
+
+  .webui-lan-mesh-qr-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 12px;
+    border: 1px solid var(--border_default);
+    border-radius: 10px;
+    background: var(--bg_default_secondary);
+  }
+
+  .webui-lan-mesh-qr-code {
+    padding: 8px;
+    border-radius: 8px;
+    background: #ffffff;
+  }
+
+  .webui-lan-mesh-qr-meta {
+    display: flex;
+    flex: 1 1 200px;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .webui-lan-mesh-code-text {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    color: var(--text_default_primary);
+  }
+
+  .webui-lan-rail-section {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 0 4px;
+  }
+
+  .webui-lan-rail-label {
+    padding: 0 8px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text_default_tertiary);
+  }
+
+  .webui-lan-desktop-root {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background: var(--bg_default_primary);
+  }
+
+  .webui-lan-desktop-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border_default);
+    background: var(--bg_default_secondary);
+  }
+
+  .webui-lan-desktop-fps-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .webui-lan-desktop-state-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+    background: var(--bg_interaction_tertiary_selected);
+    color: var(--text_default_secondary);
+  }
+
+  .webui-lan-desktop-state-pill.is-ai_active {
+    color: var(--status_success_text, #16a34a);
+  }
+
+  .webui-lan-desktop-state-pill.is-paused_by_human {
+    color: var(--status_warning_text, #d97706);
+  }
+
+  .webui-lan-desktop-viewport {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 8px;
+    background: var(--bg_grouped_secondary);
+    outline: none;
+  }
+
+  .webui-lan-desktop-image {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    user-select: none;
+    cursor: crosshair;
+    border-radius: 6px;
+    border: 1px solid var(--border_default);
+  }
+
+  .webui-lan-desktop-input-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--border_default);
+    background: var(--bg_default_secondary);
+  }
+}

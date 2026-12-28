@@ -28,6 +28,8 @@ import type { WebuiOperationPort } from "../../src/server/operation/bind-handler
 import { createStreamHandlerEntries } from "../../src/server/operation/handlers/stream.js";
 import { createRemoteControlHandlerEntries } from "../../src/server/operation/handlers/remote-control.js";
 import { createSshHandlerEntries } from "../../src/server/operation/handlers/ssh.js";
+import { createLanDesktopHandlerEntries } from "../../src/server/operation/handlers/lan-desktop.js";
+import { createLanHiveHandlerEntries } from "../../src/server/operation/handlers/lan-hive.js";
 import { watchTerminalOperation } from "../../src/server/operation/workspace.js";
 import { watchBrowserFramesOperation, watchBrowserWebTabsOperation } from "../../src/server/operation/browser.js";
 import {
@@ -127,7 +129,7 @@ describe("the unary request interface over OperationSpec", () => {
         `${name} is a stream and must not be unary`,
       );
     }
-    assert.equal(streams.length, 13);
+    assert.equal(streams.length, 15);
   });
 
   it("matches the server's registered stream descriptors exactly", () => {
@@ -138,6 +140,8 @@ describe("the unary request interface over OperationSpec", () => {
       // host's own, not the generic stream factory's.
       ...createRemoteControlHandlerEntries(inertPort).keys(),
       ...createSshHandlerEntries(inertPort).keys(),
+      ...createLanDesktopHandlerEntries(inertPort).keys(),
+      ...createLanHiveHandlerEntries(inertPort).keys(),
       watchTerminalOperation.name,
       watchBrowserFramesOperation.name,
       watchBrowserWebTabsOperation.name,

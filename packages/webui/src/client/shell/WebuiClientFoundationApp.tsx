@@ -106,6 +106,10 @@ import { selectWebuiCatalogFlatPage, selectWebuiCatalogTreePage } from "../featu
 import { WebuiPortSlicesProvider } from "../bindings/port-slices-context.js";
 import { WebuiSshOwnerProvider } from "../bindings/ssh-owner-context.js";
 import { WebuiRemoteControlOwnerProvider } from "../bindings/remote-control-owner-context.js";
+import { WebuiLanDesktopOwnerProvider } from "../bindings/lan-desktop-owner-context.js";
+import { WebuiLanHiveOwnerProvider } from "../bindings/lan-hive-owner-context.js";
+import { LanMeshDeviceList } from "../features/lan-desktop/ui/LanMeshDeviceList.public.js";
+import { LanHiveApprovalBar } from "../features/lan-hive/ui/LanHiveApprovalBar.public.js";
 import { createPortal } from "react-dom";
 import { getPluginPreparationReadiness, pluginAppConnectionStatus } from "@mavis/shared/questionnaire";
 import { InstalledPluginSource } from "@mavis/protocol/local";
@@ -1245,6 +1249,14 @@ export function WebuiClientFoundationApp(
     () => setSettingsOverlay({ open: true, initialTab: "connection" }),
     [],
   );
+  const openLanDesktopTab = useCallback(
+    (deviceId: string, deviceName: string) => {
+      setProgressPanelOpen(false);
+      dispatchShellSurface({ type: "show-conversation" });
+      dispatchWorkspacePanel({ type: "open-desktop-tab", deviceId, deviceName });
+    },
+    [dispatchShellSurface, dispatchWorkspacePanel, setProgressPanelOpen],
+  );
   const settingsPortalTarget = browserDom.portalTarget();
   const settingsOverlayOpen = settingsOverlay.open || userSettingsOpen;
   const hostNavigation = useMemo(
@@ -1809,6 +1821,8 @@ export function WebuiClientFoundationApp(
       <WebuiPortSlicesProvider slices={portSlices}>
         <WebuiSshOwnerProvider owner={application.sshOwner}>
       <WebuiRemoteControlOwnerProvider owner={application.remoteControlOwner}>
+      <WebuiLanDesktopOwnerProvider owner={application.lanDesktopOwner}>
+      <WebuiLanHiveOwnerProvider owner={application.lanHiveOwner}>
     {/* The browser family owns its authorization, and the panel in the tool area
         and the settings page in the modal are different trees: only a provider
         above both of them gives them one answer. */}
@@ -1890,6 +1904,7 @@ export function WebuiClientFoundationApp(
               selectedSessionId={selectedSessionId}
               {...(sidebarRuntimeAvailable ? { onRestoreProject: handleRestoreProject } : {})}
               hasSearchResults={railPage.sessions.length > 0}
+              lanDevicesSlot={<LanMeshDeviceList variant="rail" onOpenDesktop={openLanDesktopTab} />}
               projectList={{
                 teamModeLabel: props.teamModeLabel, page: railPage, treePage: railTreePage,
                 projectRecords: railProjectRecords, projectLoadError: projectState.error, query: railSearchQuery,
@@ -1962,6 +1977,7 @@ export function WebuiClientFoundationApp(
                     channelOwner: application.channelOwner,
                     remoteControlOwner: application.remoteControlOwner,
                     onOpenSettings: openConnectionSettings,
+                    onOpenDesktop: openLanDesktopTab,
                   })}
                 />
               </WebuiZoneBoundary>
@@ -2092,6 +2108,7 @@ export function WebuiClientFoundationApp(
                   sessionId={selectedSessionId}
                   workspaceRoot={selectedSession?.workspaceDir}
                 />
+                <LanHiveApprovalBar onOpenDesktop={openLanDesktopTab} />
                 <WebuiExternalDeletionNotice
                   drafts={retainedDeletionDrafts}
                   onCopy={(sessionId) => {
@@ -2289,6 +2306,8 @@ export function WebuiClientFoundationApp(
     </WebuiAccountWorkflowsProvider>
     </WebuiWorkspaceQueriesProvider>
     </WebuiBrowserAuthorizationProvider>
+      </WebuiLanHiveOwnerProvider>
+      </WebuiLanDesktopOwnerProvider>
       </WebuiRemoteControlOwnerProvider>
       </WebuiSshOwnerProvider>
       </WebuiPortSlicesProvider>

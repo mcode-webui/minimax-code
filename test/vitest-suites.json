@@ -453,6 +453,13 @@
     "webui": [
       "packages/webui/test/integration/webui-multi-account-routing.test.ts",
       "packages/webui/test/unit/webui-account-directory.test.ts",
+      "packages/webui/test/unit/lan-mesh-discovery-pairing.test.ts",
+      "packages/webui/test/unit/lan-mesh-operations.test.ts",
+      "packages/webui/test/unit/lan-desktop-brake-capture.test.ts",
+      "packages/webui/test/unit/lan-desktop-tools-sensitive.test.ts",
+      "packages/webui/test/unit/lan-hive-coordinator.test.ts",
+      "packages/webui/test/integration/lan-hive-two-node.test.ts",
+      "packages/webui/test/integration/lan-hive-agent-tools-and-runtime.test.ts",
       "test/structured-logger.test.ts",
       "packages/webui/test/unit/models-provider-intent.test.ts",
       "packages/webui/test/unit/models-catalogue-retention.test.ts",

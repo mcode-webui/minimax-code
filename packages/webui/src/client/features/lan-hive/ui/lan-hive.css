@@ -1,0 +1,89 @@
+/* Agent Hive multi-machine rooms, task boards, and unified approval queue.
+ * Zero raw form-control selectors, zero motion properties, zero shared class names. */
+
+@layer components {
+  .webui-lan-hive-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border_default);
+  }
+
+  .webui-lan-hive-section-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text_default_primary);
+  }
+
+  .webui-lan-hive-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--border_default);
+    border-radius: 10px;
+    background: var(--bg_default_secondary);
+  }
+
+  .webui-lan-hive-seat-row,
+  .webui-lan-hive-task-row,
+  .webui-lan-hive-approval-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border_default);
+    background: var(--bg_default_primary);
+  }
+
+  .webui-lan-hive-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 200px;
+  }
+
+  .webui-lan-hive-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text_default_primary);
+  }
+
+  .webui-lan-hive-sub {
+    font-size: 11px;
+    color: var(--text_default_tertiary);
+    word-break: break-word;
+  }
+
+  .webui-lan-hive-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    background: var(--bg_interaction_tertiary_selected);
+    color: var(--text_default_secondary);
+  }
+
+  .webui-lan-hive-badge.is-sensitive {
+    color: var(--status_warning_text, #d97706);
+  }
+
+  .webui-lan-hive-approval-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border_default);
+    background: var(--bg_default_secondary);
+  }
+}

@@ -45,6 +45,7 @@ export function SessionRailRegion(props: {
   readonly selectedSessionId?: string;
   readonly projectList: ProjectListProps;
   readonly hasSearchResults: boolean;
+  readonly lanDevicesSlot?: ReactNode;
   readonly footer?: ReactNode;
 }): ReactElement {
   return (
@@ -140,6 +141,7 @@ export function SessionRailRegion(props: {
               </div>
             </WebuiStack>
             <WebuiProjectList {...props.projectList} />
+            {props.lanDevicesSlot}
             {props.searchQuery.trim() && !props.hasSearchResults ? <p data-webui-rail-search-empty="true" className="px-2 py-3 text-sm text-text_default_tertiary">没有匹配的会话</p> : null}
           </div>
           <div className="webui-scroll-fade pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6" aria-hidden="true" data-webui-scroll-fade="true" />

@@ -193,6 +193,33 @@ import {
 } from "./account.js";
 
 import {
+  lanMeshGetPairingQrOperation,
+  lanMeshGetSettingsOperation,
+  lanMeshListDevicesOperation,
+  lanMeshRequestPairOperation,
+  lanMeshRespondPairOperation,
+  lanMeshSetSettingsOperation,
+  lanMeshUnpairOperation,
+} from "./lan-mesh.js";
+import {
+  lanDesktopGetStatusOperation,
+  lanDesktopGetUiTreeOperation,
+  lanDesktopInvokeToolOperation,
+  lanDesktopSendInputOperation,
+  lanDesktopSetBrakeOperation,
+} from "./lan-desktop.js";
+import {
+  lanHiveCreateRoomOperation,
+  lanHiveCreateTaskOperation,
+  lanHiveDeleteRoomOperation,
+  lanHiveDispatchRoomOperation,
+  lanHiveGetSnapshotOperation,
+  lanHiveResolveApprovalOperation,
+  lanHiveSetSeatPermissionOperation,
+  lanHiveSubmitApprovalOperation,
+  lanHiveUpdateTaskOperation,
+} from "./lan-hive.js";
+import {
   bind,
   executeBinding,
   optionalPolicy,
@@ -1247,6 +1274,197 @@ export const WEBUI_OPERATION_BINDINGS = {
     args: () => [],
     result: identity,
   }),
+
+  // lanMesh (same-account zero-config LAN discovery and pairing)
+  "lanMesh.getSettings": bind("lanMesh")("lanMeshGetSettings")("lanMesh.getSettings")({
+    operation: lanMeshGetSettingsOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "lanMeshGetSettings",
+      "runtime host does not expose LAN mesh settings",
+    ),
+  }),
+  "lanMesh.setSettings": bind("lanMesh")("lanMeshSetSettings")("lanMesh.setSettings")({
+    operation: lanMeshSetSettingsOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanMeshSetSettings",
+      "runtime host does not expose LAN mesh settings",
+    ),
+  }),
+  "lanMesh.listDevices": bind("lanMesh")("lanMeshListDevices")("lanMesh.listDevices")({
+    operation: lanMeshListDevicesOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "lanMeshListDevices",
+      "runtime host does not expose LAN mesh discovery",
+    ),
+  }),
+  "lanMesh.getPairingQr": bind("lanMesh")("lanMeshGetPairingQr")("lanMesh.getPairingQr")({
+    operation: lanMeshGetPairingQrOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "lanMeshGetPairingQr",
+      "runtime host does not expose LAN mesh pairing",
+    ),
+  }),
+  "lanMesh.requestPair": bind("lanMesh")("lanMeshRequestPair")("lanMesh.requestPair")({
+    operation: lanMeshRequestPairOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanMeshRequestPair",
+      "runtime host does not expose LAN mesh pairing",
+    ),
+  }),
+  "lanMesh.respondPair": bind("lanMesh")("lanMeshRespondPair")("lanMesh.respondPair")({
+    operation: lanMeshRespondPairOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanMeshRespondPair",
+      "runtime host does not expose LAN mesh pairing",
+    ),
+  }),
+  "lanMesh.unpair": bind("lanMesh")("lanMeshUnpair")("lanMesh.unpair")({
+    operation: lanMeshUnpairOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanMeshUnpair",
+      "runtime host does not expose LAN mesh pairing",
+    ),
+  }),
+  "lanDesktop.getStatus": bind("lanDesktop")("lanDesktopGetStatus")("lanDesktop.getStatus")({
+    operation: lanDesktopGetStatusOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanDesktopGetStatus",
+      "runtime host does not expose LAN virtual desktop status",
+    ),
+  }),
+  "lanDesktop.setBrake": bind("lanDesktop")("lanDesktopSetBrake")("lanDesktop.setBrake")({
+    operation: lanDesktopSetBrakeOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanDesktopSetBrake",
+      "runtime host does not expose LAN virtual desktop brake control",
+    ),
+  }),
+  "lanDesktop.sendInput": bind("lanDesktop")("lanDesktopSendInput")("lanDesktop.sendInput")({
+    operation: lanDesktopSendInputOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanDesktopSendInput",
+      "runtime host does not expose LAN virtual desktop input",
+    ),
+  }),
+  "lanDesktop.getUiTree": bind("lanDesktop")("lanDesktopGetUiTree")("lanDesktop.getUiTree")({
+    operation: lanDesktopGetUiTreeOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanDesktopGetUiTree",
+      "runtime host does not expose LAN virtual desktop UI tree",
+    ),
+  }),
+  "lanDesktop.invokeTool": bind("lanDesktop")("lanDesktopInvokeTool")("lanDesktop.invokeTool")({
+    operation: lanDesktopInvokeToolOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanDesktopInvokeTool",
+      "runtime host does not expose LAN virtual desktop tools",
+    ),
+  }),
+  "lanHive.getSnapshot": bind("lanHive")("lanHiveGetSnapshot")("lanHive.getSnapshot")({
+    operation: lanHiveGetSnapshotOperation,
+    args: () => [],
+    result: identity,
+    missing: optionalPolicy(
+      "lanHiveGetSnapshot",
+      "runtime host does not expose Agent Hive",
+    ),
+  }),
+  "lanHive.createRoom": bind("lanHive")("lanHiveCreateRoom")("lanHive.createRoom")({
+    operation: lanHiveCreateRoomOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanHiveCreateRoom",
+      "runtime host does not expose Agent Hive",
+    ),
+  }),
+  "lanHive.deleteRoom": bind("lanHive")("lanHiveDeleteRoom")("lanHive.deleteRoom")({
+    operation: lanHiveDeleteRoomOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanHiveDeleteRoom",
+      "runtime host does not expose Agent Hive",
+    ),
+  }),
+  "lanHive.setSeatPermission": bind("lanHive")("lanHiveSetSeatPermission")("lanHive.setSeatPermission")({
+    operation: lanHiveSetSeatPermissionOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanHiveSetSeatPermission",
+      "runtime host does not expose Agent Hive",
+    ),
+  }),
+  "lanHive.createTask": bind("lanHive")("lanHiveCreateTask")("lanHive.createTask")({
+    operation: lanHiveCreateTaskOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanHiveCreateTask",
+      "runtime host does not expose Agent Hive",
+    ),
+  }),
+  "lanHive.updateTask": bind("lanHive")("lanHiveUpdateTask")("lanHive.updateTask")({
+    operation: lanHiveUpdateTaskOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanHiveUpdateTask",
+      "runtime host does not expose Agent Hive",
+    ),
+  }),
+  "lanHive.dispatchRoom": bind("lanHive")("lanHiveDispatchRoom")("lanHive.dispatchRoom")({
+    operation: lanHiveDispatchRoomOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanHiveDispatchRoom",
+      "runtime host does not expose Agent Hive",
+    ),
+  }),
+  "lanHive.submitApproval": bind("lanHive")("lanHiveSubmitApproval")("lanHive.submitApproval")({
+    operation: lanHiveSubmitApprovalOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanHiveSubmitApproval",
+      "runtime host does not expose Agent Hive",
+    ),
+  }),
+  "lanHive.resolveApproval": bind("lanHive")("lanHiveResolveApproval")("lanHive.resolveApproval")({
+    operation: lanHiveResolveApprovalOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy(
+      "lanHiveResolveApproval",
+      "runtime host does not expose Agent Hive",
+    ),
+  }),
 } as const;
 
 /** The operation names that keep dedicated handlers (not bindings). */
@@ -1276,6 +1494,8 @@ export const DEDICATED_OPERATION_NAMES = [
   "watchSshTerminal",
   "replyUiRequest",
   "openExternal",
+  "lanDesktop.watchFrames",
+  "lanHive.watchState",
 ] as const;
 
 type AnyBinding = WebuiOperationBinding<

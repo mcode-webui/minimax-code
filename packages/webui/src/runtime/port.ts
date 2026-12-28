@@ -275,6 +275,71 @@ export interface WebuiHarnessPort {
     readonly accepted: boolean;
     readonly reason: "accepted" | "already-settled" | "unknown";
   }>;
+  /** Optional same-account zero-config LAN mesh discovery & pairing capability. */
+  lanMeshGetSettings?(): Promise<import("../shared/contracts/lan-mesh.js").WebuiLanMeshSettings>;
+  lanMeshSetSettings?(
+    request: import("../shared/contracts/lan-mesh.js").WebuiLanMeshSetSettingsRequest,
+  ): Promise<import("../shared/contracts/lan-mesh.js").WebuiLanMeshSettings>;
+  lanMeshListDevices?(): Promise<import("../shared/contracts/lan-mesh.js").WebuiLanMeshDeviceList>;
+  lanMeshGetPairingQr?(): Promise<import("../shared/contracts/lan-mesh.js").WebuiLanMeshPairingQr>;
+  lanMeshRequestPair?(
+    request: import("../shared/contracts/lan-mesh.js").WebuiLanMeshRequestPairInput,
+  ): Promise<import("../shared/contracts/lan-mesh.js").WebuiLanMeshOperationResult>;
+  lanMeshRespondPair?(
+    request: import("../shared/contracts/lan-mesh.js").WebuiLanMeshRespondPairInput,
+  ): Promise<import("../shared/contracts/lan-mesh.js").WebuiLanMeshOperationResult>;
+  lanMeshUnpair?(
+    request: import("../shared/contracts/lan-mesh.js").WebuiLanMeshUnpairInput,
+  ): Promise<import("../shared/contracts/lan-mesh.js").WebuiLanMeshOperationResult>;
+  /** Optional LAN virtual desktop capture, input passthrough, and auto-brake guard. */
+  lanDesktopGetStatus?(
+    request?: import("../shared/contracts/lan-desktop.js").WebuiLanDesktopGetStatusRequest,
+  ): Promise<import("../shared/contracts/lan-desktop.js").LanDesktopBrakeStatus>;
+  lanDesktopSetBrake?(
+    request: import("../shared/contracts/lan-desktop.js").WebuiLanDesktopSetBrakeRequest,
+  ): Promise<import("../shared/contracts/lan-desktop.js").LanDesktopBrakeStatus>;
+  lanDesktopSendInput?(
+    request: import("../shared/contracts/lan-desktop.js").WebuiLanDesktopSendInputRequest,
+  ): Promise<import("../shared/contracts/lan-desktop.js").WebuiLanDesktopSendInputResult>;
+  lanDesktopWatchFrames?(
+    request: import("../shared/contracts/lan-desktop.js").WebuiLanDesktopWatchFramesRequest,
+    signal: AbortSignal,
+  ): Promise<import("../shared/contracts/lan-desktop.js").WebuiLanDesktopWatchFramesResult>;
+  lanDesktopGetUiTree?(
+    request?: import("../shared/contracts/lan-desktop.js").WebuiLanDesktopGetUiTreeRequest,
+  ): Promise<import("../shared/contracts/lan-desktop.js").LanDesktopUiTreeSnapshot>;
+  lanDesktopInvokeTool?(
+    request: import("../shared/contracts/lan-desktop.js").WebuiLanDesktopInvokeToolRequest,
+  ): Promise<import("../shared/contracts/lan-desktop.js").WebuiLanDesktopInvokeToolResult>;
+  /** Optional Agent Hive multi-machine rooms, permissions, and unified approval queue. */
+  lanHiveGetSnapshot?(): Promise<import("../shared/contracts/lan-hive.js").WebuiLanHiveSnapshot>;
+  lanHiveCreateRoom?(
+    request: import("../shared/contracts/lan-hive.js").WebuiLanHiveCreateRoomRequest,
+  ): Promise<import("../shared/contracts/lan-hive.js").LanHiveRoom>;
+  lanHiveDeleteRoom?(
+    request: import("../shared/contracts/lan-hive.js").WebuiLanHiveDeleteRoomRequest,
+  ): Promise<import("../shared/contracts/lan-hive.js").WebuiLanHiveDeleteRoomResult>;
+  lanHiveSetSeatPermission?(
+    request: import("../shared/contracts/lan-hive.js").WebuiLanHiveSetSeatPermissionRequest,
+  ): Promise<import("../shared/contracts/lan-hive.js").LanHiveRoom>;
+  lanHiveCreateTask?(
+    request: import("../shared/contracts/lan-hive.js").WebuiLanHiveCreateTaskRequest,
+  ): Promise<import("../shared/contracts/lan-hive.js").LanHiveRoom>;
+  lanHiveUpdateTask?(
+    request: import("../shared/contracts/lan-hive.js").WebuiLanHiveUpdateTaskRequest,
+  ): Promise<import("../shared/contracts/lan-hive.js").LanHiveRoom>;
+  lanHiveDispatchRoom?(
+    request: import("../shared/contracts/lan-hive.js").WebuiLanHiveDispatchRoomRequest,
+  ): Promise<import("../shared/contracts/lan-hive.js").LanHiveRoom>;
+  lanHiveSubmitApproval?(
+    request: import("../shared/contracts/lan-hive.js").WebuiLanHiveSubmitApprovalRequest,
+  ): Promise<import("../shared/contracts/lan-hive.js").LanHiveApprovalItem>;
+  lanHiveResolveApproval?(
+    request: import("../shared/contracts/lan-hive.js").WebuiLanHiveResolveApprovalRequest,
+  ): Promise<import("../shared/contracts/lan-hive.js").WebuiLanHiveResolveApprovalResult>;
+  lanHiveWatchState?(
+    signal: AbortSignal,
+  ): Promise<import("../shared/contracts/lan-hive.js").WebuiLanHiveWatchStateResult>;
   getDesignState(request: GetDesignStateRequest): Promise<DesignState>;
   applyDesignAction(request: ApplyDesignActionRequest): Promise<DesignState>;
   readDesignAsset(request: DesignAssetRequest): Promise<DesignAsset | null>;

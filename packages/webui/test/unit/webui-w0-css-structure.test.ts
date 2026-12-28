@@ -511,6 +511,8 @@ describe("W0 · stylesheet composition", () => {
       // The SSH terminal window's own rules: the terminal's title, its
       // connection state and the dark viewport it is drawn in.
       "../features/ssh/ui/ssh.css",
+      "../features/lan-desktop/ui/lan-desktop.css",
+      "../features/lan-hive/ui/lan-hive.css",
       "katex/dist/katex.min.css",
     ]);
   });

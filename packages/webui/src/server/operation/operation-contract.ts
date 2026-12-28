@@ -5,6 +5,8 @@ import type {
 } from "../../shared/contracts/stream.js";
 import type { WebuiWatchRemoteControlResult } from "../../shared/contracts/remote-control.js";
 import type { WebuiSshTerminalStreamResult } from "../../shared/contracts/ssh.js";
+import type { WebuiLanDesktopWatchFramesResult } from "../../shared/contracts/lan-desktop.js";
+import type { WebuiLanHiveWatchStateResult } from "../../shared/contracts/lan-hive.js";
 
 export interface WebuiOperationContext {
   readonly requestId: string;
@@ -20,7 +22,9 @@ export interface WebuiOperationStreamResult {
     | WebuiSendMessageResult
     | WebuiWatchEventsResult
     | WebuiWatchRemoteControlResult
-    | WebuiSshTerminalStreamResult;
+    | WebuiSshTerminalStreamResult
+    | WebuiLanDesktopWatchFramesResult
+    | WebuiLanHiveWatchStateResult;
 }
 
 export type WebuiOperationHandler<Body, ResultBody = Body> = (

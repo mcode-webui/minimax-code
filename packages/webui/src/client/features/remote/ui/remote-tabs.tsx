@@ -13,6 +13,8 @@ import type { ReactNode } from "react";
 
 import { ChannelConnectPanel } from "../../channel/ui/ChannelConnectPanel.public.js";
 import { RemoteControlPanel } from "../../remote-control/ui/RemoteControlPanel.public.js";
+import { LanMeshDeviceList } from "../../lan-desktop/ui/LanMeshDeviceList.public.js";
+import { LanHivePanel } from "../../lan-hive/ui/LanHivePanel.public.js";
 import type { WebuiRemoteSnapshot } from "../application/remote-owner.js";
 
 export interface RemoteBodiesProps {
@@ -20,17 +22,26 @@ export interface RemoteBodiesProps {
   readonly remoteControlOwner: React.ComponentProps<typeof RemoteControlPanel>["owner"];
   /** Opens the connection settings, the way the 设置 entry does. */
   readonly onOpenSettings?: () => void;
+  readonly onOpenDesktop?: (deviceId: string, deviceName: string) => void;
 }
 
 export function renderRemoteBody({
   channelOwner,
   remoteControlOwner,
   onOpenSettings,
+  onOpenDesktop,
 }: RemoteBodiesProps): (snapshot: WebuiRemoteSnapshot) => ReactNode {
   return (snapshot: WebuiRemoteSnapshot): ReactNode => {
     switch (snapshot.activeTab) {
       case "im-connect":
         return <ChannelConnectPanel owner={channelOwner} />;
+      case "lan-hive":
+        return (
+          <div className="h-full overflow-y-auto p-4">
+            <LanMeshDeviceList variant="panel" onOpenDesktop={onOpenDesktop} />
+            <LanHivePanel onOpenDesktop={onOpenDesktop} />
+          </div>
+        );
       case "remote-control":
       default:
         return (

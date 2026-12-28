@@ -157,6 +157,19 @@ const EXPECTED: Record<
     "openSshTerminal", "writeSshTerminal", "resizeSshTerminal", "closeSshTerminal",
     "watchSshTerminal",
   ],
+  lanDesktop: [
+    "lanMeshGetSettings", "lanMeshSetSettings", "lanMeshListDevices",
+    "lanMeshGetPairingQr", "lanMeshRequestPair", "lanMeshRespondPair",
+    "lanMeshUnpair", "lanDesktopGetStatus", "lanDesktopSetBrake",
+    "lanDesktopSendInput", "lanDesktopWatchFrames", "lanDesktopGetUiTree",
+    "lanDesktopInvokeTool",
+  ],
+  lanHive: [
+    "lanHiveGetSnapshot", "lanHiveCreateRoom", "lanHiveDeleteRoom",
+    "lanHiveSetSeatPermission", "lanHiveCreateTask", "lanHiveUpdateTask",
+    "lanHiveDispatchRoom", "lanHiveSubmitApproval", "lanHiveResolveApproval",
+    "lanHiveWatchState",
+  ],
 };
 
 /** A source with nothing wired: every port member absent. */

@@ -60,6 +60,8 @@ import type { RemoteControlPort } from "../features/remote-control/contracts/rem
 import type { SshPort } from "../features/ssh/contracts/ssh-port.js";
 import type { SpacePort } from "../features/space/contracts/space-port.js";
 import type { ExtensionPort } from "../features/extension/contracts/extension-port.js";
+import type { LanDesktopPort } from "../features/lan-desktop/contracts/lan-desktop-port.js";
+import type { LanHivePort } from "../features/lan-hive/contracts/lan-hive-port.js";
 import type { TranscriptPort } from "../features/transcript/contracts/session-read-port.js";
 import type { TurnExecutionPort } from "../features/turn/contracts/execution-port.js";
 import type { TerminalPort } from "../features/terminal/contracts/terminal-port.js";
@@ -99,7 +101,9 @@ export interface WebuiPortSliceSource
     SshPort,
     DesignPort,
     SpacePort,
-    ExtensionPort {}
+    ExtensionPort,
+    LanDesktopPort,
+    LanHivePort {}
 
 // The key lists below are the old-to-new mapping as data. Each is checked
 // against its port by `satisfies`, so a renamed or removed member stops the
@@ -358,6 +362,35 @@ const SSH_KEYS = [
   "watchSshTerminal",
 ] as const satisfies readonly (keyof SshPort)[];
 
+const LAN_DESKTOP_KEYS = [
+  "lanMeshGetSettings",
+  "lanMeshSetSettings",
+  "lanMeshListDevices",
+  "lanMeshGetPairingQr",
+  "lanMeshRequestPair",
+  "lanMeshRespondPair",
+  "lanMeshUnpair",
+  "lanDesktopGetStatus",
+  "lanDesktopSetBrake",
+  "lanDesktopSendInput",
+  "lanDesktopWatchFrames",
+  "lanDesktopGetUiTree",
+  "lanDesktopInvokeTool",
+] as const satisfies readonly (keyof LanDesktopPort)[];
+
+const LAN_HIVE_KEYS = [
+  "lanHiveGetSnapshot",
+  "lanHiveCreateRoom",
+  "lanHiveDeleteRoom",
+  "lanHiveSetSeatPermission",
+  "lanHiveCreateTask",
+  "lanHiveUpdateTask",
+  "lanHiveDispatchRoom",
+  "lanHiveSubmitApproval",
+  "lanHiveResolveApproval",
+  "lanHiveWatchState",
+] as const satisfies readonly (keyof LanHivePort)[];
+
 const MINIAPP_KEYS = [
   "watchMiniAppPresenter",
   "listMiniApps",
@@ -418,6 +451,8 @@ export type WebuiRemoteControlSlice = Pick<
   (typeof REMOTE_CONTROL_KEYS)[number]
 >;
 export type WebuiSshSlice = Pick<SshPort, (typeof SSH_KEYS)[number]>;
+export type WebuiLanDesktopSlice = Pick<LanDesktopPort, (typeof LAN_DESKTOP_KEYS)[number]>;
+export type WebuiLanHiveSlice = Pick<LanHivePort, (typeof LAN_HIVE_KEYS)[number]>;
 export type WebuiBrowserSlice = Pick<BrowserPort, (typeof BROWSER_KEYS)[number]>;
 export type WebuiMiniAppSlice = WebuiMiniAppPortSlice;
 export type WebuiTurnSlice = WebuiTurnCapabilitySlice;
@@ -445,6 +480,10 @@ export interface WebuiPortSlices {
   readonly remoteControl: WebuiRemoteControlSlice;
   /** The SSH slice. */
   readonly ssh: WebuiSshSlice;
+  /** The LAN mesh & virtual desktop slice. */
+  readonly lanDesktop: WebuiLanDesktopSlice;
+  /** The Agent Hive multi-machine room & unified approval queue slice. */
+  readonly lanHive: WebuiLanHiveSlice;
   readonly browser: WebuiBrowserSlice;
   readonly miniapp: WebuiMiniAppSlice;
   readonly turn: WebuiTurnSlice;
@@ -492,6 +531,8 @@ export function createWebuiPortSlices(
     channel: cut(source, CHANNEL_KEYS),
     remoteControl: cut(source, REMOTE_CONTROL_KEYS),
     ssh: cut(source, SSH_KEYS),
+    lanDesktop: cut(source, LAN_DESKTOP_KEYS),
+    lanHive: cut(source, LAN_HIVE_KEYS),
     browser: cut(source, BROWSER_KEYS),
     miniapp: cut(source, MINIAPP_KEYS),
     // `turn`'s published slice, built by its own factory so there is exactly one

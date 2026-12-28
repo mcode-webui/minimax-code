@@ -97,6 +97,8 @@
  * other feature rules, so the shared dialog shell above owns the frame and
  * the business owns what it draws inside it. */
 @import "../features/ssh/ui/ssh.css";
+@import "../features/lan-desktop/ui/lan-desktop.css";
+@import "../features/lan-hive/ui/lan-hive.css";
 @import "katex/dist/katex.min.css";
 
 @tailwind base;

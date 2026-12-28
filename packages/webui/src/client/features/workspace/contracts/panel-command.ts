@@ -57,6 +57,8 @@ export type WorkspacePanelCommand =
   | { readonly type: "open-extension-pane"; readonly sessionId: string; readonly pluginId: string; readonly paneId: string; readonly title: string }
   /** Remove the tab for a pane the extension closed. */
   | { readonly type: "close-extension-pane"; readonly sessionId: string; readonly pluginId: string; readonly paneId: string }
+  /** Opens a LAN virtual desktop tab bound to one local or paired device. */
+  | { readonly type: "open-desktop-tab"; readonly deviceId: string; readonly deviceName: string }
   /**
    * The new tab page's URL box has asked the runtime for a page.
    *

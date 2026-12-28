@@ -24,6 +24,7 @@ import { webuiPanelWidthBounds, webuiSurfaceTier, type WebuiSurfaceTier } from "
 import { BrowserPanelHost, WebuiBrowserToolbar } from "../../browser/ui/BrowserPanelHost.public.js";
 import { MiniAppPicker } from "../../miniapp/ui/MiniAppPicker.public.js";
 import { ExtensionPaneView } from "../../extension/ui/ExtensionHost.public.js";
+import { LanDesktopPanelHost } from "../../lan-desktop/ui/LanDesktopPanelHost.public.js";
 import { useWebuiMiniAppFileHandlers } from "../../miniapp/bindings/use-miniapp-catalogue.public.js";
 import type { MiniAppFileHandler } from "@mavis/shared/miniapp-surface";
 import type {
@@ -840,6 +841,19 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
             paneId={activeTab.content.paneId}
           />
         ) : null}
+      </div>
+    ) : null}
+    {tab === "desktop" && activeTab?.content.kind === "desktop" ? (
+      <div
+        className="webui-workspace-desktop-tab h-full min-h-0 flex-1"
+        data-testid="workspace-desktop-tab"
+        data-tab-id={activeTab.id}
+        data-device-id={activeTab.content.deviceId}
+      >
+        <LanDesktopPanelHost
+          deviceId={activeTab.content.deviceId}
+          deviceName={activeTab.content.deviceName}
+        />
       </div>
     ) : null}
     {tab === "terminal" ? <div className="webui-terminal-content">

@@ -345,6 +345,30 @@ export const WRITE_SSH_TERMINAL_OPERATION_NAME = "writeSshTerminal" as const;
 export const RESIZE_SSH_TERMINAL_OPERATION_NAME = "resizeSshTerminal" as const;
 export const CLOSE_SSH_TERMINAL_OPERATION_NAME = "closeSshTerminal" as const;
 export const WATCH_SSH_TERMINAL_OPERATION_NAME = "watchSshTerminal" as const;
+/** Same-account zero-config LAN mesh discovery and encrypted pairing. */
+export const LAN_MESH_GET_SETTINGS_OPERATION_NAME = "lanMesh.getSettings" as const;
+export const LAN_MESH_SET_SETTINGS_OPERATION_NAME = "lanMesh.setSettings" as const;
+export const LAN_MESH_LIST_DEVICES_OPERATION_NAME = "lanMesh.listDevices" as const;
+export const LAN_MESH_GET_PAIRING_QR_OPERATION_NAME = "lanMesh.getPairingQr" as const;
+export const LAN_MESH_REQUEST_PAIR_OPERATION_NAME = "lanMesh.requestPair" as const;
+export const LAN_MESH_RESPOND_PAIR_OPERATION_NAME = "lanMesh.respondPair" as const;
+export const LAN_MESH_UNPAIR_OPERATION_NAME = "lanMesh.unpair" as const;
+export const LAN_DESKTOP_GET_STATUS_OPERATION_NAME = "lanDesktop.getStatus" as const;
+export const LAN_DESKTOP_SET_BRAKE_OPERATION_NAME = "lanDesktop.setBrake" as const;
+export const LAN_DESKTOP_SEND_INPUT_OPERATION_NAME = "lanDesktop.sendInput" as const;
+export const LAN_DESKTOP_WATCH_FRAMES_OPERATION_NAME = "lanDesktop.watchFrames" as const;
+export const LAN_DESKTOP_GET_UI_TREE_OPERATION_NAME = "lanDesktop.getUiTree" as const;
+export const LAN_DESKTOP_INVOKE_TOOL_OPERATION_NAME = "lanDesktop.invokeTool" as const;
+export const LAN_HIVE_GET_SNAPSHOT_OPERATION_NAME = "lanHive.getSnapshot" as const;
+export const LAN_HIVE_CREATE_ROOM_OPERATION_NAME = "lanHive.createRoom" as const;
+export const LAN_HIVE_DELETE_ROOM_OPERATION_NAME = "lanHive.deleteRoom" as const;
+export const LAN_HIVE_SET_SEAT_PERMISSION_OPERATION_NAME = "lanHive.setSeatPermission" as const;
+export const LAN_HIVE_CREATE_TASK_OPERATION_NAME = "lanHive.createTask" as const;
+export const LAN_HIVE_UPDATE_TASK_OPERATION_NAME = "lanHive.updateTask" as const;
+export const LAN_HIVE_DISPATCH_ROOM_OPERATION_NAME = "lanHive.dispatchRoom" as const;
+export const LAN_HIVE_SUBMIT_APPROVAL_OPERATION_NAME = "lanHive.submitApproval" as const;
+export const LAN_HIVE_RESOLVE_APPROVAL_OPERATION_NAME = "lanHive.resolveApproval" as const;
+export const LAN_HIVE_WATCH_STATE_OPERATION_NAME = "lanHive.watchState" as const;
 
 import type {
   WebuiActiveTurnResult,
@@ -513,6 +537,45 @@ import type {
   WebuiSshTerminalSession,
   WebuiSshTerminalStreamResult,
 } from "./contracts/ssh.js";
+import type {
+  WebuiLanMeshDeviceList,
+  WebuiLanMeshOperationResult,
+  WebuiLanMeshPairingQr,
+  WebuiLanMeshRequestPairInput,
+  WebuiLanMeshRespondPairInput,
+  WebuiLanMeshSetSettingsRequest,
+  WebuiLanMeshSettings,
+  WebuiLanMeshUnpairInput,
+} from "./contracts/lan-mesh.js";
+import type {
+  LanDesktopBrakeStatus,
+  LanDesktopUiTreeSnapshot,
+  WebuiLanDesktopGetStatusRequest,
+  WebuiLanDesktopGetUiTreeRequest,
+  WebuiLanDesktopInvokeToolRequest,
+  WebuiLanDesktopInvokeToolResult,
+  WebuiLanDesktopSendInputRequest,
+  WebuiLanDesktopSendInputResult,
+  WebuiLanDesktopSetBrakeRequest,
+  WebuiLanDesktopWatchFramesRequest,
+  WebuiLanDesktopWatchFramesResult,
+} from "./contracts/lan-desktop.js";
+import type {
+  LanHiveApprovalItem,
+  LanHiveRoom,
+  WebuiLanHiveCreateRoomRequest,
+  WebuiLanHiveCreateTaskRequest,
+  WebuiLanHiveDeleteRoomRequest,
+  WebuiLanHiveDeleteRoomResult,
+  WebuiLanHiveDispatchRoomRequest,
+  WebuiLanHiveResolveApprovalRequest,
+  WebuiLanHiveResolveApprovalResult,
+  WebuiLanHiveSetSeatPermissionRequest,
+  WebuiLanHiveSnapshot,
+  WebuiLanHiveSubmitApprovalRequest,
+  WebuiLanHiveUpdateTaskRequest,
+  WebuiLanHiveWatchStateResult,
+} from "./contracts/lan-hive.js";
 import type { WebuiVersionInfo } from "./contracts/version.js";
 import type {
   WebuiBrowserAuthorization,
@@ -1588,6 +1651,86 @@ export interface OperationSpec {
     request: { readonly terminalId: string };
     response: WebuiSshTerminalStreamResult;
   };
+  "lanMesh.getSettings": { request: undefined; response: WebuiLanMeshSettings };
+  "lanMesh.setSettings": {
+    request: WebuiLanMeshSetSettingsRequest;
+    response: WebuiLanMeshSettings;
+  };
+  "lanMesh.listDevices": { request: undefined; response: WebuiLanMeshDeviceList };
+  "lanMesh.getPairingQr": { request: undefined; response: WebuiLanMeshPairingQr };
+  "lanMesh.requestPair": {
+    request: WebuiLanMeshRequestPairInput;
+    response: WebuiLanMeshOperationResult;
+  };
+  "lanMesh.respondPair": {
+    request: WebuiLanMeshRespondPairInput;
+    response: WebuiLanMeshOperationResult;
+  };
+  "lanMesh.unpair": {
+    request: WebuiLanMeshUnpairInput;
+    response: WebuiLanMeshOperationResult;
+  };
+  "lanDesktop.getStatus": {
+    request: WebuiLanDesktopGetStatusRequest;
+    response: LanDesktopBrakeStatus;
+  };
+  "lanDesktop.setBrake": {
+    request: WebuiLanDesktopSetBrakeRequest;
+    response: LanDesktopBrakeStatus;
+  };
+  "lanDesktop.sendInput": {
+    request: WebuiLanDesktopSendInputRequest;
+    response: WebuiLanDesktopSendInputResult;
+  };
+  "lanDesktop.watchFrames": {
+    request: WebuiLanDesktopWatchFramesRequest;
+    response: WebuiLanDesktopWatchFramesResult;
+  };
+  "lanDesktop.getUiTree": {
+    request: WebuiLanDesktopGetUiTreeRequest;
+    response: LanDesktopUiTreeSnapshot;
+  };
+  "lanDesktop.invokeTool": {
+    request: WebuiLanDesktopInvokeToolRequest;
+    response: WebuiLanDesktopInvokeToolResult;
+  };
+  "lanHive.getSnapshot": { request: undefined; response: WebuiLanHiveSnapshot };
+  "lanHive.createRoom": {
+    request: WebuiLanHiveCreateRoomRequest;
+    response: LanHiveRoom;
+  };
+  "lanHive.deleteRoom": {
+    request: WebuiLanHiveDeleteRoomRequest;
+    response: WebuiLanHiveDeleteRoomResult;
+  };
+  "lanHive.setSeatPermission": {
+    request: WebuiLanHiveSetSeatPermissionRequest;
+    response: LanHiveRoom;
+  };
+  "lanHive.createTask": {
+    request: WebuiLanHiveCreateTaskRequest;
+    response: LanHiveRoom;
+  };
+  "lanHive.updateTask": {
+    request: WebuiLanHiveUpdateTaskRequest;
+    response: LanHiveRoom;
+  };
+  "lanHive.dispatchRoom": {
+    request: WebuiLanHiveDispatchRoomRequest;
+    response: LanHiveRoom;
+  };
+  "lanHive.submitApproval": {
+    request: WebuiLanHiveSubmitApprovalRequest;
+    response: LanHiveApprovalItem;
+  };
+  "lanHive.resolveApproval": {
+    request: WebuiLanHiveResolveApprovalRequest;
+    response: WebuiLanHiveResolveApprovalResult;
+  };
+  "lanHive.watchState": {
+    request: undefined;
+    response: WebuiLanHiveWatchStateResult;
+  };
 }
 
 /**
@@ -1615,6 +1758,8 @@ export const WEBUI_STREAM_OPERATION_NAMES = [
   WATCH_MINI_APP_AGENT_OBSERVATIONS_OPERATION_NAME,
   WATCH_REMOTE_CONTROL_STATUS_OPERATION_NAME,
   WATCH_SSH_TERMINAL_OPERATION_NAME,
+  LAN_DESKTOP_WATCH_FRAMES_OPERATION_NAME,
+  LAN_HIVE_WATCH_STATE_OPERATION_NAME,
 ] as const;
 
 export type WebuiStreamOperationName = (typeof WEBUI_STREAM_OPERATION_NAMES)[number];

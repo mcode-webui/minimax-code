@@ -28,6 +28,7 @@ import { createAccountAdapter } from "./account.js";
 import { createCronAdapter } from "./cron.js";
 import { createSshAdapter } from "./ssh.js";
 import { createRemoteControlAdapter } from "./remote-control.js";
+import { createLanHiveHarnessAdapter } from "./lan-hive.js";
 import { createChannelAdapter } from "./channel.js";
 import { createDesignAdapter } from "./design.js";
 import { createSpaceAdapter } from "./space.js";
@@ -110,6 +111,7 @@ export function createHarnessPortFromHost(
     ...createCronAdapter(host),
     ...createSshAdapter(host),
     ...createRemoteControlAdapter(host, options.browserPort, host.registerShutdownResource ?? ((dispose) => resourceDisposers.push(dispose))),
+    ...createLanHiveHarnessAdapter(host, host.registerShutdownResource ?? ((dispose) => resourceDisposers.push(dispose))),
     ...createChannelAdapter(host),
     close() {
       closePromise ??= Promise.resolve().then(async () => {

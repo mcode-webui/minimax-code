@@ -116,6 +116,8 @@ import { createAccountHandlerEntries } from "./handlers/account.js";
 import { createStreamHandlerEntries } from "./handlers/stream.js";
 import { createSshHandlerEntries } from "./handlers/ssh.js";
 import { createRemoteControlHandlerEntries } from "./handlers/remote-control.js";
+import { createLanDesktopHandlerEntries } from "./handlers/lan-desktop.js";
+import { createLanHiveHandlerEntries } from "./handlers/lan-hive.js";
 import { createMessageHandlerEntries } from "./handlers/messages.js";
 import { createUiRequestHandlerEntries } from "./handlers/ui-request.js";
 import {
@@ -131,6 +133,35 @@ import type { WebuiTerminalProcessPort } from "../../runtime/port.js";
 import type { WebuiBrowserPort } from "../../runtime/port.js";
 import type { MiniAppProxyRegistry } from "../miniapp/proxy-registry.js";
 import type { MiniAppPresenterView } from "../miniapp/presenter.js";
+export {
+  lanMeshGetPairingQrOperation,
+  lanMeshGetSettingsOperation,
+  lanMeshListDevicesOperation,
+  lanMeshRequestPairOperation,
+  lanMeshRespondPairOperation,
+  lanMeshSetSettingsOperation,
+  lanMeshUnpairOperation,
+} from "./lan-mesh.js";
+export {
+  lanDesktopGetStatusOperation,
+  lanDesktopGetUiTreeOperation,
+  lanDesktopInvokeToolOperation,
+  lanDesktopSendInputOperation,
+  lanDesktopSetBrakeOperation,
+  lanDesktopWatchFramesOperation,
+} from "./lan-desktop.js";
+export {
+  lanHiveCreateRoomOperation,
+  lanHiveCreateTaskOperation,
+  lanHiveDeleteRoomOperation,
+  lanHiveDispatchRoomOperation,
+  lanHiveGetSnapshotOperation,
+  lanHiveResolveApprovalOperation,
+  lanHiveSetSeatPermissionOperation,
+  lanHiveSubmitApprovalOperation,
+  lanHiveUpdateTaskOperation,
+  lanHiveWatchStateOperation,
+} from "./lan-hive.js";
 export {
   getSigninPanelOperation,
   claimSigninOperation,
@@ -207,6 +238,8 @@ export function createOperationRegistry(
     ...createStreamHandlerEntries(port),
     ...createSshHandlerEntries(port),
     ...createRemoteControlHandlerEntries(port),
+    ...createLanDesktopHandlerEntries(port),
+    ...createLanHiveHandlerEntries(port),
     ...createMessageHandlerEntries(port),
     ...createUiRequestHandlerEntries(port),
     ...createOpenExternalHandlerEntries(port, openExternal ?? {
@@ -510,6 +543,32 @@ export function createOperationRegistry(
   // Appended: the multi-account directory and switch operations.
   registerOperation(registry, entry("listAccounts"));
   registerOperation(registry, entry("switchAccount"));
+  // Appended: same-account zero-config LAN mesh discovery and pairing.
+  registerOperation(registry, entry("lanMesh.getSettings"));
+  registerOperation(registry, entry("lanMesh.setSettings"));
+  registerOperation(registry, entry("lanMesh.listDevices"));
+  registerOperation(registry, entry("lanMesh.getPairingQr"));
+  registerOperation(registry, entry("lanMesh.requestPair"));
+  registerOperation(registry, entry("lanMesh.respondPair"));
+  registerOperation(registry, entry("lanMesh.unpair"));
+  // Appended: LAN virtual desktop capture, input passthrough, and auto-brake guard.
+  registerOperation(registry, entry("lanDesktop.getStatus"));
+  registerOperation(registry, entry("lanDesktop.setBrake"));
+  registerOperation(registry, entry("lanDesktop.sendInput"));
+  registerOperation(registry, entry("lanDesktop.watchFrames"));
+  registerOperation(registry, entry("lanDesktop.getUiTree"));
+  registerOperation(registry, entry("lanDesktop.invokeTool"));
+  // Appended: Agent Hive multi-machine rooms, permissions, and unified approval queue.
+  registerOperation(registry, entry("lanHive.getSnapshot"));
+  registerOperation(registry, entry("lanHive.createRoom"));
+  registerOperation(registry, entry("lanHive.deleteRoom"));
+  registerOperation(registry, entry("lanHive.setSeatPermission"));
+  registerOperation(registry, entry("lanHive.createTask"));
+  registerOperation(registry, entry("lanHive.updateTask"));
+  registerOperation(registry, entry("lanHive.dispatchRoom"));
+  registerOperation(registry, entry("lanHive.submitApproval"));
+  registerOperation(registry, entry("lanHive.resolveApproval"));
+  registerOperation(registry, entry("lanHive.watchState"));
   return registry;
 }
 

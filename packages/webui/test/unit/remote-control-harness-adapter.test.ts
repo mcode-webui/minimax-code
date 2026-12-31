@@ -12,7 +12,7 @@
  *
  * The real adapter and the real bridge run here; only the host leaves are scripted.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -108,6 +108,13 @@ describe("the remote-control adapter", () => {
       expect(answer.code).toBe("capability_unavailable");
       expect(answer.message).toContain("runtime host does not expose the CLI service");
     }
+  });
+
+  it("does not create a remote-control identity just by starting the adapter", () => {
+    const dir = dataDir();
+    createRemoteControlAdapter(hostWith(cliServiceStub(), dir));
+
+    expect(existsSync(path.join(dir, "remote-control", "state.json"))).toBe(false);
   });
 
   it("never writes a ticket or a token into the persisted state", async () => {

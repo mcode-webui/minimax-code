@@ -11,7 +11,7 @@
  * the producer stays on the old one, and the phone reports the client as
  * offline. The watcher keeps the binding up to date.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -129,6 +129,239 @@ describe("the remote-control binding watcher", () => {
 
     expect(await waitForPhase(controller, "connected")).toBe("connected");
     expect(urls.some((url) => url.includes("binding_id=4242"))).toBe(true);
+  });
+
+  it("exposes the server's aggregate device counts and refreshes them while connected", async () => {
+    const dir = dataDir();
+    const urls: string[] = [];
+    const counts = { consumer: 1, online: 1 };
+    const controller = createWebuiRemoteControl({
+      host: {
+        apiHost: { close: async () => {} },
+        cliService: {
+          watchEvents: async function* watchEvents() {
+            await new Promise<void>(() => {});
+          },
+        } as never,
+        dataDir: dir,
+        getAuthCredential: async () => ({
+          accessToken: "lease-token",
+          realUserID: "42",
+        }),
+      } as never,
+      logger: { debug() {}, info() {}, warn() {}, error() {} },
+      wsFactory: socketFactory(urls),
+      bindingWatchIntervalMs: 20,
+      fetchImpl: (async (input: string | URL) => {
+        if (String(input).includes("/desktop/bindings")) {
+          return jsonResponse({
+            binding: {
+              state: "bound",
+              binding_id: 4242,
+              ticket: "ticket-1",
+              endpoint: "wss://gateway.example.invalid/remote-control/v1/connect",
+              consumer_count: counts.consumer,
+              online_consumer_count: counts.online,
+            },
+          });
+        }
+        return jsonResponse({ binding: { state: "none" } });
+      }) as unknown as typeof fetch,
+    });
+
+    await controller.getStatus();
+    expect(await waitForPhase(controller, "connected")).toBe("connected");
+
+    const deadline = Date.now() + 3000;
+    let status = await controller.getStatus();
+    while (Date.now() < deadline && status.consumerCount !== 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      status = await controller.getStatus();
+    }
+    expect(status.consumerCount).toBe(1);
+    expect(status.onlineConsumerCount).toBe(1);
+
+    counts.consumer = 2;
+    counts.online = 2;
+    const nextDeadline = Date.now() + 3000;
+    while (Date.now() < nextDeadline && status.consumerCount !== 2) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      status = await controller.getStatus();
+    }
+    expect(status.consumerCount).toBe(2);
+    expect(status.onlineConsumerCount).toBe(2);
+    // Refreshing counts must not tear down the live socket.
+    expect(urls.filter((url) => url.includes("binding_id=4242"))).toHaveLength(1);
+  });
+
+  it("keeps an already-bound producer connected while a second device pairs", async () => {
+    const dir = dataDir();
+    const urls: string[] = [];
+    const server = { bindingId: 4242, consumer: 1, online: 1 };
+    const controller = createWebuiRemoteControl({
+      host: {
+        apiHost: { close: async () => {} },
+        cliService: {
+          watchEvents: async function* watchEvents() {
+            await new Promise<void>(() => {});
+          },
+        } as never,
+        dataDir: dir,
+        getAuthCredential: async () => ({
+          accessToken: "lease-token",
+          realUserID: "42",
+        }),
+      } as never,
+      logger: { debug() {}, info() {}, warn() {}, error() {} },
+      wsFactory: socketFactory(urls),
+      bindingWatchIntervalMs: 20,
+      pollIntervalMs: 30,
+      fetchImpl: (async (input: string | URL) => {
+        const url = String(input);
+        if (url.includes("/pairing/code")) {
+          return jsonResponse({ pairing_code: "1234", expires_in_s: 300 });
+        }
+        if (url.includes("/desktop/bindings")) {
+          return jsonResponse({
+            binding: {
+              state: "bound",
+              binding_id: server.bindingId,
+              ticket: `ticket-${server.bindingId}`,
+              endpoint: "wss://gateway.example.invalid/remote-control/v1/connect",
+              consumer_count: server.consumer,
+              online_consumer_count: server.online,
+            },
+          });
+        }
+        return jsonResponse({ binding: { state: "none" } });
+      }) as unknown as typeof fetch,
+    });
+
+    await controller.getStatus();
+    expect(await waitForPhase(controller, "connected")).toBe("connected");
+    const baselineDeadline = Date.now() + 3000;
+    let status = await controller.getStatus();
+    while (Date.now() < baselineDeadline && status.consumerCount !== 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      status = await controller.getStatus();
+    }
+    expect(status.consumerCount).toBe(1);
+
+    // Adding a second device while already bound: the server answers with the
+    // existing binding until the new phone confirms the code.
+    const pairing = await controller.connect({ requestCode: true });
+    expect(pairing.phase).toBe("pairing");
+    expect(pairing.pairingCode).toBe("1234");
+
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    status = await controller.getStatus();
+    expect(status.phase).toBe("pairing");
+    expect(status.bindingId).toBe(4242);
+
+    // The new phone confirms: the representative binding rotates and the count grows.
+    server.bindingId = 4343;
+    server.consumer = 2;
+    server.online = 2;
+    expect(await waitForPhase(controller, "connected")).toBe("connected");
+    status = await controller.getStatus();
+    expect(status.bindingId).toBe(4343);
+    expect(status.consumerCount).toBe(2);
+    expect(status.onlineConsumerCount).toBe(2);
+    expect(urls.some((url) => url.includes("binding_id=4343"))).toBe(true);
+  });
+
+  it("reconnects at startup from the persisted binding without a browser status read", async () => {
+    const dir = dataDir();
+    const stateDir = path.join(dir, "remote-control");
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(
+      path.join(stateDir, "state.json"),
+      JSON.stringify({
+        desktop_device_id: "11111111-2222-3333-4444-555555555555",
+        binding_id: 4242,
+        bound_user_id: "42",
+        producer_type: "desktop",
+      }),
+      "utf8",
+    );
+    const urls: string[] = [];
+    const requests: string[] = [];
+    const controller = createWebuiRemoteControl({
+      host: {
+        apiHost: { close: async () => {} },
+        cliService: {
+          watchEvents: async function* watchEvents() {
+            await new Promise<void>(() => {});
+          },
+        } as never,
+        dataDir: dir,
+        getAuthCredential: async () => ({
+          accessToken: "lease-token",
+          realUserID: "42",
+        }),
+      } as never,
+      logger: { debug() {}, info() {}, warn() {}, error() {} },
+      wsFactory: socketFactory(urls),
+      // Long enough that only the immediate resume lookup can connect in this test.
+      bindingWatchIntervalMs: 10_000,
+      fetchImpl: (async (input: string | URL) => {
+        requests.push(String(input));
+        if (String(input).includes("/desktop/bindings")) {
+          return jsonResponse({
+            binding: {
+              state: "bound",
+              binding_id: 4242,
+              ticket: "ticket-1",
+              endpoint: "wss://gateway.example.invalid/remote-control/v1/connect",
+            },
+          });
+        }
+        return jsonResponse({ binding: { state: "none" } });
+      }) as unknown as typeof fetch,
+    });
+
+    // No getStatus()/watchStatus() call: the service resumes on its own.
+    controller.resume();
+
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline && !urls.some((url) => url.includes("binding_id=4242"))) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(urls.some((url) => url.includes("binding_id=4242"))).toBe(true);
+    expect(requests.some((url) => url.includes("/desktop/bindings"))).toBe(true);
+    expect((await controller.getStatus()).phase).toBe("connected");
+  });
+
+  it("leaves a host that never bound alone at startup", async () => {
+    const dir = dataDir();
+    const requests: string[] = [];
+    const controller = createWebuiRemoteControl({
+      host: {
+        apiHost: { close: async () => {} },
+        cliService: {
+          watchEvents: async function* watchEvents() {
+            await new Promise<void>(() => {});
+          },
+        } as never,
+        dataDir: dir,
+        getAuthCredential: async () => ({
+          accessToken: "lease-token",
+          realUserID: "42",
+        }),
+      } as never,
+      logger: { debug() {}, info() {}, warn() {}, error() {} },
+      bindingWatchIntervalMs: 20,
+      fetchImpl: (async (input: string | URL) => {
+        requests.push(String(input));
+        return jsonResponse({ binding: { state: "none" } });
+      }) as unknown as typeof fetch,
+    });
+
+    controller.resume();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+
+    expect(requests).toHaveLength(0);
+    expect(existsSync(path.join(dir, "remote-control", "state.json"))).toBe(false);
   });
 
   it("follows the binding when the phone pairs again", async () => {

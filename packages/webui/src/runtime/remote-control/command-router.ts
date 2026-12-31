@@ -29,6 +29,7 @@ import type {
   WebuiRuntimeCliService,
   WebuiRuntimeModelSelection,
 } from "../harness/host-contract.js";
+import type { WebuiGetTurnDiffRequest } from "../../shared/contracts/session.js";
 
 /** 远程控制协议的 API 前缀。 */
 const REMOTE_API_PREFIX = "/minimax-desktop/api/v1";
@@ -217,16 +218,20 @@ export function createRemoteControlLocalRuntimeInvoke(
     }
     const content = readString(ctx.body.content);
     const clientIntent = readString(ctx.body.client_intent ?? ctx.body.clientIntent);
+    const turnId = readString(ctx.body.turn_id ?? ctx.body.turnId);
     const attachments = toRuntimeAttachments(ctx.body.attachments);
     const model = toRuntimeModel(ctx.body.model);
     // 运行时认这一轮的 `model`，WebUI 的 host contract 只声明了 `id`/`content`/
     // `clientIntent`/`attachments`。多出来的字段由运行时自己消费，所以这里用一个更宽的
     // 局部类型把它带过去，而不是悄悄丢掉手机选定的模型。
+    // `turnId` 必须原样交给运行时：远控客户端用它和自己的乐观消息对账，换成运行时
+    // 新生成的 id 会让同一条用户消息在客户端显示两次。
     type SendRequest = Parameters<WebuiRuntimeCliService["sendMessage"]>[0];
     const sendRequest: SendRequest = {
       id: decodeURIComponent(match[1] ?? ""),
       ...(content !== undefined ? { content } : {}),
       ...(clientIntent !== undefined ? { clientIntent } : {}),
+      ...(turnId !== undefined ? { turnId } : {}),
       ...(attachments ? { attachments } : {}),
       ...(model ? { model } : {}),
     };
@@ -830,6 +835,33 @@ export function createRemoteControlLocalRuntimeInvoke(
     return protocolViewResponse(result);
   };
 
+  /** `GET /session/{id}/turn-diff` —— 一条 turn 的 diff 状态。 */
+  const sessionTurnDiff = async (
+    ctx: RouteContext,
+    match: RegExpExecArray,
+  ): Promise<Response> =>
+    protocolViewResponse(
+      await cliService.getTurnDiff(turnDiffRequest(ctx, match), {}),
+    );
+
+  /** `POST /session/{id}/turn-diff/revert` —— 撤销一条 turn 的改动。 */
+  const sessionTurnDiffRevert = async (
+    ctx: RouteContext,
+    match: RegExpExecArray,
+  ): Promise<Response> =>
+    protocolViewResponse(
+      await cliService.revertTurnDiff(turnDiffRequest(ctx, match, ctx.body), {}),
+    );
+
+  /** `POST /session/{id}/turn-diff/reapply` —— 重新应用已撤销的改动。 */
+  const sessionTurnDiffReapply = async (
+    ctx: RouteContext,
+    match: RegExpExecArray,
+  ): Promise<Response> =>
+    protocolViewResponse(
+      await cliService.reapplyTurnDiff(turnDiffRequest(ctx, match, ctx.body), {}),
+    );
+
   /** `DELETE /session/{id}` —— 删会话。 */
   const sessionDelete = async (
     _ctx: RouteContext,
@@ -996,6 +1028,9 @@ export function createRemoteControlLocalRuntimeInvoke(
     { method: "GET", pattern: /^\/session\/([^/]+)$/, handle: sessionGet },
     { method: "PATCH", pattern: /^\/session\/([^/]+)$/, handle: sessionUpdate },
     { method: "DELETE", pattern: /^\/session\/([^/]+)$/, handle: sessionDelete },
+    { method: "GET", pattern: /^\/session\/([^/]+)\/turn-diff$/, handle: sessionTurnDiff },
+    { method: "POST", pattern: /^\/session\/([^/]+)\/turn-diff\/revert$/, handle: sessionTurnDiffRevert },
+    { method: "POST", pattern: /^\/session\/([^/]+)\/turn-diff\/reapply$/, handle: sessionTurnDiffReapply },
     { method: "GET", pattern: /^\/skills$/, handle: skillsList },
     { method: "GET", pattern: /^\/config$/, handle: configGet },
     { method: "PUT", pattern: /^\/config$/, handle: configPut },
@@ -1166,6 +1201,35 @@ function readQueryBoolean(value: string | null): boolean | undefined {
   if (normalized === "true" || normalized === "1") return true;
   if (normalized === "false" || normalized === "0") return false;
   return undefined;
+}
+
+/**
+ * turn-diff 路由的选择器。
+ *
+ * 协议把查询参数和请求体同时生成 camelCase 的 wireName 与 snake_case 的
+ * jsonName，两种拼写都接受；请求体优先于查询串（revert/reapply 只带请求体）。
+ */
+function turnDiffRequest(
+  ctx: RouteContext,
+  match: RegExpExecArray,
+  body: RouteBody = {},
+): WebuiGetTurnDiffRequest {
+  const query = ctx.url.searchParams;
+  const assistantMessageId =
+    readString(body.assistant_message_id ?? body.assistantMessageId) ??
+    readString(query.get("assistant_message_id") ?? query.get("assistantMessageId"));
+  const turnId =
+    readString(body.turn_id ?? body.turnId) ??
+    readString(query.get("turn_id") ?? query.get("turnId"));
+  const changeSetId =
+    readString(body.change_set_id ?? body.changeSetId) ??
+    readString(query.get("change_set_id") ?? query.get("changeSetId"));
+  return {
+    id: decodeURIComponent(match[1] ?? ""),
+    ...(assistantMessageId !== undefined ? { assistantMessageId } : {}),
+    ...(turnId !== undefined ? { turnId } : {}),
+    ...(changeSetId !== undefined ? { changeSetId } : {}),
+  };
 }
 
 /** 运行时 `readWorkspaceFile` 交出来的形状。 */

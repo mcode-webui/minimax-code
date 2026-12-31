@@ -316,6 +316,16 @@ export class WebuiService {
    */
   start(): Promise<WebuiServiceInfo> {
     if (this.startedPromise) return this.startedPromise;
+    // Resume a persisted remote-control link as the service starts; without
+    // this the producer stays offline in every consumer's device list until
+    // someone opens the 远程控制 page (the page visit used to be the trigger).
+    // This runs on the port the service serves, not on every port built over
+    // the host, so a single bridge owns the binding.
+    try {
+      this.port.resumeRemoteControl?.();
+    } catch {
+      // A remote-control failure must not keep the WebUI from listening.
+    }
     this.startedPromise = new Promise<WebuiServiceInfo>((resolve, reject) => {
       listenHttpServer(this.httpServer, this.tcpPort, this.host).then(
         (tcpPort) => {

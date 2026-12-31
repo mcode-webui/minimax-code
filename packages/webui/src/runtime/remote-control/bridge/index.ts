@@ -127,6 +127,9 @@ export class RemoteControlProxy {
    */
   private producerGeneration: number | undefined;
   private pendingUnbindRequestId: string | undefined;
+  /** Aggregate device counts reported by GET /desktop/bindings. */
+  private consumerCount: number | undefined;
+  private onlineConsumerCount: number | undefined;
 
   /**
    * Credentials that the renderer has already fetched (with its own token).
@@ -157,11 +160,19 @@ export class RemoteControlProxy {
       getCurrentUserId: opts.getCurrentUserId,
       publish: (status) =>
         this.setStatus(
-          status.phase === "pairing" && this.status.phase === "pairing"
+          status.phase === "pairing" &&
+            (this.status.phase === "pairing" ||
+              this.status.phase === "connected" ||
+              this.status.phase === "connecting" ||
+              this.status.phase === "reconnecting")
             ? { ...this.status, ...status }
             : status,
         ),
+      updateCounts: (info) => {
+        this.setConsumerCounts(info);
+      },
       acceptBinding: (info, owner, connect) => {
+        this.recordConsumerCounts(info);
         opts.identity.setBinding(info.binding_id!, owner, {
           producerType: REMOTE_PRODUCER_TYPE,
           producerGeneration: info.producer_generation,
@@ -194,6 +205,41 @@ export class RemoteControlProxy {
   /** Broadcast a temporary composer choice owned by this producer to the bound phone. */
   publishSessionComposerMode(change: RcSessionComposerModeChange): boolean {
     return this.dataPlane.publishSessionComposerMode(change);
+  }
+
+  /** Record counts without broadcasting; the next setStatus carries them. */
+  private recordConsumerCounts(info: {
+    consumer_count?: number;
+    online_consumer_count?: number;
+  }): void {
+    if (info.consumer_count !== undefined) this.consumerCount = info.consumer_count;
+    if (info.online_consumer_count !== undefined) {
+      this.onlineConsumerCount = info.online_consumer_count;
+    }
+  }
+
+  /** Clear the aggregate device counts when no binding remains. */
+  private clearConsumerCounts(): void {
+    this.consumerCount = undefined;
+    this.onlineConsumerCount = undefined;
+  }
+
+  /**
+   * Refresh the aggregate consumer counts from GET /desktop/bindings.
+   *
+   * The WebUI's binding watcher calls this on every poll so the device list
+   * reflects phones joining or dropping while the producer stays connected.
+   * Broadcasts only when a count actually changed.
+   */
+  setConsumerCounts(info: {
+    consumer_count?: number;
+    online_consumer_count?: number;
+  }): void {
+    const beforeCount = this.consumerCount;
+    const beforeOnline = this.onlineConsumerCount;
+    this.recordConsumerCounts(info);
+    if (beforeCount === this.consumerCount && beforeOnline === this.onlineConsumerCount) return;
+    this.broadcastStatus();
   }
 
   /** Stable device UUID for X-Device-Id header. */
@@ -396,6 +442,7 @@ export class RemoteControlProxy {
     this.opts.identity.clearBinding();
     this.pendingUnbindRequestId = undefined;
     this.producerGeneration = undefined;
+    this.clearConsumerCounts();
     this.setStatus({ phase: "unbound" });
   }
 
@@ -426,6 +473,7 @@ export class RemoteControlProxy {
     this.opts.identity.clearBinding();
     this.pendingUnbindRequestId = undefined;
     this.producerGeneration = undefined;
+    this.clearConsumerCounts();
     this.setStatus({ phase: "unbound" });
   }
 
@@ -529,6 +577,7 @@ export class RemoteControlProxy {
     this.opts.identity.clearBinding({ preservePendingUnbind: true });
     this.pendingUnbindRequestId = undefined;
     this.producerGeneration = undefined;
+    this.clearConsumerCounts();
     this.setStatus({ phase: "unbound" });
   }
 
@@ -597,7 +646,15 @@ export class RemoteControlProxy {
    * Does NOT check binding first — caller should have checked via checkBinding().
    */
   async requestPairingCode(): Promise<RCStatus> {
-    await this.pairing.requestCode();
+    // A producer that is already bound passes its current binding and device
+    // count as the baseline: the pairing poll must not mistake the existing
+    // binding for the new phone confirming the code.
+    const knownBindingId =
+      this.status.binding_id ?? this.opts.identity.getState().binding_id;
+    await this.pairing.requestCode({
+      ...(knownBindingId !== undefined ? { bindingId: knownBindingId } : {}),
+      ...(this.consumerCount !== undefined ? { consumerCount: this.consumerCount } : {}),
+    });
     return this.getStatus();
   }
 
@@ -660,6 +717,7 @@ export class RemoteControlProxy {
         this.rendererCredentials = null;
         this.opts.identity.clearBinding();
         this.producerGeneration = undefined;
+        this.clearConsumerCounts();
         this.setStatus({ phase: "unbound" });
         return;
       }
@@ -679,6 +737,7 @@ export class RemoteControlProxy {
             }
             this.producerGeneration = undefined;
             this.pendingUnbindRequestId = undefined;
+            this.clearConsumerCounts();
             this.setStatus({ phase: "unbound" });
             this.opts.logger.info(
               `[rc.proxy] unbind ok binding_id=${bindingId} bound_user=${boundUserId ?? "unknown"}`,
@@ -699,6 +758,7 @@ export class RemoteControlProxy {
       this.opts.identity.clearBinding();
       this.producerGeneration = undefined;
       this.pendingUnbindRequestId = undefined;
+      this.clearConsumerCounts();
       this.setStatus({ phase: "unbound" });
       return;
     }
@@ -841,6 +901,7 @@ export class RemoteControlProxy {
         this.rendererCredentials = null;
         this.opts.identity.clearBinding();
         this.producerGeneration = undefined;
+        this.clearConsumerCounts();
         this.setStatus({ phase: "unbound" });
         this.opts.requestRendererRefresh?.();
         break;
@@ -876,8 +937,17 @@ export class RemoteControlProxy {
     delete phaseStatus.producer_generation;
     delete phaseStatus.producer_type;
     delete phaseStatus.pending_unbind_request_id;
+    delete phaseStatus.consumer_count;
+    delete phaseStatus.online_consumer_count;
+    // A pairing started while bound keeps the existing binding visible in the
+    // status until the new device confirms and rotates/extends it.
+    const keptBindingId =
+      next.phase === "pairing" && next.binding_id === undefined
+        ? this.status.binding_id
+        : undefined;
     this.status = {
       ...phaseStatus,
+      ...(keptBindingId !== undefined ? { binding_id: keptBindingId } : {}),
       request_epoch: this.requestEpoch,
       producer_type: REMOTE_PRODUCER_TYPE,
       ...(this.producerGeneration !== undefined
@@ -885,6 +955,10 @@ export class RemoteControlProxy {
         : {}),
       ...(this.pendingUnbindRequestId !== undefined
         ? { pending_unbind_request_id: this.pendingUnbindRequestId }
+        : {}),
+      ...(this.consumerCount !== undefined ? { consumer_count: this.consumerCount } : {}),
+      ...(this.onlineConsumerCount !== undefined
+        ? { online_consumer_count: this.onlineConsumerCount }
         : {}),
     };
     const snapshot = this.getStatus();

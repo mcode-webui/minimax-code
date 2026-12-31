@@ -13,7 +13,10 @@ import { describe, expect, it } from "vitest";
 import { ConnectionSettingsPage } from "../../src/client/features/settings/ui/ConnectionSettingsPage.js";
 import { WebuiSshOwnerProvider } from "../../src/client/bindings/ssh-owner-context.js";
 import { WebuiRemoteControlOwnerProvider } from "../../src/client/bindings/remote-control-owner-context.js";
-import type { WebuiRemoteControlOwner } from "../../src/client/features/remote-control/application/remote-control-owner.js";
+import type {
+  WebuiRemoteControlOwner,
+  WebuiRemoteControlSnapshot,
+} from "../../src/client/features/remote-control/application/remote-control-owner.js";
 import type { WebuiSshOwner } from "../../src/client/features/ssh/application/ssh-owner.js";
 
 function owner(): WebuiSshOwner {
@@ -38,10 +41,12 @@ function owner(): WebuiSshOwner {
   };
 }
 
-function remoteControlOwner(): WebuiRemoteControlOwner {
+function remoteControlOwner(
+  snapshot: WebuiRemoteControlSnapshot = { status: "idle" },
+): WebuiRemoteControlOwner {
   return {
     subscribe: () => () => undefined,
-    getSnapshot: () => ({ status: "idle" }),
+    getSnapshot: () => snapshot,
     load: async () => undefined,
     startWatching: () => () => undefined,
     connect: async () => ({ ok: false, message: "not wired" }),
@@ -72,6 +77,31 @@ describe("the connection settings page", () => {
       </WebuiRemoteControlOwnerProvider>,
     );
     expect(markup).not.toContain("connection-controlled-devices");
+  });
+
+  it("keeps adding devices available while one is linked and shows aggregate counts", () => {
+    const markup = renderToStaticMarkup(
+      <WebuiRemoteControlOwnerProvider
+        owner={remoteControlOwner({
+          status: "ready",
+          link: {
+            phase: "connected",
+            displayName: "我的手机",
+            consumerCount: 2,
+            onlineConsumerCount: 1,
+          },
+        })}
+      >
+        <ConnectionSettingsPage />
+      </WebuiRemoteControlOwnerProvider>,
+    );
+    expect(markup).toContain('data-testid="rc-device-row"');
+    expect(markup).toContain("我的手机");
+    expect(markup).toContain("当前已连接");
+    expect(markup).toContain("已绑定 2 台设备，1 台在线");
+    expect(markup).toContain('data-testid="rc-device-add-action"');
+    expect(markup).toContain("添加设备");
+    expect(markup).toContain("撤销全部访问");
   });
 
   it("mounts the SSH panel in the SSH half", () => {

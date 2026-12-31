@@ -38,9 +38,13 @@ and nothing else.
 
 ## Relinking after a restart
 
-The service re-opens a pairing it already owns. When the 远程控制 tab is opened — the browser
-reads the status — the service asks archon_biz what this device is bound to, and opens the
-socket with a fresh ticket when the answer is a binding.
+The service re-opens a pairing it already owns. `WebuiService.start()` calls the port's
+`resumeRemoteControl` once, which — when `remote-control/state.json` already carries a
+`binding_id` — creates the bridge and starts the binding watcher immediately. The same path still
+runs when the 远程控制 tab is opened or the browser reads the status; a host that never bound
+writes no identity at startup. The resume lives on the port the service actually serves because a
+process can build more than one port over the same host, and two bridges on one binding supersede
+each other.
 
 The server's answer is the authority, not the local copy. The local `binding_id` is only
 written once the pairing completes, so a service that died between the phone's binding and

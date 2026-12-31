@@ -107,6 +107,14 @@ export interface RCStatus {
   binding_id?: number;
   /** Peer (phone) display name — not populated in wave 1. */
   display_name?: string;
+  /**
+   * Number of consumer devices currently bound to this producer, when the
+   * server reports it. The binding API only exposes aggregate counts, not a
+   * per-device list.
+   */
+  consumer_count?: number;
+  /** Number of bound consumer devices currently online, when reported. */
+  online_consumer_count?: number;
   /** Present while phase=pairing. */
   pairing_code?: string;
   /** Remaining seconds of the pairing code while phase=pairing. */

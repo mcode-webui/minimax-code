@@ -39,6 +39,10 @@ export interface WebuiRemoteControlStatus {
   readonly bindingId?: number;
   /** The phone's display name, when the server reports one. */
   readonly displayName?: string;
+  /** How many devices are currently bound to this machine, when the server reports it. */
+  readonly consumerCount?: number;
+  /** How many of the bound devices are online right now, when the server reports it. */
+  readonly onlineConsumerCount?: number;
   /** Present while `phase` is `pairing`: the code the user types into the MiniMax App. */
   readonly pairingCode?: string;
   /** Seconds the pairing code stays valid. */

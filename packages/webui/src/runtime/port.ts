@@ -1117,6 +1117,12 @@ export interface WebuiHarnessPort {
    * `runtime/remote-control.ts`), so the member is unconditionally present on the port the service
    * binds to.
    */
+  /**
+   * Resumes a previously bound link when the WebUI service starts, so a restart
+   * does not leave the producer offline until someone opens the 远程控制 page.
+   * Optional so host fakes that never touch remote control stay valid.
+   */
+  resumeRemoteControl?(): void;
   getRemoteControlStatus(): Promise<WebuiRemoteControlStatus>;
   watchRemoteControlStatus(signal?: AbortSignal): Promise<WebuiWatchRemoteControlResult>;
   connectRemoteControl(

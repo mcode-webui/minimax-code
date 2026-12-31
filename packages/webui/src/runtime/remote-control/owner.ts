@@ -72,6 +72,10 @@ function toWebuiStatus(
     phase: status.phase,
     ...(status.binding_id !== undefined ? { bindingId: status.binding_id } : {}),
     ...(status.display_name !== undefined ? { displayName: status.display_name } : {}),
+    ...(status.consumer_count !== undefined ? { consumerCount: status.consumer_count } : {}),
+    ...(status.online_consumer_count !== undefined
+      ? { onlineConsumerCount: status.online_consumer_count }
+      : {}),
     ...(status.pairing_code !== undefined ? { pairingCode: status.pairing_code } : {}),
     ...(status.expires_in !== undefined ? { expiresIn: status.expires_in } : {}),
     ...(status.last_error !== undefined ? { lastError: { ...status.last_error } } : {}),
@@ -124,6 +128,11 @@ export interface WebuiRemoteControlOptions {
 export interface WebuiRemoteControlController {
   readonly getStatus: () => Promise<WebuiRemoteControlStatus>;
   readonly watchStatus: (signal?: AbortSignal) => Promise<WebuiWatchRemoteControlResult>;
+  /**
+   * Resumes a persisted binding at service start, without waiting for a browser
+   * to open the 远程控制 tab or 设置 > 连接.
+   */
+  readonly resume: () => void;
   readonly dispose: () => Promise<void>;
   readonly connect: (
     request: WebuiRemoteControlConnectRequest,
@@ -228,6 +237,7 @@ export function createWebuiRemoteControl(
       requireOpen();
       const info = await pairingClient().getBinding(lifetime.signal);
       requireOpen();
+      if (info.state === "bound") ensureProxy().setConsumerCounts(info);
       if (info.state === "bound" && info.ticket && info.endpoint && info.binding_id !== undefined) {
         if (guard && !guard()) {
           logger.info("[rc.owner] a pairing is in progress; the binding refresh stood down");
@@ -386,14 +396,18 @@ export function createWebuiRemoteControl(
       const info = await pairingClient().getBinding(lifetime.signal);
       requireOpen();
       if (info.state !== "bound" || info.binding_id === undefined) return;
+      const proxyInstance = ensureProxy();
+      // Counts can change while the representative binding stays the same
+      // (another phone joins or drops), so refresh them before any early return.
+      proxyInstance.setConsumerCounts(info);
       if (!info.ticket || !info.endpoint) return;
       const inUse = identityStore().ensure().binding_id;
-      if (info.binding_id === inUse && current.phase === "connected") return;
+      if (info.binding_id === inUse && proxyInstance.getStatus().phase === "connected") return;
       logger.info(
         `[rc.owner] the server reports binding ${info.binding_id} (in use: ${inUse ?? "none"}); applying it`,
       );
       const rotated = inUse !== undefined && inUse !== info.binding_id;
-      ensureProxy().applyRendererCredentials({
+      proxyInstance.applyRendererCredentials({
         binding_id: info.binding_id,
         ticket: info.ticket,
         endpoint: info.endpoint,
@@ -459,6 +473,33 @@ export function createWebuiRemoteControl(
     })();
   };
 
+  /**
+   * Resumes a link this service already owns.
+   *
+   * The bridge is built lazily so a host that never used remote control does not
+   * create a device id. A host whose persisted state already carries a binding is
+   * not a fresh host, however: after a service restart it stays offline in every
+   * consumer's device list until someone opens the 远程控制 tab — or 设置 > 连接 —
+   * because that page visit is what used to call `ensureProxy()`. Starting the
+   * proxy (and its binding watcher) here closes that gap without writing an
+   * identity for a host that has none.
+   */
+  const resume = (): void => {
+    if (lifetime.signal.aborted) return;
+    if (!host.dataDir) return;
+    try {
+      const state = identityStore().peek();
+      if (!state || state.binding_id === undefined) return;
+      ensureProxy();
+      // Run the first lookup now rather than after the watcher's interval.
+      void watchBinding();
+    } catch (error) {
+      logger.warn(
+        `[rc.owner] startup resume skipped: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
+
   const status = (): WebuiRemoteControlStatus =>
     toWebuiStatus(
       ensureProxy().getStatus(),
@@ -483,6 +524,7 @@ export function createWebuiRemoteControl(
     async getStatus() {
       return status();
     },
+    resume,
 
     async watchStatus(signal?: AbortSignal): Promise<WebuiWatchRemoteControlResult> {
       try {

@@ -75,6 +75,26 @@ export class DeviceIdentityStore {
     return copyState(fresh);
   }
 
+  /**
+   * Reads the persisted state without creating one.
+   *
+   * Unlike `ensure()`, this never writes a fresh device id when the file is
+   * absent. The startup resume uses it to tell a host that already carries a
+   * binding from one that has never used remote control, without turning the
+   * latter into an installation with an identity on disk.
+   */
+  peek(): RcPersistedState | null {
+    if (this.state) return copyState(this.state);
+    try {
+      const fromDisk = this.readFromDisk();
+      if (!fromDisk) return null;
+      this.state = fromDisk;
+      return copyState(fromDisk);
+    } catch {
+      return null;
+    }
+  }
+
   /** Stable per-install device id (UUID v4). */
   getDeviceId(): string {
     return this.ensure().desktop_device_id;

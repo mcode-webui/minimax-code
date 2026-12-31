@@ -21,6 +21,7 @@ import { createWebuiRemoteControl } from "../remote-control/owner.js";
 /** The nine members the 远程控制 surface binds to. */
 type RemoteControlMembers = Pick<
   WebuiHarnessPort,
+  | "resumeRemoteControl"
   | "getRemoteControlStatus"
   | "watchRemoteControlStatus"
   | "connectRemoteControl"
@@ -43,6 +44,14 @@ export function createRemoteControlAdapter(host: WebuiRuntimeHostHandle, browser
   };
 
   return {
+    // Triggered by `WebuiService.start()` on the port the service actually
+    // serves. Creating an adapter does not resume: a process may build more than
+    // one port over the same host, and two bridges on one binding supersede each
+    // other. A host without a persisted binding is left untouched (no device id
+    // is written).
+    resumeRemoteControl: () => {
+      if (host.cliService !== undefined) controller.resume();
+    },
     getRemoteControlStatus: async () => {
       requireRuntime();
       return controller.getStatus();

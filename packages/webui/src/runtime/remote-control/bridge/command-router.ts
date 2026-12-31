@@ -698,6 +698,14 @@ async function sessionSend(
   const protocolBody: Payload = { content, ...modelBody(payload.model) };
   const legacyBody: Payload = { content, ...modelBody(payload.model) };
   const clientIntent = readString(payload.client_intent);
+  // The consumer's optimistic user row is keyed by the turn id it generated;
+  // dropping it makes the runtime mint another id and echo a row the client
+  // cannot reconcile (the message shows twice).
+  const turnId = readString(payload.turn_id) ?? readString(payload.turnId);
+  if (turnId) {
+    protocolBody.turnId = turnId;
+    legacyBody.turnId = turnId;
+  }
   if (clientIntent === "plan-entry") {
     const modelError = await ensureRcContinuationModel(deps, cmd, sessionId, payload.model);
     if (modelError) return { kind: "err", err: modelError };

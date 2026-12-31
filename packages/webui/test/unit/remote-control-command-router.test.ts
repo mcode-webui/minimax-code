@@ -168,6 +168,41 @@ function cliServiceStub(
       calls.push({ method: "deleteSession", args: request });
       return { success: true };
     },
+    getTurnDiff: async (request: unknown) => {
+      calls.push({ method: "getTurnDiff", args: request });
+      return {
+        fileChanges: [{ file: "src/a.ts", additions: 2, deletions: 1 }],
+        sourceMessageId: "m-1",
+        changeSetId: "cs-1",
+        status: "active",
+        canUndo: true,
+        canReapply: false,
+      };
+    },
+    revertTurnDiff: async (request: unknown) => {
+      calls.push({ method: "revertTurnDiff", args: request });
+      return {
+        success: true,
+        turnDiff: {
+          fileChanges: [{ file: "src/a.ts", additions: 2, deletions: 1 }],
+          changeSetId: "cs-1",
+          status: "reverted",
+          canUndo: false,
+          canReapply: true,
+        },
+      };
+    },
+    reapplyTurnDiff: async (request: unknown) => {
+      calls.push({ method: "reapplyTurnDiff", args: request });
+      return {
+        success: true,
+        fileChanges: [{ file: "src/a.ts", additions: 2, deletions: 1 }],
+        changeSetId: "cs-1",
+        status: "active",
+        canUndo: true,
+        canReapply: false,
+      };
+    },
     resumeSession: async (request: unknown) => {
       calls.push({ method: "resumeSession", args: request });
       return {
@@ -471,6 +506,42 @@ describe("本地运行时入口", () => {
     expect(calls).toEqual([]);
   });
 
+  it("转发客户端生成的 turn id，桌面端的乐观消息才能和回显对上", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const noop = () => {};
+    const router = createCommandRouter({
+      invoke: async (request) => {
+        const path = new URL(request.url).pathname;
+        if (path.endsWith("/message")) {
+          sent.push(await request.json() as Record<string, unknown>);
+        }
+        return path.endsWith("/queue")
+          ? Response.json({ item_id: "q-1" })
+          : Response.json({ key: "local_turn_ingress_conflict" }, { status: 409 });
+      },
+      logger: { debug: noop, info: noop, warn: noop, error: noop },
+      pump: { start: noop, abortSession: noop, abortAll: noop, getActiveCmdId: () => undefined },
+    });
+    async function send(id: string, payload: Record<string, unknown>) {
+      const frames: WsEnvelope[] = [];
+      await router.handleCommand({
+        v: 1, id, ts: 0, type: "cmd.session.send",
+        payload: { session_id: "s-1", content: "继续", ...payload },
+      }, (frame) => frames.push(frame));
+      return frames[0];
+    }
+    await send("snake", { turn_id: "turn-client-1" });
+    await send("camel", { turnId: "turn-client-2" });
+    await send("none", {});
+
+    expect(sent).toEqual([
+      { content: "继续", turnId: "turn-client-1" },
+      { content: "继续", turnId: "turn-client-2" },
+      { content: "继续" },
+    ]);
+    expect(sent[2]).not.toHaveProperty("turnId");
+  });
+
   it("重连重复投递时不会重做已完成且回包过大的写命令", async () => {
     let writes = 0;
     const noop = () => {};
@@ -509,6 +580,26 @@ describe("本地运行时入口", () => {
       method: "sendMessage",
       args: { id: "s-1", content: "继续" },
     });
+  });
+
+  it("把客户端生成的 turn id 原样交给运行时，两种字段拼写都认", async () => {
+    const { invoke, calls } = harness();
+
+    const snake = await invoke(
+      request("POST", "/session/s-1/message", { content: "继续", turn_id: "turn-client-1" }),
+    );
+    expect(snake.status).toBe(200);
+    await snake.text();
+    const camel = await invoke(
+      request("POST", "/session/s-1/message", { content: "继续", turnId: "turn-client-2" }),
+    );
+    expect(camel.status).toBe(200);
+    await camel.text();
+
+    expect(calls).toEqual([
+      { method: "sendMessage", args: { id: "s-1", content: "继续", turnId: "turn-client-1" } },
+      { method: "sendMessage", args: { id: "s-1", content: "继续", turnId: "turn-client-2" } },
+    ]);
   });
 
   it("会话正忙时如实回 409 与 busy 的 code，让桥转去排队", async () => {
@@ -1035,6 +1126,113 @@ describe("本地运行时入口", () => {
       "getSession",
       "updateSession",
       "deleteSession",
+    ]);
+  });
+
+  it("turn-diff 路由把两种字段拼写交给运行时并回 snake_case 的协议字段", async () => {
+    const { invoke, calls } = harness();
+
+    const get = await invoke(
+      request("GET", "/session/s-1/turn-diff?assistantMessageId=m-1"),
+    );
+    expect(get.status).toBe(200);
+    expect(await json(get)).toEqual({
+      file_changes: [{ file: "src/a.ts", additions: 2, deletions: 1 }],
+      source_message_id: "m-1",
+      change_set_id: "cs-1",
+      status: "active",
+      can_undo: true,
+      can_reapply: false,
+    });
+
+    await invoke(
+      request(
+        "GET",
+        "/session/s-1/turn-diff?assistant_message_id=m-2&turn_id=t-1&change_set_id=cs-2",
+      ),
+    );
+
+    const revert = await invoke(
+      request("POST", "/session/s-1/turn-diff/revert", {
+        changeSetId: "cs-1",
+        assistantMessageId: "m-1",
+      }),
+    );
+    expect(revert.status).toBe(200);
+    expect(await json(revert)).toEqual({
+      success: true,
+      turn_diff: {
+        file_changes: [{ file: "src/a.ts", additions: 2, deletions: 1 }],
+        change_set_id: "cs-1",
+        status: "reverted",
+        can_undo: false,
+        can_reapply: true,
+      },
+    });
+
+    const reapply = await invoke(
+      request("POST", "/session/s-1/turn-diff/reapply", {
+        change_set_id: "cs-1",
+        turn_id: "t-1",
+      }),
+    );
+    expect(reapply.status).toBe(200);
+    expect(await json(reapply)).toMatchObject({
+      success: true,
+      change_set_id: "cs-1",
+      status: "active",
+    });
+
+    expect(calls).toEqual([
+      { method: "getTurnDiff", args: { id: "s-1", assistantMessageId: "m-1" } },
+      {
+        method: "getTurnDiff",
+        args: { id: "s-1", assistantMessageId: "m-2", turnId: "t-1", changeSetId: "cs-2" },
+      },
+      {
+        method: "revertTurnDiff",
+        args: { id: "s-1", assistantMessageId: "m-1", changeSetId: "cs-1" },
+      },
+      {
+        method: "reapplyTurnDiff",
+        args: { id: "s-1", turnId: "t-1", changeSetId: "cs-1" },
+      },
+    ]);
+  });
+
+  it("turn-diff 的通用路由命令返回协议应答，不再落成 NOT_FOUND", async () => {
+    const { invoke, calls } = harness();
+    const noop = () => {};
+    const router = createCommandRouter({
+      invoke,
+      logger: { debug: noop, info: noop, warn: noop, error: noop },
+      pump: { start: noop, abortSession: noop, abortAll: noop, getActiveCmdId: () => undefined },
+    });
+    const replies: WsEnvelope[] = [];
+    const reply = (frame: WsEnvelope) => replies.push(frame);
+    await router.handleCommand(
+      {
+        v: 1,
+        id: "td-1",
+        ts: 0,
+        type: "cmd.session.turndiff.get",
+        route: {
+          kind: "http",
+          method: "GET",
+          path: "/minimax-desktop/api/v1/session/s-1/turn-diff?assistantMessageId=m-1",
+        },
+      },
+      reply,
+    );
+
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.type).toBe("ack.session.turndiff.get");
+    expect(replies[0]?.payload).toMatchObject({
+      file_changes: [{ file: "src/a.ts" }],
+      source_message_id: "m-1",
+    });
+    expect(calls).toEqual([
+      { method: "getTurnDiff", args: { id: "s-1", assistantMessageId: "m-1" } },
     ]);
   });
 
